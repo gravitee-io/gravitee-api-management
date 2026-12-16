@@ -20,7 +20,7 @@ import { useAuthStore } from './features/auth/auth.store';
 import { useEnvironmentStore } from './features/environment/environment.store';
 import * as permissionSync from './features/permissions/permission-sync';
 import { TEST_ENVIRONMENTS, TEST_MANAGEMENT_BASE, TEST_MANAGEMENT_V2_ORGANIZATION_BASE } from './testing/factories';
-import { trackHandler, respondWith, respondWithError } from './testing/helpers';
+import { trackHandler, respondWith, respondWithError, seedUser, serveUnder } from './testing/helpers';
 
 describe('runApplicationBootstrap', () => {
     let startSyncSpy: jest.SpyInstance;
@@ -57,5 +57,60 @@ describe('runApplicationBootstrap', () => {
         expect(useEnvironmentStore.getState().environments).toEqual(TEST_ENVIRONMENTS);
         expect(useEnvironmentStore.getState().initialized).toBe(true);
         expect(licenseService.getLicense()?.tier).toBe('enterprise');
+    });
+
+    describe('after an SSO callback', () => {
+        let replaceStateSpy: jest.SpyInstance;
+
+        beforeEach(() => {
+            replaceStateSpy = jest.spyOn(window.history, 'replaceState').mockImplementation(() => undefined);
+        });
+
+        let stopServingUnder: (() => void) | undefined;
+
+        afterEach(() => {
+            replaceStateSpy.mockRestore();
+            stopServingUnder?.();
+            stopServingUnder = undefined;
+        });
+
+        function completeSsoCallback(redirect: string) {
+            seedUser();
+            useAuthStore.setState({ oauthRedirectUrl: redirect });
+        }
+
+        it('should go back to the page requested before the login', async () => {
+            completeSsoCallback('/apis/42?tab=plans');
+
+            await runApplicationBootstrap();
+
+            expect(replaceStateSpy).toHaveBeenCalledWith({}, '', '/apis/42?tab=plans');
+        });
+
+        it('should keep the sub-path the console is served under', async () => {
+            stopServingUnder = serveUnder('/gamma-console/');
+            completeSsoCallback('/apis/42?tab=plans');
+
+            await runApplicationBootstrap();
+
+            expect(replaceStateSpy).toHaveBeenCalledWith({}, '', '/gamma-console/apis/42?tab=plans');
+        });
+
+        it('should go to the console home when the page requested is not one of the console', async () => {
+            stopServingUnder = serveUnder('/gamma-console/');
+            completeSsoCallback('https://elsewhere.example/apis');
+
+            await runApplicationBootstrap();
+
+            expect(replaceStateSpy).toHaveBeenCalledWith({}, '', '/gamma-console/');
+        });
+
+        it('should stay in the console when the page requested starts with two slashes', async () => {
+            completeSsoCallback('/.//elsewhere.example');
+
+            await runApplicationBootstrap();
+
+            expect(replaceStateSpy).toHaveBeenCalledWith({}, '', '/elsewhere.example');
+        });
     });
 });
