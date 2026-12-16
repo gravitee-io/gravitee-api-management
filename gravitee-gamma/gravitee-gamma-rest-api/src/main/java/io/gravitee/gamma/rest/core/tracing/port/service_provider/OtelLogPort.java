@@ -37,12 +37,9 @@ public interface OtelLogPort {
      * render).
      * <p>
      * {@code attributeFilters} entries are emitted as {@code term { attributes.<key>: <value> }}
-     * filters server-side — record-attribute scope, not resource-attribute scope, because
-     * {@code gravitee-reporter-otel} only carries {@code gravitee.org.id} as a Logger resource
-     * attribute (one per-org Logger serves every env/API through tag-based sharding); env, api,
-     * api.name, … all live in each {@code LogRecord}'s attributes map. The spans port takes the
-     * same scope envelope as resource-attribute filters because the per-API tracer puts ALL
-     * Gravitee attributes on its resource.
+     * filters server-side: they match the record's attributes, not its resource's. The env and API
+     * ids are not a scope here, as the gateway tracer writes them on the resource of its span
+     * events, while {@code gravitee-reporter-otel} writes them on the record of its payload logs.
      */
     TraceLogs findLogs(String orgId, String envId, String traceId, Map<String, String> attributeFilters);
 

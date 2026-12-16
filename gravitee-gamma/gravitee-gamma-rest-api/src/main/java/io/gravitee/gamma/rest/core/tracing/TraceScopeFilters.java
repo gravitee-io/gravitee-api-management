@@ -19,20 +19,14 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Builds the scope envelope (env + api keys) the trace explorer uses to bound queries against the
- * two OTel signals it stitches together — spans and payload logs. The map content is the same for
- * both signals, but each port interprets it differently:
- * <ul>
- *   <li>{@code TracingPort} (spans): the per-API tracer emits all Gravitee attributes on the OTel
- *   {@code Resource}, so the entries become {@code term { resource.attributes.<key>: <value> }}
- *   filters server-side.</li>
- *   <li>{@code OtelLogPort} (payload logs): {@code gravitee-reporter-otel} only carries
- *   {@code gravitee.org.id} as a Logger resource attribute (one per-org Logger serves every
- *   env/API through tag-based sharding); env, api etc. live in each {@code LogRecord}'s
- *   attributes map, so the entries become {@code term { attributes.<key>: <value> }} filters.</li>
- * </ul>
- * The use case is the boundary that knows it's reading both signals and is responsible for handing
- * the right shape to each port — see {@code GetTraceDetailUseCase}.
+ * Builds the scope envelope (env + api keys) the trace explorer uses to bound its span queries. The
+ * per-API tracer emits all Gravitee attributes on the OTel {@code Resource}, so {@code TracingPort}
+ * turns the entries into {@code term { resource.attributes.<key>: <value> }} filters server-side.
+ * <p>
+ * The log records of a trace are not filtered by this envelope: the gateway tracer writes the env
+ * and API ids of its span events on the resource, while {@code gravitee-reporter-otel} writes them
+ * on the record of its payload logs. {@code GetTraceDetailUseCase} looks the logs up by trace id
+ * and keeps those whose span is in scope.
  *
  * @author GraviteeSource Team
  */
@@ -52,7 +46,7 @@ public final class TraceScopeFilters {
      * LLM_PROXY → AIM, HTTP_PROXY → APIM, etc.), so the api-id term alone produces module-correct
      * results without a redundant {@code gravitee.module} clause.
      *
-     * <p>{@code apiId} is required by the explorer: per-API auth scope means each query stays bounded
+     * <p>{@code apiId} is required by the explorer: per-API auth scope means each span query stays bounded
      * regardless of how many APIs the caller can see, and the single term is portable across
      * backends (works on Tempo too, which doesn't efficiently OR over hundreds of api-ids).
      */
