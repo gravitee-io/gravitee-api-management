@@ -76,6 +76,21 @@ describe('Distribution release tests', () => {
     expect(guard).toBeLessThan(stepIndex('4.12.16', job, 'Maven deploy the distribution resources'));
   });
 
+  it('should stage the distribution resources and upload them in a job of its own', () => {
+    // The feed is immutable: a deploy failing half way would leave a version no rerun can complete.
+    const generated = guardOf('4.12.16');
+    const deployJob = generated.split('job-deploy-distribution-resources:')[1].split('\n  job-')[0];
+    const uploadJob = generated.split('job-upload-release:')[1].split('\n  job-')[0];
+
+    expect(deployJob).toContain('-DaltDeploymentRepository=release-staging::file:///tmp/release-staging');
+    expect(deployJob).not.toContain('pkgs.dev.azure.com');
+    expect(uploadJob).toContain('bash .circleci/scripts/upload-to-feed.sh');
+    expect(generated).toMatch(
+      /name: Upload the distribution resources to the Azure feed\n\s+requires:\n\s+- Deploy the distribution resources to a staging directory/,
+    );
+    expect(generated).toMatch(/requires:\n(\s+- .*\n)*\s+- Upload the distribution resources to the Azure feed\n/);
+  });
+
   it('should assemble the pinned core instead of building one', () => {
     const generated = guardOf('4.12.16');
 
