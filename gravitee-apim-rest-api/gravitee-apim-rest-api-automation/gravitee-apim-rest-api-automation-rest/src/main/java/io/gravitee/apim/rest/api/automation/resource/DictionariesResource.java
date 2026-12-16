@@ -100,6 +100,6 @@ public class DictionariesResource extends AbstractResource {
         var state = getDictionaryResource()
             .storedState(executionContext, result.dictionary().getId())
             .orElseThrow(() -> new HRIDNotFoundException(spec.getHrid()));
-        return storedState(state);
+        return Response.ok(state).build();
     }
 }

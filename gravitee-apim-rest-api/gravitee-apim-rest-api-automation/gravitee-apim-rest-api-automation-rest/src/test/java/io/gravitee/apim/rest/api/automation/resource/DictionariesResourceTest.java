@@ -450,22 +450,16 @@ class DictionariesResourceTest extends AbstractResourceTest {
                 new CreateOrUpdateDictionaryUseCase.Output(mixedDictionary("Answer of the write").build())
             );
 
-            var put = putMixedDictionary(false);
+            var put = putMixedDictionary();
             String get;
             try (var response = rootTarget("mixed-dict").request().accept(MediaType.APPLICATION_JSON_TYPE).get()) {
                 assertThat(response.getStatus()).isEqualTo(200);
                 get = response.readEntity(String.class);
             }
 
-            assertThat(put.storedState()).isEqualTo("true");
-            assertThat(MAPPER.readTree(put.body())).isEqualTo(MAPPER.readTree(get));
-            assertThat(MAPPER.readValue(put.body(), DictionaryState.class).getName()).isEqualTo("Mixed Dictionary");
-            assertThat(put.body()).doesNotContain("cipher");
-        }
-
-        @Test
-        void should_not_mark_a_dry_run_answer_as_the_stored_state() {
-            assertThat(putMixedDictionary(true).storedState()).isNull();
+            assertThat(MAPPER.readTree(put)).isEqualTo(MAPPER.readTree(get));
+            assertThat(MAPPER.readValue(put, DictionaryState.class).getName()).isEqualTo("Mixed Dictionary");
+            assertThat(put).doesNotContain("cipher");
         }
 
         private DictionaryEntity.DictionaryEntityBuilder mixedDictionary(String name) {
@@ -479,18 +473,15 @@ class DictionariesResourceTest extends AbstractResourceTest {
                 .propertyOptions(Map.of("apiKey", DictionaryPropertyOptions.builder().encrypted(true).build()));
         }
 
-        private record Answer(String body, String storedState) {}
-
-        private Answer putMixedDictionary(boolean dryRun) {
+        private String putMixedDictionary() {
             try (
                 var response = rootTarget()
-                    .queryParam("dryRun", dryRun)
                     .request()
                     .accept(MediaType.APPLICATION_JSON_TYPE)
                     .put(Entity.json(readJSON("mixed-manual-dictionary.json")))
             ) {
                 assertThat(response.getStatus()).isEqualTo(200);
-                return new Answer(response.readEntity(String.class), response.getHeaderString(AbstractResource.STORED_STATE_HEADER));
+                return response.readEntity(String.class);
             }
         }
     }
