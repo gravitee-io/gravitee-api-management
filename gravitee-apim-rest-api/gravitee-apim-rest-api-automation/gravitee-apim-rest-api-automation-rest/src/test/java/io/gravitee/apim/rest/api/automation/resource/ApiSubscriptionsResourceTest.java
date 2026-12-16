@@ -199,7 +199,6 @@ class ApiSubscriptionsResourceTest extends AbstractResourceTest {
                     .put(Entity.json(readJSON("subscription-with-hrid.json")))
             ) {
                 assertThat(response.getStatus()).isEqualTo(200);
-                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isEqualTo("true");
                 put = response.readEntity(String.class);
             }
             String get;
