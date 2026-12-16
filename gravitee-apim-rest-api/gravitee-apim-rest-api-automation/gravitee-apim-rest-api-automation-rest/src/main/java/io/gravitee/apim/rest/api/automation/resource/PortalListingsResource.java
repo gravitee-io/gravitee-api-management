@@ -94,7 +94,9 @@ public class PortalListingsResource extends AbstractResource {
         // The dry run stores nothing: it answers its request.
         if (!dryRun) {
             // Built like the GET, so that clients keep the answer as the stored state without calling APIM again.
-            return storedState(getPortalListingResource().storedState(auditInfo, output.id(), spec.getHrid(), portalHrid, output.errors()));
+            return Response.ok(
+                getPortalListingResource().storedState(auditInfo, output.id(), spec.getHrid(), portalHrid, output.errors())
+            ).build();
         }
         return Response.ok(
             PortalListingMapper.INSTANCE.toPortalListingState(spec, output.id(), output.errors(), auditInfo, portalHrid)
