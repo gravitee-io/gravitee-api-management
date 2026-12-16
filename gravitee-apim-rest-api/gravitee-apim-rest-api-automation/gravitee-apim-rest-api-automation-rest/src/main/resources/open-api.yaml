@@ -79,6 +79,9 @@ paths:
       responses:
         "200":
           description: State of the successfully created/updated API
+          headers:
+            X-Gravitee-Stored-State:
+              $ref: "#/components/headers/StoredState"
           content:
             application/json:
               schema:
@@ -262,6 +265,9 @@ paths:
       responses:
         "200":
           description: State of the successfully created/updated Group
+          headers:
+            X-Gravitee-Stored-State:
+              $ref: "#/components/headers/StoredState"
           content:
             application/json:
               schema:
@@ -619,6 +625,9 @@ paths:
       responses:
         "200":
           description: State of the successfully created/updated Portal
+          headers:
+            X-Gravitee-Stored-State:
+              $ref: "#/components/headers/StoredState"
           content:
             application/json:
               schema:
@@ -3966,6 +3975,14 @@ components:
           type: string
           description: Card background color (CSS color value).
 
+  headers:
+    StoredState:
+      description: |-
+        Set to `true` when the answer holds the object as stored, read back the way a GET reads it, so that a client can
+        keep it as the state of its last write. Left out of a dry run's answer, and of an answer built from the request.
+      schema:
+        type: string
+        enum: ["true"]
   responses:
     NotFound:
       description: Resource not found
