@@ -14,11 +14,7 @@
  * limitations under the License.
  */
 import { inject } from '@angular/core';
-<<<<<<< HEAD
-import { Routes } from '@angular/router';
-=======
 import { RedirectFunction, Router, Routes } from '@angular/router';
->>>>>>> 43de3dc (fix(portal): redirect /guides to the Guides documentation (PORTAL-211) (#24741))
 
 import { GraviteeDashboardComponent, GraviteeDashboardService } from '@gravitee/gravitee-dashboard';
 import { GraviteeMarkdownComponent } from '@gravitee/gravitee-markdown';
