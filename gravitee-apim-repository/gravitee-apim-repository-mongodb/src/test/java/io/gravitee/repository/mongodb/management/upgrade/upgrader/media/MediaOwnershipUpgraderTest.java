@@ -27,9 +27,9 @@ import jakarta.inject.Inject;
 import java.util.Arrays;
 import java.util.List;
 import org.bson.Document;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.env.Environment;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -57,7 +57,7 @@ public class MediaOwnershipUpgraderTest extends AbstractManagementRepositoryTest
         return null;
     }
 
-    @BeforeEach
+    @Before
     public void initUpgrader() {
         upgrader = new MediaOwnershipUpgrader();
         upgrader.setMongoTemplate(mongoTemplate);
@@ -73,7 +73,7 @@ public class MediaOwnershipUpgraderTest extends AbstractManagementRepositoryTest
         upgraderLogger.addAppender(logAppender);
     }
 
-    @AfterEach
+    @After
     public void detachAppender() {
         upgraderLogger.detachAppender(logAppender);
         logAppender.stop();
