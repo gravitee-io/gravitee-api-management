@@ -15,6 +15,7 @@
  */
 import { Navigate, Outlet, useLocation, useSearchParams } from 'react-router-dom';
 
+import { consolePath } from '../../../shared/config/console-path';
 import { useUser } from '../auth.selectors';
 
 export function ProtectedRoute() {
@@ -27,21 +28,6 @@ export function ProtectedRoute() {
     }
 
     return <Outlet />;
-}
-
-/**
- * The page asked before the login, when it is one of the console's, Home otherwise. The browser decides:
- * an address it resolves outside the console (a full URL, `/\host`, a tab between two slashes) would
- * make the navigation throw.
- */
-function consolePath(redirect: string | null): string {
-    if (!redirect) return '/';
-    try {
-        const url = new URL(redirect, window.location.origin);
-        return url.origin === window.location.origin ? `${url.pathname}${url.search}${url.hash}` : '/';
-    } catch {
-        return '/';
-    }
 }
 
 export function PublicOnlyRoute() {
