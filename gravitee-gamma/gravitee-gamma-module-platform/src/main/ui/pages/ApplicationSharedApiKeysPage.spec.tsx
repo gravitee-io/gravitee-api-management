@@ -89,6 +89,7 @@ function givenSharedApplication() {
     mockUseEnvironmentPortalConfiguration.mockReturnValue({
         data: { plan: { security: { customApiKey: { enabled: true } } } },
         isLoading: false,
+        isSuccess: true,
         dataUpdatedAt: 1,
         isError: false,
         error: null,
@@ -205,6 +206,7 @@ describe('ApplicationSharedApiKeysPage', () => {
         mockUseEnvironmentPortalConfiguration.mockReturnValue({
             data: { plan: { security: { customApiKey: { enabled: false } } } },
             isLoading: false,
+            isSuccess: true,
             dataUpdatedAt: 1,
             isError: false,
             error: null,
@@ -215,6 +217,36 @@ describe('ApplicationSharedApiKeysPage', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Renew' }));
 
         expect(screen.queryByTestId('shared-api-key-renew-value')).toBeNull();
+    });
+
+    it('states the stored duration once the settings resolve', () => {
+        mockUseEnvironmentPortalConfiguration.mockReturnValue({
+            data: { plan: { security: { apiKeyRenewal: { previousKeyExpiry: 'PT72H' } } } },
+            isLoading: false,
+            isSuccess: true,
+            dataUpdatedAt: 1,
+            isError: false,
+            error: null,
+        } as unknown as ReturnType<typeof useEnvironmentPortalConfiguration>);
+
+        renderPage();
+
+        expect(screen.getByText(/The previous key stays valid for 3 days/)).toBeVisible();
+    });
+
+    it('says nothing about the previous key while the settings are unresolved', () => {
+        mockUseEnvironmentPortalConfiguration.mockReturnValue({
+            data: undefined,
+            isLoading: true,
+            isSuccess: false,
+            dataUpdatedAt: 0,
+            isError: false,
+            error: null,
+        } as unknown as ReturnType<typeof useEnvironmentPortalConfiguration>);
+
+        renderPage();
+
+        expect(screen.queryByText(/previous key stays valid/)).toBeNull();
     });
 
     it('shows an error notification and keeps the revoke dialog open when revocation fails', async () => {

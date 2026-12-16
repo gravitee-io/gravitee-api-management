@@ -24,6 +24,7 @@ function renderDialog(canUseCustomApiKey = false) {
         <ApplicationSharedApiKeyRenewDialog
             open
             canUseCustomApiKey={canUseCustomApiKey}
+            previousKeyExpiry="12 hours"
             pending={false}
             onClose={onClose}
             onConfirm={onConfirm}
@@ -33,11 +34,11 @@ function renderDialog(canUseCustomApiKey = false) {
 }
 
 describe('ApplicationSharedApiKeyRenewDialog', () => {
-    it('explains the two-hour overlap and renews without a value when custom keys are disabled', () => {
+    it('explains the configured overlap and renews without a value when custom keys are disabled', () => {
         const { onConfirm } = renderDialog(false);
 
         expect(screen.getByTestId('shared-api-key-renew-notice')).toHaveTextContent(
-            'The previous key stays valid for two hours. You can revoke it from the list.',
+            'The previous key stays valid for 12 hours. You can revoke it from the list.',
         );
         expect(screen.queryByTestId('shared-api-key-renew-value')).toBeNull();
 

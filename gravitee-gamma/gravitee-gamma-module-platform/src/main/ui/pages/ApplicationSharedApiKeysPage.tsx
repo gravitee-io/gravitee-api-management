@@ -24,7 +24,7 @@ import {
 } from '../features/applications/hooks/useApplicationSharedApiKeys';
 import { useApplicationSubscriptionPermissions } from '../features/applications/hooks/useApplicationSubscriptionPermissions';
 import { useEnvironmentPortalConfiguration } from '../features/applications/hooks/useEnvironmentPortalConfiguration';
-import { isCustomApiKeyEnabled } from '../features/applications/services/environmentPortal';
+import { isCustomApiKeyEnabled, previousKeyExpiryLabel } from '../features/applications/services/environmentPortal';
 import { notify } from '../shared/notify';
 
 export function ApplicationSharedApiKeysPage() {
@@ -79,6 +79,7 @@ export function ApplicationSharedApiKeysPage() {
             isError={keysQuery.isError}
             canManage={permissionsReady && application.status !== 'ARCHIVED' && canUpdate}
             canUseCustomApiKey={!portal.isLoading && isCustomApiKeyEnabled(portal.data)}
+            previousKeyExpiry={portal.isSuccess ? previousKeyExpiryLabel(portal.data) : undefined}
             renewPending={renewMutation.isPending}
             revokePending={revokeMutation.isPending}
             onRenew={handleRenew}

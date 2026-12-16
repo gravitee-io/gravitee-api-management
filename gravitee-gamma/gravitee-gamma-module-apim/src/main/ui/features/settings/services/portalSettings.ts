@@ -40,6 +40,7 @@ export interface EnvironmentPortalConfiguration {
         security?: {
             customApiKey?: { enabled?: boolean };
             sharedApiKey?: { enabled?: boolean };
+            apiKeyRenewal?: { previousKeyExpiry?: string };
         };
     };
     api?: { primaryOwnerMode?: string };

@@ -15,4 +15,6 @@
  */
 
 export { toDatetimeLocalValue } from './datetimeLocal';
+export { formatDuration } from './formatDuration';
+export { parseIso8601DurationSeconds } from './iso8601Duration';
 export { formatAbsoluteDateTime, formatRelativeDateTime } from './formatRelativeDateTime';

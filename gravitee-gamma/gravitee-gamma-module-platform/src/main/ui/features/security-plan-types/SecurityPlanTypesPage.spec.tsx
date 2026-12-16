@@ -227,12 +227,160 @@ describe('SecurityPlanTypesPage', () => {
                         jwt: { enabled: true },
                         push: { enabled: false },
                         mtls: { enabled: true },
+                        apiKeyRenewal: { previousKeyExpiry: 'PT2H' },
                     },
                     validation: { enabled: true },
                 },
             },
             expect.objectContaining({ onSuccess: expect.any(Function) }),
         );
+    });
+
+    describe('Previous API key expiry', () => {
+        function expiryField() {
+            return screen.getByLabelText('Expiry (in hours)') as HTMLInputElement;
+        }
+
+        function givenSettings(settings: unknown) {
+            mockUsePortalSettings.mockReturnValue({ data: settings, isLoading: false, isError: false } as unknown as ReturnType<
+                typeof usePortalSettings
+            >);
+        }
+
+        it('reverts an edited value when Discard is clicked', () => {
+            renderPage();
+            fireEvent.change(expiryField(), { target: { value: '72' } });
+            expect(expiryField()).toHaveValue(72);
+
+            fireEvent.click(screen.getByText('Discard'));
+
+            expect(expiryField()).toHaveValue(2);
+            expect(screen.queryByText('Save changes')).toBeNull();
+        });
+
+        it('is read-only for a viewer without permission to update environment settings', () => {
+            mockUseHasPermission.mockReturnValue(false);
+            renderPage();
+
+            expect(expiryField()).toBeDisabled();
+        });
+
+        it('shows two hours when nothing is saved', () => {
+            renderPage();
+            expect(expiryField().value).toBe('2');
+        });
+
+        it('shows the stored value in hours', () => {
+            givenSettings({
+                ...SETTINGS_ALL_ENABLED,
+                plan: {
+                    ...SETTINGS_ALL_ENABLED.plan,
+                    security: { ...SETTINGS_ALL_ENABLED.plan.security, apiKeyRenewal: { previousKeyExpiry: 'P14D' } },
+                },
+            });
+            renderPage();
+            expect(expiryField().value).toBe('336');
+        });
+
+        it('shows a lowercase stored value, which the API accepts and returns as sent', () => {
+            givenSettings({
+                ...SETTINGS_ALL_ENABLED,
+                plan: {
+                    ...SETTINGS_ALL_ENABLED.plan,
+                    security: { ...SETTINGS_ALL_ENABLED.plan.security, apiKeyRenewal: { previousKeyExpiry: 'pt3h' } },
+                },
+            });
+            renderPage();
+            expect(expiryField().value).toBe('3');
+        });
+
+        it('hides the card while API Key plans are off', () => {
+            renderPage();
+            expect(screen.queryByText('Previous API key expiry')).not.toBeNull();
+
+            fireEvent.click(getToggle('API Key plans'));
+
+            expect(screen.queryByText('Previous API key expiry')).toBeNull();
+        });
+
+        it('saves the typed hours as an ISO-8601 duration', () => {
+            renderPage();
+            fireEvent.change(expiryField(), { target: { value: '72' } });
+            fireEvent.click(screen.getByText('Save changes'));
+
+            expect(mockMutate).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    plan: expect.objectContaining({
+                        security: expect.objectContaining({ apiKeyRenewal: { previousKeyExpiry: 'PT72H' } }),
+                    }),
+                }),
+                expect.anything(),
+            );
+        });
+
+        it.each([
+            ['721', 'Enter at most 720 hours (30 days)'],
+            ['0', 'Enter at least 1 hour'],
+            ['1.5', 'Enter a whole number of hours'],
+            ['', 'Enter a duration in hours'],
+        ])('blocks Save and explains why for %s', (value, message) => {
+            renderPage();
+            fireEvent.change(expiryField(), { target: { value } });
+
+            expect(screen.queryByText(message)).not.toBeNull();
+            fireEvent.click(screen.getByText('Save changes'));
+            expect(mockMutate).not.toHaveBeenCalled();
+        });
+
+        it('does not block Save with an error the user can no longer see', () => {
+            renderPage();
+            fireEvent.change(expiryField(), { target: { value: '721' } });
+            expect(screen.queryByText('Enter at most 720 hours (30 days)')).not.toBeNull();
+
+            fireEvent.click(getToggle('API Key plans'));
+
+            expect(screen.queryByText('Previous API key expiry')).toBeNull();
+            fireEvent.click(screen.getByText('Save changes'));
+            expect(mockMutate).toHaveBeenCalled();
+        });
+
+        it('keeps the stored expiry when API Key plans are turned off', () => {
+            renderPage();
+            fireEvent.change(expiryField(), { target: { value: '721' } });
+            fireEvent.click(getToggle('API Key plans'));
+            fireEvent.click(screen.getByText('Save changes'));
+
+            expect(mockMutate).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    plan: expect.objectContaining({
+                        security: expect.objectContaining({ apiKeyRenewal: { previousKeyExpiry: 'PT2H' } }),
+                    }),
+                }),
+                expect.anything(),
+            );
+        });
+
+        it('clears the dirty state once a save that kept the stored expiry succeeds', () => {
+            renderPage();
+            fireEvent.change(expiryField(), { target: { value: '721' } });
+            fireEvent.click(getToggle('API Key plans'));
+            fireEvent.click(screen.getByText('Save changes'));
+
+            expect(screen.queryByText('Save changes')).toBeNull();
+
+            fireEvent.click(getToggle('API Key plans'));
+            expect(expiryField()).toHaveValue(2);
+        });
+
+        it('locks the field when the installation configures the value', () => {
+            givenSettings({
+                ...SETTINGS_ALL_ENABLED,
+                metadata: { readonly: ['plan.security.apikey.renewal.previousKeyExpiry'] },
+            });
+            renderPage();
+
+            expect(expiryField().hasAttribute('disabled')).toBe(true);
+        });
     });
 
     describe('API Key cascade logic', () => {

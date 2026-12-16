@@ -19,8 +19,13 @@ export interface PlanSecurityEnabled {
     enabled?: boolean;
 }
 
+export interface PlanApiKeyRenewal {
+    previousKeyExpiry?: string;
+}
+
 export interface PlanSecuritySettings {
     apikey?: PlanSecurityEnabled;
+    apiKeyRenewal?: PlanApiKeyRenewal;
     customApiKey?: PlanSecurityEnabled;
     customApiKeyReuse?: PlanSecurityEnabled;
     sharedApiKey?: PlanSecurityEnabled;

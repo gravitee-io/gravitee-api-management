@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { toPreviousKeyExpiryIso } from './previousKeyExpiry';
 import type { PlanSecuritySettings, PortalSettings } from '../services/portalSettings';
 
 export interface SecurityState {
@@ -28,7 +29,11 @@ export interface SecurityState {
     mtls: boolean;
 }
 
-export function buildPortalSettingsSavePayload(current: PortalSettings, state: SecurityState): PortalSettings {
+export function buildPortalSettingsSavePayload(
+    current: PortalSettings,
+    state: SecurityState,
+    previousKeyExpiryHours?: number,
+): PortalSettings {
     const security: PlanSecuritySettings = {
         ...current.plan?.security,
         keyless: { enabled: state.keyless },
@@ -41,6 +46,10 @@ export function buildPortalSettingsSavePayload(current: PortalSettings, state: S
         push: { enabled: state.push },
         mtls: { enabled: state.mtls },
     };
+
+    if (previousKeyExpiryHours !== undefined) {
+        security.apiKeyRenewal = { previousKeyExpiry: toPreviousKeyExpiryIso(previousKeyExpiryHours) };
+    }
 
     return {
         ...current,

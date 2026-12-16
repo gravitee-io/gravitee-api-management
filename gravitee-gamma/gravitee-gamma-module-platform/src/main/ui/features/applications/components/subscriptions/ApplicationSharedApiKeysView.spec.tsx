@@ -46,6 +46,7 @@ function renderView(overrides: Partial<Parameters<typeof ApplicationSharedApiKey
             isError={false}
             canManage
             canUseCustomApiKey
+            previousKeyExpiry="2 hours"
             renewPending={false}
             revokePending={false}
             onRenew={onRenew}
@@ -57,6 +58,20 @@ function renderView(overrides: Partial<Parameters<typeof ApplicationSharedApiKey
 }
 
 describe('ApplicationSharedApiKeysView', () => {
+    it('states how long the previous key stays valid', () => {
+        renderView();
+
+        expect(
+            screen.getByText('The previous key stays valid for 2 hours after a renewal. You can revoke it from the list.'),
+        ).toBeVisible();
+    });
+
+    it('says nothing about the previous key until the setting is known', () => {
+        renderView({ previousKeyExpiry: undefined });
+
+        expect(screen.queryByText(/previous key stays valid/)).toBeNull();
+    });
+
     it('keeps Renew available when every key is revoked', () => {
         renderView({ apiKeys: [revokedKey] });
 

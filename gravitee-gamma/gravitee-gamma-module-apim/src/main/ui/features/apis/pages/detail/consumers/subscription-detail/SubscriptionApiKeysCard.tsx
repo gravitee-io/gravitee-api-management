@@ -43,7 +43,7 @@ import { useCallback, useRef, useState } from 'react';
 import { currentDatetimeLocalMinute, datetimeLocalToIso, isBeforeCurrentMinute, offsetToDatetimeLocal } from './subscriptionDateTime';
 import { notify } from '../../../../../../shared/notify';
 import { useCustomApiKeyCheck } from '../../../../hooks/useCustomApiKeyCheck';
-import { useCustomApiKeyEnabled } from '../../../../hooks/usePlanSecuritySettings';
+import { useCustomApiKeyEnabled, usePreviousKeyExpiry } from '../../../../hooks/usePlanSecuritySettings';
 import {
     useApiKeyList,
     useExpireApiKey,
@@ -201,6 +201,7 @@ export function SubscriptionApiKeysCard({ ctx, subscription, canUpdate, isFedera
     const reactivateMutation = useReactivateApiKey(ctx, subscription.id);
 
     const canUseCustomApiKey = useCustomApiKeyEnabled();
+    const previousKeyExpiry = usePreviousKeyExpiry();
     const renewKeyCheck = useCustomApiKeyCheck(ctx, subscription.application.id, canUseCustomApiKey ? renewCustomKey : '');
 
     const handleRevoke = useCallback(
@@ -416,7 +417,9 @@ export function SubscriptionApiKeysCard({ ctx, subscription, canUpdate, isFedera
                     <DialogHeader>
                         <DialogTitle>Renew your API Key</DialogTitle>
                     </DialogHeader>
-                    <p className="text-sm">Your previous API Key will be no longer valid in 2 hours!</p>
+                    {previousKeyExpiry ? (
+                        <p className="text-sm">Your previous API Key will be no longer valid in {previousKeyExpiry}!</p>
+                    ) : null}
                     {canUseCustomApiKey ? (
                         <div className="space-y-2">
                             <p className="text-sm text-muted-foreground">You can provide a custom API Key here</p>

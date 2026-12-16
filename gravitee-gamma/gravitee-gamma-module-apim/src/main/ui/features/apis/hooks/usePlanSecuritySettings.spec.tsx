@@ -18,7 +18,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 
-import { toPlanSecuritySettings, useCustomApiKeyEnabled, usePlanSecuritySettings, useSharedApiKeyEnabled } from './usePlanSecuritySettings';
+import {
+    toPlanSecuritySettings,
+    useCustomApiKeyEnabled,
+    usePlanSecuritySettings,
+    usePreviousKeyExpiry,
+    useSharedApiKeyEnabled,
+} from './usePlanSecuritySettings';
 import { getEnvironmentPortalConfiguration, getEnvironmentPortalSettings } from '../../settings/services/portalSettings';
 
 jest.mock('@gravitee/gamma-modules-sdk', () => ({
@@ -165,5 +171,42 @@ describe('custom and shared API key flags', () => {
         await waitFor(() => expect(mockGetPortal).toHaveBeenCalled());
         expect(result.current).toBe(false);
         expect(mockGetSettings).not.toHaveBeenCalled();
+    });
+});
+
+describe('usePreviousKeyExpiry', () => {
+    beforeEach(() => {
+        jest.clearAllMocks();
+        mockUseEnvironment.mockReturnValue({ id: 'DEFAULT' } as ReturnType<typeof useEnvironment>);
+        mockGetSettings.mockRejectedValue(new Error('403'));
+    });
+
+    it('describes the stored duration once GET /portal resolves', async () => {
+        mockGetPortal.mockResolvedValue({ plan: { security: { apiKeyRenewal: { previousKeyExpiry: 'PT12H' } } } });
+        const { result } = renderHook(() => usePreviousKeyExpiry(), { wrapper: createWrapper() });
+
+        await waitFor(() => expect(result.current).toBe('12 hours'));
+    });
+
+    it('stays undefined while GET /portal is in flight, so callers never show a default as configured', () => {
+        mockGetPortal.mockReturnValue(new Promise(() => {}));
+        const { result } = renderHook(() => usePreviousKeyExpiry(), { wrapper: createWrapper() });
+
+        expect(result.current).toBeUndefined();
+    });
+
+    it('stays undefined when GET /portal rejects', async () => {
+        mockGetPortal.mockRejectedValue(new Error('403'));
+        const { result } = renderHook(() => usePreviousKeyExpiry(), { wrapper: createWrapper() });
+
+        await waitFor(() => expect(mockGetPortal).toHaveBeenCalled());
+        expect(result.current).toBeUndefined();
+    });
+
+    it('falls back to the default once the response carries no value', async () => {
+        mockGetPortal.mockResolvedValue({ plan: { security: {} } });
+        const { result } = renderHook(() => usePreviousKeyExpiry(), { wrapper: createWrapper() });
+
+        await waitFor(() => expect(result.current).toBe('2 hours'));
     });
 });

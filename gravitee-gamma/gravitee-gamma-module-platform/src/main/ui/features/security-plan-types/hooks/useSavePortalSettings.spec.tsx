@@ -23,6 +23,7 @@ import { useEnvironment } from '@gravitee/gamma-modules-sdk';
 import { useSavePortalSettings } from './useSavePortalSettings';
 import { notify } from '../../../shared/notify';
 import { environmentPortalKeys } from '../../../shared/utils/queryKeys';
+import { ENVIRONMENT_PORTAL_CONFIGURATION_QUERY_KEY } from '../../applications/hooks/useEnvironmentPortalConfiguration';
 import { savePortalSettings } from '../services/portalSettings';
 import type { PortalSettings } from '../services/portalSettings';
 import { portalSettingsKeys } from '../utils/queryKeys';
@@ -62,7 +63,7 @@ describe('useSavePortalSettings', () => {
         return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
     }
 
-    it('invalidates portal settings and the environment portal snapshot after a successful save', async () => {
+    it('invalidates portal settings, the environment portal snapshot, and the portal configuration after a successful save', async () => {
         const payload: PortalSettings = { api: { primaryOwnerMode: 'GROUP' } };
         const { result } = renderHook(
             () =>
@@ -79,6 +80,7 @@ describe('useSavePortalSettings', () => {
             expect(mockSavePortalSettings).toHaveBeenCalledWith('env-1', payload);
             expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: portalSettingsKeys.env('env-1') });
             expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: environmentPortalKeys.detail('env-1') });
+            expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ENVIRONMENT_PORTAL_CONFIGURATION_QUERY_KEY });
         });
         expect(notify.success).toHaveBeenCalledWith('Primary owner mode saved successfully.');
     });

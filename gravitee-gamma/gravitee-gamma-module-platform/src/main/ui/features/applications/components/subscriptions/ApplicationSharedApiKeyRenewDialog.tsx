@@ -21,12 +21,14 @@ import { validateSharedCustomApiKey } from '../../utils/sharedCustomApiKey';
 export function ApplicationSharedApiKeyRenewDialog({
     open,
     canUseCustomApiKey,
+    previousKeyExpiry,
     pending,
     onClose,
     onConfirm,
 }: Readonly<{
     open: boolean;
     canUseCustomApiKey: boolean;
+    previousKeyExpiry?: string;
     pending: boolean;
     onClose: () => void;
     onConfirm: (customApiKey?: string) => void;
@@ -55,9 +57,11 @@ export function ApplicationSharedApiKeyRenewDialog({
                 <DialogHeader>
                     <DialogTitle>Renew API Key</DialogTitle>
                 </DialogHeader>
-                <p className="text-sm" data-testid="shared-api-key-renew-notice">
-                    The previous key stays valid for two hours. You can revoke it from the list.
-                </p>
+                {previousKeyExpiry ? (
+                    <p className="text-sm" data-testid="shared-api-key-renew-notice">
+                        The previous key stays valid for {previousKeyExpiry}. You can revoke it from the list.
+                    </p>
+                ) : null}
                 {canUseCustomApiKey ? (
                     <div className="space-y-2">
                         <Label htmlFor="shared-api-key-renew-value">Custom API Key</Label>
