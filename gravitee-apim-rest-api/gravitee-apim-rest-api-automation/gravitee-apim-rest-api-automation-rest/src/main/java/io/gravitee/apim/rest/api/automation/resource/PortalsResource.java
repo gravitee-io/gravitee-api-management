@@ -91,7 +91,7 @@ public class PortalsResource extends AbstractResource {
         }
         var output = createOrUpdatePortalUseCase.execute(input);
 
-        return Response.ok(
+        return storedState(
             PortalMapper.INSTANCE.toPortalState(
                 output.portal(),
                 spec.getHrid(),
@@ -99,7 +99,7 @@ public class PortalsResource extends AbstractResource {
                 output.activeThemeHrid(),
                 output.errors()
             )
-        ).build();
+        );
     }
 
     private void authorizeImport(AuditInfo auditInfo, PortalId portalId, String activeThemeHrid) {

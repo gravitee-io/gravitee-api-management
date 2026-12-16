@@ -138,6 +138,7 @@ class GroupsResourceTest extends AbstractResourceTest {
                     .put(Entity.json(readJSON("group-with-members.json")))
             ) {
                 assertThat(response.getStatus()).isEqualTo(200);
+                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isEqualTo("true");
                 put = response.readEntity(String.class);
             }
             String get;
@@ -473,6 +474,21 @@ class GroupsResourceTest extends AbstractResourceTest {
             assertThat(state.getMembers().size()).isEqualTo(1);
             assertThat(state.getMembers().getFirst().getSourceId()).isEqualTo("user@example.com");
             verify(importGroupCRDUseCase).execute(any());
+        }
+
+        @Test
+        void should_not_mark_the_request_it_answers_to_a_caller_who_cannot_read_groups_as_the_stored_state() {
+            denyGroupPermission(READ);
+
+            try (
+                var response = rootTarget()
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("group-with-members.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
+            }
         }
 
         private void givenGroup(String id, String environmentId) {

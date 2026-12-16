@@ -114,7 +114,7 @@ public class GroupsResource extends AbstractResource {
         var state = getGroupResource()
             .storedState(executionContext, status.getId(), GroupMapper.INSTANCE.toErrors(status.getErrors()))
             .orElseThrow(() -> new HRIDNotFoundException(spec.getHrid()));
-        return Response.ok(state).build();
+        return storedState(state);
     }
 
     private void authorizeImport(GroupCRDSpec spec, String environmentId) {
