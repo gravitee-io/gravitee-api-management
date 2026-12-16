@@ -13,6 +13,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
 import { HarnessLoader } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { Component } from '@angular/core';
@@ -20,6 +23,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { Observable, of } from 'rxjs';
+import * as sass from 'sass';
 
 import { DropdownSearchComponent, ResultsLoaderOutput, SelectOption } from './dropdown-search.component';
 import { DropdownSearchComponentHarness } from './dropdown-search.component.harness';
@@ -29,6 +33,26 @@ const mockOptions: SelectOption[] = [
   { value: 'opt2', label: 'Option 2' },
   { value: 'opt3', label: 'Option 3' },
 ];
+
+const longOption: SelectOption = { value: 'long', label: 'V4 with Rate limit and API key plans' };
+
+/**
+ * Jest drops component styleUrl, so the component stylesheet is compiled here and injected in the document
+ * to let jsdom resolve the styles of the rendered trigger.
+ */
+function compileDropdownSearchStyles(): string {
+  const componentScss = readFileSync(join(__dirname, 'dropdown-search.component.scss'), 'utf8');
+  const themeVariables = readFileSync(join(__dirname, '../../scss/theme/variables.scss'), 'utf8');
+  const { css } = sass.compileString(componentScss, {
+    importers: [
+      {
+        canonicalize: (url: string) => (url.includes('scss/theme') ? new URL('theme:index') : null),
+        load: () => ({ contents: themeVariables, syntax: 'scss' }),
+      },
+    ],
+  });
+  return css.replace(/:host/g, 'app-dropdown-search');
+}
 
 describe('DropdownSearchComponent', () => {
   @Component({
@@ -280,6 +304,50 @@ describe('DropdownSearchComponent', () => {
     it('should not render checkboxes for the options', async () => {
       await harness.open();
       expect(document.querySelectorAll('mat-checkbox').length).toBe(0);
+    });
+  });
+
+  describe('Single select with a long selected label', () => {
+    let styleElement: HTMLStyleElement;
+
+    beforeEach(() => {
+      styleElement = document.createElement('style');
+      styleElement.textContent = compileDropdownSearchStyles();
+      document.head.appendChild(styleElement);
+
+      component.multiple = false;
+      component.options = [...mockOptions, longOption];
+      component.control.setValue([longOption.value]);
+      fixture.detectChanges();
+    });
+
+    afterEach(() => {
+      styleElement.remove();
+    });
+
+    it('should truncate the selected label with an ellipsis so the dropdown arrow stays visible', () => {
+      const label: HTMLElement = fixture.nativeElement.querySelector('.portal-dropdown-search__trigger-label');
+      const value: HTMLElement = fixture.nativeElement.querySelector('.portal-dropdown-search__trigger-value');
+      expect(value.textContent?.trim()).toEqual(longOption.label);
+
+      const labelStyle = getComputedStyle(label);
+      const valueStyle = getComputedStyle(value);
+      expect({
+        labelMinWidth: labelStyle.minWidth,
+        labelOverflow: labelStyle.overflow,
+        valueOverflow: valueStyle.overflow,
+        valueTextOverflow: valueStyle.textOverflow,
+      }).toEqual({
+        labelMinWidth: '0',
+        labelOverflow: 'hidden',
+        valueOverflow: 'hidden',
+        valueTextOverflow: 'ellipsis',
+      });
+    });
+
+    it('should show the full selected label on hover', () => {
+      const value: HTMLElement = fixture.nativeElement.querySelector('.portal-dropdown-search__trigger-value');
+      expect(value.getAttribute('title')).toEqual(longOption.label);
     });
   });
 });
