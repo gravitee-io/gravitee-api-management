@@ -38,7 +38,7 @@
       }
     } @else {
       <span class="portal-dropdown-search__trigger-label-text">{{ label() }}:</span>
-      <span class="portal-dropdown-search__trigger-value">{{ selectedOptionLabel() }}</span>
+      <span class="portal-dropdown-search__trigger-value" [title]="selectedOptionLabel()">{{ selectedOptionLabel() }}</span>
     }
   </span>
   <mat-icon class="portal-dropdown-search__trigger-icon" [class.portal-dropdown-search__trigger-icon--opened]="isOpen()">
