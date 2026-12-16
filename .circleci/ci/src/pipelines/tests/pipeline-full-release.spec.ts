@@ -94,7 +94,7 @@ describe('Full release tests', () => {
     expect(saved?.replace('<< parameters.thread >>', announcement?.thread ?? '')).toEqual(restored);
   });
 
-  it('should promote to the public view in a job of its own, once the release is published', () => {
+  it('should promote to the public view in a job of its own, once the release is uploaded', () => {
     const generated = parse(
       generateFullReleaseConfig({
         action: 'full_release',
@@ -116,10 +116,46 @@ describe('Full release tests', () => {
       .map((j) => Object.values(j)[0]);
     const promotes = (job: string): boolean => JSON.stringify(generated.jobs[job]).includes('promote-to-view.sh');
 
-    // A rerun of the publish job deploys again, which the feed refuses: only a job of its own can be rerun.
-    expect(workflowJobs.find((j) => j.name === 'Promote the release to the public view')?.requires).toEqual(['Publish release']);
+    // Only a job of its own can be rerun alone after a failure of Azure.
+    expect(workflowJobs.find((j) => j.name === 'Promote the release to the public view')?.requires).toEqual([
+      'Upload the release to the Azure feed',
+    ]);
     expect(promotes('job-promote-release')).toBe(true);
     expect(promotes('job-publish-release')).toBe(false);
+  });
+
+  // The feed is immutable: a deploy failing half way would leave a version no rerun can complete.
+  it('should stage the release and upload it in a job of its own, before anything reads the feed', () => {
+    const generated = parse(
+      generateFullReleaseConfig({
+        action: 'full_release',
+        sha1: '784ff35ca',
+        changedFiles: [],
+        buildNum: '1234',
+        buildId: '1234',
+        graviteeioVersion: '4.2.3',
+        branch: '4.2.x',
+        baseBranch: '4.2.x',
+        isDryRun: false,
+        apimVersionPath: './src/pipelines/tests/resources/common/pom-snapshot.xml',
+        releasedTags: ['4.2.0', '4.1.0'],
+      }).stringify(),
+    );
+    type WorkflowJob = { name: string; requires?: string[] };
+    const workflowJobs = (Object.values(generated.workflows) as { jobs: Record<string, WorkflowJob>[] }[])
+      .flatMap((w) => w.jobs)
+      .map((j) => Object.values(j)[0]);
+    const requires = (name: string): string[] => workflowJobs.find((j) => j.name === name)?.requires ?? [];
+    const publish = JSON.stringify(generated.jobs['job-publish-release']);
+
+    expect(publish).toContain('-DaltDeploymentRepository=release-staging::file:///tmp/release-staging');
+    expect(publish).not.toContain('pkgs.dev.azure.com');
+    expect(JSON.stringify(generated.jobs['job-upload-release'])).toContain('bash .circleci/scripts/upload-to-feed.sh');
+    expect(requires('Upload the release to the Azure feed')).toEqual(['Publish release']);
+    // The docs pipeline resolves the jars from the feed.
+    expect(requires('Trigger APIM API docs ingestion')).toEqual(['Upload the release to the Azure feed']);
+    expect(requires('Announce release is completed')).toContain('Upload the release to the Azure feed');
+    expect(requires('Announce release is completed')).not.toContain('Publish release');
   });
 
   it('should attach the workspace holding the Maven settings before the promotion runs', () => {
