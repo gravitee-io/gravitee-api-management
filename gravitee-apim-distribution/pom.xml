@@ -162,10 +162,10 @@
     <gravitee-policy-http-redirect.version>1.0.2</gravitee-policy-http-redirect.version>
 
     <gravitee-resource-cache.version>4.0.0</gravitee-resource-cache.version>
-    <gravitee-resource-oauth2-provider-am.version>6.0.0</gravitee-resource-oauth2-provider-am.version>
-    <gravitee-resource-oauth2-provider-auth0.version>2.0.0</gravitee-resource-oauth2-provider-auth0.version>
-    <gravitee-resource-oauth2-provider-entra-id.version>2.0.0</gravitee-resource-oauth2-provider-entra-id.version>
-    <gravitee-resource-oauth2-provider-generic.version>7.0.0</gravitee-resource-oauth2-provider-generic.version>
+    <gravitee-resource-oauth2-provider-am.version>6.0.1</gravitee-resource-oauth2-provider-am.version>
+    <gravitee-resource-oauth2-provider-auth0.version>2.0.1</gravitee-resource-oauth2-provider-auth0.version>
+    <gravitee-resource-oauth2-provider-entra-id.version>2.0.1</gravitee-resource-oauth2-provider-entra-id.version>
+    <gravitee-resource-oauth2-provider-generic.version>7.0.1</gravitee-resource-oauth2-provider-generic.version>
     <gravitee-resource-content-provider-inline.version>2.0.0</gravitee-resource-content-provider-inline.version>
     <gravitee-service-discovery-consul.version>3.0.0</gravitee-service-discovery-consul.version>
     <!-- Management API Only -->
@@ -195,7 +195,7 @@
     <gravitee-resource-auth-provider-ldap.version>3.0.0</gravitee-resource-auth-provider-ldap.version>
     <gravitee-resource-cache-redis.version>5.0.3</gravitee-resource-cache-redis.version>
     <gravitee-resource-cache-cloud-redis.version>2.0.0</gravitee-resource-cache-cloud-redis.version>
-    <gravitee-resource-oauth2-provider-keycloak.version>5.0.0</gravitee-resource-oauth2-provider-keycloak.version>
+    <gravitee-resource-oauth2-provider-keycloak.version>5.0.1</gravitee-resource-oauth2-provider-keycloak.version>
     <gravitee-resource-ai-model-text-classification.version>2.3.1</gravitee-resource-ai-model-text-classification.version>
     <gravitee-service-geoip.version>3.0.0</gravitee-service-geoip.version>
     <gravitee-inference-service.version>3.0.1</gravitee-inference-service.version>
