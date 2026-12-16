@@ -17,6 +17,7 @@ package io.gravitee.apim.rest.api.automation.resource;
 
 import static io.gravitee.rest.api.model.permissions.RolePermission.ENVIRONMENT_THEME;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
+import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -52,6 +53,8 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class PortalThemesResourceTest extends AbstractResourceTest {
@@ -273,6 +276,16 @@ class PortalThemesResourceTest extends AbstractResourceTest {
 
             assertThat(put(false)).isEqualTo(403);
             verify(createOrUpdatePortalThemeUseCase, never()).execute(any());
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = { false, true })
+        void should_return_403_when_the_caller_cannot_read_themes(boolean dryRun) {
+            deny(READ);
+
+            assertThat(put(dryRun)).isEqualTo(403);
+            verify(createOrUpdatePortalThemeUseCase, never()).execute(any());
+            verify(validatePortalThemeUseCase, never()).execute(any());
         }
 
         private void deny(RolePermissionAction action) {
