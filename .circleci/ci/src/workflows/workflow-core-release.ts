@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { Config, Workflow, workflow } from '../circleci-config';
-import { PinCoreJob, PrepareDistributionReleaseJob, PromoteReleaseJob, PublishReleaseJob, SetupJob } from '../jobs';
+import { PinCoreJob, PrepareDistributionReleaseJob, PromoteReleaseJob, PublishReleaseJob, SetupJob, UploadReleaseJob } from '../jobs';
 import { CircleCIEnvironment } from '../pipelines';
 import { config } from '../config';
 import { CORE_TAG_FILTER, distributionReleaseVersion, supportLineOf } from '../utils';
@@ -46,6 +46,9 @@ export class WorkflowCoreRelease {
     const publishReleaseJob = PublishReleaseJob.create(dynamicConfig, environment, environment.tag);
     dynamicConfig.addJob(publishReleaseJob);
 
+    const uploadReleaseJob = UploadReleaseJob.create(dynamicConfig, environment);
+    dynamicConfig.addJob(uploadReleaseJob);
+
     const promoteReleaseJob = PromoteReleaseJob.create(dynamicConfig, environment, environment.tag);
     dynamicConfig.addJob(promoteReleaseJob);
 
@@ -62,19 +65,25 @@ export class WorkflowCoreRelease {
         filters: WorkflowCoreRelease.tagOnly,
       }),
 
-      new workflow.WorkflowJob(promoteReleaseJob, {
+      new workflow.WorkflowJob(uploadReleaseJob, {
         context: config.jobContext,
-        name: 'Promote the release to the public view',
+        name: 'Upload the release to the Azure feed',
         requires: ['Publish release'],
         filters: WorkflowCoreRelease.tagOnly,
       }),
+      new workflow.WorkflowJob(promoteReleaseJob, {
+        context: config.jobContext,
+        name: 'Promote the release to the public view',
+        requires: ['Upload the release to the Azure feed'],
+        filters: WorkflowCoreRelease.tagOnly,
+      }),
 
-      // After publication, never before: the branch assembles the pinned core on its next build, and
+      // After the upload, never before: the branch assembles the pinned core on its next build, and
       // that core has to exist by then.
       new workflow.WorkflowJob(pinCoreJob, {
         context: config.jobContext,
         name: 'Pin the core',
-        requires: ['Publish release'],
+        requires: ['Upload the release to the Azure feed'],
         filters: WorkflowCoreRelease.tagOnly,
       }),
     ];

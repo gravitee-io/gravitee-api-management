@@ -131,10 +131,34 @@ jobs:
       - cmd-install-yarn
       - cmd-azure-artifacts-token
       - run:
-          name: Maven deploy to the Azure feed (releases)
-          command: mvn clean deploy --activate-profiles gio-release --batch-mode -T 4 -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=true --settings .gravitee.settings.xml --update-snapshots -DaltDeploymentRepository=azure-artifacts-gravitee::https://pkgs.dev.azure.com/graviteeio/packages/_packaging/gravitee/maven/v1
+          name: Maven deploy to a local staging directory
+          command: mvn clean deploy --activate-profiles gio-release --batch-mode -T 4 -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=true --settings .gravitee.settings.xml --update-snapshots -DaltDeploymentRepository=release-staging::file:///tmp/release-staging
       - cmd-save-maven-job-cache:
           jobName: job-publish-release
+      - persist_to_workspace:
+          root: /tmp
+          paths:
+            - release-staging
+  job-upload-release:
+    docker:
+      - image: cimg/openjdk:25.0.3-node
+    resource_class: medium
+    steps:
+      - checkout
+      - attach_workspace:
+          at: /tmp
+      - keeper/install
+      - run:
+          name: Upload the staged release to the Azure feed
+          environment:
+            KSM_AZURE_CLIENT_ID: keeper://UryantA7MvZe8fkWwcUt8g/field/login
+            KSM_AZURE_CLIENT_SECRET: keeper://UryantA7MvZe8fkWwcUt8g/field/password
+            KSM_AZURE_TENANT: keeper://UryantA7MvZe8fkWwcUt8g/custom_field/tenant
+            UPLOAD_STAGING: /tmp/release-staging
+          command: bash .circleci/scripts/upload-to-feed.sh
+      - store_artifacts:
+          path: /tmp/feed-upload
+          destination: feed-upload
   job-promote-release:
     docker:
       - image: cimg/openjdk:25.0.3-node
@@ -238,12 +262,25 @@ workflows:
             tags:
               only:
                 - /^core_(\d+\.\d+\.\d+(-[a-z]+\.\d+)?)$/
+      - job-upload-release:
+          context:
+            - cicd-orchestrator
+          name: Upload the release to the Azure feed
+          requires:
+            - Publish release
+          filters:
+            branches:
+              ignore:
+                - /.*/
+            tags:
+              only:
+                - /^core_(\d+\.\d+\.\d+(-[a-z]+\.\d+)?)$/
       - job-promote-release:
           context:
             - cicd-orchestrator
           name: Promote the release to the public view
           requires:
-            - Publish release
+            - Upload the release to the Azure feed
           filters:
             branches:
               ignore:
@@ -256,7 +293,7 @@ workflows:
             - cicd-orchestrator
           name: Pin the core
           requires:
-            - Publish release
+            - Upload the release to the Azure feed
           filters:
             branches:
               ignore:
