@@ -101,7 +101,6 @@ class PortalThemesResourceTest extends AbstractResourceTest {
                     .put(Entity.json(readJSON("theme.json")))
             ) {
                 assertThat(response.getStatus()).isEqualTo(200);
-                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
                 verifyNoInteractions(createOrUpdatePortalThemeUseCase);
                 verify(validatePortalThemeUseCase).execute(any());
 
@@ -189,7 +188,6 @@ class PortalThemesResourceTest extends AbstractResourceTest {
             String put;
             try (var response = rootTarget().request().accept(MediaType.APPLICATION_JSON_TYPE).put(Entity.json(readJSON("theme.json")))) {
                 assertThat(response.getStatus()).isEqualTo(200);
-                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isEqualTo("true");
                 put = response.readEntity(String.class);
             }
             String get;

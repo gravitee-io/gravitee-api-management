@@ -698,9 +698,6 @@ paths:
       responses:
         "200":
           description: State of the successfully created/updated Portal Listing
-          headers:
-            X-Gravitee-Stored-State:
-              $ref: "#/components/headers/StoredState"
           content:
             application/json:
               schema:
@@ -781,9 +778,6 @@ paths:
       responses:
         "200":
           description: State of the successfully created/updated Documentation
-          headers:
-            X-Gravitee-Stored-State:
-              $ref: "#/components/headers/StoredState"
           content:
             application/json:
               schema:
@@ -864,9 +858,6 @@ paths:
       responses:
         "200":
           description: State of the successfully created/updated Portal Link
-          headers:
-            X-Gravitee-Stored-State:
-              $ref: "#/components/headers/StoredState"
           content:
             application/json:
               schema:
@@ -946,9 +937,6 @@ paths:
       responses:
         "200":
           description: State of the successfully created/updated Theme
-          headers:
-            X-Gravitee-Stored-State:
-              $ref: "#/components/headers/StoredState"
           content:
             application/json:
               schema:
@@ -1030,9 +1018,6 @@ paths:
       responses:
         "200":
           description: State of the successfully created/updated Documentation
-          headers:
-            X-Gravitee-Stored-State:
-              $ref: "#/components/headers/StoredState"
           content:
             application/json:
               schema:
@@ -1113,9 +1098,6 @@ paths:
       responses:
         "200":
           description: State of the successfully created/updated Link
-          headers:
-            X-Gravitee-Stored-State:
-              $ref: "#/components/headers/StoredState"
           content:
             application/json:
               schema:

@@ -106,7 +106,9 @@ public class ApiDocumentationsResource extends AbstractResource {
         // The dry run stores nothing: it answers its request.
         if (!dryRun) {
             // Built like the GET, so that clients keep the answer as the stored state without calling APIM again.
-            return storedState(getApiDocumentationResource().storedState(auditInfo, output.id(), spec.getHrid(), apiHrid, output.errors()));
+            return Response.ok(
+                getApiDocumentationResource().storedState(auditInfo, output.id(), spec.getHrid(), apiHrid, output.errors())
+            ).build();
         }
         return Response.ok(
             ApiDocumentationMapper.INSTANCE.toDocumentationState(
