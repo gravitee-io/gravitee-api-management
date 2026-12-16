@@ -71,12 +71,14 @@ class SpiFilterRegistryTest {
         assertThat(pathMapping.label()).isEqualTo("Path mapping");
         assertThat(pathMapping.type()).isEqualTo(FilterType.KEYWORD);
         assertThat(pathMapping.operators()).containsExactly(FilterOperator.EQ, FilterOperator.IN);
-        assertThat(pathMapping.signals()).containsExactly(Signal.ANALYTICS);
+        assertThat(pathMapping.signals()).containsExactlyInAnyOrder(Signal.LOGS, Signal.ANALYTICS);
         for (ApiType apiType : List.of(ApiType.HTTP_PROXY, ApiType.LLM, ApiType.MCP, ApiType.A2A, ApiType.MESSAGE)) {
-            assertThat(registry.getFilters(Set.of(Signal.ANALYTICS), Set.of(apiType)))
-                .as("HTTP_PATH_MAPPING on %s", apiType)
-                .extracting(FilterSpec::name)
-                .contains("HTTP_PATH_MAPPING");
+            for (Signal signal : List.of(Signal.LOGS, Signal.ANALYTICS)) {
+                assertThat(registry.getFilters(Set.of(signal), Set.of(apiType)))
+                    .as("HTTP_PATH_MAPPING on %s %s", signal, apiType)
+                    .extracting(FilterSpec::name)
+                    .contains("HTTP_PATH_MAPPING");
+            }
         }
     }
 
@@ -92,10 +94,6 @@ class SpiFilterRegistryTest {
                 .isNotEmpty()
                 .doesNotContain("HTTP_PATH_MAPPING");
         }
-        assertThat(registry.getFilters(Set.of(Signal.LOGS), Set.of()))
-            .extracting(FilterSpec::name)
-            .isNotEmpty()
-            .doesNotContain("HTTP_PATH_MAPPING");
     }
 
     @Test

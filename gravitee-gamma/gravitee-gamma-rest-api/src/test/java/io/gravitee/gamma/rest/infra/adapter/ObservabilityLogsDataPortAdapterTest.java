@@ -600,6 +600,91 @@ class ObservabilityLogsDataPortAdapterTest {
             adapter.searchLogs(ORG, ENV, query);
 
             assertThat(captureSearchFilters().endpoint()).isEqualTo("https://backend.example.com");
+            assertThat(captureSearchFilters().uri()).isNull();
+        }
+
+        @Test
+        void should_translate_one_consumer_address_as_a_dimension() {
+            stubEmptySearchResult();
+            var query = queryWith(new FilterCondition("CONSUMER_IP", FilterOperator.EQ, List.of("10.0.0.8")));
+
+            adapter.searchLogs(ORG, ENV, query);
+
+            assertThat(captureSearchFilters().dimensions()).containsExactly(
+                new SearchLogsFilters.DimensionCondition(
+                    "CONSUMER_IP",
+                    SearchLogsFilters.DimensionCondition.Operator.EQ,
+                    List.of("10.0.0.8")
+                )
+            );
+            assertThat(captureSearchFilters().uri()).isNull();
+            assertThat(captureSearchFilters().endpoint()).isNull();
+        }
+
+        @Test
+        void should_translate_several_consumer_addresses_as_one_dimension() {
+            stubEmptySearchResult();
+            var query = queryWith(new FilterCondition("CONSUMER_IP", FilterOperator.IN, List.of("10.0.0.8", "10.0.0.9")));
+
+            adapter.searchLogs(ORG, ENV, query);
+
+            assertThat(captureSearchFilters().dimensions()).containsExactly(
+                new SearchLogsFilters.DimensionCondition(
+                    "CONSUMER_IP",
+                    SearchLogsFilters.DimensionCondition.Operator.IN,
+                    List.of("10.0.0.8", "10.0.0.9")
+                )
+            );
+            assertThat(captureSearchFilters().uri()).isNull();
+            assertThat(captureSearchFilters().endpoint()).isNull();
+        }
+
+        @Test
+        void should_translate_an_http_path_as_an_exact_dimension() {
+            stubEmptySearchResult();
+            var query = queryWith(new FilterCondition("HTTP_PATH", FilterOperator.EQ, List.of("/orders")));
+
+            adapter.searchLogs(ORG, ENV, query);
+
+            assertThat(captureSearchFilters().dimensions()).containsExactly(
+                new SearchLogsFilters.DimensionCondition("HTTP_PATH", SearchLogsFilters.DimensionCondition.Operator.EQ, List.of("/orders"))
+            );
+            assertThat(captureSearchFilters().uri()).isNull();
+            assertThat(captureSearchFilters().endpoint()).isNull();
+        }
+
+        @Test
+        void should_translate_the_other_dashboard_dimensions() {
+            stubEmptySearchResult();
+            var query = queryWith(
+                new FilterCondition("HOST", FilterOperator.EQ, List.of("api.example.com")),
+                new FilterCondition("HTTP_PATH_MAPPING", FilterOperator.IN, List.of("/orders/:id")),
+                new FilterCondition("GEO_IP_COUNTRY", FilterOperator.EQ, List.of("FR")),
+                new FilterCondition("GEO_IP_REGION", FilterOperator.EQ, List.of("IDF")),
+                new FilterCondition("GEO_IP_CITY", FilterOperator.EQ, List.of("Paris")),
+                new FilterCondition("GEO_IP_CONTINENT", FilterOperator.EQ, List.of("EU")),
+                new FilterCondition("HTTP_USER_AGENT_OS_NAME", FilterOperator.EQ, List.of("Linux")),
+                new FilterCondition("HTTP_USER_AGENT_DEVICE", FilterOperator.EQ, List.of("Other")),
+                new FilterCondition("GATEWAY", FilterOperator.EQ, List.of("gw-1"))
+            );
+
+            adapter.searchLogs(ORG, ENV, query);
+
+            assertThat(captureSearchFilters().uri()).isNull();
+            assertThat(captureSearchFilters().endpoint()).isNull();
+            assertThat(captureSearchFilters().dimensions())
+                .extracting(SearchLogsFilters.DimensionCondition::name)
+                .containsExactly(
+                    "HOST",
+                    "HTTP_PATH_MAPPING",
+                    "GEO_IP_COUNTRY",
+                    "GEO_IP_REGION",
+                    "GEO_IP_CITY",
+                    "GEO_IP_CONTINENT",
+                    "HTTP_USER_AGENT_OS_NAME",
+                    "HTTP_USER_AGENT_DEVICE",
+                    "GATEWAY"
+                );
         }
 
         @Test

@@ -20,6 +20,7 @@ import io.gravitee.apim.core.log.model.SearchWindow;
 import io.gravitee.apim.infra.adapter.ConnectionLogAdapter;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.repository.analytics.AnalyticsException;
+import io.gravitee.repository.analytics.engine.api.query.Filter;
 import io.gravitee.repository.analytics.engine.api.query.TrafficScope;
 import io.gravitee.repository.common.query.QueryContext;
 import io.gravitee.repository.log.v4.api.AnalyticsRepository;
@@ -304,7 +305,29 @@ class ConnectionLogsCrudServiceImpl implements ConnectionLogsCrudService {
             .nativeClientSoftwareVersions(searchLogsFilters.nativeClientSoftwareVersions())
             .failureOrigins(searchLogsFilters.failureOrigins())
             .tenants(searchLogsFilters.tenants())
-            .additionalMetrics(ConnectionLogAdapter.INSTANCE.convertAdditionalMetrics(searchLogsFilters.additionalMetrics()));
+            .additionalMetrics(ConnectionLogAdapter.INSTANCE.convertAdditionalMetrics(searchLogsFilters.additionalMetrics()))
+            .dimensions(toDimensionConditions(searchLogsFilters.dimensions()));
+    }
+
+    private static List<MetricsQuery.Filter.DimensionCondition> toDimensionConditions(
+        List<SearchLogsFilters.DimensionCondition> conditions
+    ) {
+        if (conditions == null) {
+            return null;
+        }
+        return conditions
+            .stream()
+            .map(condition ->
+                new MetricsQuery.Filter.DimensionCondition(
+                    condition.name(),
+                    switch (condition.operator()) {
+                        case EQ -> Filter.Operator.EQ;
+                        case IN -> Filter.Operator.IN;
+                    },
+                    condition.values()
+                )
+            )
+            .toList();
     }
 
     /**

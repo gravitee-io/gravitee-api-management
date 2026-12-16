@@ -118,6 +118,24 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
     private static final String MCP_PROXY_METHOD_KEY = "keyword_mcp-proxy_method";
 
     /**
+     * Dashboard dimensions the logs search matches exactly, on the same field the analytics search reads.
+     * The name is carried through; this module does not resolve it to a document field.
+     */
+    private static final Set<String> LOG_DIMENSIONS = Set.of(
+        "CONSUMER_IP",
+        "HTTP_PATH",
+        "HTTP_PATH_MAPPING",
+        "HOST",
+        "GEO_IP_COUNTRY",
+        "GEO_IP_REGION",
+        "GEO_IP_CITY",
+        "GEO_IP_CONTINENT",
+        "HTTP_USER_AGENT_OS_NAME",
+        "HTTP_USER_AGENT_DEVICE",
+        "GATEWAY"
+    );
+
+    /**
      * Inclusive HTTP status bounds, sourced from the unified catalog ({@link StaticFilters#HTTP_STATUS})
      * so the adapter and the advertised filter range never drift apart. Used both to validate incoming
      * status values and to bound {@code GTE}/{@code LTE} range expansion.
@@ -444,6 +462,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
         Set<String> nativeClientSoftwareVersions = new HashSet<>();
         String uri = null;
         String endpoint = null;
+        List<SearchLogsFilters.DimensionCondition> dimensions = new ArrayList<>();
         List<Range> responseTimeRanges = new ArrayList<>();
         var responseTimeAccumulator = new NumericRangeAccumulator<Long>("HTTP_GATEWAY_RESPONSE_TIME");
         List<SearchLogsFilters.AdditionalMetricCondition> additionalMetrics = new ArrayList<>();
@@ -505,7 +524,13 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
                         .findFirst()
                         .orElse(null);
                 }
-                default -> additionalMetrics.add(toAdditionalMetricCondition(condition, values));
+                default -> {
+                    if (LOG_DIMENSIONS.contains(condition.name())) {
+                        dimensions.add(toDimensionCondition(condition, values));
+                    } else {
+                        additionalMetrics.add(toAdditionalMetricCondition(condition, values));
+                    }
+                }
             }
         }
 
@@ -548,11 +573,26 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
         builder.tenants(tenants);
         builder.uri(uri);
         builder.endpoint(endpoint);
+        builder.dimensions(dimensions);
         builder.bodyText(bodyText);
         builder.responseTimeRanges(responseTimeRanges);
         builder.additionalMetrics(additionalMetrics);
 
         return builder.build();
+    }
+
+    private static SearchLogsFilters.DimensionCondition toDimensionCondition(FilterCondition condition, List<String> values) {
+        if (values.isEmpty() || values.stream().allMatch(value -> value == null || value.isBlank())) {
+            throw UnsupportedObservabilityFilterException.blankValue(condition.name());
+        }
+        var operator = switch (condition.operator()) {
+            case EQ -> SearchLogsFilters.DimensionCondition.Operator.EQ;
+            case IN -> SearchLogsFilters.DimensionCondition.Operator.IN;
+            default -> throw new IllegalStateException(
+                "Operator " + condition.operator() + " should have been rejected by filter validation"
+            );
+        };
+        return new SearchLogsFilters.DimensionCondition(condition.name(), operator, values);
     }
 
     private SearchLogsFilters.AdditionalMetricCondition toAdditionalMetricCondition(FilterCondition condition, List<String> values) {
