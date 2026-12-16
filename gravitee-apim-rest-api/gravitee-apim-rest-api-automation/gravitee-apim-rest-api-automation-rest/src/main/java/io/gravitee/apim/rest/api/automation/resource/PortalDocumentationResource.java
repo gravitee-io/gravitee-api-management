@@ -15,12 +15,15 @@
  */
 package io.gravitee.apim.rest.api.automation.resource;
 
+import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.portal_documentation.exception.PortalDocumentationNotFoundException;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.use_case.DeletePortalDocumentationUseCase;
 import io.gravitee.apim.core.portal_page.use_case.GetPortalDocumentationUseCase;
+import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.apim.rest.api.automation.exception.HRIDNotFoundException;
 import io.gravitee.apim.rest.api.automation.mapper.PortalDocumentationMapper;
+import io.gravitee.apim.rest.api.automation.model.DocumentationState;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
@@ -33,6 +36,7 @@ import jakarta.ws.rs.GET;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.Response;
+import java.util.List;
 
 /**
  * @author GraviteeSource Team
@@ -54,19 +58,31 @@ public class PortalDocumentationResource extends AbstractResource {
             HRIDToUUID.portalDocumentation().context(auditInfo).portal(portalHrid).hrid(docHrid).id()
         );
         try {
-            var output = getPortalDocumentationUseCase.execute(new GetPortalDocumentationUseCase.Input(auditInfo, documentationId));
-            return Response.ok(
-                PortalDocumentationMapper.INSTANCE.toDocumentationState(
-                    output.pageContent(),
-                    output.area(),
-                    output.visibility(),
-                    docHrid,
-                    portalHrid
-                )
-            ).build();
+            return Response.ok(storedState(auditInfo, documentationId, docHrid, portalHrid, List.of())).build();
         } catch (PortalDocumentationNotFoundException e) {
             throw new HRIDNotFoundException(docHrid);
         }
+    }
+
+    /**
+     * The page as APIM stores it: what a GET answers, and what a PUT answers after its write, with the write's errors.
+     */
+    DocumentationState storedState(
+        AuditInfo auditInfo,
+        PortalPageContentId documentationId,
+        String docHrid,
+        String portalHrid,
+        List<Validator.Error> errors
+    ) {
+        var output = getPortalDocumentationUseCase.execute(new GetPortalDocumentationUseCase.Input(auditInfo, documentationId));
+        return PortalDocumentationMapper.INSTANCE.toDocumentationState(
+            output.pageContent(),
+            output.area(),
+            output.visibility(),
+            docHrid,
+            portalHrid,
+            errors
+        );
     }
 
     @DELETE

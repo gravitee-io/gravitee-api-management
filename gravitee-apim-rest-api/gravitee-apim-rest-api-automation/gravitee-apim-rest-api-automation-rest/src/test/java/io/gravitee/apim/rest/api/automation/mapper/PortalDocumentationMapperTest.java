@@ -96,7 +96,8 @@ class PortalDocumentationMapperTest {
             io.gravitee.apim.core.portal.model.PortalArea.TOP_NAVBAR,
             null,
             "getting-started",
-            "default-portal"
+            "default-portal",
+            List.of()
         );
 
         SoftAssertions.assertSoftly(soft -> {
