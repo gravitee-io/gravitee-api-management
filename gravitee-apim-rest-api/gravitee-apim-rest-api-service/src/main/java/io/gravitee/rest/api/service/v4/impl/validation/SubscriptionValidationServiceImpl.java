@@ -71,10 +71,12 @@ public class SubscriptionValidationServiceImpl extends TransactionalService impl
         Subscription.METADATA_PLAN_ID,
         Subscription.METADATA_CONSUMER_KEY,
         Subscription.METADATA_CONSUMER_SECRET,
-        "registrationId",
-        "accessRequestId",
-        "identityConfirmed",
-        "providerNotFound",
+        Subscription.METADATA_REGISTRATION_ID,
+        Subscription.METADATA_ACCESS_REQUEST_ID,
+        Subscription.METADATA_IDENTITY_CONFIRMED,
+        Subscription.METADATA_PROVIDER_NOT_FOUND,
+        // Keys some agents write in their subscribe reply and read back on unsubscribe, outside the contract: Apigee, AWS,
+        // Azure, Edge Stack and SAP.
         "applicationId",
         "aws-api-key-id",
         "azure-api-key-id",
@@ -113,6 +115,8 @@ public class SubscriptionValidationServiceImpl extends TransactionalService impl
             .map(SubscriptionForm::getValidationConstraints)
             .map(constraints -> constraints.byFieldKey().keySet())
             .orElse(Set.of());
+        // Reserved keys are only known once the consumer picks a plan, and a form's APIs and their plans can change
+        // after the form is saved: the check belongs here.
         Set<String> reservedKeys = federationReservedKeys(genericPlanEntity);
         List<String> errors = metadata
             .keySet()

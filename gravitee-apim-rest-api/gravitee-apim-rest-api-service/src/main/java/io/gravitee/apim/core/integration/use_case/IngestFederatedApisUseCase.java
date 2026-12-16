@@ -63,6 +63,7 @@ import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
@@ -159,7 +160,7 @@ public class IngestFederatedApisUseCase {
                 bulk.get()
             );
 
-            stream(integrationApi.plans())
+            ingestablePlans(integrationApi, Set.of())
                 .map(plan -> PlanModelFactory.fromIntegration(plan, federatedApi))
                 .forEach(p -> createPlanDomainService.create(p, List.of(), federatedApi, bulk.auditInfo()));
 
@@ -191,10 +192,29 @@ public class IngestFederatedApisUseCase {
         try {
             UnaryOperator<Api> updater = update(federatedApi);
             updateFederatedApiDomainService.update(federatedApi.getId(), updater, auditInfo, primaryOwner, bulk.get());
-            Collection<Plan> plans = planCrudService.findByApiId(federatedApi.getId());
+            var unsupportedProviderIds = stream(integrationApi.plans())
+                .filter(plan -> plan.type() == null)
+                .map(IntegrationApi.Plan::id)
+                .collect(Collectors.toSet());
+            var existingPlans = planCrudService.findByApiId(federatedApi.getId());
+            var keptPlans = existingPlans
+                .stream()
+                .filter(plan -> isKeptAsIs(plan, unsupportedProviderIds, federatedApi))
+                .toList();
+            var keptPlanIds = keptPlans.stream().map(Plan::getId).collect(Collectors.toSet());
+            var keptProviderIds = keptPlans
+                .stream()
+                .filter(plan -> plan.getFederatedPlanDefinition() != null)
+                .map(IngestFederatedApisUseCase::providerId)
+                .collect(Collectors.toSet());
+            Collection<Plan> plans = existingPlans
+                .stream()
+                .filter(plan -> !keptPlanIds.contains(plan.getId()))
+                .toList();
             Map<String, Plan> existingPlanMap = plans.stream().collect(Collectors.toMap(Plan::getId, p -> p));
-            Map<String, Plan> integrationPlanMap = stream(integrationApi.plans())
+            Map<String, Plan> integrationPlanMap = ingestablePlans(integrationApi, keptProviderIds)
                 .map(plan -> PlanModelFactory.fromIntegration(plan, federatedApi))
+                .filter(plan -> !keptPlanIds.contains(plan.getId()))
                 .collect(Collectors.toMap(Plan::getId, p -> p));
 
             for (Plan existing : plans) {
@@ -266,6 +286,46 @@ public class IngestFederatedApisUseCase {
         } catch (Exception e) {
             log.warn("An error occurred while updating api {}", federatedApi, e);
         }
+    }
+
+    /**
+     * A plan type APIM cannot ingest maps to no type: skipped so the rest of the API, and of the batch, is still ingested.
+     * A plan whose provider id is in {@code keptProviderIds} is already reported as kept as is.
+     */
+    private static Stream<IntegrationApi.Plan> ingestablePlans(IntegrationApi integrationApi, Set<String> keptProviderIds) {
+        return stream(integrationApi.plans()).filter(plan -> {
+            if (plan.type() == null) {
+                if (!keptProviderIds.contains(plan.id())) {
+                    log.warn("Plan [{}] of API [{}] ignored: its type is not supported", plan.id(), integrationApi.id());
+                }
+                return false;
+            }
+            return true;
+        });
+    }
+
+    /**
+     * An existing plan APIM can no longer manage is left untouched, subscriptions included: its definition cannot be read, or
+     * the provider now sends it with a type APIM does not support.
+     */
+    private static boolean isKeptAsIs(Plan plan, Set<String> unsupportedProviderIds, Api federatedApi) {
+        if (plan.getFederatedPlanDefinition() == null) {
+            log.warn("Plan [{}] of API [{}] kept as is: its definition cannot be read", plan.getId(), federatedApi.getId());
+            return true;
+        }
+        if (unsupportedProviderIds.contains(providerId(plan))) {
+            log.warn(
+                "Plan [{}] of API [{}] kept as is: the provider now sends it with an unsupported type",
+                plan.getId(),
+                federatedApi.getId()
+            );
+            return true;
+        }
+        return false;
+    }
+
+    private static String providerId(Plan plan) {
+        return plan.getFederatedPlanDefinition().getProviderId();
     }
 
     /**

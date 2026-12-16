@@ -28,11 +28,16 @@ import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import fixtures.ApplicationModelFixtures;
 import fixtures.core.model.ApiFixtures;
 import fixtures.core.model.IntegrationApiFixtures;
 import fixtures.core.model.LicenseFixtures;
+import fixtures.core.model.SubscriptionFixtures;
 import inmemory.ApiCategoryQueryServiceInMemory;
 import inmemory.ApiCrudServiceInMemory;
 import inmemory.ApiDefaultAlertsDomainServiceInMemory;
@@ -116,6 +121,7 @@ import io.gravitee.apim.core.search.model.IndexablePage;
 import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.domain_service.DeleteSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.domain_service.RejectSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.apim.infra.domain_service.plan.PlanSynchronizationLegacyWrapper;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
@@ -164,6 +170,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.mock.env.MockEnvironment;
 
 class IngestFederatedApisUseCaseTest {
@@ -963,6 +970,27 @@ class IngestFederatedApisUseCaseTest {
     class PlanCreation {
 
         @Test
+        void should_skip_a_plan_without_type_and_create_the_other_plans() {
+            givenAnIngestJob(INGEST_JOB);
+            var apiToIngest = IntegrationApiFixtures.anIntegrationApiForIntegration(INTEGRATION_ID)
+                .toBuilder()
+                .plans(
+                    List.of(
+                        new IntegrationApi.Plan("plan-mtls", "mTLS plan", null, null, List.of()),
+                        new IntegrationApi.Plan("plan1", "My Plan 1", null, IntegrationApi.PlanType.API_KEY, List.of())
+                    )
+                )
+                .build();
+
+            useCase
+                .execute(new IngestFederatedApisUseCase.Input(ORGANIZATION_ID, INGEST_JOB_ID, List.of(apiToIngest), false))
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS);
+
+            assertThat(planCrudService.storage()).extracting(Plan::getId).containsExactly("environment-idintegration-idasset-uidplan1");
+        }
+
+        @Test
         void should_create_all_plans_associated() {
             // Given
             givenAnIngestJob(INGEST_JOB);
@@ -1043,6 +1071,196 @@ class IngestFederatedApisUseCaseTest {
 
     @Nested
     class PlanUpdate {
+
+        @Test
+        void should_keep_an_existing_plan_as_is_when_the_provider_now_sends_it_with_an_unsupported_type() {
+            givenAnIngestJob(INGEST_JOB);
+            var apiToIngest = IntegrationApiFixtures.anIntegrationApiForIntegration(INTEGRATION_ID)
+                .toBuilder()
+                .plans(List.of(new IntegrationApi.Plan("plan1", "Renamed plan", null, null, List.of())))
+                .build();
+            givenExistingApi(ApiFixtures.aFederatedApi().toBuilder().id(ENVIRONMENT_ID + INTEGRATION_ID + "asset-uid").build());
+            givenExistingPlans(
+                Plan.builder()
+                    .id("environment-idintegration-idasset-uidplan1")
+                    .name("My Plan 1")
+                    .definitionVersion(DefinitionVersion.FEDERATED)
+                    .federatedPlanDefinition(
+                        FederatedPlan.builder()
+                            .id("environment-idintegration-idasset-uidplan1")
+                            .providerId("plan1")
+                            .security(PlanSecurity.builder().type(PlanSecurityType.API_KEY.getLabel()).build())
+                            .status(PlanStatus.PUBLISHED)
+                            .build()
+                    )
+                    .referenceType(GenericPlanEntity.ReferenceType.API)
+                    .referenceId("environment-idintegration-idasset-uid")
+                    .build()
+            );
+            subscriptionCrudService.initWith(
+                List.of(
+                    SubscriptionFixtures.aSubscription()
+                        .toBuilder()
+                        .id("sub-1")
+                        .planId("environment-idintegration-idasset-uidplan1")
+                        .status(SubscriptionEntity.Status.ACCEPTED)
+                        .build()
+                )
+            );
+
+            useCase
+                .execute(new IngestFederatedApisUseCase.Input(ORGANIZATION_ID, INGEST_JOB_ID, List.of(apiToIngest), false))
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS);
+
+            assertThat(planCrudService.storage())
+                .extracting(Plan::getId, Plan::getName)
+                .containsExactly(tuple("environment-idintegration-idasset-uidplan1", "My Plan 1"));
+            assertThat(subscriptionCrudService.storage())
+                .extracting(SubscriptionEntity::getId, SubscriptionEntity::getStatus)
+                .containsExactly(tuple("sub-1", SubscriptionEntity.Status.ACCEPTED));
+        }
+
+        @Test
+        void should_warn_once_when_keeping_a_plan_sent_with_an_unsupported_type() {
+            givenAnIngestJob(INGEST_JOB);
+            givenExistingApi(ApiFixtures.aFederatedApi().toBuilder().id(ENVIRONMENT_ID + INTEGRATION_ID + "asset-uid").build());
+            givenExistingPlans(anExistingFederatedPlan("plan1"));
+            var apiToIngest = IntegrationApiFixtures.anIntegrationApiForIntegration(INTEGRATION_ID)
+                .toBuilder()
+                .plans(List.of(new IntegrationApi.Plan("plan1", "My Plan 1", null, null, List.of())))
+                .pages(List.of())
+                .build();
+
+            var warnings = warningsOf(() ->
+                useCase
+                    .execute(new IngestFederatedApisUseCase.Input(ORGANIZATION_ID, INGEST_JOB_ID, List.of(apiToIngest), false))
+                    .test()
+                    .awaitDone(10, TimeUnit.SECONDS)
+            );
+
+            assertThat(warnings).singleElement().asString().contains("environment-idintegration-idasset-uidplan1", "kept as is");
+        }
+
+        @Test
+        void should_keep_a_plan_whose_definition_cannot_be_read_and_update_the_rest_of_the_api() {
+            givenAnIngestJob(INGEST_JOB);
+            givenExistingApi(ApiFixtures.aFederatedApi().toBuilder().id(ENVIRONMENT_ID + INTEGRATION_ID + "asset-uid").build());
+            planCrudService.create(anExistingFederatedPlan("plan1").toBuilder().federatedPlanDefinition(null).build());
+            subscriptionCrudService.initWith(
+                List.of(
+                    SubscriptionFixtures.aSubscription()
+                        .toBuilder()
+                        .id("sub-1")
+                        .planId("environment-idintegration-idasset-uidplan1")
+                        .status(SubscriptionEntity.Status.ACCEPTED)
+                        .build()
+                )
+            );
+            var apiToIngest = IntegrationApiFixtures.anIntegrationApiForIntegration(INTEGRATION_ID)
+                .toBuilder()
+                .plans(
+                    List.of(
+                        new IntegrationApi.Plan("plan1", "My Plan 1", null, IntegrationApi.PlanType.API_KEY, List.of()),
+                        new IntegrationApi.Plan("plan2", "My Plan 2", null, IntegrationApi.PlanType.API_KEY, List.of())
+                    )
+                )
+                .pages(List.of())
+                .build();
+
+            useCase
+                .execute(new IngestFederatedApisUseCase.Input(ORGANIZATION_ID, INGEST_JOB_ID, List.of(apiToIngest), false))
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS);
+
+            assertThat(planCrudService.storage())
+                .extracting(Plan::getId, plan ->
+                    plan.getFederatedPlanDefinition() == null ? null : plan.getFederatedPlanDefinition().getProviderId()
+                )
+                .containsExactlyInAnyOrder(
+                    tuple("environment-idintegration-idasset-uidplan1", null),
+                    tuple("environment-idintegration-idasset-uidplan2", "plan2")
+                );
+            assertThat(subscriptionCrudService.storage())
+                .extracting(SubscriptionEntity::getId, SubscriptionEntity::getStatus)
+                .containsExactly(tuple("sub-1", SubscriptionEntity.Status.ACCEPTED));
+        }
+
+        private Plan anExistingFederatedPlan(String providerPlanId) {
+            return Plan.builder()
+                .id("environment-idintegration-idasset-uid" + providerPlanId)
+                .name("My Plan 1")
+                .definitionVersion(DefinitionVersion.FEDERATED)
+                .federatedPlanDefinition(
+                    FederatedPlan.builder()
+                        .id("environment-idintegration-idasset-uid" + providerPlanId)
+                        .providerId(providerPlanId)
+                        .security(PlanSecurity.builder().type(PlanSecurityType.API_KEY.getLabel()).build())
+                        .status(PlanStatus.PUBLISHED)
+                        .build()
+                )
+                .referenceType(GenericPlanEntity.ReferenceType.API)
+                .referenceId("environment-idintegration-idasset-uid")
+                .build();
+        }
+
+        private static List<String> warningsOf(Runnable action) {
+            var logger = (Logger) LoggerFactory.getLogger(IngestFederatedApisUseCase.class);
+            var appender = new ListAppender<ILoggingEvent>();
+            appender.start();
+            logger.addAppender(appender);
+            try {
+                action.run();
+            } finally {
+                logger.detachAppender(appender);
+            }
+            return appender.list
+                .stream()
+                .filter(event -> event.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage)
+                .toList();
+        }
+
+        @Test
+        void should_skip_a_plan_without_type_and_update_the_other_plans() {
+            givenAnIngestJob(INGEST_JOB);
+            var apiToIngest = IntegrationApiFixtures.anIntegrationApiForIntegration(INTEGRATION_ID)
+                .toBuilder()
+                .plans(
+                    List.of(
+                        new IntegrationApi.Plan("plan-mtls", "mTLS plan", null, null, List.of()),
+                        new IntegrationApi.Plan("plan1", "Renamed plan", null, IntegrationApi.PlanType.API_KEY, List.of())
+                    )
+                )
+                .build();
+            givenExistingApi(ApiFixtures.aFederatedApi().toBuilder().id(ENVIRONMENT_ID + INTEGRATION_ID + "asset-uid").build());
+            givenExistingPlans(
+                Plan.builder()
+                    .id("environment-idintegration-idasset-uidplan1")
+                    .name("My Plan 1")
+                    .definitionVersion(DefinitionVersion.FEDERATED)
+                    .federatedPlanDefinition(
+                        FederatedPlan.builder()
+                            .id("environment-idintegration-idasset-uidplan1")
+                            .providerId("plan1")
+                            .security(PlanSecurity.builder().type(PlanSecurityType.API_KEY.getLabel()).build())
+                            .status(PlanStatus.PUBLISHED)
+                            .build()
+                    )
+                    .referenceType(GenericPlanEntity.ReferenceType.API)
+                    .referenceId("environment-idintegration-idasset-uid")
+                    .build()
+            );
+
+            useCase
+                .execute(new IngestFederatedApisUseCase.Input(ORGANIZATION_ID, INGEST_JOB_ID, List.of(apiToIngest), false))
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS);
+
+            assertThat(planCrudService.storage())
+                .extracting(Plan::getId, Plan::getName)
+                .containsExactly(tuple("environment-idintegration-idasset-uidplan1", "Renamed plan"));
+        }
 
         @Test
         void should_update_plans_if_exist() {

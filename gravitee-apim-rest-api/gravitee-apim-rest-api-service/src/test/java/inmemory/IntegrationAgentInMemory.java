@@ -41,6 +41,7 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
     Map<String, Status> statuses = new HashMap<>();
     Map<String, List<String>> subscriptions = new HashMap<>();
     Map<String, List<SubscriptionEntity>> closedSubscriptions = new HashMap<>();
+    Map<String, List<SubscriptionEntity>> subscribedSubscriptions = new HashMap<>();
     Map<String, Throwable> subscriptionFailures = new HashMap<>();
 
     @Override
@@ -62,7 +63,7 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
         String integrationId,
         FederatedApi api,
         SubscriptionParameter subscriptionParameter,
-        String subscriptionId,
+        SubscriptionEntity subscription,
         BaseApplicationEntity application,
         Map<String, String> providerMetadata
     ) {
@@ -74,9 +75,10 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
             if (subscriptionIds == null) {
                 subscriptionIds = new ArrayList<>();
             }
-            subscriptionIds.add(subscriptionId);
+            subscriptionIds.add(subscription.getId());
             return subscriptionIds;
         });
+        subscribedSubscriptions.computeIfAbsent(integrationId, value -> new ArrayList<>()).add(subscription);
         IntegrationSubscription.Type type;
         if (subscriptionParameter instanceof SubscriptionParameter.ApiKey) {
             type = IntegrationSubscription.Type.API_KEY;
@@ -93,7 +95,7 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
             new IntegrationSubscription(
                 integrationId,
                 type,
-                String.join("-", type.name(), subscriptionId, application.getId(), application.getName()),
+                String.join("-", type.name(), subscription.getId(), application.getId(), application.getName()),
                 metadata
             )
         );
@@ -125,11 +127,16 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
         this.storage.clear();
         this.statuses.clear();
         this.subscriptionFailures.clear();
+        this.subscribedSubscriptions.clear();
     }
 
     @Override
     public List<IntegrationApi> storage() {
         return Collections.unmodifiableList(storage);
+    }
+
+    public List<SubscriptionEntity> subscribedSubscriptions(String integrationId) {
+        return subscribedSubscriptions.get(integrationId);
     }
 
     public List<SubscriptionEntity> closedSubscriptions(String integrationId) {
