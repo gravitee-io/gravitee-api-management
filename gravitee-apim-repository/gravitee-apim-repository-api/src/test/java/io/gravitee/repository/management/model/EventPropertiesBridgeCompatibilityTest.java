@@ -25,8 +25,8 @@ import org.junit.jupiter.api.Test;
 
 class EventPropertiesBridgeCompatibilityTest {
 
-    // The EventProperties names of the oldest gateway line that syncs through this bridge server.
-    private static final List<String> GATEWAY_4_13_EVENT_PROPERTIES = List.of(
+    // The EventProperties names that 4.13 and 4.14 gateways use through this bridge server; 4.12 names are among them.
+    private static final List<String> GATEWAY_4_13_AND_4_14_EVENT_PROPERTIES = List.of(
         "ID",
         "API_ID",
         "SHARED_POLICY_GROUP_ID",
@@ -44,15 +44,17 @@ class EventPropertiesBridgeCompatibilityTest {
         "AUTHZ_ENTITY_ID",
         "AUTHZ_PDP_ID",
         "AUTHZ_SCHEMA_ID",
-        "CREDENTIAL_ID"
+        "CREDENTIAL_ID",
+        "GENERIC_EVENT_ID",
+        "GENERIC_EVENT_KIND"
     );
 
     @Test
-    void should_keep_every_event_property_a_4_13_gateway_can_send_through_the_bridge() {
+    void should_keep_every_event_property_a_4_13_or_4_14_gateway_can_send_through_the_bridge() {
         Set<String> current = Arrays.stream(Event.EventProperties.values()).map(Enum::name).collect(Collectors.toSet());
 
         assertThat(current)
             .as("The bridge server drops a property name it does not know, and then searches events without grouping on it")
-            .containsAll(GATEWAY_4_13_EVENT_PROPERTIES);
+            .containsAll(GATEWAY_4_13_AND_4_14_EVENT_PROPERTIES);
     }
 }
