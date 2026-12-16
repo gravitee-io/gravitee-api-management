@@ -331,24 +331,6 @@ class GammaModuleAutomationResourceTest extends AbstractResourceTest {
         }
 
         @Test
-        void should_answer_the_module_view_to_a_caller_who_cannot_read_the_kind() {
-            givenTheUpsertStores(UpsertResult.of(view("github-mcp")), view("github-mcp").put("userInfoEndpoint", "/userinfo"));
-            when(permissionService.hasPermission(any(), eq(RolePermission.ENVIRONMENT_AI_CATALOG), eq(ENVIRONMENT), eq(READ))).thenReturn(
-                false
-            );
-
-            try (var response = put(MODULE + "/" + KIND_PATH, "module-spec.json", false)) {
-                assertThat(response.getStatus()).isEqualTo(200);
-                assertThat(response.getHeaderString(STORED_STATE_HEADER)).isNull();
-                var state = body(response);
-                assertThat(state.has("userInfoEndpoint")).isFalse();
-                assertThat(state.get("protocolVersion").asText()).isEqualTo("2024-11-05");
-            } finally {
-                reset(permissionService);
-            }
-        }
-
-        @Test
         void should_fail_when_the_module_cannot_read_back_what_it_stored() {
             when(port.upsert(any(), any(), any(), any())).thenReturn(UpsertResult.of(view("github-mcp")));
 
@@ -492,6 +474,27 @@ class GammaModuleAutomationResourceTest extends AbstractResourceTest {
                 assertThat(response.getStatus()).isEqualTo(200);
             }
             verify(port).upsert(any(), eq(KIND), eq(id), any());
+        }
+
+        @Test
+        void should_return_403_and_never_call_the_module_when_the_caller_cannot_read_the_kind() {
+            givenExistingObject();
+            denyCatalogPermission(READ);
+
+            try (var response = put(MODULE + "/" + KIND_PATH, "module-spec.json", false)) {
+                assertThat(response.getStatus()).isEqualTo(403);
+            }
+            verify(port, never()).upsert(any(), any(), any(), any());
+        }
+
+        @Test
+        void should_return_403_on_dry_run_and_never_call_the_module_when_the_caller_cannot_read_the_kind() {
+            denyCatalogPermission(READ);
+
+            try (var response = put(MODULE + "/" + KIND_PATH, "module-spec.json", true)) {
+                assertThat(response.getStatus()).isEqualTo(403);
+            }
+            verify(port, never()).validate(any(), any(), any(), any());
         }
 
         @Test
