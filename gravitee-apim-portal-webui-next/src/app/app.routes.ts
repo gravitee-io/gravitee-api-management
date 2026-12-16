@@ -13,7 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { RedirectFunction, Router, Routes } from '@angular/router';
 
 import { GraviteeMarkdownComponent } from '@gravitee/gravitee-markdown';
 
@@ -60,6 +61,15 @@ import { pagesResolver } from '../resolvers/pages.resolver';
 import { ApiTabToolsComponent } from './api/api-details/api-tab-tools/api-tab-tools.component';
 import { RegistrationConfirmationComponent } from './registration/registration-confirmation/registration-confirmation.component';
 import { RegistrationComponent } from './registration/registration.component';
+import { PortalNavigationItemsService } from '../services/portal-navigation-items.service';
+
+// The "Guides" section seeded with every portal has a generated id, so its documentation URL differs per portal
+const redirectToGuidesSection: RedirectFunction = () => {
+  const guidesSection = inject(PortalNavigationItemsService)
+    .topNavbarItems()
+    .find(item => item.type === 'FOLDER' && item.title === 'Guides');
+  return inject(Router).parseUrl(guidesSection ? `/documentation/${guidesSection.id}` : '/404');
+};
 
 const apiRoutes: Routes = [
   {
@@ -140,6 +150,26 @@ export const routes: Routes = [
     },
     component: NavigationPageFullWidthComponent,
   },
+<<<<<<< HEAD
+=======
+  // Backward compatibility: redirect legacy 'categories' URLs for users with saved bookmarks or links
+  {
+    path: 'categories',
+    redirectTo: 'catalog',
+    pathMatch: 'full',
+  },
+  {
+    path: 'categories/catalog',
+    redirectTo: 'catalog',
+    pathMatch: 'full',
+  },
+  // Backward compatibility: the default homepage content links to '/guides', a portal route until 4.10
+  {
+    path: 'guides',
+    redirectTo: redirectToGuidesSection,
+    pathMatch: 'full',
+  },
+>>>>>>> 43de3dc (fix(portal): redirect /guides to the Guides documentation (PORTAL-211) (#24741))
   {
     path: 'catalog',
     canActivateChild: [redirectGuard, authGuard],
