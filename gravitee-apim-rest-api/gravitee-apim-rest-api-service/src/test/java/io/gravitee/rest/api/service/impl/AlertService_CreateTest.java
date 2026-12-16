@@ -26,12 +26,16 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import io.gravitee.alert.api.condition.Filter;
 import io.gravitee.alert.api.condition.RateCondition;
+import io.gravitee.alert.api.condition.StringCondition;
 import io.gravitee.alert.api.trigger.Trigger;
 import io.gravitee.alert.api.trigger.TriggerProvider;
 import io.gravitee.definition.jackson.datatype.GraviteeMapper;
+import io.gravitee.notifier.api.Notification;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.model.AlertTrigger;
+import io.gravitee.rest.api.model.alert.AlertTriggerEntity;
 import io.gravitee.rest.api.model.alert.NewAlertTriggerEntity;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
@@ -39,9 +43,11 @@ import io.gravitee.rest.api.service.exceptions.AlertConditionInvalidException;
 import io.gravitee.rest.api.service.exceptions.AlertUnavailableException;
 import io.gravitee.rest.api.service.exceptions.NodeAlertNotAllowedInCloudException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.junit.MockitoJUnitRunner;
 
 @RunWith(MockitoJUnitRunner.class)
@@ -80,6 +86,53 @@ public class AlertService_CreateTest extends AlertServiceTest {
         alertService.create(executionContext, alert);
 
         verify(triggerProvider, times(1)).unregister(any(Trigger.class));
+    }
+
+    @Test
+    public void must_return_notifications_as_saved_and_send_email_notifier_to_alert_engine() throws Exception {
+        final NewAlertTriggerEntity alert = getNewAlertTriggerEntity();
+        final AlertTrigger alertTrigger = getAlertTriggerFromNew(alert);
+
+        when(parameterService.findAsBoolean(executionContext, Key.ALERT_ENABLED, ParameterReferenceType.ORGANIZATION)).thenReturn(true);
+        when(alertTriggerProviderManager.findAll()).thenReturn(List.of(mock(TriggerProvider.class)));
+        when(alertTriggerRepository.create(any())).thenReturn(alertTrigger);
+
+        final AlertTriggerEntity created = alertService.create(executionContext, alert);
+
+        final Notification returned = created.getNotifications().get(0);
+        assertEquals("default-email", returned.getType());
+        assertEquals(
+            objectMapper.readTree(alert.getNotifications().get(0).getConfiguration()),
+            objectMapper.readTree(returned.getConfiguration())
+        );
+        assertEquals(objectMapper.writeValueAsString(alert.getFilters()), objectMapper.writeValueAsString(created.getFilters()));
+
+        final ArgumentCaptor<Trigger> pushed = ArgumentCaptor.forClass(Trigger.class);
+        verify(triggerProvider).unregister(pushed.capture());
+        assertEquals("email-notifier", pushed.getValue().getNotifications().get(0).getType());
+
+        final List<Filter> expectedPushedFilters = new ArrayList<>(alert.getFilters());
+        expectedPushedFilters.add(StringCondition.equals("api", alert.getReferenceId()).build());
+        assertEquals(
+            objectMapper.writeValueAsString(expectedPushedFilters),
+            objectMapper.writeValueAsString(pushed.getValue().getFilters())
+        );
+    }
+
+    @Test
+    public void must_not_send_template_alert_to_alert_engine_and_keep_saved_notifications() throws Exception {
+        final NewAlertTriggerEntity alert = getNewAlertTriggerEntity(true);
+        final AlertTrigger alertTrigger = getAlertTriggerFromNew(alert);
+
+        when(parameterService.findAsBoolean(executionContext, Key.ALERT_ENABLED, ParameterReferenceType.ORGANIZATION)).thenReturn(true);
+        when(alertTriggerProviderManager.findAll()).thenReturn(List.of(mock(TriggerProvider.class)));
+        when(alertTriggerRepository.create(any())).thenReturn(alertTrigger);
+
+        final AlertTriggerEntity created = alertService.create(executionContext, alert);
+
+        assertEquals("default-email", created.getNotifications().get(0).getType());
+        verify(triggerProvider, never()).register(any());
+        verify(triggerProvider, never()).unregister(any());
     }
 
     @Test
