@@ -16,6 +16,7 @@
 package io.gravitee.apim.rest.api.automation.resource;
 
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
+import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 
 import io.gravitee.apim.core.portal.model.PortalId;
@@ -29,6 +30,7 @@ import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
+import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
 import jakarta.inject.Inject;
 import jakarta.validation.Valid;
@@ -90,6 +92,17 @@ public class PortalListingsResource extends AbstractResource {
         var input = new CreateOrUpdatePortalListingUseCase.Input(auditInfo, listingId, portalId, apis);
         var output = dryRun ? validatePortalListingUseCase.execute(input) : createOrUpdatePortalListingUseCase.execute(input);
 
+        // The dry run stores nothing, and the stored listing may hold what the request did not send, such as the visibilities
+        // APIM resolved: only a caller who can read portals sees it.
+        if (
+            !dryRun &&
+            hasPermission(GraviteeContext.getExecutionContext(), RolePermission.ENVIRONMENT_PORTAL, auditInfo.environmentId(), READ)
+        ) {
+            // Built like the GET, so that clients keep the answer as the stored state without calling APIM again.
+            return Response.ok(
+                getPortalListingResource().storedState(auditInfo, output.id(), spec.getHrid(), portalHrid, output.errors())
+            ).build();
+        }
         return Response.ok(
             PortalListingMapper.INSTANCE.toPortalListingState(spec, output.id(), output.errors(), auditInfo, portalHrid)
         ).build();
