@@ -40,6 +40,7 @@ mkdir -p "${WORK}/bin"
 cat >"${WORK}/bin/curl" <<'FAKE'
 #!/usr/bin/env bash
 set -uo pipefail
+printf '%s\n' "$*" >>"${FAKE}/argv"
 out=/dev/null write_out="" upload="" user="" url=""
 while (($#)); do
   case "$1" in
@@ -47,6 +48,10 @@ while (($#)); do
     -w) write_out="$2"; shift 2 ;;
     -T) upload="$2"; shift 2 ;;
     -u) user="$2"; shift 2 ;;
+    -K)
+      [[ "$2" == - ]] && user=$(sed -n 's/^user = "\(.*\)"$/\1/p')
+      shift 2
+      ;;
     --connect-timeout | --max-time | -H) shift 2 ;;
     -*) shift ;;
     *) url="$1"; shift ;;
@@ -275,6 +280,33 @@ assert_eq "dry run: fails on a different file" 1 "${code}"
 assert_eq "dry run: the missing file would be uploaded" "would upload" "$(status_of "${ASC}")"
 assert_eq "dry run: the identical file is already there" "already there" "$(status_of "${POM}")"
 assert_eq "dry run: the different file is reported" different "$(status_of "${JAR}")"
+
+# --- A 409 the feed cannot back with a SHA-1 fails at once -----------------------------------------------------
+
+# The feed answers 409 for a version deleted then pushed again: no rerun can complete it, so do not wait on it.
+new_case orphan-409
+echo "PUT ${JAR} 409" >"${FAKE}/plan"
+VERIFY_TIMEOUT=60 run_upload && code=0 || code=$?
+assert_eq "409 with no file behind it: fails" 1 "${code}"
+assert_eq "409 with no file behind it: reported as such" "409 with no SHA-1" "$(status_of "${JAR}")"
+assert_eq "409 with no file behind it: the SHA-1 is read once, not polled" 1 "$(grep -c "^GET ${JAR}.sha1 " "${FAKE}/requests")"
+if grep -q "scripted" "${FAKE}/log"; then pass "409 with no file behind it: the feed's answer is logged"; else fail "409 with no file behind it: the feed's answer is logged"; fi
+
+# --- Paths and token on curl's command line ----------------------------------------------------------------
+
+new_case spaced
+echo "spaced" >"${STAGING}/${G}/${V}/probe-${V} spaced.jar"
+run_upload && code=0 || code=$?
+assert_eq "a path with a space: succeeds" 0 "${code}"
+assert_eq "a path with a space: uploaded whole" uploaded "$(status_of "${G}/${V}/probe-${V} spaced.jar")"
+if grep -q "tok-" "${FAKE}/argv"; then fail "the token is never on curl's command line"; else pass "the token is never on curl's command line"; fi
+
+# --- Settings ------------------------------------------------------------------------------------------------
+
+new_case bad-backoff
+run_upload UPLOAD_BACKOFF=-1 && code=0 || code=$?
+assert_eq "a negative backoff: fails" 1 "${code}"
+assert_eq "a negative backoff: nothing sent" 0 "$(puts)"
 
 # --- Nothing staged ------------------------------------------------------------------------------------------
 
