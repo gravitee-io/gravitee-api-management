@@ -28,7 +28,6 @@ import io.gravitee.apim.rest.api.automation.mapper.SharedPolicyGroupMapper;
 import io.gravitee.apim.rest.api.automation.model.LegacySharedPolicyGroupSpec;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.model.permissions.RolePermission;
-import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
 import io.gravitee.rest.api.service.common.GraviteeContext;
@@ -111,18 +110,6 @@ public class SharedPolicyGroupsResource extends AbstractResource {
             new ImportSharedPolicyGroupCRDCRDUseCase.Input(auditInfo, sharedPolicyGroupCRD)
         );
 
-        // Only a caller who can read shared policy groups sees the stored one, which APIM may have completed.
-        if (
-            !hasPermission(
-                executionContext,
-                RolePermission.ENVIRONMENT_SHARED_POLICY_GROUP,
-                executionContext.getEnvironmentId(),
-                RolePermissionAction.READ
-            )
-        ) {
-            return Response.ok(SharedPolicyGroupMapper.INSTANCE.toState(spec, output.status())).build();
-        }
-
         // Answer the shared policy group as stored, built like the GET (plugin defaults included), so that clients need no
         // GET. The import's errors are kept.
         var status = output.status();
@@ -147,5 +134,6 @@ public class SharedPolicyGroupsResource extends AbstractResource {
             RolePermission.ENVIRONMENT_SHARED_POLICY_GROUP,
             sharedPolicyGroupCrudService.findByEnvironmentIdAndCrossId(environmentId, crossId).map(SharedPolicyGroup::getId).orElse(null)
         );
+        requireRead(RolePermission.ENVIRONMENT_SHARED_POLICY_GROUP, environmentId);
     }
 }

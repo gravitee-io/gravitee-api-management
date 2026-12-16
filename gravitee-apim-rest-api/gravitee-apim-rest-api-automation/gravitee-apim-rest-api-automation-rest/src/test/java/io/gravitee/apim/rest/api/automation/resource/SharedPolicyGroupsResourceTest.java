@@ -17,6 +17,7 @@ package io.gravitee.apim.rest.api.automation.resource;
 
 import static io.gravitee.rest.api.model.permissions.RolePermission.ENVIRONMENT_SHARED_POLICY_GROUP;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
+import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -154,6 +155,22 @@ class SharedPolicyGroupsResourceTest extends AbstractResourceTest {
 
             assertThat(put(readJSON("shared-policy-group.json"), false, false)).isEqualTo(403);
             verify(createSharedPolicyGroupUseCase, never()).execute(any());
+        }
+
+        @Test
+        void should_return_403_when_the_caller_cannot_read_shared_policy_groups() {
+            denySharedPolicyGroupPermission(READ);
+
+            assertThat(put(readJSON("shared-policy-group.json"), false, false)).isEqualTo(403);
+            verify(createSharedPolicyGroupUseCase, never()).execute(any());
+            assertThat(sharedPolicyGroupCrudService.storage()).isEmpty();
+        }
+
+        @Test
+        void should_return_403_on_dry_run_when_the_caller_cannot_read_shared_policy_groups() {
+            denySharedPolicyGroupPermission(READ);
+
+            assertThat(put(readJSON("shared-policy-group.json"), true, false)).isEqualTo(403);
         }
 
         private void givenSharedPolicyGroup(String id, String crossId) {

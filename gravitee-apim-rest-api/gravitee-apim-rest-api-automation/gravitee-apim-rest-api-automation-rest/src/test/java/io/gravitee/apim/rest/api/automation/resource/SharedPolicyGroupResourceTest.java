@@ -68,7 +68,7 @@ class SharedPolicyGroupResourceTest extends AbstractResourceTest {
     @AfterEach
     void tearDown() {
         sharedPolicyGroupCrudService.reset();
-        reset(createSharedPolicyGroupUseCase, permissionService);
+        reset(createSharedPolicyGroupUseCase);
     }
 
     private void givenExistingSharedPolicyGroup() {
@@ -284,29 +284,6 @@ class SharedPolicyGroupResourceTest extends AbstractResourceTest {
 
                 assertThat(JSON.readTree(put)).isEqualTo(JSON.readTree(get));
                 assertThat(JSON.readTree(put).at("/steps/0/configuration/schemaDefault").asBoolean()).isTrue();
-            }
-
-            @Test
-            void should_answer_the_request_when_the_caller_cannot_read_shared_policy_groups() throws Exception {
-                givenTheCreationStores(this::withSchemaDefault);
-                when(
-                    permissionService.hasPermission(
-                        any(),
-                        eq(RolePermission.ENVIRONMENT_SHARED_POLICY_GROUP),
-                        eq(ENVIRONMENT),
-                        eq(RolePermissionAction.READ)
-                    )
-                ).thenReturn(false);
-
-                try (
-                    var response = rootTarget().queryParam("dryRun", false).request().put(Entity.json(readJSON("shared-policy-group.json")))
-                ) {
-                    assertThat(response.getStatus()).isEqualTo(200);
-                    assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
-                    var answer = JSON.readTree(response.readEntity(String.class));
-                    assertThat(answer.at("/steps/0/configuration").has("schemaDefault")).isFalse();
-                    assertThat(answer.at("/steps/0/configuration/addHeaders").asBoolean()).isTrue();
-                }
             }
 
             @Test
