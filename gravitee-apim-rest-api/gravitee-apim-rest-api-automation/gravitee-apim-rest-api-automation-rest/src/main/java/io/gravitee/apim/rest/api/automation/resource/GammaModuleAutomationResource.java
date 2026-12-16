@@ -125,7 +125,7 @@ public class GammaModuleAutomationResource extends AbstractResource {
         // Answer the resource as stored, read like the GET, so that clients keep what the module rewrote without a GET.
         // The apply's findings are kept.
         var stored = port.findById(context, kind, id).orElseThrow(() -> new HRIDNotFoundException(hrid));
-        return storedState(stamp(stored, id, hrid, audit, result.issues()));
+        return Response.ok(stamp(stored, id, hrid, audit, result.issues())).build();
     }
 
     @GET
