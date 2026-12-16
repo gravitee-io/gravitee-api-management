@@ -134,7 +134,7 @@ public class ApiSubscriptionsResource extends AbstractResource {
 
         // Answer the subscription as stored, built like the GET, so that clients can keep it as the stored state without a GET:
         // dates as APIM stores them and, like the GET, no API keys. The import's errors are kept.
-        return storedState(
+        return Response.ok(
             getSubscriptionResource().storedState(
                 executionContext,
                 apiHrid,
@@ -143,7 +143,7 @@ public class ApiSubscriptionsResource extends AbstractResource {
                 hridContainsUUID ? null : spec.getHrid(),
                 SubscriptionMapper.INSTANCE.toErrors(status.getErrors())
             )
-        );
+        ).build();
     }
 
     private static List<ApiKeyCRDSpec> toApiKeyCRDSpecs(List<ApiKeySpec> apiKeys) {

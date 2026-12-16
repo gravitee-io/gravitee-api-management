@@ -441,9 +441,6 @@ paths:
       responses:
         "200":
           description: State of the successfully created Subscription
-          headers:
-            X-Gravitee-Stored-State:
-              $ref: "#/components/headers/StoredState"
           content:
             application/json:
               schema:
