@@ -1000,6 +1000,19 @@ describe('ApiSubscriptionEditComponent', () => {
       const harness = await loader.getHarness(ApiSubscriptionEditHarness);
       expect(await harness.renewApiKeyBtnIsVisible()).toEqual(false);
     });
+    it('should state the configured previous key expiry in the renew dialog', async () => {
+      await initComponent({ canUseCustomApiKey: false, previousKeyExpiry: 'P14D' });
+      expectApiKeyListGet(SUBSCRIPTION_ID);
+
+      const harness = await loader.getHarness(ApiSubscriptionEditHarness);
+      await harness.openRenewApiKeyDialog();
+
+      const renewDialog = await TestbedHarnessEnvironment.documentRootLoader(fixture).getHarness(
+        MatDialogHarness.with({ selector: '#renewApiKeysDialog' }),
+      );
+      expect(await renewDialog.getContentText()).toContain('Your previous API Key will be no longer valid in 14 days!');
+    });
+
     it('should renew API Key without customApiKey enabled', async () => {
       await initComponent({ canUseCustomApiKey: false });
       expectApiKeyListGet(SUBSCRIPTION_ID);
@@ -1342,6 +1355,7 @@ describe('ApiSubscriptionEditComponent', () => {
     api?: GenericApi;
     permissions?: string[];
     canUseCustomApiKey?: boolean;
+    previousKeyExpiry?: string;
   }) {
     const subscription = params?.subscription ?? BASIC_SUBSCRIPTION('EXCLUSIVE');
     const api = params?.api ?? fakeApiV4({ id: API_ID });
@@ -1358,6 +1372,7 @@ describe('ApiSubscriptionEditComponent', () => {
           set(constants, 'env.settings.plan.security', {
             customApiKey: { enabled: canUseCustomApiKey },
             customApiKeyReuse: { enabled: false },
+            ...(params?.previousKeyExpiry ? { apiKeyRenewal: { previousKeyExpiry: params.previousKeyExpiry } } : {}),
           });
           return constants;
         },

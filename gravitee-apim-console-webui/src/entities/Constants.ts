@@ -141,6 +141,9 @@ export interface EnvSettings {
       apikey: {
         enabled: boolean;
       };
+      apiKeyRenewal?: {
+        previousKeyExpiry?: string;
+      };
       customApiKey: {
         enabled: boolean;
       };

@@ -21,6 +21,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 
 import { Constants } from '../../../../../entities/Constants';
+import { previousApiKeyExpiryLabel } from '../../../../../util/previousApiKeyExpiry';
 
 export interface ApplicationSharedApiKeyRenewDialogResult {
   customApiKey?: string;
@@ -55,6 +56,7 @@ export class ApplicationSharedApiKeyRenewDialogComponent {
   private readonly constants = inject(Constants);
 
   readonly canUseCustomApiKey = this.constants.env?.settings?.plan?.security?.customApiKey?.enabled === true;
+  readonly previousKeyExpiry = previousApiKeyExpiryLabel(this.constants);
 
   readonly form = new FormGroup({
     apiKey: new FormControl('', { nonNullable: true, validators: [customApiKeyValidator] }),

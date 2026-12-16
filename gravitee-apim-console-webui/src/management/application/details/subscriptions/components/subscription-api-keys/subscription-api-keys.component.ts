@@ -44,6 +44,8 @@ import { GioPermissionModule } from '../../../../../../shared/components/gio-per
 import { GioTableWrapperFilters } from '../../../../../../shared/components/gio-table-wrapper/gio-table-wrapper.component';
 import { GioTableWrapperModule } from '../../../../../../shared/components/gio-table-wrapper/gio-table-wrapper.module';
 import { ApplicationService } from '../../../../../../services-ngx/application.service';
+import { Constants } from '../../../../../../entities/Constants';
+import { previousApiKeyExpiryLabel } from '../../../../../../util/previousApiKeyExpiry';
 import {
   ApplicationSharedApiKeyRenewDialogComponent,
   ApplicationSharedApiKeyRenewDialogResult,
@@ -84,6 +86,7 @@ export class SubscriptionApiKeysComponent implements OnChanges {
   private readonly snackBarService = inject(SnackBarService);
   private readonly applicationSubscriptionService = inject(ApplicationSubscriptionService);
   private readonly applicationService = inject(ApplicationService);
+  private readonly constants = inject(Constants);
 
   @Input({ required: true })
   applicationId!: string;
@@ -207,7 +210,7 @@ export class SubscriptionApiKeysComponent implements OnChanges {
         width: GIO_DIALOG_WIDTH.MEDIUM,
         data: {
           title: 'Renew API Key',
-          content: `Are you sure you want to renew API Key ?`,
+          content: `Are you sure you want to renew the API Key? The previous key stays valid for ${previousApiKeyExpiryLabel(this.constants)}. You can revoke it from the list.`,
         },
         role: 'alertdialog',
         id: 'renewApiKeysDialog',

@@ -64,18 +64,13 @@ export class ConstantsService {
   constructor(@Inject(Constants) private readonly constants: Constants) {}
 
   getEnabledPlanMenuItems(): PlanMenuItemVM[] {
-    const planSecuritySettings: [string, { enabled: boolean }][] = Object.entries(this.constants.env?.settings?.plan?.security ?? {});
+    const enabledSecurityTypes = Object.entries(this.constants.env?.settings?.plan?.security ?? {})
+      .filter(([_, setting]) => 'enabled' in setting && setting.enabled)
+      .map(([securityType, _]) => camelCase(securityType));
 
-    return AVAILABLE_PLANS_FOR_MENU.filter(planMenuItem => {
-      const cleanSecurityType = camelCase(planMenuItem.planFormType.replace('_', ''));
-
-      // One of the portal settings security types matches the security type from PLAN_SECURITY_TYPES
-      const matchedSecurityType = planSecuritySettings
-        .filter(([portalSettingsSecurityType, _]) => cleanSecurityType === camelCase(portalSettingsSecurityType))
-        .map(([_, value]) => value);
-
-      return matchedSecurityType.length > 0 && matchedSecurityType[0].enabled;
-    });
+    return AVAILABLE_PLANS_FOR_MENU.filter(planMenuItem =>
+      enabledSecurityTypes.includes(camelCase(planMenuItem.planFormType.replace('_', ''))),
+    );
   }
 
   getPlanMenuItems(definitionVersion: DefinitionVersion, listenerTypes: ListenerType[]): PlanMenuItemVM[] {

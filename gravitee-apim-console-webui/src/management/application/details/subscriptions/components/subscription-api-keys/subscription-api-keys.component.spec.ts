@@ -19,9 +19,11 @@ import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { Component } from '@angular/core';
 import { HarnessLoader } from '@angular/cdk/testing';
 import { MatIconTestingModule } from '@angular/material/icon/testing';
+import { MatDialogHarness } from '@angular/material/dialog/testing';
 import { HttpTestingController } from '@angular/common/http/testing';
 import { InteractivityChecker } from '@angular/cdk/a11y';
 import { GioConfirmDialogHarness } from '@gravitee/ui-particles-angular';
+import { cloneDeep, set } from 'lodash';
 
 import { SubscriptionApiKeysHarness } from './subscription-api-keys.harness';
 import { SubscriptionApiKeysComponent } from './subscription-api-keys.component';
@@ -29,6 +31,7 @@ import { SubscriptionApiKeysComponent } from './subscription-api-keys.component'
 import { GioTestingPermissionProvider } from '../../../../../../shared/components/gio-permission/gio-permission.service';
 import { fakeApplicationSubscriptionApiKey } from '../../../../../../entities/subscription/ApplicationSubscriptionApiKey.fixture';
 import { CONSTANTS_TESTING, GioTestingModule } from '../../../../../../shared/testing';
+import { Constants } from '../../../../../../entities/Constants';
 
 @Component({
   selector: 'test-component',
@@ -72,6 +75,9 @@ describe('SubscriptionApiKeysComponent', () => {
         useValue: {
           isFocusable: () => true, // This checks focus trap, set it to true to  avoid the warning
         },
+      })
+      .overrideProvider(Constants, {
+        useFactory: () => set(cloneDeep(CONSTANTS_TESTING), 'env.settings.plan.security.apiKeyRenewal.previousKeyExpiry', 'P14D'),
       })
       .compileComponents();
 
@@ -142,6 +148,15 @@ describe('SubscriptionApiKeysComponent', () => {
       url: `${CONSTANTS_TESTING.env.baseURL}/applications/applicationId/subscriptions/subscriptionId/apikeys/1`,
       method: 'DELETE',
     });
+  });
+
+  it('should state how long the previous key stays valid when renewing', async () => {
+    await componentHarness.renewApiKey();
+
+    const dialog = await rootLoader.getHarness(MatDialogHarness.with({ selector: '#renewApiKeysDialog' }));
+    expect(await dialog.getContentText()).toContain('The previous key stays valid for 14 days.');
+
+    await rootLoader.getHarness(GioConfirmDialogHarness).then(confirm => confirm.cancel());
   });
 
   it('should renew API key', async () => {

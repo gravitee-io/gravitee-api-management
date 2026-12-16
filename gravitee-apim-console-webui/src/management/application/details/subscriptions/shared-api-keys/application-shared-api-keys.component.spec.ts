@@ -119,7 +119,7 @@ describe('ApplicationSharedApiKeysComponent', () => {
     await subscriptionApiKeysHarness.renewApiKey();
 
     const dialog = await rootLoader.getHarness(ApplicationSharedApiKeyRenewDialogHarness);
-    expect(await dialog.getNotice()).toContain('stays valid for two hours');
+    expect(await dialog.getNotice()).toContain('stays valid for 2 hours');
     expect(await dialog.hasValueField()).toBe(false);
     await dialog.submit();
 

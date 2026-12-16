@@ -34,7 +34,7 @@ describe('ApplicationSharedApiKeyRenewDialogComponent', () => {
   it('hides the value field when custom API keys are disabled and submits an empty renewal', async () => {
     const harness = await createDialog();
 
-    expect(await harness.getNotice()).toContain('stays valid for two hours');
+    expect(await harness.getNotice()).toContain('stays valid for 14 days');
     expect(await harness.hasValueField()).toBe(false);
 
     await harness.submit();
@@ -74,7 +74,9 @@ describe('ApplicationSharedApiKeyRenewDialogComponent', () => {
           env: {
             ...CONSTANTS_TESTING.env,
             settings: {
-              plan: { security: { customApiKey: { enabled: customApiKeyEnabled } } },
+              plan: {
+                security: { customApiKey: { enabled: customApiKeyEnabled }, apiKeyRenewal: { previousKeyExpiry: 'P14D' } },
+              },
             },
           },
         },

@@ -19,7 +19,7 @@
 <form [formGroup]="form" (ngSubmit)="renew()">
   <mat-dialog-content class="renew__content">
     <p class="mat-body-2" data-testid="shared-api-key-renew-notice">
-      The previous key stays valid for two hours. You can revoke it from the list.
+      The previous key stays valid for {{ previousKeyExpiry }}. You can revoke it from the list.
     </p>
     @if (canUseCustomApiKey) {
       <mat-form-field appearance="outline" class="renew__field">

@@ -17,6 +17,9 @@ import { Component, Inject, OnInit } from '@angular/core';
 import { UntypedFormControl, UntypedFormGroup } from '@angular/forms';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 
+import { Constants } from '../../../../../../entities/Constants';
+import { previousApiKeyExpiryLabel } from '../../../../../../util/previousApiKeyExpiry';
+
 export interface ApiPortalSubscriptionRenewDialogData {
   canUseCustomApiKey: boolean;
   applicationId: string;
@@ -36,12 +39,15 @@ export interface ApiPortalSubscriptionRenewDialogResult {
 export class ApiPortalSubscriptionRenewDialogComponent implements OnInit {
   data: ApiPortalSubscriptionRenewDialogData;
   form: UntypedFormGroup = new UntypedFormGroup({});
+  previousKeyExpiry: string;
 
   constructor(
     private readonly dialogRef: MatDialogRef<ApiPortalSubscriptionRenewDialogComponent, ApiPortalSubscriptionRenewDialogResult>,
     @Inject(MAT_DIALOG_DATA) dialogData: ApiPortalSubscriptionRenewDialogData,
+    @Inject(Constants) constants: Constants,
   ) {
     this.data = dialogData;
+    this.previousKeyExpiry = previousApiKeyExpiryLabel(constants);
   }
 
   ngOnInit() {

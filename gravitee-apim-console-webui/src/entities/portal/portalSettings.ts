@@ -161,8 +161,13 @@ export interface PortalSettingsCompany {
   name: string;
 }
 
+export interface PortalSettingsPlanApiKeyRenewal {
+  previousKeyExpiry?: string;
+}
+
 export interface PortalSettingsPlan {
   security: {
+    apiKeyRenewal?: PortalSettingsPlanApiKeyRenewal;
     keyless: {
       enabled: boolean;
     };
