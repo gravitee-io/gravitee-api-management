@@ -18,6 +18,7 @@ package io.gravitee.apim.rest.api.automation.resource;
 import static fixtures.core.model.PortalPageContentFixtures.aGraviteeMarkdownPageContent;
 import static io.gravitee.rest.api.model.permissions.RolePermission.ENVIRONMENT_PORTAL;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
+import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -28,10 +29,17 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import inmemory.PortalPageContentQueryServiceInMemory;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.gravitee_markdown.GraviteeMarkdown;
+import io.gravitee.apim.core.portal.model.PortalArea;
+import io.gravitee.apim.core.portal.model.PortalVisibility;
+import io.gravitee.apim.core.portal_page.model.AutomationMetadata;
+import io.gravitee.apim.core.portal_page.model.GraviteeMarkdownPageContent;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.use_case.CreateOrUpdatePortalDocumentationUseCase;
+import io.gravitee.apim.core.portal_page.use_case.GetPortalDocumentationUseCase;
 import io.gravitee.apim.core.portal_page.use_case.ValidatePortalDocumentationUseCase;
 import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.apim.rest.api.automation.model.DocumentationState;
@@ -43,6 +51,7 @@ import jakarta.inject.Inject;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.MediaType;
 import java.util.List;
+import java.util.Optional;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -56,6 +65,8 @@ class PortalDocumentationsResourceTest extends AbstractResourceTest {
 
     private static final String PORTAL_HRID = "default-portal";
 
+    private static final ObjectMapper JSON = new ObjectMapper();
+
     @Inject
     private CreateOrUpdatePortalDocumentationUseCase createOrUpdatePortalDocumentationUseCase;
 
@@ -65,9 +76,43 @@ class PortalDocumentationsResourceTest extends AbstractResourceTest {
     @Inject
     private PortalPageContentQueryServiceInMemory portalPageContentQueryService;
 
+    @Inject
+    private GetPortalDocumentationUseCase getPortalDocumentationUseCase;
+
+    @BeforeEach
+    void givenTheStoredPage() {
+        when(getPortalDocumentationUseCase.execute(any())).thenReturn(
+            new GetPortalDocumentationUseCase.Output(aStoredPage(), PortalArea.TOP_NAVBAR, PortalVisibility.PUBLIC)
+        );
+    }
+
     @AfterEach
     void tearDown() {
-        reset(createOrUpdatePortalDocumentationUseCase, validatePortalDocumentationUseCase);
+        reset(
+            createOrUpdatePortalDocumentationUseCase,
+            validatePortalDocumentationUseCase,
+            getPortalDocumentationUseCase,
+            permissionService
+        );
+    }
+
+    /**
+     * The page APIM stores for the request: with the visibility APIM resolved, which the request leaves out.
+     */
+    private static GraviteeMarkdownPageContent aStoredPage() {
+        return new GraviteeMarkdownPageContent(
+            PortalPageContentId.of("00000000-0000-0000-0000-0000000000c1"),
+            ORGANIZATION,
+            ENVIRONMENT,
+            GraviteeMarkdown.of("# Hello\n\nThis is markdown."),
+            new AutomationMetadata(
+                AutomationMetadata.ReferenceType.PORTAL,
+                "00000000-0000-0000-0000-0000000000a1",
+                "Getting Started",
+                Optional.of("/projects/alpha"),
+                Optional.of(1)
+            )
+        );
     }
 
     @Override
@@ -186,6 +231,56 @@ class PortalDocumentationsResourceTest extends AbstractResourceTest {
                     soft.assertThat(state.getPortalHrid()).isEqualTo(PORTAL_HRID);
                     soft.assertThat(state.getApiHrid()).isNull();
                 });
+            }
+        }
+
+        @Test
+        void should_answer_the_page_as_stored_which_a_get_reads_back() throws Exception {
+            when(createOrUpdatePortalDocumentationUseCase.execute(any())).thenReturn(
+                new CreateOrUpdatePortalDocumentationUseCase.Output(
+                    PortalPageContentId.of("00000000-0000-0000-0000-0000000000c1"),
+                    List.of()
+                )
+            );
+            String put;
+            try (
+                var response = rootTarget()
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("portal-documentation.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                put = response.readEntity(String.class);
+            }
+            String get;
+            try (var response = rootTarget().path("getting-started").request().get()) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                get = response.readEntity(String.class);
+            }
+
+            assertThat(JSON.readTree(put)).isEqualTo(JSON.readTree(get));
+            assertThat(JSON.readValue(put, DocumentationState.class).getVisibility()).hasToString("PUBLIC");
+        }
+
+        @Test
+        void should_answer_the_request_when_the_caller_cannot_read_the_page() {
+            when(createOrUpdatePortalDocumentationUseCase.execute(any())).thenReturn(
+                new CreateOrUpdatePortalDocumentationUseCase.Output(
+                    PortalPageContentId.of("00000000-0000-0000-0000-0000000000c1"),
+                    List.of()
+                )
+            );
+            when(permissionService.hasPermission(any(), eq(ENVIRONMENT_PORTAL), eq(ENVIRONMENT), eq(READ))).thenReturn(false);
+
+            try (
+                var response = rootTarget()
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("portal-documentation.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                assertThat(response.readEntity(DocumentationState.class).getVisibility()).isNull();
+                verifyNoInteractions(getPortalDocumentationUseCase);
             }
         }
 
