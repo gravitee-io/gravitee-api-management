@@ -16,15 +16,16 @@
 import { gammaFetchJson, resetApimClientForTests } from './apimClient';
 
 const GAMMA_BASE = 'http://localhost/gamma';
+const ROOT_CONSTANTS_URL = 'http://localhost/constants.json';
 
 function jsonResponse(body: unknown): Response {
     return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 }
 
-function stubFetch(): jest.Mock {
+function stubFetch(constantsUrl = ROOT_CONSTANTS_URL): jest.Mock {
     const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
-        if (url === '/constants.json') return jsonResponse({ gammaBaseURL: GAMMA_BASE });
+        if (url === constantsUrl) return jsonResponse({ gammaBaseURL: GAMMA_BASE });
         if (url === `${GAMMA_BASE}/ui/bootstrap`) {
             return jsonResponse({ managementBaseURL: 'http://localhost/management', organizationId: 'DEFAULT' });
         }
@@ -68,5 +69,33 @@ describe('gammaFetchJson request headers', () => {
         await gammaFetchJson('/uploads', { method: 'POST', body });
 
         expect(headersOfCallTo(fetchMock, '/uploads').has('Content-Type')).toBe(false);
+    });
+});
+
+describe('bootstrap resolution', () => {
+    const originalFetch = global.fetch;
+
+    beforeEach(() => {
+        resetApimClientForTests();
+    });
+
+    afterEach(() => {
+        global.fetch = originalFetch;
+    });
+
+    it('fetches constants.json under the base href when the console is served from a sub-path', async () => {
+        const base = document.createElement('base');
+        base.href = '/gamma-console/';
+        document.head.prepend(base);
+        try {
+            const subPathConstantsUrl = 'http://localhost/gamma-console/constants.json';
+            const fetchMock = stubFetch(subPathConstantsUrl);
+
+            await gammaFetchJson('/things');
+
+            expect(String(fetchMock.mock.calls[0][0])).toBe(subPathConstantsUrl);
+        } finally {
+            base.remove();
+        }
     });
 });

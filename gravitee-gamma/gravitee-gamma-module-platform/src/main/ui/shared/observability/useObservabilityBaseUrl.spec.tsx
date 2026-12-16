@@ -27,6 +27,7 @@ jest.mock('@gravitee/gamma-modules-sdk', () => ({
 }));
 
 const mockUseEnvironment = jest.mocked(useEnvironment);
+const CONSTANTS_URL = 'http://localhost/constants.json';
 
 function jsonResponse(body: unknown, status = 200): Response {
     return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -60,7 +61,7 @@ describe('useObservabilityBaseUrl', () => {
     it('builds the environment base URL from the bootstrap, through the dev proxy outside production', async () => {
         fetchSpy.mockImplementation(async input => {
             const url = String(input);
-            if (url === '/constants.json') return jsonResponse({ gammaBaseURL: 'https://apim.example.com/gamma' });
+            if (url === CONSTANTS_URL) return jsonResponse({ gammaBaseURL: 'https://apim.example.com/gamma' });
             if (url === 'https://apim.example.com/gamma/ui/bootstrap') {
                 return jsonResponse({ managementBaseURL: 'https://apim.example.com/management', organizationId: 'org-1' });
             }
@@ -78,7 +79,7 @@ describe('useObservabilityBaseUrl', () => {
     it('keeps the bootstrap origin in production: no dev proxy there', async () => {
         fetchSpy.mockImplementation(async input => {
             const url = String(input);
-            if (url === '/constants.json') return jsonResponse({ gammaBaseURL: 'https://apim.example.com/gamma' });
+            if (url === CONSTANTS_URL) return jsonResponse({ gammaBaseURL: 'https://apim.example.com/gamma' });
             if (url === 'https://apim.example.com/gamma/ui/bootstrap') {
                 return jsonResponse({ managementBaseURL: 'https://apim.example.com/management', organizationId: 'org-1' });
             }
