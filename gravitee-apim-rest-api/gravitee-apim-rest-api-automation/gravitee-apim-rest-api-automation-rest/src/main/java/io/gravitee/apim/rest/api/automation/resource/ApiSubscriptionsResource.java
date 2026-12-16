@@ -16,7 +16,6 @@
 package io.gravitee.apim.rest.api.automation.resource;
 
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
-import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
@@ -120,6 +119,7 @@ public class ApiSubscriptionsResource extends AbstractResource {
             SubscriptionReferenceType.API
         );
         requireCreateOrUpdateOn(RolePermission.API_SUBSCRIPTION, subscriptionCRDSpec.getReferenceId(), existing.isPresent());
+        requireRead(RolePermission.API_SUBSCRIPTION, subscriptionCRDSpec.getReferenceId());
         // Creating or restoring a subscription gives the application access, so the caller must be allowed to subscribe it
         if (
             existing.map(subscription -> subscription.isClosed()).orElse(true) &&
@@ -131,11 +131,6 @@ public class ApiSubscriptionsResource extends AbstractResource {
         SubscriptionCRDStatus status = importSubscriptionCRDUseCase
             .execute(new ImportSubscriptionCRDUseCase.Input(auditInfo, subscriptionCRDSpec.getReferenceId(), subscriptionCRDSpec))
             .status();
-
-        // Only a caller who can read subscriptions gets the subscription as stored, as a GET answers it.
-        if (!hasPermission(executionContext, RolePermission.API_SUBSCRIPTION, apiId, READ)) {
-            return Response.ok(SubscriptionMapper.INSTANCE.subscriptionSpecAndStatusToSubscriptionState(apiHrid, spec, status)).build();
-        }
 
         // Answer the subscription as stored, built like the GET, so that clients can keep it as the stored state without a GET:
         // dates as APIM stores them and, like the GET, no API keys. The import's errors are kept.

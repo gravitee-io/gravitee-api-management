@@ -20,14 +20,11 @@ import io.gravitee.apim.core.subscription.model.crd.SubscriptionCRDSpec.Consumer
 import io.gravitee.apim.core.subscription.model.crd.SubscriptionCRDStatus;
 import io.gravitee.apim.rest.api.automation.model.Errors;
 import io.gravitee.apim.rest.api.automation.model.SubscriptionConsumerConfiguration;
-import io.gravitee.apim.rest.api.automation.model.SubscriptionSpec;
-import io.gravitee.apim.rest.api.automation.model.SubscriptionState;
 import io.gravitee.rest.api.management.v2.rest.mapper.ConfigurationSerializationMapper;
 import io.gravitee.rest.api.management.v2.rest.mapper.DateMapper;
 import io.gravitee.rest.api.management.v2.rest.mapper.OriginContextMapper;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
-import org.mapstruct.MappingTarget;
 import org.mapstruct.factory.Mappers;
 
 /**
@@ -37,33 +34,6 @@ import org.mapstruct.factory.Mappers;
 @Mapper(uses = { DateMapper.class, OriginContextMapper.class, ServiceMapper.class, ConfigurationSerializationMapper.class })
 public interface SubscriptionMapper {
     SubscriptionMapper INSTANCE = Mappers.getMapper(SubscriptionMapper.class);
-
-    default SubscriptionState subscriptionSpecAndStatusToSubscriptionState(
-        String apiHrid,
-        SubscriptionSpec spec,
-        SubscriptionCRDStatus status
-    ) {
-        var state = new SubscriptionState(
-            status.getId(),
-            status.getEnvironmentId(),
-            status.getOrganizationId(),
-            toErrors(status.getErrors()),
-            apiHrid,
-            status.getStartingAt() != null ? status.getStartingAt().toOffsetDateTime() : null
-        );
-        mapSpecToState(spec, state);
-        state.setEndingAt(status.getEndingAt() != null ? status.getEndingAt().toOffsetDateTime() : null);
-        return state;
-    }
-
-    @Mapping(target = "id", ignore = true)
-    @Mapping(target = "errors", ignore = true)
-    @Mapping(target = "organizationId", ignore = true)
-    @Mapping(target = "environmentId", ignore = true)
-    @Mapping(target = "apiHrid", ignore = true)
-    @Mapping(target = "startingAt", ignore = true)
-    @Mapping(target = "endingAt", ignore = true)
-    void mapSpecToState(SubscriptionSpec spec, @MappingTarget SubscriptionState state);
 
     @Mapping(target = "entrypointConfiguration", qualifiedByName = "deserializeConfiguration")
     SubscriptionConsumerConfiguration toSubscriptionConsumerConfiguration(SubscriptionConfiguration configuration);
