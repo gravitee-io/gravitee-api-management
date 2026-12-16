@@ -135,7 +135,7 @@ public class ApisResource extends AbstractResource {
         ApiCRDStatus apiCRDStatus = importApiCRDUseCase.execute(new ImportApiCRDUseCase.Input(auditInfo, apiCRDSpec)).status();
 
         // The import rewrites some values (listener paths, CORS headers): answer what it stored, so clients need no GET
-        return storedState(getApiResource().exportState(apiCRDStatus.getId(), false, apiCRDStatus.getErrors()));
+        return Response.ok(getApiResource().exportState(apiCRDStatus.getId(), false, apiCRDStatus.getErrors())).build();
     }
 
     private void authorizeImport(ApiCRDSpec spec, String environmentId) {
