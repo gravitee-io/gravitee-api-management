@@ -126,13 +126,13 @@ public class SharedPolicyGroupsResource extends AbstractResource {
         // Answer the shared policy group as stored, built like the GET (plugin defaults included), so that clients need no
         // GET. The import's errors are kept.
         var status = output.status();
-        return Response.ok(
+        return storedState(
             getSharedPolicyGroupResource().storedState(
                 executionContext,
                 status.getId(),
                 SharedPolicyGroupMapper.INSTANCE.toErrors(status.getErrors())
             )
-        ).build();
+        );
     }
 
     @Path("/{hrid}")
