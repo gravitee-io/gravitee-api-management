@@ -118,7 +118,13 @@ public class GammaModuleAutomationResource extends AbstractResource {
             return Response.status(Response.Status.BAD_REQUEST).entity(state).build();
         }
         // A dry run is a preview: severe findings are its payload, so it answers 200 like a successful apply.
-        return Response.ok(state).build();
+        if (dryRun || !canRead(kind)) {
+            return Response.ok(state).build();
+        }
+        // Answer the resource as stored, read like the GET, so that clients keep what the module rewrote without a GET.
+        // The apply's findings are kept.
+        var stored = port.findById(context, kind, id).orElseThrow(() -> new HRIDNotFoundException(hrid));
+        return Response.ok(stamp(stored, id, hrid, audit, result.issues())).build();
     }
 
     @GET
@@ -196,6 +202,12 @@ public class GammaModuleAutomationResource extends AbstractResource {
         if (!hasPermission(executionContext, kind.permission(), executionContext.getEnvironmentId(), acls)) {
             throw new ForbiddenAccessException();
         }
+    }
+
+    /** The stored resource may hold what the request did not send: only a caller who can read the kind sees it. */
+    private boolean canRead(ResourceKind kind) {
+        var executionContext = GraviteeContext.getExecutionContext();
+        return hasPermission(executionContext, kind.permission(), executionContext.getEnvironmentId(), READ);
     }
 
     private static String requireHrid(ObjectNode spec) {

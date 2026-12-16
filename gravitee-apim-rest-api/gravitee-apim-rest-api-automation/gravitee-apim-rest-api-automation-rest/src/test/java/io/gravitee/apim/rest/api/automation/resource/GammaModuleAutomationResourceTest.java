@@ -51,7 +51,9 @@ import jakarta.inject.Inject;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.AfterEach;
@@ -80,6 +82,9 @@ class GammaModuleAutomationResourceTest extends AbstractResourceTest {
 
     private License license;
 
+    /** What the module holds, by id: an upsert stores its view there, and findById reads it back. */
+    private final Map<String, ObjectNode> stored = new HashMap<>();
+
     @Override
     protected String contextPath() {
         return "/organizations/" + ORGANIZATION + "/environments/" + ENVIRONMENT;
@@ -94,11 +99,25 @@ class GammaModuleAutomationResourceTest extends AbstractResourceTest {
         license = mock(License.class);
         when(license.isFeatureEnabled(LICENSE_FEATURE)).thenReturn(true);
         when(licenseManager.getPlatformLicense()).thenReturn(license);
+        when(port.findById(any(), any(), any())).thenAnswer(call -> Optional.ofNullable(stored.get(call.getArgument(2, String.class))));
     }
 
     @AfterEach
     void tearDownModule() {
         reset(gammaAutomationPorts, port, licenseManager);
+        stored.clear();
+    }
+
+    /** The upsert answers {@code result} and stores {@code storedView}, which a read then returns. */
+    private void givenTheUpsertStores(UpsertResult<ObjectNode> result, ObjectNode storedView) {
+        when(port.upsert(any(), any(), any(), any())).thenAnswer(call -> {
+            stored.put(call.getArgument(2, String.class), storedView);
+            return result;
+        });
+    }
+
+    private void givenTheUpsertStores(UpsertResult<ObjectNode> result) {
+        givenTheUpsertStores(result, result.view());
     }
 
     private static String derivedId(String kindPath, String hrid) {
@@ -193,6 +212,17 @@ class GammaModuleAutomationResourceTest extends AbstractResourceTest {
         }
 
         @Test
+        void should_answer_the_preview_rather_than_the_stored_resource() {
+            stored.put(derivedId(KIND_PATH, "github-mcp"), view("github-mcp").put("userInfoEndpoint", "/userinfo"));
+            when(port.validate(any(), any(), any(), any())).thenReturn(UpsertResult.of(view("github-mcp")));
+
+            try (var response = put(MODULE + "/" + KIND_PATH, "module-spec.json", true)) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                assertThat(body(response).has("userInfoEndpoint")).isFalse();
+            }
+        }
+
+        @Test
         void should_return_200_with_errors_even_when_severe() {
             when(port.validate(any(), any(), any(), any())).thenReturn(
                 new UpsertResult<>(
@@ -250,16 +280,76 @@ class GammaModuleAutomationResourceTest extends AbstractResourceTest {
 
         @Test
         void should_return_200_with_stamped_state_on_success() {
-            when(port.upsert(any(), eq(KIND), eq(derivedId(KIND_PATH, "github-mcp")), any())).thenReturn(
-                UpsertResult.of(view("github-mcp"))
-            );
+            givenTheUpsertStores(UpsertResult.of(view("github-mcp")));
 
             try (var response = put(MODULE + "/" + KIND_PATH, "module-spec.json", false)) {
                 assertThat(response.getStatus()).isEqualTo(200);
                 var state = body(response);
                 assertThat(state.get("id").asText()).isEqualTo(derivedId(KIND_PATH, "github-mcp"));
                 assertThat(state.get("hrid").asText()).isEqualTo("github-mcp");
+                verify(port).upsert(any(), eq(KIND), eq(derivedId(KIND_PATH, "github-mcp")), any());
                 verify(port, never()).validate(any(), any(), any(), any());
+            }
+        }
+
+        @Test
+        void should_answer_the_resource_as_stored_which_a_get_reads_back() {
+            // The module rewrites what it stores: here it fills in a default the request left out.
+            givenTheUpsertStores(UpsertResult.of(view("github-mcp")), view("github-mcp").put("userInfoEndpoint", "/userinfo"));
+
+            JsonNode put;
+            try (var response = put(MODULE + "/" + KIND_PATH, "module-spec.json", false)) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                put = body(response);
+            }
+            JsonNode get;
+            try (var response = rootTarget(MODULE + "/" + KIND_PATH + "/github-mcp").request().get()) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                get = body(response);
+            }
+
+            assertThat(put).isEqualTo(get);
+            assertThat(put.get("userInfoEndpoint").asText()).isEqualTo("/userinfo");
+        }
+
+        @Test
+        void should_keep_the_apply_warnings_on_the_stored_resource() {
+            givenTheUpsertStores(
+                new UpsertResult<>(view("github-mcp"), List.of(AutomationIssue.warning("discovery failed"))),
+                view("github-mcp").put("userInfoEndpoint", "/userinfo")
+            );
+
+            try (var response = put(MODULE + "/" + KIND_PATH, "module-spec.json", false)) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                var state = body(response);
+                assertThat(state.get("userInfoEndpoint").asText()).isEqualTo("/userinfo");
+                assertThat(state.get("errors").get("warning")).extracting(JsonNode::asText).containsExactly("discovery failed");
+            }
+        }
+
+        @Test
+        void should_answer_the_module_view_to_a_caller_who_cannot_read_the_kind() {
+            givenTheUpsertStores(UpsertResult.of(view("github-mcp")), view("github-mcp").put("userInfoEndpoint", "/userinfo"));
+            when(permissionService.hasPermission(any(), eq(RolePermission.ENVIRONMENT_AI_CATALOG), eq(ENVIRONMENT), eq(READ))).thenReturn(
+                false
+            );
+
+            try (var response = put(MODULE + "/" + KIND_PATH, "module-spec.json", false)) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                var state = body(response);
+                assertThat(state.has("userInfoEndpoint")).isFalse();
+                assertThat(state.get("protocolVersion").asText()).isEqualTo("2024-11-05");
+            } finally {
+                reset(permissionService);
+            }
+        }
+
+        @Test
+        void should_fail_when_the_module_cannot_read_back_what_it_stored() {
+            when(port.upsert(any(), any(), any(), any())).thenReturn(UpsertResult.of(view("github-mcp")));
+
+            try (var response = put(MODULE + "/" + KIND_PATH, "module-spec.json", false)) {
+                assertThat(response.getStatus()).isEqualTo(404);
             }
         }
 
@@ -279,9 +369,7 @@ class GammaModuleAutomationResourceTest extends AbstractResourceTest {
 
         @Test
         void should_return_200_with_warnings() {
-            when(port.upsert(any(), any(), any(), any())).thenReturn(
-                new UpsertResult<>(view("github-mcp"), List.of(AutomationIssue.warning("discovery failed")))
-            );
+            givenTheUpsertStores(new UpsertResult<>(view("github-mcp"), List.of(AutomationIssue.warning("discovery failed"))));
 
             try (var response = put(MODULE + "/" + KIND_PATH, "module-spec.json", false)) {
                 assertThat(response.getStatus()).isEqualTo(200);
@@ -307,7 +395,7 @@ class GammaModuleAutomationResourceTest extends AbstractResourceTest {
         @Test
         void should_skip_license_check_when_module_declares_no_feature() {
             when(port.licenseFeature()).thenReturn(Optional.empty());
-            when(port.upsert(any(), any(), any(), any())).thenReturn(UpsertResult.of(view("github-mcp")));
+            givenTheUpsertStores(UpsertResult.of(view("github-mcp")));
 
             try (var response = put(MODULE + "/" + KIND_PATH, "module-spec.json", false)) {
                 assertThat(response.getStatus()).isEqualTo(200);
@@ -350,8 +438,7 @@ class GammaModuleAutomationResourceTest extends AbstractResourceTest {
 
         @BeforeEach
         void setUp() {
-            when(port.findById(any(), eq(KIND), eq(id))).thenReturn(Optional.empty());
-            when(port.upsert(any(), any(), any(), any())).thenReturn(UpsertResult.of(view("github-mcp")));
+            givenTheUpsertStores(UpsertResult.of(view("github-mcp")));
             when(port.validate(any(), any(), any(), any())).thenReturn(UpsertResult.of(view("github-mcp")));
         }
 
@@ -415,7 +502,7 @@ class GammaModuleAutomationResourceTest extends AbstractResourceTest {
         }
 
         private void givenExistingObject() {
-            when(port.findById(any(), eq(KIND), eq(id))).thenReturn(Optional.of(view("github-mcp")));
+            stored.put(id, view("github-mcp"));
         }
 
         private void denyCatalogPermission(RolePermissionAction action) {
