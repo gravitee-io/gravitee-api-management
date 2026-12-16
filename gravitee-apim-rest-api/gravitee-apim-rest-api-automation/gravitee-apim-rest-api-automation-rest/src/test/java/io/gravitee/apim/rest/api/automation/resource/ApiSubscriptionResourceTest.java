@@ -493,7 +493,7 @@ class ApiSubscriptionResourceTest extends AbstractResourceTest {
                 List.of(
                     PlanFixtures.aPlanHttpV4()
                         .toBuilder()
-                        .id(HRIDToUUID.plan().context(EXECUTION_CONTEXT).api(API_HRID).plan("plan_hrid").id())
+                        .id(HRIDToUUID.plan().context(EXECUTION_CONTEXT).api(API_HRID).plan(PLAN_HRID).id())
                         .referenceId(apiId)
                         .build()
                 )

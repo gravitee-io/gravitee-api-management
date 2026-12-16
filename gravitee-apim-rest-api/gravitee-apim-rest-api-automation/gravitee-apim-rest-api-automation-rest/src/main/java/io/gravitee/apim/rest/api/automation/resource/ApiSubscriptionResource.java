@@ -25,6 +25,7 @@ import io.gravitee.apim.core.subscription.use_case.DeleteSubscriptionSpecUseCase
 import io.gravitee.apim.rest.api.automation.exception.HRIDNotFoundException;
 import io.gravitee.apim.rest.api.automation.helpers.ApiIdResolver;
 import io.gravitee.apim.rest.api.automation.mapper.SubscriptionMapper;
+import io.gravitee.apim.rest.api.automation.model.Errors;
 import io.gravitee.apim.rest.api.automation.model.SubscriptionConsumerConfiguration;
 import io.gravitee.apim.rest.api.automation.model.SubscriptionState;
 import io.gravitee.common.http.MediaType;
@@ -90,44 +91,59 @@ public class ApiSubscriptionResource extends AbstractResource {
             String subscriptionId = hridContainsUUID
                 ? hrid
                 : HRIDToUUID.subscription().context(executionContext).api(apiHrid).subscription(hrid).id();
-            SubscriptionEntity subscriptionEntity = subscriptionCrudService.get(subscriptionId);
-            if (!apiId.equals(subscriptionEntity.getReferenceId())) {
-                throw new SubscriptionNotFoundException(subscriptionId);
-            }
-
-            SubscriptionState subscriptionState = new SubscriptionState(
-                subscriptionId,
-                executionContext.getEnvironmentId(),
-                executionContext.getOrganizationId(),
-                null,
-                apiHrid,
-                subscriptionEntity.getStartingAt().toOffsetDateTime()
-            );
-            if (!hridContainsUUID) {
-                subscriptionState.setHrid(hrid);
-            }
-
-            BaseApplicationEntity application = applicationCrudService.findById(
-                subscriptionEntity.getApplicationId(),
-                executionContext.getEnvironmentId()
-            );
-            subscriptionState.setApplicationHrid(application.getHrid());
-
-            Plan plan = planCrudService.getById(subscriptionEntity.getPlanId());
-            subscriptionState.setPlanHrid(plan.getHrid());
-
-            subscriptionState.setEndingAt(
-                subscriptionEntity.getEndingAt() != null ? subscriptionEntity.getEndingAt().toOffsetDateTime() : null
-            );
-            subscriptionState.setMetadata(subscriptionEntity.getMetadata());
-            subscriptionState.setConsumerConfiguration(
-                SubscriptionMapper.INSTANCE.toSubscriptionConsumerConfiguration(subscriptionEntity.getConfiguration())
-            );
-            return Response.ok(subscriptionState).build();
+            return Response.ok(storedState(executionContext, apiHrid, apiId, subscriptionId, hridContainsUUID ? null : hrid, null)).build();
         } catch (SubscriptionNotFoundException e) {
             log.debug("Subscription not found for hrid: {}, apiHrid {}, operation: get", hrid, apiHrid);
             throw new HRIDNotFoundException(hrid);
         }
+    }
+
+    /**
+     * The subscription as APIM stores it: what a GET answers, and what a PUT answers after its import, with the import's errors.
+     * The hrid is null for a subscription addressed by its UUID.
+     *
+     * @throws SubscriptionNotFoundException when the subscription is not one of the API's
+     */
+    SubscriptionState storedState(
+        ExecutionContext executionContext,
+        String apiHrid,
+        String apiId,
+        String subscriptionId,
+        String hrid,
+        Errors errors
+    ) {
+        SubscriptionEntity subscriptionEntity = subscriptionCrudService.get(subscriptionId);
+        if (!apiId.equals(subscriptionEntity.getReferenceId())) {
+            throw new SubscriptionNotFoundException(subscriptionId);
+        }
+
+        SubscriptionState subscriptionState = new SubscriptionState(
+            subscriptionId,
+            executionContext.getEnvironmentId(),
+            executionContext.getOrganizationId(),
+            errors,
+            apiHrid,
+            subscriptionEntity.getStartingAt().toOffsetDateTime()
+        );
+        subscriptionState.setHrid(hrid);
+
+        BaseApplicationEntity application = applicationCrudService.findById(
+            subscriptionEntity.getApplicationId(),
+            executionContext.getEnvironmentId()
+        );
+        subscriptionState.setApplicationHrid(application.getHrid());
+
+        Plan plan = planCrudService.getById(subscriptionEntity.getPlanId());
+        subscriptionState.setPlanHrid(plan.getHrid());
+
+        subscriptionState.setEndingAt(
+            subscriptionEntity.getEndingAt() != null ? subscriptionEntity.getEndingAt().toOffsetDateTime() : null
+        );
+        subscriptionState.setMetadata(subscriptionEntity.getMetadata());
+        subscriptionState.setConsumerConfiguration(
+            SubscriptionMapper.INSTANCE.toSubscriptionConsumerConfiguration(subscriptionEntity.getConfiguration())
+        );
+        return subscriptionState;
     }
 
     @DELETE
