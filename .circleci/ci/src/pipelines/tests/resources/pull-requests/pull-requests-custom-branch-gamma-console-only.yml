@@ -442,5 +442,5 @@ workflows:
             - Lint & test Gamma Console
             - Build Gamma Console
 orbs:
-  keeper: gravitee-io/keeper@0.7.3
+  keeper: gravitee-io/keeper@0.7.4
   slack: circleci/slack@4.12.5
