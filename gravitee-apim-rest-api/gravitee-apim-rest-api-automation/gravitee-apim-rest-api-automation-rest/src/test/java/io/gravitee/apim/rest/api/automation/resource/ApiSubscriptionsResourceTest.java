@@ -199,6 +199,7 @@ class ApiSubscriptionsResourceTest extends AbstractResourceTest {
                     .put(Entity.json(readJSON("subscription-with-hrid.json")))
             ) {
                 assertThat(response.getStatus()).isEqualTo(200);
+                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isEqualTo("true");
                 put = response.readEntity(String.class);
             }
             String get;
@@ -236,6 +237,23 @@ class ApiSubscriptionsResourceTest extends AbstractResourceTest {
                     .singleElement()
                     .satisfies(k -> assertThat(k.getKey()).isEqualTo("custom-api-key"));
             });
+        }
+
+        @Test
+        void should_not_mark_the_request_it_answers_to_a_caller_who_cannot_read_subscriptions_as_the_stored_state() {
+            givenTheImportStores(acceptedStatus());
+            String apiId = HRIDToUUID.api().context(new ExecutionContext(ORGANIZATION, ENVIRONMENT)).hrid(API_HRID).id();
+            when(permissionService.hasPermission(any(), eq(API_SUBSCRIPTION), eq(apiId), eq(READ))).thenReturn(false);
+
+            try (
+                var response = rootTarget()
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("subscription-with-hrid.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                assertThat(response.getHeaderString(AbstractResource.STORED_STATE_HEADER)).isNull();
+            }
         }
 
         @Test
