@@ -424,6 +424,17 @@ public abstract class TracingRepositoryTest extends AbstractRepositoryTest {
         assertThat(call).isNull();
     }
 
+    @Test
+    public void should_get_the_spans_of_a_call_in_its_window_and_not_those_of_the_other_call_of_its_trace() {
+        Trace trace = tracingRepository
+            .getTrace(QUERY_CONTEXT, Fixtures.SHARED_TRACE_ID, Map.of(), Fixtures.CALL_3.startedAt(), Fixtures.CALL_3_END_TIME)
+            .blockingGet();
+
+        assertThat(trace.spans())
+            .extracting(TraceSpan::spanId)
+            .containsExactlyInAnyOrder(Fixtures.CALL_3.spanId(), Fixtures.CALL_3_LAST_MILLISECOND_SPAN_ID);
+    }
+
     /**
      * Trace fixtures the implementation's {@code TestRepositoryInitializer.setUp()} must seed in the backend before each
      * test runs. Defined as a single source of truth so impl-side seeding and assertion expectations stay aligned.
@@ -519,6 +530,16 @@ public abstract class TracingRepositoryTest extends AbstractRepositoryTest {
             4L,
             Instant.parse("2026-05-01T10:04:00Z")
         );
+        /** When the server span of {@link #CALL_3} ends: it starts on its millisecond and lasts 5.9 ms. */
+        public static final Instant CALL_3_END_TIME = CALL_3.startedAt().plusNanos(
+            CALL_3.durationMs() * 1_000_000L + CALL_DURATION_REMAINDER_NANOS
+        );
+        /**
+         * An internal span of {@link #CALL_3} starting in the call's last millisecond, after {@link #CALL_3_END_TIME}
+         * truncated to the millisecond: a window on the call keeps it only when rounded outward.
+         */
+        public static final String CALL_3_LAST_MILLISECOND_SPAN_ID = "c0ffee00000000c3";
+        public static final Instant CALL_3_LAST_MILLISECOND_SPAN_START_TIME = Instant.parse("2026-05-01T10:03:00.005500Z");
         /**
          * Started in the same millisecond as {@link #CALL_5B} but later within it: the span id, not the
          * sub-millisecond, orders the two, so {@link #CALL_5B} comes first.

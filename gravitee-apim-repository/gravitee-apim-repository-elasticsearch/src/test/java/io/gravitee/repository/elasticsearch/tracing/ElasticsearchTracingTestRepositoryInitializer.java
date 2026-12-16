@@ -189,6 +189,13 @@ public class ElasticsearchTracingTestRepositoryInitializer implements TestReposi
             gateway.call(Fixtures.CALL_2, 0L);
             // The gateway continues the client's trace: both server spans have a remote parent and share its trace id.
             gateway.callUnderRemoteParent(Fixtures.CALL_3, "a1a1a1a1a1a1a1a1");
+            gateway.childSpan(
+                Fixtures.CALL_3,
+                Fixtures.CALL_3_LAST_MILLISECOND_SPAN_ID,
+                "policy",
+                SpanKind.INTERNAL,
+                Fixtures.CALL_3_LAST_MILLISECOND_SPAN_START_TIME
+            );
             gateway.callUnderRemoteParent(Fixtures.CALL_4, "b2b2b2b2b2b2b2b2");
             gateway.call(Fixtures.CALL_5A, Duration.between(Fixtures.CALL_5A.startedAt(), Fixtures.CALL_5A_START_TIME).toNanos());
             gateway.call(Fixtures.CALL_5B, 100_000L);
@@ -253,7 +260,8 @@ public class ElasticsearchTracingTestRepositoryInitializer implements TestReposi
                     isIndexed(queryContext, otherApi, Fixtures.OTHER_API_CALL) &&
                     isIndexed(queryContext, otherEnvironment, Fixtures.OTHER_ENVIRONMENT_CALL) &&
                     isIndexed(queryContext, windowUpToTheOutOfWindowCall, Fixtures.OUT_OF_WINDOW_CALL) &&
-                    areChildSpansIndexed(queryContext)
+                    areChildSpansIndexed(queryContext) &&
+                    isSpanIndexed(queryContext, Fixtures.SHARED_TRACE_ID, Fixtures.CALL_3_LAST_MILLISECOND_SPAN_ID)
             );
     }
 
@@ -272,6 +280,17 @@ public class ElasticsearchTracingTestRepositoryInitializer implements TestReposi
         return (
             trace != null &&
             trace.spans().stream().map(TraceSpan::spanId).toList().containsAll(List.of(Fixtures.CHILD_SPAN_ID, Fixtures.CLIENT_SPAN_ID))
+        );
+    }
+
+    private boolean isSpanIndexed(QueryContext queryContext, String traceId, String spanId) {
+        Trace trace = tracingRepository.getTrace(queryContext, traceId, Map.of()).blockingGet();
+        return (
+            trace != null &&
+            trace
+                .spans()
+                .stream()
+                .anyMatch(span -> span.spanId().equals(spanId))
         );
     }
 
