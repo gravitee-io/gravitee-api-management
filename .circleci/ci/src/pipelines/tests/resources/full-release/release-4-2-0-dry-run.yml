@@ -909,10 +909,22 @@ jobs:
       - cmd-prepare-gpg
       - cmd-azure-artifacts-token
       - run:
-          name: Maven deploy to the Azure feed (releases)
-          command: mvn clean deploy --activate-profiles gio-release --batch-mode -T 4 -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=true --settings .gravitee.settings.xml --update-snapshots -DaltDeploymentRepository=azure-artifacts-gravitee::https://pkgs.dev.azure.com/graviteeio/packages/_packaging/gravitee/maven/v1
+          name: Maven deploy to a local staging directory
+          command: mvn clean deploy --activate-profiles gio-release --batch-mode -T 4 -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=true --settings .gravitee.settings.xml --update-snapshots -DaltDeploymentRepository=release-staging::file:///tmp/release-staging
       - cmd-save-maven-job-cache:
           jobName: job-publish-release
+      - persist_to_workspace:
+          root: /tmp
+          paths:
+            - release-staging
+  job-upload-release:
+    docker:
+      - image: cimg/openjdk:21.0.9-node
+    resource_class: small
+    steps:
+      - run:
+          name: Nothing to upload - Dry Run
+          command: echo "DRY RUN Mode. Nothing was staged, so there is nothing to upload."
   job-promote-release:
     docker:
       - image: cimg/openjdk:21.0.9-node
@@ -1228,19 +1240,25 @@ workflows:
           name: Publish release
           requires:
             - Trigger SaaS Docker images creation
+      - job-upload-release:
+          context:
+            - cicd-orchestrator
+          name: Upload the release to the Azure feed
+          requires:
+            - Publish release
       - job-promote-release:
           context:
             - cicd-orchestrator
           name: Promote the release to the public view
           requires:
-            - Publish release
+            - Upload the release to the Azure feed
       - job-trigger-apim-api-docs-pipeline:
           context:
             - cicd-orchestrator
             - keeper-orb-publishing
           name: Trigger APIM API docs ingestion
           requires:
-            - Publish release
+            - Upload the release to the Azure feed
       - job-release-helm:
           context:
             - cicd-orchestrator
@@ -1261,7 +1279,7 @@ workflows:
           message: 🎆 APIM - 4.2.0 released!
           thread: release-completed
           requires:
-            - Publish release
+            - Upload the release to the Azure feed
             - Release Helm Chart
             - Trigger APIM API docs ingestion
             - Build and push RPM packages for APIM 4.2.0 - Dry Run
