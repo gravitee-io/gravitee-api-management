@@ -23,6 +23,11 @@ import static io.vertx.rxjava3.core.http.WebSocketFrame.textFrame;
 
 import io.gravitee.gateway.api.buffer.Buffer;
 import io.gravitee.gateway.api.handler.Handler;
+<<<<<<< HEAD
+=======
+import io.gravitee.gateway.http.utils.RequestUtils;
+import io.gravitee.gateway.reactive.api.exception.InvalidTextPayloadException;
+>>>>>>> 16e67b4 (fix(gateway): end the WebSocket upgrade with the client connection)
 import io.gravitee.gateway.reactive.api.ws.WebSocket;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
@@ -66,6 +71,13 @@ public class VertxWebSocket implements WebSocket {
         }
 
         return Single.just(this);
+    }
+
+    /**
+     * @return a {@link Completable} that completes once the connection of the client is closed, upgraded or not.
+     */
+    public Completable connectionClosed() {
+        return RequestUtils.connectionClosed(httpServerRequest.getDelegate());
     }
 
     @Override
