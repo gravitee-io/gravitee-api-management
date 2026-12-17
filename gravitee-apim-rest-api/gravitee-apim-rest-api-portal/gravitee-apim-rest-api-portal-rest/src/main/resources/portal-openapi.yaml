@@ -7201,6 +7201,22 @@ components:
                 metadata:
                     type: object
                     description: The list of Message's metadata.
+        SubscriptionCertificateFlag:
+            description: >-
+                Set on a pending, accepted or paused subscription to a federated mTLS plan when the application
+                certificates no longer let it connect to the broker. Returned on single subscription reads only, not on
+                lists. Once the subscription records a CN, only certificates with that CN count.
+            type: object
+            properties:
+                type:
+                    type: string
+                    enum:
+                        - NO_VALID_CERTIFICATE
+                        - NO_ACTIVE_CERTIFICATE_IN_GRAVITEE
+                brokerAcceptsUntil:
+                    description: Last X.509 expiry the broker still accepts, set for NO_ACTIVE_CERTIFICATE_IN_GRAVITEE.
+                    type: string
+                    format: date-time
         Subscription:
             required:
                 - id
@@ -7295,6 +7311,8 @@ components:
                     enum:
                         - KUBERNETES
                         - MANAGEMENT
+                certificateFlag:
+                    $ref: '#/components/schemas/SubscriptionCertificateFlag'
                 ###################
                 # may be included #
                 ###################

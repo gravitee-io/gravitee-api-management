@@ -24,6 +24,8 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
+import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateFlag;
 import io.gravitee.common.http.HttpStatusCode;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.rest.api.model.ApplicationEntity;
@@ -54,6 +56,9 @@ public class ApplicationSubscriptionResourceTest extends AbstractResourceTest {
     private static final String PLAN_ID = "my-plan";
     private static final String API_ID = "my-api";
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
+
     @Override
     protected String contextPath() {
         return "applications/" + APPLICATION_ID + "/subscriptions/";
@@ -62,6 +67,7 @@ public class ApplicationSubscriptionResourceTest extends AbstractResourceTest {
     @BeforeEach
     public void init() {
         reset(subscriptionService, userService, applicationService, planSearchService, apiSearchServiceV4, permissionService);
+        reset(federatedMtlsCertificateRulesDomainService);
 
         fakeSubscriptionEntity = new SubscriptionEntity();
         fakeSubscriptionEntity.setId(SUBSCRIPTION_ID);
@@ -122,6 +128,36 @@ public class ApplicationSubscriptionResourceTest extends AbstractResourceTest {
         assertEquals(HttpStatusCode.OK_200, response.getStatus());
         JsonNode responseBody = response.readEntity(JsonNode.class);
         assertEquals(PlanSecurityType.OAUTH2.name(), responseBody.get("plan").get("security").asText());
+    }
+
+    @Test
+    public void should_return_the_certificate_flag_to_the_application_owner() {
+        fakeSubscriptionEntity.setStatus(io.gravitee.rest.api.model.SubscriptionStatus.ACCEPTED);
+        when(subscriptionService.findById(SUBSCRIPTION_ID)).thenReturn(fakeSubscriptionEntity);
+        when(userService.findById(eq(GraviteeContext.getExecutionContext()), any(), anyBoolean())).thenReturn(mock(UserEntity.class));
+        ApiEntity api = new ApiEntity();
+        api.setPrimaryOwner(new PrimaryOwnerEntity());
+        when(
+            apiSearchServiceV4.findGenericById(eq(GraviteeContext.getExecutionContext()), eq(API_ID), eq(false), eq(false), eq(false))
+        ).thenReturn(api);
+        PlanEntity plan = new PlanEntity();
+        plan.setSecurity(PlanSecurityType.MTLS);
+        when(planSearchService.findById(eq(GraviteeContext.getExecutionContext()), eq(PLAN_ID))).thenReturn(plan);
+        var brokerAcceptsUntil = java.util.Date.from(java.time.Instant.parse("2026-07-15T12:00:00Z"));
+        when(
+            federatedMtlsCertificateRulesDomainService.subscriptionCertificateFlag(SUBSCRIPTION_ID, "ACCEPTED", PLAN_ID, APPLICATION_ID)
+        ).thenReturn(
+            java.util.Optional.of(
+                new FederatedMtlsCertificateFlag(FederatedMtlsCertificateFlag.Type.NO_ACTIVE_CERTIFICATE_IN_GRAVITEE, brokerAcceptsUntil)
+            )
+        );
+
+        Response response = envTarget(SUBSCRIPTION_ID).request().get();
+
+        assertEquals(HttpStatusCode.OK_200, response.getStatus());
+        JsonNode flag = response.readEntity(JsonNode.class).get("certificateFlag");
+        assertEquals("NO_ACTIVE_CERTIFICATE_IN_GRAVITEE", flag.get("type").asText());
+        assertEquals(brokerAcceptsUntil.getTime(), flag.get("brokerAcceptsUntil").asLong());
     }
 
     @Test

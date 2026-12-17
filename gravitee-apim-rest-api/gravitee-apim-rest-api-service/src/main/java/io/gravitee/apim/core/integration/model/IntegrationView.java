@@ -15,7 +15,9 @@
  */
 package io.gravitee.apim.core.integration.model;
 
+import io.gravitee.apim.core.application.model.ApplicationClientId;
 import io.gravitee.apim.core.async_job.model.AsyncJob;
+import java.util.List;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -40,6 +42,12 @@ public class IntegrationView {
 
     AsyncJob pendingJob;
     PrimaryOwner primaryOwner;
+
+    /** Applications whose client id starts with the prefix reserved for the mTLS registrations, on a single read. */
+    List<ApplicationClientId> reservedPrefixClientIds;
+
+    /** How many such applications, shown also to a caller who cannot read the environment's applications. */
+    Integer reservedPrefixClientIdCount;
 
     public enum AgentStatus {
         CONNECTED,

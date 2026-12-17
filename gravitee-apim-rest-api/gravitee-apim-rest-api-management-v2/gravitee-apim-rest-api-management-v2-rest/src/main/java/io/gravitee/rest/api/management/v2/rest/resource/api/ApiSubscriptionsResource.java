@@ -18,6 +18,7 @@ package io.gravitee.rest.api.management.v2.rest.resource.api;
 import static java.lang.String.format;
 
 import io.gravitee.apim.core.api_key.use_case.RevokeApiSubscriptionApiKeyUseCase;
+import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
@@ -82,6 +83,7 @@ import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.SecurityContext;
+import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
@@ -151,6 +153,9 @@ public class ApiSubscriptionsResource extends AbstractResource {
 
     @Inject
     private DeleteSubscriptionSpecUseCase deleteSubscriptionSpecUseCase;
+
+    @Inject
+    private FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
 
     @PathParam("apiId")
     private String apiId;
@@ -364,9 +369,28 @@ public class ApiSubscriptionsResource extends AbstractResource {
         }
 
         final Subscription subscription = subscriptionMapper.map(subscriptionEntity);
+        subscription.setCertificateFlag(certificateFlag(subscriptionEntity));
         expandData(subscription, expands);
 
         return Response.ok(subscription).build();
+    }
+
+    private SubscriptionCertificateFlag certificateFlag(SubscriptionEntity subscriptionEntity) {
+        return federatedMtlsCertificateRulesDomainService
+            .subscriptionCertificateFlag(
+                subscriptionEntity.getId(),
+                String.valueOf(subscriptionEntity.getStatus()),
+                subscriptionEntity.getPlan(),
+                subscriptionEntity.getApplication()
+            )
+            .map(flag ->
+                new SubscriptionCertificateFlag()
+                    .type(SubscriptionCertificateFlag.TypeEnum.fromValue(flag.type().name()))
+                    .brokerAcceptsUntil(
+                        flag.brokerAcceptsUntil() == null ? null : flag.brokerAcceptsUntil().toInstant().atOffset(ZoneOffset.UTC)
+                    )
+            )
+            .orElse(null);
     }
 
     @PUT

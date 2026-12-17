@@ -18,14 +18,20 @@ package io.gravitee.apim.core.integration.use_case;
 import static io.gravitee.apim.core.exception.NotAllowedDomainException.noLicenseForFederation;
 
 import io.gravitee.apim.core.UseCase;
+import io.gravitee.apim.core.application.model.ApplicationClientId;
+import io.gravitee.apim.core.application.query_service.ApplicationQueryService;
 import io.gravitee.apim.core.async_job.query_service.AsyncJobQueryService;
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.exception.IntegrationNotFoundException;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationView;
+import io.gravitee.apim.core.integration.model.MtlsRegistrationPrefix;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.license.domain_service.LicenseDomainService;
 import io.gravitee.apim.core.membership.domain_service.IntegrationPrimaryOwnerDomainService;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Supplier;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 
@@ -42,6 +48,7 @@ public class GetIntegrationUseCase {
     private final LicenseDomainService licenseDomainService;
     private final IntegrationAgent integrationAgent;
     private final IntegrationPrimaryOwnerDomainService integrationPrimaryOwnerDomainService;
+    private final ApplicationQueryService applicationQueryService;
 
     public Output execute(Input input) {
         var integrationId = input.integrationId();
@@ -68,14 +75,83 @@ public class GetIntegrationUseCase {
 
                 var pendingJob = asyncJobQueryService.findPendingJobFor(integrationId);
 
-                yield new Output(new IntegrationView(apiIntegration, agentStatus, pendingJob.orElse(null), primaryOwner));
+                var view = new IntegrationView(apiIntegration, agentStatus, pendingJob.orElse(null), primaryOwner);
+                if (input.withReservedPrefixClientIds() && apiIntegration.hasMtlsRegistrations()) {
+                    var reserved = applicationQueryService.findByClientIdPrefix(
+                        input.environmentId(),
+                        MtlsRegistrationPrefix.RESERVED_PREFIX
+                    );
+                    view.setReservedPrefixClientIdCount(reserved.size());
+                    view.setReservedPrefixClientIds(input.applicationVisibility().readableAmong(reserved));
+                }
+                yield new Output(view);
             }
             case Integration.A2aIntegration a2aIntegration -> new Output(new IntegrationView(a2aIntegration, primaryOwner));
         };
     }
 
+    /**
+     * @param withReservedPrefixClientIds scans the environment's applications for the reserved client id prefix: only the read that
+     *                                    shows the integration needs it, not an existence check.
+     * @param applicationVisibility which of the scanned applications the caller may see listed. The count covers them all.
+     */
     @Builder
-    public record Input(String integrationId, String organizationId, String environmentId) {}
+    public record Input(
+        String integrationId,
+        String organizationId,
+        String environmentId,
+        boolean withReservedPrefixClientIds,
+        ApplicationVisibility applicationVisibility
+    ) {
+        public Input(String integrationId, String organizationId, String environmentId) {
+            this(integrationId, organizationId, environmentId, false, ApplicationVisibility.NONE);
+        }
+    }
+
+    /**
+     * The applications a caller may see listed: none, all of them, or only the ones they can read, looked up on first use.
+     */
+    public sealed interface ApplicationVisibility {
+        ApplicationVisibility NONE = new None();
+        ApplicationVisibility ALL = new All();
+
+        static ApplicationVisibility only(Supplier<Set<String>> readableApplicationIds) {
+            return new Only(readableApplicationIds);
+        }
+
+        /**
+         * @return the applications the caller may see listed, {@code null} when the caller may see none listed
+         */
+        List<ApplicationClientId> readableAmong(List<ApplicationClientId> applications);
+
+        record None() implements ApplicationVisibility {
+            @Override
+            public List<ApplicationClientId> readableAmong(List<ApplicationClientId> applications) {
+                return null;
+            }
+        }
+
+        record All() implements ApplicationVisibility {
+            @Override
+            public List<ApplicationClientId> readableAmong(List<ApplicationClientId> applications) {
+                return applications;
+            }
+        }
+
+        record Only(Supplier<Set<String>> readableApplicationIds) implements ApplicationVisibility {
+            @Override
+            public List<ApplicationClientId> readableAmong(List<ApplicationClientId> applications) {
+                if (applications.isEmpty()) {
+                    return applications;
+                }
+                var readable = readableApplicationIds.get();
+                return applications
+                    .stream()
+                    .filter(application -> readable.contains(application.applicationId()))
+                    .toList();
+            }
+        }
+    }
 
     public record Output(IntegrationView integration) {}
 }

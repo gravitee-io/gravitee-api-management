@@ -22,12 +22,15 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import assertions.MAPIAssertions;
 import fixtures.ApplicationFixtures;
 import fixtures.PlanFixtures;
 import fixtures.SubscriptionFixtures;
+import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
+import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateFlag;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.rest.api.management.v2.rest.model.Error;
 import io.gravitee.rest.api.management.v2.rest.model.Links;
@@ -43,11 +46,23 @@ import io.gravitee.rest.api.model.subscription.SubscriptionQuery;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.ws.rs.core.Response;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.springframework.beans.factory.annotation.Autowired;
 
 public class ApiSubscriptionsResource_ListTest extends AbstractApiSubscriptionsResourceTest {
+
+    @Autowired
+    private FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
+
+    @AfterEach
+    void resetCertificateFlag() {
+        Mockito.reset(federatedMtlsCertificateRulesDomainService);
+    }
 
     @Override
     protected String contextPath() {
@@ -101,6 +116,35 @@ public class ApiSubscriptionsResource_ListTest extends AbstractApiSubscriptionsR
         var error = response.readEntity(Error.class);
         assertEquals(FORBIDDEN_403, (int) error.getHttpStatus());
         assertEquals("You do not have sufficient rights to access this resource", error.getMessage());
+    }
+
+    @Test
+    public void should_not_return_the_certificate_flag_on_the_subscription_list() {
+        Mockito.reset(federatedMtlsCertificateRulesDomainService);
+        var subscriptionQuery = SubscriptionQuery.builder().apis(List.of(API)).statuses(Set.of(SubscriptionStatus.ACCEPTED)).build();
+        when(
+            subscriptionService.search(eq(GraviteeContext.getExecutionContext()), eq(subscriptionQuery), any(), eq(false), eq(false))
+        ).thenReturn(
+            new Page<>(
+                List.of(
+                    SubscriptionFixtures.aSubscriptionEntity().toBuilder().id(SUBSCRIPTION).status(SubscriptionStatus.ACCEPTED).build()
+                ),
+                1,
+                10,
+                1
+            )
+        );
+        when(federatedMtlsCertificateRulesDomainService.subscriptionCertificateFlag(any(), any(), any(), any())).thenReturn(
+            Optional.of(new FederatedMtlsCertificateFlag(FederatedMtlsCertificateFlag.Type.NO_VALID_CERTIFICATE, null))
+        );
+
+        final Response response = rootTarget().request().get();
+
+        assertEquals(OK_200, response.getStatus());
+        var subscriptions = response.readEntity(SubscriptionsResponse.class).getData();
+        assertEquals(1, subscriptions.size());
+        assertNull(subscriptions.get(0).getCertificateFlag());
+        verifyNoInteractions(federatedMtlsCertificateRulesDomainService);
     }
 
     @Test

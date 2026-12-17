@@ -20,6 +20,7 @@ import static io.gravitee.common.http.HttpStatusCode.FORBIDDEN_403;
 import static io.gravitee.common.http.HttpStatusCode.OK_200;
 import static io.gravitee.rest.api.management.v2.rest.model.IngestionPreviewResponseApisInner.StateEnum.NEW;
 import static io.gravitee.rest.api.management.v2.rest.resource.integration.IntegrationsResourceTest.INTEGRATION_PROVIDER;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.reset;
@@ -31,6 +32,7 @@ import fixtures.core.model.IntegrationApiFixtures;
 import fixtures.core.model.IntegrationFixture;
 import fixtures.core.model.LicenseFixtures;
 import inmemory.ApiCrudServiceInMemory;
+import inmemory.ApplicationQueryServiceInMemory;
 import inmemory.AsyncJobCrudServiceInMemory;
 import inmemory.InMemoryAlternative;
 import inmemory.IntegrationAgentInMemory;
@@ -53,26 +55,36 @@ import io.gravitee.rest.api.management.v2.rest.model.IngestionPreviewResponseApi
 import io.gravitee.rest.api.management.v2.rest.model.Integration;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationAgentState;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationIngestionResponse;
+import io.gravitee.rest.api.management.v2.rest.model.IntegrationReservedPrefixClientId;
 import io.gravitee.rest.api.management.v2.rest.model.Links;
 import io.gravitee.rest.api.management.v2.rest.model.Pagination;
 import io.gravitee.rest.api.management.v2.rest.model.PrimaryOwner;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResourceTest;
+import io.gravitee.rest.api.model.ApplicationEntity;
 import io.gravitee.rest.api.model.EnvironmentEntity;
+import io.gravitee.rest.api.model.application.ApplicationSettings;
+import io.gravitee.rest.api.model.application.SimpleApplicationSettings;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.model.settings.ApiPrimaryOwnerMode;
+import io.gravitee.rest.api.service.ApplicationService;
+import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.client.WebTarget;
+import jakarta.ws.rs.container.ContainerRequestFilter;
 import jakarta.ws.rs.core.GenericType;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.SecurityContext;
+import java.security.Principal;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.glassfish.jersey.server.ResourceConfig;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -99,10 +111,56 @@ public class IntegrationResourceTest extends AbstractResourceTest {
     @Autowired
     LicenseManager licenseManager;
 
+    @Autowired
+    ApplicationQueryServiceInMemory applicationQueryServiceInMemory;
+
+    @Autowired
+    ApplicationService applicationService;
+
+    /** The default test caller is an organization admin; tests set this to false to call as a plain user. */
+    static boolean callerIsAdmin = true;
+
     static final String ENVIRONMENT = "my-env";
     static final String INTEGRATION_ID = "integration-id";
 
     WebTarget target;
+
+    @Override
+    protected void decorate(ResourceConfig resourceConfig) {
+        super.decorate(resourceConfig);
+        resourceConfig.register(
+            (ContainerRequestFilter) requestContext -> {
+                if (!callerIsAdmin) {
+                    requestContext.setSecurityContext(notAnAdmin(requestContext.getSecurityContext()));
+                }
+            },
+            6
+        );
+    }
+
+    private static SecurityContext notAnAdmin(SecurityContext securityContext) {
+        return new SecurityContext() {
+            @Override
+            public Principal getUserPrincipal() {
+                return securityContext.getUserPrincipal();
+            }
+
+            @Override
+            public boolean isUserInRole(String role) {
+                return false;
+            }
+
+            @Override
+            public boolean isSecure() {
+                return securityContext.isSecure();
+            }
+
+            @Override
+            public String getAuthenticationScheme() {
+                return securityContext.getAuthenticationScheme();
+            }
+        };
+    }
 
     @Override
     protected String contextPath() {
@@ -139,10 +197,12 @@ public class IntegrationResourceTest extends AbstractResourceTest {
             integrationCrudServiceInMemory,
             asyncJobCrudServiceInMemory,
             membershipQueryServiceInMemory,
-            integrationAgentInMemory
+            integrationAgentInMemory,
+            applicationQueryServiceInMemory
         ).forEach(InMemoryAlternative::reset);
         GraviteeContext.cleanContext();
-        reset(licenseManager);
+        reset(licenseManager, applicationService);
+        callerIsAdmin = true;
     }
 
     @Nested
@@ -305,6 +365,120 @@ public class IntegrationResourceTest extends AbstractResourceTest {
                 .asEntity(Integration.class)
                 .extracting(Integration::getAgentState)
                 .isEqualTo(new IntegrationAgentState().mtlsSupported(false).held(false).agentUpgradeRequired(true).agentDowngraded(false));
+        }
+
+        @Test
+        void should_list_the_client_ids_starting_with_the_reserved_mtls_registration_prefix_on_a_solace_integration() {
+            givenASolaceIntegrationAndAnApplicationWithAReservedClientId();
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.ENVIRONMENT_APPLICATION,
+                    ENVIRONMENT,
+                    RolePermissionAction.READ
+                )
+            ).thenReturn(true);
+
+            Response response = target.request().get();
+
+            var integration = response.readEntity(Integration.class);
+            assertThat(integration.getReservedPrefixClientIds()).isEqualTo(
+                List.of(
+                    new IntegrationReservedPrefixClientId()
+                        .applicationId("app-1")
+                        .applicationName("Legacy app")
+                        .clientId("gravitee-mtls-legacy")
+                )
+            );
+            assertThat(integration.getReservedPrefixClientIdCount()).isEqualTo(1);
+        }
+
+        @Test
+        void should_only_count_the_reserved_client_ids_for_a_caller_who_cannot_read_the_environment_applications() {
+            givenASolaceIntegrationAndAnApplicationWithAReservedClientId();
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.ENVIRONMENT_APPLICATION,
+                    ENVIRONMENT,
+                    RolePermissionAction.READ
+                )
+            ).thenReturn(false);
+
+            Response response = target.request().get();
+
+            var integration = response.readEntity(Integration.class);
+            assertThat(integration.getReservedPrefixClientIds()).isEmpty();
+            assertThat(integration.getReservedPrefixClientIdCount()).isEqualTo(1);
+        }
+
+        @Test
+        void should_only_list_the_reserved_client_ids_of_the_applications_a_plain_user_is_a_member_of() {
+            givenASolaceIntegrationAndAnApplicationWithAReservedClientId();
+            givenAPlainUserWhoCanReadTheEnvironmentApplications();
+            when(applicationService.findIdsByUser(any(ExecutionContext.class), eq(USER_NAME))).thenReturn(Set.of("app-1"));
+
+            Response response = target.request().get();
+
+            var integration = response.readEntity(Integration.class);
+            assertThat(integration.getReservedPrefixClientIds()).isEqualTo(
+                List.of(
+                    new IntegrationReservedPrefixClientId()
+                        .applicationId("app-1")
+                        .applicationName("Legacy app")
+                        .clientId("gravitee-mtls-legacy")
+                )
+            );
+            assertThat(integration.getReservedPrefixClientIdCount()).isEqualTo(1);
+        }
+
+        @Test
+        void should_not_list_a_reserved_client_id_of_an_application_a_plain_user_is_not_a_member_of() {
+            givenASolaceIntegrationAndAnApplicationWithAReservedClientId();
+            givenAPlainUserWhoCanReadTheEnvironmentApplications();
+            when(applicationService.findIdsByUser(any(ExecutionContext.class), eq(USER_NAME))).thenReturn(Set.of("another-app"));
+
+            Response response = target.request().get();
+
+            var integration = response.readEntity(Integration.class);
+            assertThat(integration.getReservedPrefixClientIds()).isEmpty();
+            assertThat(integration.getReservedPrefixClientIdCount()).isEqualTo(1);
+        }
+
+        private void givenAPlainUserWhoCanReadTheEnvironmentApplications() {
+            callerIsAdmin = false;
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.ENVIRONMENT_APPLICATION,
+                    ENVIRONMENT,
+                    RolePermissionAction.READ
+                )
+            ).thenReturn(true);
+        }
+
+        private void givenASolaceIntegrationAndAnApplicationWithAReservedClientId() {
+            var base = IntegrationFixture.anApiIntegration();
+            givenAnIntegration(
+                new io.gravitee.apim.core.integration.model.Integration.ApiIntegration(
+                    INTEGRATION_ID,
+                    base.name(),
+                    base.description(),
+                    "solace",
+                    ENVIRONMENT,
+                    base.createdAt(),
+                    base.updatedAt(),
+                    base.groups()
+                )
+            );
+            var application = new ApplicationEntity();
+            application.setId("app-1");
+            application.setName("Legacy app");
+            application.setEnvironmentId(ENVIRONMENT);
+            application.setSettings(
+                ApplicationSettings.builder().app(SimpleApplicationSettings.builder().clientId("gravitee-mtls-legacy").build()).build()
+            );
+            applicationQueryServiceInMemory.initWith(List.of(application));
         }
 
         @Test

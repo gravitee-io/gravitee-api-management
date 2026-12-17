@@ -15,11 +15,13 @@
  */
 package io.gravitee.rest.api.portal.rest.mapper;
 
+import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateFlag;
 import io.gravitee.node.logging.NodeLoggerFactory;
 import io.gravitee.rest.api.model.SubscriptionConfigurationEntity;
 import io.gravitee.rest.api.model.SubscriptionEntity;
 import io.gravitee.rest.api.model.SubscriptionStatus;
 import io.gravitee.rest.api.portal.rest.model.Subscription;
+import io.gravitee.rest.api.portal.rest.model.SubscriptionCertificateFlag;
 import io.gravitee.rest.api.portal.rest.model.SubscriptionConsumerConfiguration;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -38,12 +40,20 @@ public interface SubscriptionMapper {
 
     @Mapping(target = "keys", ignore = true)
     @Mapping(target = "apiProduct", ignore = true)
+    @Mapping(target = "certificateFlag", ignore = true)
     @Mapping(target = "endAt", source = "endingAt")
     @Mapping(target = "startAt", source = "startingAt")
     Subscription map(SubscriptionEntity subscriptionEntity);
 
     @Mapping(target = "entrypointConfiguration", qualifiedByName = "deserializeConfiguration")
     SubscriptionConsumerConfiguration map(SubscriptionConfigurationEntity subscriptionConfigurationEntity);
+
+    SubscriptionCertificateFlag map(FederatedMtlsCertificateFlag flag);
+
+    // The generator strips the common NO_ prefix from the constant names, so map by value
+    default SubscriptionCertificateFlag.TypeEnum map(FederatedMtlsCertificateFlag.Type type) {
+        return SubscriptionCertificateFlag.TypeEnum.fromValue(type.name());
+    }
 
     default Subscription.StatusEnum map(SubscriptionStatus status) {
         return Subscription.StatusEnum.fromValue(status.name());

@@ -48,7 +48,7 @@ public sealed interface Integration {
         Set<String> groups,
         IntegrationAgentState agentState
     ) implements Integration {
-        /** Providers whose agent reports a recorded identity once upgraded. */
+        /** Providers whose agent reports a recorded identity once upgraded, and keeps an mTLS app registration per application. */
         private static final Set<String> IDENTITY_PROVIDERS = Set.of("solace");
 
         public ApiIntegration(
@@ -74,6 +74,11 @@ public sealed interface Integration {
 
         public ApiIntegration withEnvironmentId(String environmentId) {
             return new ApiIntegration(id, name, description, provider, environmentId, createdAt, updatedAt, groups, agentState);
+        }
+
+        /** Whether the agent keeps an mTLS app registration per application, under the reserved prefix. */
+        public boolean hasMtlsRegistrations() {
+            return IDENTITY_PROVIDERS.contains(provider);
         }
 
         public IntegrationAgentState agentStateOrInitial() {
