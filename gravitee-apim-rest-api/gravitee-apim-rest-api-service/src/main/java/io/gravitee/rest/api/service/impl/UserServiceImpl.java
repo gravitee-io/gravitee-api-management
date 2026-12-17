@@ -582,6 +582,7 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
                 externalUser.setFirstname(registerUserEntity.getFirstname());
                 externalUser.setLastname(registerUserEntity.getLastname());
                 externalUser.setEmail(email);
+                // An administrator invited this email: the invitation stands for the registration approval, so the user is active.
                 user = userConverter.toUser(create(executionContext, externalUser, true));
                 user.setOrganizationId(executionContext.getOrganizationId());
             } else {
