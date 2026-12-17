@@ -21,6 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
 import io.gravitee.gateway.reactive.api.ws.WebSocket;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.embedded.EmbeddedChannel;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;
@@ -31,6 +33,7 @@ import io.vertx.core.buffer.Buffer;
 import io.vertx.core.http.HttpClosedException;
 import io.vertx.core.http.WebSocketFrame;
 import io.vertx.core.http.WebSocketFrameType;
+import io.vertx.core.http.impl.HttpServerConnection;
 import io.vertx.rxjava3.core.http.HttpServerRequest;
 import io.vertx.rxjava3.core.http.ServerWebSocket;
 import java.util.concurrent.ExecutionException;
@@ -92,6 +95,24 @@ class VertxWebSocketTest {
             obs.assertError(RuntimeException.class);
             obs.assertError(t -> MOCK_EXCEPTION.equals(t.getMessage()));
             assertFalse(cut.upgraded());
+        }
+
+        @Test
+        void should_complete_when_the_connection_closes() {
+            final EmbeddedChannel channel = new EmbeddedChannel();
+            final HttpServerConnection connection = mock(HttpServerConnection.class);
+            final ChannelHandlerContext channelHandlerContext = mock(ChannelHandlerContext.class);
+            final io.vertx.core.http.HttpServerRequest nativeRequest = mock(io.vertx.core.http.HttpServerRequest.class);
+            when(httpServerRequest.getDelegate()).thenReturn(nativeRequest);
+            when(nativeRequest.connection()).thenReturn(connection);
+            when(connection.channelHandlerContext()).thenReturn(channelHandlerContext);
+            when(channelHandlerContext.channel()).thenReturn(channel);
+
+            final TestObserver<Void> obs = cut.connectionClosed().test();
+            obs.assertNotComplete();
+            channel.close();
+
+            obs.assertComplete();
         }
 
         @Test
