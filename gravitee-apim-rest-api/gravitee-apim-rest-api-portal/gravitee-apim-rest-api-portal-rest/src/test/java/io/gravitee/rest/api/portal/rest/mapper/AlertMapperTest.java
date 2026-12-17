@@ -21,20 +21,26 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import freemarker.template.Template;
 import io.gravitee.alert.api.condition.AggregationCondition;
 import io.gravitee.alert.api.condition.RateCondition;
 import io.gravitee.alert.api.condition.StringCondition;
 import io.gravitee.alert.api.condition.ThresholdRangeCondition;
 import io.gravitee.notifier.api.Notification;
+import io.gravitee.notifier.api.freemarker.SecureFreemarkerConfiguration;
 import io.gravitee.rest.api.model.alert.AlertTriggerEntity;
 import io.gravitee.rest.api.model.alert.NewAlertTriggerEntity;
 import io.gravitee.rest.api.model.alert.UpdateAlertTriggerEntity;
 import io.gravitee.rest.api.portal.rest.model.*;
+import java.io.StringWriter;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * @author Yann TAVERNIER (yann.tavernier at graviteesource.com)
@@ -308,6 +314,53 @@ public class AlertMapperTest {
             "{\"method\":\"HEAD\",\"url\":\"http://my.url/with/final/space\",\"headers\":[],\"body\":null}",
             newAlert.getNotifications().get(0).getConfiguration()
         );
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+            "Plain description with \"quotes\", \\ and accents é",
+            "${alert.name}",
+            "#{1 + 1}",
+            "[=alert.name]",
+            "<#if true>a</#if>",
+            "[#if true]a[/#if]",
+            "<#-- comment -->",
+            "<@macro/>",
+            "$\\{alert.name}",
+        }
+    )
+    void should_deliver_the_description_verbatim_in_the_webhook_body(String description) throws Exception {
+        assertDeliveredVerbatim(description, "https://example.com");
+    }
+
+    @Test
+    void should_deliver_the_url_verbatim_in_the_webhook_body() throws Exception {
+        assertDeliveredVerbatim("Description", "https://example.com/${alert.name}");
+    }
+
+    private void assertDeliveredVerbatim(String description, String url) throws Exception {
+        AlertInput alertInput = new AlertInput();
+        alertInput.setType(AlertType.STATUS);
+        alertInput.setStatusCode("200");
+        alertInput.setStatusPercent(20);
+        alertInput.setDuration(10);
+        alertInput.setTimeUnit(AlertTimeUnit.MINUTES);
+        alertInput.setDescription(description);
+        alertInput.setWebhook(new AlertWebhook().httpMethod(HttpMethod.POST).url(url));
+
+        assertDelivered(alertMapper.convert(alertInput).getNotifications(), alertInput);
+        assertDelivered(alertMapper.convertToUpdate(alertInput).getNotifications(), alertInput);
+    }
+
+    private static void assertDelivered(List<Notification> notifications, AlertInput expected) throws Exception {
+        ObjectMapper objectMapper = new ObjectMapper();
+        String body = objectMapper.readTree(notifications.get(0).getConfiguration()).get("body").asText();
+
+        StringWriter rendered = new StringWriter();
+        new Template("body", body, SecureFreemarkerConfiguration.create()).process(Map.of("alert", Map.of("name", "rendered")), rendered);
+
+        assertThat(objectMapper.readTree(rendered.toString())).isEqualTo(objectMapper.valueToTree(expected));
     }
 
     @Test
