@@ -1107,11 +1107,11 @@ public class UserServiceTest {
     }
 
     @Test
-    public void should_refuse_to_finalize_registration_with_a_session_token() throws TechnicalException {
+    public void should_refuse_to_finalize_registration_with_a_token_carrying_only_an_issuer() throws TechnicalException {
         stubJwtSettings();
 
         RegisterUserEntity userEntity = new RegisterUserEntity();
-        userEntity.setToken(createSessionJWT());
+        userEntity.setToken(createIssuerOnlyJWT());
         userEntity.setPassword(PASSWORD);
 
         assertThrows(UserStateConflictException.class, () -> userService.finalizeRegistration(EXECUTION_CONTEXT, userEntity));
@@ -1837,13 +1837,8 @@ public class UserServiceTest {
         return builder.sign(Algorithm.HMAC256(JWT_SECRET));
     }
 
-    private String createSessionJWT() {
-        return JWT.create()
-            .withIssuer(DEFAULT_JWT_ISSUER)
-            .withExpiresAt(Date.from(Instant.now().plusSeconds(600)))
-            .withSubject(USER_NAME)
-            .withClaim(JWTHelper.Claims.EMAIL, EMAIL)
-            .sign(Algorithm.HMAC256(JWT_SECRET));
+    private String createIssuerOnlyJWT() {
+        return JWT.create().withIssuer(DEFAULT_JWT_ISSUER).sign(Algorithm.HMAC256(JWT_SECRET));
     }
 
     @Test
