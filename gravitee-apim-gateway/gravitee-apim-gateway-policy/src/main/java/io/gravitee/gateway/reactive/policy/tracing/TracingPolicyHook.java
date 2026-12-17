@@ -80,11 +80,9 @@ public class TracingPolicyHook extends AbstractTracingHook implements PolicyHook
         if (isNotTraced(ctx) || !isVerboseEnabled(ctx) || ctx.getTracer() == null) {
             return super.pre(id, ctx, executionPhase);
         }
-        // The body is read before the span starts: waiting for a slow upload or download is not the policy's time.
-        Map<String, Object> bodyAttributes = new LinkedHashMap<>();
-        return Completable.defer(() -> bodyCapture.capture(ctx, executionPhase, bodyAttributes))
-            .andThen(super.pre(id, ctx, executionPhase))
-            .andThen(Completable.fromRunnable(() -> addPreEvent(id, ctx, executionPhase, bodyAttributes)));
+        return super
+            .pre(id, ctx, executionPhase)
+            .andThen(Completable.fromRunnable(() -> addEvent(EVENT_POLICY_PRE, id, ctx, executionPhase)));
     }
 
     @Override
@@ -92,11 +90,14 @@ public class TracingPolicyHook extends AbstractTracingHook implements PolicyHook
         if (isNotTraced(ctx)) {
             return Completable.complete();
         }
-        return Completable.defer(() -> {
+        return Completable.fromRunnable(() -> {
             addTriggerAttributes(id, ctx);
             addSharedPolicyGroupAttributes(id, ctx);
-            return isVerboseEnabled(ctx) ? addPostEvent(id, ctx, executionPhase) : Completable.complete();
-        }).andThen(Completable.fromRunnable(() -> endSpan(id, ctx)));
+            if (isVerboseEnabled(ctx)) {
+                addEvent(EVENT_POLICY_POST, id, ctx, executionPhase);
+            }
+            endSpan(id, ctx);
+        });
     }
 
     // A shared policy group whose inner policy rejects the call ends here: its span still names the group.
@@ -222,29 +223,13 @@ public class TracingPolicyHook extends AbstractTracingHook implements PolicyHook
         return verbose != null && verbose;
     }
 
-    private void addPreEvent(
-        final String id,
-        final HttpExecutionContext ctx,
-        final ExecutionPhase executionPhase,
-        final Map<String, Object> bodyAttributes
-    ) {
+    private void addEvent(final String name, final String id, final HttpExecutionContext ctx, final ExecutionPhase executionPhase) {
         Span span = getSpan(ctx, id);
         if (span != null) {
             Map<String, Object> eventAttributes = captureEventAttributes(ctx, executionPhase);
-            eventAttributes.putAll(bodyAttributes);
-            span.addEvent(EVENT_POLICY_PRE, eventAttributes);
+            bodyCapture.capture(ctx, executionPhase, span, eventAttributes);
+            span.addEvent(name, eventAttributes);
         }
-    }
-
-    private Completable addPostEvent(final String id, final HttpExecutionContext ctx, final ExecutionPhase executionPhase) {
-        Span span = getSpan(ctx, id);
-        if (span == null) {
-            return Completable.complete();
-        }
-        Map<String, Object> eventAttributes = captureEventAttributes(ctx, executionPhase);
-        return bodyCapture
-            .capture(ctx, executionPhase, eventAttributes)
-            .andThen(Completable.fromRunnable(() -> span.addEvent(EVENT_POLICY_POST, eventAttributes)));
     }
 
     private Map<String, Object> captureEventAttributes(final HttpExecutionContext ctx, final ExecutionPhase executionPhase) {

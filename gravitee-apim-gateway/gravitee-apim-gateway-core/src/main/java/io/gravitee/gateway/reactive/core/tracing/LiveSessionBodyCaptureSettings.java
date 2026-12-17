@@ -17,25 +17,29 @@ package io.gravitee.gateway.reactive.core.tracing;
 
 import io.gravitee.gateway.core.logging.LoggableContentType;
 import java.util.function.BooleanSupplier;
+import org.jspecify.annotations.Nullable;
 
 /**
  * How a live session captures the request and response bodies, with the payload logging settings of the gateway.
  *
- * @param maxSize the size, in bytes, a captured body is cut to, and the largest body buffered to capture it
  * @param loggableContentType the content types captured as text; the others are marked binary
- * @param memoryPressureGuardActive whether the payload logging memory pressure guard is active: no body is buffered
- * nor captured while it is
- * @param budget the memory all the live sessions of the gateway may hold to capture bodies, shared by every capture
+ * @param memoryPressureGuardActive whether the payload logging memory pressure guard is active: no body is captured while
+ * it is
+ * @param destination where the bodies go, {@code null} when the gateway has no logs endpoint: no body is captured
  */
 public record LiveSessionBodyCaptureSettings(
-    int maxSize,
     LoggableContentType loggableContentType,
     BooleanSupplier memoryPressureGuardActive,
-    LiveSessionBodyBudget budget
+    @Nullable Destination destination
 ) {
     /**
-     * {@link LiveSessionBodyCaptureSettings}: adds the request or response body to the verbose events. Only a live session
-     * that includes the bodies sets it.
+     * {@link LiveSessionBodyCaptureSettings}: adds the id of the request or response body to the verbose events, and sends
+     * the body. Only a live session that includes the bodies sets it.
      */
     public static final String ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE = "live-session.body.capture";
+
+    /**
+     * @param filtered whether the session only keeps some requests, which is known when they end: their bodies wait until then
+     */
+    public record Destination(LiveSessionBodySender sender, LiveSessionBodyLog.Origin origin, boolean filtered) {}
 }

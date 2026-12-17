@@ -16,7 +16,6 @@
 package io.gravitee.gateway.reactive.handlers.api.v4;
 
 import io.gravitee.common.http.GraviteeHttpHeader;
-import io.gravitee.common.utils.SizeUtils;
 import io.gravitee.gateway.api.runtimeoverlay.RuntimeOverlay;
 import io.gravitee.gateway.api.runtimeoverlay.RuntimeOverlayKind;
 import io.gravitee.gateway.core.logging.LoggableContentType;
@@ -25,8 +24,9 @@ import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayContributor
 import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayKinds;
 import io.gravitee.gateway.opentelemetry.TracingContext;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
-import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyBudget;
 import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCaptureSettings;
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyLog;
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodySender;
 import io.gravitee.node.api.Node;
 import io.gravitee.node.api.opentelemetry.InstrumenterTracerFactory;
 import io.gravitee.node.api.opentelemetry.redaction.MaskingStrategy;
@@ -46,6 +46,8 @@ import java.util.function.BooleanSupplier;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import lombok.CustomLog;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Traces the requests of an API selected by the filters of a live session, in verbose mode, with a tracer dedicated to
@@ -88,6 +90,7 @@ import java.util.stream.Stream;
  *     as {@code id} masks the session id, and the traces of the session can no longer be found by it.</li>
  * </ul>
  */
+@CustomLog
 public class TracingRuntimeOverlayContributor implements RuntimeOverlayContributor<TracingPayload, Api> {
 
     /**
@@ -111,7 +114,6 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
         "url.query",
         "url.full"
     );
-    static final int DEFAULT_BODY_MAX_SIZE = 1024 * 1024;
     static final int MAX_PENDING_SPANS = 10_000;
     private static final AttributeKey<Long> RESPONSE_STATUS = AttributeKey.longKey("http.response.status_code");
     // The OpenTelemetry instrumentation of gravitee-node only writes the stable key when otel.semconv-stability.opt-in asks for it
@@ -120,7 +122,9 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
     private final ApiTracerCreator apiTracerCreator;
     private final OpenTelemetryConfiguration openTelemetryConfiguration;
     private final RedactionConfig sessionRedaction;
-    private final LiveSessionBodyCaptureSettings bodyCaptureSettings;
+    private final OpenTelemetryFactory openTelemetryFactory;
+    private final @Nullable LiveSessionBodySender bodySender;
+    private final LoggableContentType loggableContentType;
     private final BooleanSupplier memoryPressureGuardActive;
 
     public TracingRuntimeOverlayContributor(
@@ -130,38 +134,18 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
         final OpenTelemetryConfiguration openTelemetryConfiguration,
         final String apiKeyHeader,
         final String apiKeyQueryParameter,
-        final String reportersLoggingMaxSize,
         final String reportersLoggingExcludedResponseTypes,
-        final String liveSessionBodiesMaxMemory,
+        final @Nullable LiveSessionBodySender bodySender,
         final BooleanSupplier memoryPressureGuardActive
     ) {
         this.apiTracerCreator = new ApiTracerCreator(node, openTelemetryFactory, instrumenterTracerFactories);
         this.openTelemetryConfiguration = openTelemetryConfiguration;
         this.sessionRedaction = sessionRedaction(apiKeyHeader, apiKeyQueryParameter);
-        var loggableContentType = new LoggableContentType();
-        loggableContentType.setExcludedResponseTypes(reportersLoggingExcludedResponseTypes);
-        int bodyMaxSize = bodyMaxSize(reportersLoggingMaxSize);
-        this.bodyCaptureSettings = new LiveSessionBodyCaptureSettings(
-            bodyMaxSize,
-            loggableContentType,
-            memoryPressureGuardActive,
-            LiveSessionBodyBudget.fromConfiguration(liveSessionBodiesMaxMemory, bodyMaxSize)
-        );
+        this.openTelemetryFactory = openTelemetryFactory;
+        this.bodySender = bodySender;
+        this.loggableContentType = new LoggableContentType();
+        this.loggableContentType.setExcludedResponseTypes(reportersLoggingExcludedResponseTypes);
         this.memoryPressureGuardActive = memoryPressureGuardActive;
-    }
-
-    /**
-     * Same rules as the payload logging max size, except that no limit falls back to a default rather than exporting
-     * a body of any size. The size bounds each body, not an export batch: a few large bodies in one batch can still exceed
-     * the gRPC limit of the collector, which then rejects every span of the batch.
-     */
-    private static int bodyMaxSize(final String reportersLoggingMaxSize) {
-        try {
-            int maxSize = Math.toIntExact(SizeUtils.toBytes(reportersLoggingMaxSize));
-            return maxSize < 0 ? DEFAULT_BODY_MAX_SIZE : maxSize;
-        } catch (ArithmeticException | NumberFormatException e) {
-            return DEFAULT_BODY_MAX_SIZE;
-        }
     }
 
     private static RedactionConfig sessionRedaction(final String apiKeyHeader, final String apiKeyQueryParameter) {
@@ -207,12 +191,15 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
             return Optional.empty();
         }
         var requestFilter = LiveSessionRequestFilter.of(overlay.payload());
+        var redactionConfig = sessionRedaction.mergeWith(TracingRedactionMapper.toRedactionConfig(api));
+        var sessionAttributes = Map.of(LIVE_SESSION_ID_ATTRIBUTE, overlay.id());
+        var internalAttributes = internalAttributes(overlay, api, redactionConfig, sessionAttributes, requestFilter);
         var tracer = apiTracerCreator.create(
             api,
             ApiTracerCreator.V4_API_TYPE,
             ApiTracerCreator.APIM_MODULE,
-            sessionRedaction.mergeWith(TracingRedactionMapper.toRedactionConfig(api)),
-            Map.of(LIVE_SESSION_ID_ATTRIBUTE, overlay.id()),
+            redactionConfig,
+            sessionAttributes,
             exportProcessorDecorator(requestFilter)
         );
         var tracingContext = new TracingContext(tracer, true, true);
@@ -228,7 +215,7 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
             throw failure;
         }
         return Optional.of(
-            new RuntimeOverlayContribution(tracingContext, internalAttributes(overlay.payload()), request ->
+            new RuntimeOverlayContribution(tracingContext, internalAttributes, request ->
                 requestFilter.selects(request.method(), request.uri())
             )
         );
@@ -252,19 +239,60 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
         return status != null ? status : root.getAttribute(OLD_RESPONSE_STATUS);
     }
 
-    private Map<String, Object> internalAttributes(final TracingPayload payload) {
+    private Map<String, Object> internalAttributes(
+        final RuntimeOverlay<TracingPayload> overlay,
+        final Api api,
+        final RedactionConfig redactionConfig,
+        final Map<String, String> sessionAttributes,
+        final LiveSessionRequestFilter requestFilter
+    ) {
         var tracing = Map.<String, Object>of(
             InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED,
             true,
             InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED,
             true
         );
-        if (!payload.includeBodies()) {
+        if (!overlay.payload().includeBodies()) {
             return tracing;
         }
         var attributes = new HashMap<>(tracing);
-        attributes.put(LiveSessionBodyCaptureSettings.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE, bodyCaptureSettings);
+        if (bodySender == null) {
+            log.warn(
+                "Live session [{}] captures no body: {} is missing or invalid",
+                overlay.id(),
+                LiveSessionBodySenderFactory.LOGS_ENDPOINT_PROPERTY
+            );
+        }
+        attributes.put(
+            LiveSessionBodyCaptureSettings.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE,
+            new LiveSessionBodyCaptureSettings(
+                loggableContentType,
+                memoryPressureGuardActive,
+                bodySender == null ? null : bodyDestination(api, redactionConfig, sessionAttributes, requestFilter)
+            )
+        );
         return Map.copyOf(attributes);
+    }
+
+    private LiveSessionBodyCaptureSettings.Destination bodyDestination(
+        final Api api,
+        final RedactionConfig redactionConfig,
+        final Map<String, String> sessionAttributes,
+        final LiveSessionRequestFilter requestFilter
+    ) {
+        var origin = new LiveSessionBodyLog.Origin(
+            apiTracerCreator.createResource(
+                api,
+                ApiTracerCreator.V4_API_TYPE,
+                ApiTracerCreator.APIM_MODULE,
+                redactionConfig,
+                sessionAttributes
+            ),
+            openTelemetryFactory.createRedactor(redactionConfig),
+            api.getId(),
+            api.getEnvironmentId()
+        );
+        return new LiveSessionBodyCaptureSettings.Destination(bodySender, origin, requestFilter.hasStatuses());
     }
 
     @Override

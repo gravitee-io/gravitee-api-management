@@ -308,6 +308,25 @@ class LiveSessionBodySenderTest {
             await().untilAsserted(() -> assertThat(collector.logs()).hasSize(10));
             assertThat(collector.logs()).allSatisfy(log -> assertThat(log.attribute(REASON)).isEqualTo("budget"));
         }
+
+        @Test
+        void should_send_a_body_of_exactly_the_max_size_with_the_minimum_budget() {
+            // Given
+            var minimum = LiveSessionBodyBudget.fromConfiguration("1KB", MAX_SIZE);
+            var sender = new LiveSessionBodySender(openTelemetryFactory.createLogRecordExporter(), minimum, MAX_SIZE);
+            collector.answerAll(200);
+            // The JVM holds this text on two bytes per character
+            String text = "€" + "a".repeat(MAX_SIZE - 3);
+            var body = sender.newBody();
+            body.add(Buffer.buffer(text));
+
+            // When
+            sender.send(log("body-1"), body);
+
+            // Then
+            assertThat(onlyLog().body()).isEqualTo(text);
+            sender.stop();
+        }
     }
 
     @Nested

@@ -23,6 +23,7 @@ import io.gravitee.node.api.opentelemetry.Tracer;
 import io.gravitee.node.api.opentelemetry.redaction.RedactionConfig;
 import io.gravitee.node.opentelemetry.OpenTelemetryFactory;
 import io.gravitee.node.opentelemetry.configuration.OpenTelemetryConfiguration;
+import io.opentelemetry.sdk.resources.Resource;
 import io.opentelemetry.sdk.trace.SpanProcessor;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -79,19 +80,48 @@ final class ApiTracerCreator {
         final Map<String, String> additionalResourceAttributes,
         final UnaryOperator<SpanProcessor> exportProcessorDecorator
     ) {
-        var resourceAttributes = new LinkedHashMap<>(
-            TracerResourceAttributes.of(module, api.getId(), api.getName(), apiType, api.getOrganizationId(), api.getEnvironmentId())
-        );
-        resourceAttributes.putAll(additionalResourceAttributes);
         return openTelemetryFactory.createTracer(
             node.id(),
             node.application(),
             "gravitee",
             Version.RUNTIME_VERSION.MAJOR_VERSION,
             instrumenterTracerFactories,
-            resourceAttributes,
+            resourceAttributes(api, apiType, module, additionalResourceAttributes),
             redactionConfig,
             exportProcessorDecorator
         );
+    }
+
+    /**
+     * The resource carried by the spans of the tracer created with the same arguments, for logs sent next to them.
+     */
+    Resource createResource(
+        final Api api,
+        final String apiType,
+        final String module,
+        final RedactionConfig redactionConfig,
+        final Map<String, String> additionalResourceAttributes
+    ) {
+        return openTelemetryFactory.createResource(
+            node.id(),
+            node.application(),
+            "gravitee",
+            Version.RUNTIME_VERSION.MAJOR_VERSION,
+            resourceAttributes(api, apiType, module, additionalResourceAttributes),
+            redactionConfig
+        );
+    }
+
+    private static Map<String, String> resourceAttributes(
+        final Api api,
+        final String apiType,
+        final String module,
+        final Map<String, String> additionalResourceAttributes
+    ) {
+        var resourceAttributes = new LinkedHashMap<>(
+            TracerResourceAttributes.of(module, api.getId(), api.getName(), apiType, api.getOrganizationId(), api.getEnvironmentId())
+        );
+        resourceAttributes.putAll(additionalResourceAttributes);
+        return resourceAttributes;
     }
 }

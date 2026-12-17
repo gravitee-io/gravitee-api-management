@@ -45,11 +45,12 @@ import io.gravitee.gateway.policy.impl.PolicyPluginFactoryImpl;
 import io.gravitee.gateway.reactive.core.condition.CompositeConditionFilter;
 import io.gravitee.gateway.reactive.core.condition.ExpressionLanguageConditionFilter;
 import io.gravitee.gateway.reactive.core.connection.ConnectionDrainManager;
-import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyBudget;
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodySender;
 import io.gravitee.gateway.reactive.flow.condition.evaluation.HttpMethodConditionFilter;
 import io.gravitee.gateway.reactive.flow.condition.evaluation.PathBasedConditionFilter;
 import io.gravitee.gateway.reactive.handlers.api.processor.ApiProcessorChainFactory;
 import io.gravitee.gateway.reactive.handlers.api.v4.DefaultApiReactorFactory;
+import io.gravitee.gateway.reactive.handlers.api.v4.LiveSessionBodySenderFactory;
 import io.gravitee.gateway.reactive.handlers.api.v4.TcpApiReactorFactory;
 import io.gravitee.gateway.reactive.handlers.api.v4.TracingRuntimeOverlayContributor;
 import io.gravitee.gateway.reactive.platform.organization.policy.OrganizationPolicyChainFactoryManager;
@@ -73,6 +74,7 @@ import io.gravitee.plugin.endpoint.EndpointConnectorPluginManager;
 import io.gravitee.plugin.entrypoint.EntrypointConnectorPluginManager;
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
@@ -310,13 +312,26 @@ public class ApiHandlerConfiguration {
         );
     }
 
+    /**
+     * {@code null} when the gateway has no logs endpoint.
+     */
+    @Bean(destroyMethod = "stop")
+    public @Nullable LiveSessionBodySender liveSessionBodySender(
+        Environment environment,
+        OpenTelemetryConfiguration openTelemetryConfiguration,
+        OpenTelemetryFactory openTelemetryFactory
+    ) {
+        return LiveSessionBodySenderFactory.create(environment, openTelemetryConfiguration, openTelemetryFactory);
+    }
+
     @Bean
     public TracingRuntimeOverlayContributor tracingRuntimeOverlayContributor(
         OpenTelemetryConfiguration openTelemetryConfiguration,
         OpenTelemetryFactory openTelemetryFactory,
         @Autowired(required = false) List<InstrumenterTracerFactory> instrumenterTracerFactories,
         Environment environment,
-        LogGuardService logGuardService
+        LogGuardService logGuardService,
+        @Nullable LiveSessionBodySender liveSessionBodySender
     ) {
         return new TracingRuntimeOverlayContributor(
             node,
@@ -325,9 +340,8 @@ public class ApiHandlerConfiguration {
             openTelemetryConfiguration,
             environment.getProperty("policy.api-key.header", GraviteeHttpHeader.X_GRAVITEE_API_KEY),
             environment.getProperty("policy.api-key.param", "api-key"),
-            environment.getProperty(ApiReactorHandlerFactory.REPORTERS_LOGGING_MAX_SIZE_PROPERTY),
             environment.getProperty(ApiReactorHandlerFactory.REPORTERS_LOGGING_EXCLUDED_RESPONSE_TYPES_PROPERTY),
-            environment.getProperty(LiveSessionBodyBudget.MAX_MEMORY_PROPERTY),
+            liveSessionBodySender,
             logGuardService::isLogGuardActive
         );
     }

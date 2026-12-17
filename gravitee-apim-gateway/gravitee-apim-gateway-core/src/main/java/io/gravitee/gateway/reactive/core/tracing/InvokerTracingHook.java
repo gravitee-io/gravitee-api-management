@@ -15,6 +15,8 @@
  */
 package io.gravitee.gateway.reactive.core.tracing;
 
+import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCaptureSettings.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE;
+
 import io.gravitee.gateway.reactive.api.ExecutionPhase;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
 import io.gravitee.gateway.reactive.api.context.http.HttpExecutionContext;
@@ -24,6 +26,7 @@ import io.gravitee.gateway.reactive.api.hook.ProcessorHook;
 import io.gravitee.gateway.reactive.api.hook.SecurityPlanHook;
 import io.gravitee.node.api.opentelemetry.Span;
 import io.reactivex.rxjava3.core.Completable;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -34,13 +37,9 @@ public class InvokerTracingHook extends TracingHook implements ProcessorHook, Ch
 
     public static final String SPAN_ENDPOINT_ID_ATTR = "gravitee.endpoint.id";
 
-    /**
-     * {@code Map<String, Object>}: the attributes of the request body sent to the backend, captured by the reactor before
-     * it invokes the backend. Only a live session that includes the bodies sets it.
-     */
-    public static final String ATTR_INTERNAL_ENDPOINT_REQUEST_BODY = "live-session.endpoint.request.body";
-
     private static final String EVENT_ENDPOINT_REQUEST = "gravitee.endpoint.request";
+
+    private final LiveSessionBodyCapture bodyCapture = new LiveSessionBodyCapture();
 
     public InvokerTracingHook(final String key) {
         super(key);
@@ -53,18 +52,24 @@ public class InvokerTracingHook extends TracingHook implements ProcessorHook, Ch
 
     @Override
     public Completable pre(final String id, final HttpExecutionContext ctx, final ExecutionPhase executionPhase) {
-        Map<String, Object> bodyAttributes = ctx.getInternalAttribute(ATTR_INTERNAL_ENDPOINT_REQUEST_BODY);
-        if (bodyAttributes == null) {
+        // Checked here too, before any allocation: this hook runs for every traced request, in a session or not.
+        if (isNotTraced(ctx) || ctx.getInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE) == null) {
             return super.pre(id, ctx, executionPhase);
         }
-        // Not held on the context through the response phase once the event carries it.
-        ctx.removeInternalAttribute(ATTR_INTERNAL_ENDPOINT_REQUEST_BODY);
-        return super.pre(id, ctx, executionPhase).andThen(Completable.fromRunnable(() -> addRequestEvent(id, ctx, bodyAttributes)));
+        return super.pre(id, ctx, executionPhase).andThen(Completable.fromRunnable(() -> addRequestEvent(id, ctx)));
     }
 
-    private void addRequestEvent(final String id, final HttpExecutionContext ctx, final Map<String, Object> bodyAttributes) {
+    /**
+     * The request body sent to the backend: an API whose flows run no policy still shows it.
+     */
+    private void addRequestEvent(final String id, final HttpExecutionContext ctx) {
         Span span = getSpan(ctx, id);
-        if (span != null) {
+        if (span == null) {
+            return;
+        }
+        Map<String, Object> bodyAttributes = new LinkedHashMap<>();
+        bodyCapture.capture(ctx, ExecutionPhase.REQUEST, span, bodyAttributes);
+        if (!bodyAttributes.isEmpty()) {
             span.addEvent(EVENT_ENDPOINT_REQUEST, bodyAttributes);
         }
     }

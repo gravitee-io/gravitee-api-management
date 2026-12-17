@@ -132,9 +132,9 @@ class TracingPolicyActionHookTest {
     }
 
     @Test
-    void should_capture_the_body_like_the_policy_hook() {
+    void should_capture_the_body_like_the_policy_hook() throws Exception {
         // Given
-        LiveSessionFixture fixture = new LiveSessionFixture().withBodyCapture(1024);
+        LiveSessionFixture fixture = new LiveSessionFixture().withBodyCapture();
         fixture.request.withBody("application/json", LiveSessionFixture.chunks("original"), 8);
 
         // When
@@ -143,7 +143,9 @@ class TracingPolicyActionHookTest {
         );
 
         // Then
-        assertThat(fixture.event(0).attributes()).containsEntry(LiveSessionBodyCapture.ATTR_HTTP_REQUEST_BODY, "original");
-        assertThat(fixture.event(1).attributes()).containsEntry(LiveSessionBodyCapture.ATTR_HTTP_REQUEST_BODY, "rewritten");
+        assertThat(fixture.event(0).attributes()).containsKey(LiveSessionBodyCapture.ATTR_HTTP_REQUEST_BODY_ID);
+        assertThat(fixture.event(1).attributes()).containsKey(LiveSessionBodyCapture.ATTR_HTTP_REQUEST_BODY_ID);
+        assertThat(fixture.nextLog()).isEqualTo("original");
+        assertThat(fixture.nextLog()).isEqualTo("rewritten");
     }
 }

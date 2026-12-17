@@ -144,43 +144,6 @@ class BufferedBodyReaderTest {
     }
 
     @Nested
-    class BodyIgnoringInterceptors {
-
-        @Test
-        void should_buffer_the_body_and_cache_it() {
-            // Given
-            AbstractRequest request = requestWithChunks("chunk-1", "chunk-2");
-            BufferedBodyReader reader = BufferedBodyReader.forRequest(request);
-
-            // When
-            reader.bodyIgnoringInterceptors().map(Buffer::toString).test().assertValue("chunk-1chunk-2");
-
-            // Then
-            reader.cachedBody().map(Buffer::toString).test().assertValue("chunk-1chunk-2");
-        }
-
-        @Test
-        void should_leave_a_registered_interceptor_in_place() {
-            // Given
-            AbstractRequest request = requestWithChunks("original");
-            List<String> intercepted = new ArrayList<>();
-            request.registerBuffersInterceptor(chunks -> chunks.doOnNext(buffer -> intercepted.add(buffer.toString())));
-            BufferedBodyReader reader = BufferedBodyReader.forRequest(request);
-
-            // When
-            reader.bodyIgnoringInterceptors().test().assertComplete();
-
-            // Then
-            assertThat(intercepted).isEmpty();
-            request
-                .onBody(body -> body.map(buffer -> Buffer.buffer("rewritten")))
-                .test()
-                .assertComplete();
-            assertThat(intercepted).containsExactly("rewritten");
-        }
-    }
-
-    @Nested
     class Follow {
 
         @Test
