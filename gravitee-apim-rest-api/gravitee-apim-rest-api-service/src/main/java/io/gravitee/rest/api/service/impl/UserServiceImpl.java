@@ -71,6 +71,7 @@ import io.gravitee.rest.api.model.EnvironmentEntity;
 import io.gravitee.rest.api.model.GroupEntity;
 import io.gravitee.rest.api.model.InlinePictureEntity;
 import io.gravitee.rest.api.model.InvitationEntity;
+import io.gravitee.rest.api.model.InvitationReferenceType;
 import io.gravitee.rest.api.model.MemberEntity;
 import io.gravitee.rest.api.model.MembershipEntity;
 import io.gravitee.rest.api.model.MembershipMemberType;
@@ -660,25 +661,14 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
                 }
             }
 
-            if (GROUP_INVITATION.name().equals(action)) {
-                // check invitations
+            if (invitationAction) {
                 final String email = user.getEmail();
                 final String userId = user.getId();
-                final List<InvitationEntity> invitations = invitationService.findAll();
-                invitations
+                invitationService
+                    .findAll()
                     .stream()
                     .filter(invitation -> invitation.getEmail().equals(email))
-                    .forEach(invitation -> {
-                        invitationService.addMember(
-                            executionContext,
-                            invitation.getReferenceType().name(),
-                            invitation.getReferenceId(),
-                            userId,
-                            invitation.getApiRole(),
-                            invitation.getApplicationRole()
-                        );
-                        invitationService.delete(invitation.getId(), invitation.getReferenceId());
-                    });
+                    .forEach(invitation -> acceptInvitation(executionContext, invitation, userId));
             }
 
             // Set date fields
@@ -711,6 +701,29 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
         } catch (Exception ex) {
             throw new TechnicalManagementException(ex.getMessage(), ex);
         }
+    }
+
+    private void acceptInvitation(ExecutionContext executionContext, InvitationEntity invitation, String userId) {
+        if (invitation.getReferenceType() == InvitationReferenceType.APPLICATION) {
+            membershipService.createNewMembership(
+                executionContext,
+                MembershipReferenceType.APPLICATION,
+                invitation.getReferenceId(),
+                userId,
+                null,
+                invitation.getApplicationRole()
+            );
+        } else {
+            invitationService.addMember(
+                executionContext,
+                invitation.getReferenceType().name(),
+                invitation.getReferenceId(),
+                userId,
+                invitation.getApiRole(),
+                invitation.getApplicationRole()
+            );
+        }
+        invitationService.delete(invitation.getId(), invitation.getReferenceId());
     }
 
     @Override
