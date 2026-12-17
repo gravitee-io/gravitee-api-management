@@ -351,6 +351,130 @@ class FederatedMtlsCertificateRulesTest {
         }
     }
 
+    @Nested
+    class CertificateFlag {
+
+        @Test
+        void should_flag_no_valid_certificate_when_no_certificate_is_within_its_x509_validity() {
+            var certificates = List.of(
+                x509(cert("active", CN_A, days(-30), null), days(-1)),
+                x509(cert("ended", CN_A, days(-60), days(-30)), days(-20))
+            );
+
+            assertThat(FederatedMtlsCertificateRules.certificateFlag(null, certificates, NOW)).contains(
+                new FederatedMtlsCertificateFlag(FederatedMtlsCertificateFlag.Type.NO_VALID_CERTIFICATE, null)
+            );
+        }
+
+        @Test
+        void should_flag_no_valid_certificate_when_the_application_has_no_certificate() {
+            assertThat(FederatedMtlsCertificateRules.certificateFlag(null, List.of(), NOW))
+                .map(FederatedMtlsCertificateFlag::type)
+                .contains(FederatedMtlsCertificateFlag.Type.NO_VALID_CERTIFICATE);
+        }
+
+        @Test
+        void should_flag_no_active_certificate_in_gravitee_until_the_latest_x509_expiry() {
+            var certificates = List.of(
+                x509(cert("older", CN_A, days(-90), days(-40)), days(10)),
+                x509(cert("last", CN_A, days(-40), days(-1)), days(30)),
+                x509(cert("x509-expired", CN_A, days(-10), null), days(-2))
+            );
+
+            assertThat(FederatedMtlsCertificateRules.certificateFlag(null, certificates, NOW)).contains(
+                new FederatedMtlsCertificateFlag(FederatedMtlsCertificateFlag.Type.NO_ACTIVE_CERTIFICATE_IN_GRAVITEE, days(30))
+            );
+        }
+
+        @Test
+        void should_clear_both_flags_with_a_new_active_certificate_of_the_same_cn() {
+            var ended = x509(cert("ended", CN_A, days(-60), days(-1)), days(30));
+            var renewed = x509(cert("renewed", CN_A, days(-1), null), days(365));
+
+            assertThat(FederatedMtlsCertificateRules.certificateFlag(null, List.of(ended, renewed), NOW)).isEmpty();
+        }
+
+        @Test
+        void should_not_flag_a_certificate_active_until_a_future_end_date() {
+            var activeWithEnd = x509(cert("active-with-end", CN_A, days(-10), days(20)), days(365));
+
+            assertThat(activeWithEnd.status()).isEqualTo(ClientCertificateStatus.ACTIVE_WITH_END);
+            assertThat(FederatedMtlsCertificateRules.certificateFlag(CN_A, List.of(activeWithEnd), NOW)).isEmpty();
+        }
+
+        @Test
+        void should_flag_no_active_certificate_in_gravitee_without_a_date_when_the_last_certificate_has_no_stored_x509_expiry() {
+            var certificates = List.of(cert("ended", CN_A, days(-60), days(-1)));
+
+            assertThat(FederatedMtlsCertificateRules.certificateFlag(null, certificates, NOW)).contains(
+                new FederatedMtlsCertificateFlag(FederatedMtlsCertificateFlag.Type.NO_ACTIVE_CERTIFICATE_IN_GRAVITEE, null)
+            );
+        }
+
+        @Test
+        void should_ignore_an_x509_valid_certificate_with_another_cn_than_the_recorded_one() {
+            var other = x509(cert("other", CN_B, days(-60), days(-1)), days(90));
+            var recorded = x509(cert("recorded", CN_A, days(-60), days(-30)), days(-20));
+
+            assertThat(FederatedMtlsCertificateRules.certificateFlag(CN_A, List.of(other, recorded), NOW)).contains(
+                new FederatedMtlsCertificateFlag(FederatedMtlsCertificateFlag.Type.NO_VALID_CERTIFICATE, null)
+            );
+        }
+
+        @Test
+        void should_take_the_broker_date_from_the_recorded_cn_certificates_only() {
+            var other = x509(cert("other", CN_B, days(-60), days(-1)), days(90));
+            var recorded = x509(cert("recorded", CN_A, days(-60), days(-1)), days(30));
+
+            assertThat(FederatedMtlsCertificateRules.certificateFlag(CN_A, List.of(other, recorded), NOW)).contains(
+                new FederatedMtlsCertificateFlag(FederatedMtlsCertificateFlag.Type.NO_ACTIVE_CERTIFICATE_IN_GRAVITEE, days(30))
+            );
+        }
+
+        @Test
+        void should_not_let_an_active_certificate_with_another_cn_clear_the_flag() {
+            var other = x509(cert("other", CN_B, days(-1), null), days(365));
+            var recorded = x509(cert("recorded", CN_A, days(-60), days(-1)), days(30));
+
+            assertThat(FederatedMtlsCertificateRules.certificateFlag(CN_A, List.of(other, recorded), NOW))
+                .map(FederatedMtlsCertificateFlag::type)
+                .contains(FederatedMtlsCertificateFlag.Type.NO_ACTIVE_CERTIFICATE_IN_GRAVITEE);
+        }
+
+        @Test
+        void should_count_every_certificate_while_no_cn_is_recorded() {
+            var other = x509(cert("other", CN_B, days(-1), null), days(365));
+            var expired = x509(cert("expired", CN_A, days(-60), days(-1)), days(-1));
+
+            assertThat(FederatedMtlsCertificateRules.certificateFlag(null, List.of(other, expired), NOW)).isEmpty();
+        }
+
+        @Test
+        void should_count_a_certificate_without_a_stored_x509_expiry_as_valid() {
+            assertThat(FederatedMtlsCertificateRules.certificateFlag(null, List.of(cert("active", CN_A, days(-1), null)), NOW)).isEmpty();
+        }
+    }
+
+    private static ClientCertificate x509(ClientCertificate c, Date certificateExpiration) {
+        return new ClientCertificate(
+            c.id(),
+            c.crossId(),
+            c.applicationId(),
+            c.name(),
+            c.startsAt(),
+            c.endsAt(),
+            c.createdAt(),
+            c.updatedAt(),
+            c.certificate(),
+            certificateExpiration,
+            c.subject(),
+            c.issuer(),
+            c.fingerprint(),
+            c.environmentId(),
+            c.status()
+        );
+    }
+
     private static List<ClientCertificate> concat(List<ClientCertificate> list, ClientCertificate certificate) {
         var all = new ArrayList<>(list);
         all.add(certificate);

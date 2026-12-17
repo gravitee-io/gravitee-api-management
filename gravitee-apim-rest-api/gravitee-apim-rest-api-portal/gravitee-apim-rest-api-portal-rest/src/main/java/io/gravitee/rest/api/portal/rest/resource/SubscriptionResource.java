@@ -18,6 +18,7 @@ package io.gravitee.rest.api.portal.rest.resource;
 import static io.gravitee.rest.api.model.permissions.RolePermission.APPLICATION_SUBSCRIPTION;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 
+import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItemViewerContext;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.apim.core.subscription.use_case.CloseSubscriptionUseCase;
@@ -69,6 +70,9 @@ public class SubscriptionResource extends AbstractResource {
     private GetPortalApiProductSubscriptionDetailsUseCase getPortalApiProductSubscriptionDetailsUseCase;
 
     @Inject
+    private FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
+
+    @Inject
     private SubscriptionService subscriptionService;
 
     @Inject
@@ -104,6 +108,15 @@ public class SubscriptionResource extends AbstractResource {
         }
         validateApiProductEnvironment(executionContext, subscriptionEntity, apiProductSubscription);
         Subscription subscription = SubscriptionMapper.INSTANCE.map(subscriptionEntity);
+        federatedMtlsCertificateRulesDomainService
+            .subscriptionCertificateFlag(
+                subscriptionEntity.getId(),
+                String.valueOf(subscriptionEntity.getStatus()),
+                subscriptionEntity.getPlan(),
+                subscriptionEntity.getApplication()
+            )
+            .map(SubscriptionMapper.INSTANCE::map)
+            .ifPresent(subscription::setCertificateFlag);
         if (apiProductSubscription && include.contains(INCLUDE_API_PRODUCT)) {
             var output = getPortalApiProductSubscriptionDetailsUseCase.execute(
                 new GetPortalApiProductSubscriptionDetailsUseCase.Input(

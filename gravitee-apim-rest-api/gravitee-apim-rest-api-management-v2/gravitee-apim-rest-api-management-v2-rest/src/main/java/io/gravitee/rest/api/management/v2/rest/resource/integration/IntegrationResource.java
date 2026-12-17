@@ -47,6 +47,7 @@ import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
+import io.gravitee.rest.api.service.ApplicationService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
@@ -105,21 +106,46 @@ public class IntegrationResource extends AbstractResource {
     @Inject
     DeleteIngestedApisUseCase deleteIngestedApisUseCase;
 
+    @Inject
+    private ApplicationService applicationService;
+
     @GET
     @Produces(MediaType.APPLICATION_JSON)
     @Permissions({ @Permission(value = RolePermission.INTEGRATION_DEFINITION, acls = { RolePermissionAction.READ }) })
     public Response getIntegrationById(@PathParam("integrationId") String integrationId) {
         var integration = getIntegrationUsecase
             .execute(
-                new GetIntegrationUseCase.Input(
-                    integrationId,
-                    GraviteeContext.getCurrentOrganization(),
-                    GraviteeContext.getCurrentEnvironment()
-                )
+                GetIntegrationUseCase.Input.builder()
+                    .integrationId(integrationId)
+                    .organizationId(GraviteeContext.getCurrentOrganization())
+                    .environmentId(GraviteeContext.getCurrentEnvironment())
+                    .withReservedPrefixClientIds(true)
+                    .applicationVisibility(applicationVisibility())
+                    .build()
             )
             .integration();
 
         return Response.ok(IntegrationMapper.INSTANCE.map(integration)).build();
+    }
+
+    /** The same applications GET /applications returns to the caller: all for an admin, else their own. */
+    private GetIntegrationUseCase.ApplicationVisibility applicationVisibility() {
+        var executionContext = GraviteeContext.getExecutionContext();
+        if (
+            !hasPermission(
+                executionContext,
+                RolePermission.ENVIRONMENT_APPLICATION,
+                GraviteeContext.getCurrentEnvironment(),
+                RolePermissionAction.READ
+            )
+        ) {
+            return GetIntegrationUseCase.ApplicationVisibility.NONE;
+        }
+        if (isAdmin()) {
+            return GetIntegrationUseCase.ApplicationVisibility.ALL;
+        }
+        var username = getAuthenticatedUser();
+        return GetIntegrationUseCase.ApplicationVisibility.only(() -> applicationService.findIdsByUser(executionContext, username));
     }
 
     @PUT

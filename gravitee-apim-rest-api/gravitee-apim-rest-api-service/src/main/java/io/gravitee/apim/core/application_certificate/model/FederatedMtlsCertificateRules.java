@@ -18,8 +18,10 @@ package io.gravitee.apim.core.application_certificate.model;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
@@ -153,6 +155,42 @@ public final class FederatedMtlsCertificateRules {
             violations.add("the last active certificate cannot be removed while the application has federated mTLS subscriptions");
         }
         return List.copyOf(violations);
+    }
+
+    /**
+     * The flag shown on a federated mTLS subscription, judged on the application's certificates, ended ones included.
+     * Once the subscription records a CN, only certificates with that CN count: the broker takes no other CN as this
+     * registration's username. Only the X.509 expiry is stored, so X.509 validity is an expiry after {@code now}; a
+     * certificate without a stored expiry counts as valid.
+     *
+     * @param recordedCommonName the CN recorded on the subscription, {@code null} when none is: every certificate counts
+     * @return empty when a certificate is both active in Gravitee and within its X.509 validity
+     */
+    public static Optional<FederatedMtlsCertificateFlag> certificateFlag(
+        String recordedCommonName,
+        Collection<ClientCertificate> certificates,
+        Instant now
+    ) {
+        var x509Valid = certificates
+            .stream()
+            .filter(c -> recordedCommonName == null || sameCommonName(cn(c), recordedCommonName))
+            .filter(c -> c.certificateExpiration() == null || c.certificateExpiration().toInstant().isAfter(now))
+            .toList();
+        if (x509Valid.isEmpty()) {
+            return Optional.of(new FederatedMtlsCertificateFlag(FederatedMtlsCertificateFlag.Type.NO_VALID_CERTIFICATE, null));
+        }
+        if (x509Valid.stream().anyMatch(c -> isActive(c, now))) {
+            return Optional.empty();
+        }
+        var brokerAcceptsUntil = x509Valid
+            .stream()
+            .map(ClientCertificate::certificateExpiration)
+            .filter(Objects::nonNull)
+            .max(Comparator.naturalOrder())
+            .orElse(null);
+        return Optional.of(
+            new FederatedMtlsCertificateFlag(FederatedMtlsCertificateFlag.Type.NO_ACTIVE_CERTIFICATE_IN_GRAVITEE, brokerAcceptsUntil)
+        );
     }
 
     private static Optional<String> commonNameProblem(ClientCertificate certificate) {
