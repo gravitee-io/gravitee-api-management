@@ -66,6 +66,18 @@ class StaticFiltersContractTest {
         );
     }
 
+    @Test
+    void endpoint_should_be_a_logs_prefix_without_values() {
+        var spec = StaticFilters.ENDPOINT.toSpec();
+
+        assertThat(spec.label()).isEqualTo("Endpoint");
+        assertThat(spec.type()).isEqualTo(FilterType.STRING);
+        assertThat(spec.operators()).containsExactly(FilterOperator.STARTS_WITH);
+        assertThat(spec.signals()).containsExactly(Signal.LOGS);
+        assertThat(spec.enumValues()).isNull();
+        assertThat(spec.apiTypes()).containsExactly(ApiType.HTTP_PROXY);
+    }
+
     /**
      * The catalog offers this token and the Elasticsearch adapters translate it to a field-missing predicate;
      * core cannot import the registry that declares it (AGENTS.md §5), so the two spellings are pinned here.

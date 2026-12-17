@@ -145,8 +145,8 @@ class GetObservabilityFilterDefinitionsUseCaseTest {
             "REQUEST_ID",
             "TRANSACTION_ID"
         );
-        // A Message API records no connection-level body, so a payload search would always be empty.
-        assertThat(names).doesNotContain("PAYLOAD");
+        // A Message API records no connection-level body and no backend endpoint.
+        assertThat(names).doesNotContain("PAYLOAD", "ENDPOINT");
     }
 
     @Nested

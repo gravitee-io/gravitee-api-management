@@ -20,6 +20,7 @@ import io.gravitee.apim.core.log.model.SearchWindow;
 import io.gravitee.apim.core.observability.model.AdditionalMetricField;
 import io.gravitee.common.http.HttpMethod;
 import io.gravitee.definition.model.DefinitionVersion;
+import io.gravitee.repository.log.v4.model.connection.MetricsQuery;
 import io.gravitee.rest.api.model.analytics.SearchLogsFilters;
 import io.gravitee.rest.api.model.common.Pageable;
 import io.gravitee.rest.api.model.v4.log.SearchLogsResponse;
@@ -364,6 +365,13 @@ public class ConnectionLogsCrudServiceInMemory implements ConnectionLogsCrudServ
             predicate = predicate.and(connectionLog -> connectionLog.getUri().startsWith(normalizedUri));
         }
 
+        // The request URI is a wildcard pattern with a leading slash; this value is a literal prefix,
+        // plus an exact bare host when the typed value is only the default port.
+        var endpointMatch = MetricsQuery.Filter.builder().endpoint(logsFilters.endpoint()).build().endpointMatch();
+        if (endpointMatch.applies()) {
+            predicate = predicate.and(connectionLog -> matchesEndpoint(connectionLog.getEndpoint(), endpointMatch));
+        }
+
         if (!CollectionUtils.isEmpty(logsFilters.additionalMetrics())) {
             for (var condition : logsFilters.additionalMetrics()) {
                 predicate = predicate.and(connectionLog -> matches(condition, connectionLog.getAdditionalMetrics()));
@@ -371,6 +379,13 @@ public class ConnectionLogsCrudServiceInMemory implements ConnectionLogsCrudServ
         }
 
         return predicate;
+    }
+
+    private static boolean matchesEndpoint(String stored, MetricsQuery.Filter.EndpointMatch match) {
+        if (stored == null) {
+            return false;
+        }
+        return match.prefixes().stream().anyMatch(stored::startsWith) || match.exact().contains(stored);
     }
 
     private static boolean matches(SearchLogsFilters.AdditionalMetricCondition condition, Map<String, Object> additionalMetrics) {
