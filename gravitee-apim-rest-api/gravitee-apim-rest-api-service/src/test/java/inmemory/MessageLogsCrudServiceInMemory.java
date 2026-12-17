@@ -25,6 +25,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Predicate;
 
@@ -102,6 +103,31 @@ public class MessageLogsCrudServiceInMemory implements MessageLogsCrudService, I
             });
         }
 
+        if (filters.additional() != null && !filters.additional().isEmpty()) {
+            predicate = predicate.and(messageLog ->
+                filters
+                    .additional()
+                    .entrySet()
+                    .stream()
+                    .allMatch(clause -> matchesAdditional(messageLog, clause))
+            );
+        }
+
+        if (filters.anyAdditional() != null && !filters.anyAdditional().isEmpty()) {
+            predicate = predicate.and(messageLog ->
+                filters
+                    .anyAdditional()
+                    .entrySet()
+                    .stream()
+                    .anyMatch(clause -> matchesAdditional(messageLog, clause))
+            );
+        }
+
         return predicate;
+    }
+
+    private static boolean matchesAdditional(MessageLog messageLog, Map.Entry<String, List<String>> clause) {
+        var value = messageLog.getAdditionalMetrics() == null ? null : messageLog.getAdditionalMetrics().get(clause.getKey());
+        return value != null && clause.getValue().contains(String.valueOf(value));
     }
 }

@@ -161,6 +161,25 @@ class MessageLogsCrudServiceImplTest {
     }
 
     @Test
+    void should_pass_any_additional_fields_and_values_to_query() throws AnalyticsException {
+        setupEmptyResponse();
+
+        cut.searchApiMessageLogs(
+            GraviteeContext.getExecutionContext(),
+            "api-id",
+            SearchMessageLogsFilters.builder()
+                .anyAdditional(Map.of("int_webhook_resp-status", List.of("500"), "bool_webhook_discarded", List.of("true")))
+                .build(),
+            new PageableImpl(1, 10)
+        );
+
+        assertThat(queryCaptor.getValue().getFilter().anyAdditional()).containsOnly(
+            Map.entry("int_webhook_resp-status", List.of("500")),
+            Map.entry("bool_webhook_discarded", List.of("true"))
+        );
+    }
+
+    @Test
     void should_handle_null_additional() throws AnalyticsException {
         setupEmptyResponse();
 

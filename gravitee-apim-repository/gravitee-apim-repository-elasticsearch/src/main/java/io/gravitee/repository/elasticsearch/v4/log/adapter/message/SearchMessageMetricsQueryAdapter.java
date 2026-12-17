@@ -54,6 +54,7 @@ public class SearchMessageMetricsQueryAdapter {
         addTermIfNotNull(terms, MessageMetricsFields.OPERATION, filter.operation());
         addRangeQueryIfValid(terms, filter.from(), filter.to());
         addAdditionalFieldsQueries(terms, filter.additional());
+        addAnyAdditionalFieldsQuery(terms, filter.anyAdditional());
         addExistsFilterIfRequired(terms, filter.requiresAdditional());
 
         return terms.isEmpty() ? null : JsonObject.of("bool", JsonObject.of("must", JsonArray.of(terms.toArray())));
@@ -98,6 +99,18 @@ public class SearchMessageMetricsQueryAdapter {
                 addAdditionalFieldQuery(terms, fieldName.trim(), normalizedValues);
             }
         });
+    }
+
+    private static void addAnyAdditionalFieldsQuery(
+        ArrayList<JsonObject> terms,
+        java.util.Map<String, java.util.List<String>> anyAdditional
+    ) {
+        var shouldClauses = new ArrayList<JsonObject>();
+        addAdditionalFieldsQueries(shouldClauses, anyAdditional);
+        if (shouldClauses.isEmpty()) {
+            return;
+        }
+        terms.add(JsonObject.of("bool", JsonObject.of("should", JsonArray.of(shouldClauses.toArray()), "minimum_should_match", 1)));
     }
 
     private static void addAdditionalFieldQuery(ArrayList<JsonObject> terms, String fieldName, JsonArray values) {

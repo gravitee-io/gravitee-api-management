@@ -66,6 +66,7 @@ public class MessageLogsCrudServiceImpl implements MessageLogsCrudService {
                             .from(filters.from())
                             .to(filters.to())
                             .additional(filters.additional())
+                            .anyAdditional(filters.anyAdditional())
                             .requiresAdditional(filters.requiresAdditional())
                             .build()
                     )
