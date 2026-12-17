@@ -15,10 +15,9 @@
  */
 package io.gravitee.gateway.reactive.core.tracing;
 
+import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodies.ATTR_INTERNAL_LIVE_SESSION_BODIES;
 import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCaptureSettings.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE;
 
-import com.google.common.hash.HashFunction;
-import com.google.common.hash.Hashing;
 import io.gravitee.common.http.HttpMethod;
 import io.gravitee.gateway.api.buffer.Buffer;
 import io.gravitee.gateway.api.http.HttpHeaderNames;
@@ -26,309 +25,194 @@ import io.gravitee.gateway.api.http.HttpHeaders;
 import io.gravitee.gateway.reactive.api.ExecutionPhase;
 import io.gravitee.gateway.reactive.api.context.http.HttpExecutionContext;
 import io.gravitee.gateway.reactive.core.context.BufferedBodyReader;
-import io.netty.buffer.ByteBuf;
-import io.netty.buffer.ByteBufUtil;
-import io.reactivex.rxjava3.core.Completable;
-import io.reactivex.rxjava3.core.Flowable;
+import io.gravitee.node.api.opentelemetry.Span;
+import io.gravitee.node.opentelemetry.tracer.span.OpenTelemetrySpan;
 import io.reactivex.rxjava3.core.Maybe;
-import java.nio.ByteBuffer;
-import java.nio.CharBuffer;
 import java.nio.charset.Charset;
-import java.nio.charset.CharsetDecoder;
-import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
-import java.util.function.Consumer;
 import lombok.CustomLog;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Adds the request or response body to the verbose policy and endpoint events of a request captured by a live session.
+ * Adds the id of the request or response body to the verbose policy and endpoint events of a request captured by a live
+ * session, and follows the body to send it in its own log, see {@link LiveSessionBodySender}.
  * <p>
- * It only buffers a body whose size is known and within the max size, never a binary one, and it never changes what
- * the rest of the execution sees: the buffer interceptors (e.g. the endpoint request log) stay in place, and an error
- * of the body flow is handed back to the next reader of the body, so the request fails as it would without a session.
+ * It never waits for a body nor buffers it: it listens to the chunks while they flow to their reader, so a streamed body
+ * stays streamed and the rest of the execution sees no difference. A body that did not change since the previous event
+ * keeps its id, and is sent once.
  * <p>
- * It reserves the body it buffers and its text in the {@link LiveSessionBodyBudget} before allocating them, and records
- * them in the request, which gives them back through {@link #release(HttpExecutionContext)} when it ends. The short-lived
- * copies made to fingerprint and decode a body are not reserved.
+ * What is known when the event is written stays on the event, without a log: a binary body, and the cases where no body is
+ * followed.
  */
 @CustomLog
 public class LiveSessionBodyCapture {
 
+    /** The names the redaction rules on the bodies are written for. */
     public static final String ATTR_HTTP_REQUEST_BODY = "http.request.body";
     public static final String ATTR_HTTP_RESPONSE_BODY = "http.response.body";
-    public static final String ATTR_HTTP_REQUEST_BODY_SIZE = "http.request.body.size";
-    public static final String ATTR_HTTP_RESPONSE_BODY_SIZE = "http.response.body.size";
+    public static final String ATTR_HTTP_REQUEST_BODY_ID = "http.request.body.id";
+    public static final String ATTR_HTTP_RESPONSE_BODY_ID = "http.response.body.id";
     /**
      * The {@code Content-Length} of a body not captured: announced, never measured, as the body may stop short of it.
      */
     public static final String ATTR_HTTP_BODY_SIZE_DECLARED = "http.body.size_declared";
-    public static final String ATTR_HTTP_BODY_TRUNCATED = "http.body.truncated";
-    public static final String ATTR_HTTP_BODY_UNCHANGED = "http.body.unchanged";
     public static final String ATTR_HTTP_BODY_BINARY = "http.body.binary";
     public static final String ATTR_HTTP_BODY_NOT_CAPTURED = "http.body.not_captured";
     /**
-     * Why a body was not captured: {@code budget}, {@code max_size}, {@code memory_pressure}, {@code size_unknown} or
-     * {@code unsupported}.
+     * Why no body is followed: {@code memory_pressure}, {@code unsupported} or {@code no_logs_endpoint}. The log of a body
+     * tells why a followed one was given up.
      */
     public static final String ATTR_HTTP_BODY_NOT_CAPTURED_REASON = "http.body.not_captured_reason";
-    /**
-     * The bytes, as a {@link Long}, a request reserved in the {@link LiveSessionBodyBudget}, until it ends.
-     */
-    public static final String ATTR_INTERNAL_LIVE_SESSION_BODY_RESERVATION = "live-session.body.reservation";
-    private static final Mark BINARY = new Mark(ATTR_HTTP_BODY_BINARY, null);
-    private static final Mark NOT_CAPTURED_BUDGET = notCaptured("budget");
-    private static final Mark NOT_CAPTURED_MAX_SIZE = notCaptured("max_size");
-    private static final Mark NOT_CAPTURED_MEMORY_PRESSURE = notCaptured("memory_pressure");
-    private static final Mark NOT_CAPTURED_SIZE_UNKNOWN = notCaptured("size_unknown");
-    private static final Mark NOT_CAPTURED_UNSUPPORTED = notCaptured("unsupported");
-    private static final String ATTR_INTERNAL_LAST_CAPTURED_BODY_PREFIX = "live-session.body.last-captured.";
+    private static final String MEMORY_PRESSURE = "memory_pressure";
+    private static final String UNSUPPORTED = "unsupported";
+    private static final String NO_LOGS_ENDPOINT = "no_logs_endpoint";
     private static final String CHARSET_PARAMETER = "charset=";
     private static final String TRUE = "true";
     private static final String IDENTITY = "identity";
 
-    public Completable capture(
+    /**
+     * @param span the span of the event, which the log of a body seen for the first time is linked to
+     */
+    public void capture(
         final HttpExecutionContext ctx,
         final ExecutionPhase executionPhase,
+        final Span span,
         final Map<String, Object> eventAttributes
     ) {
         Object captureAttribute = ctx.getInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE);
         if (!(captureAttribute instanceof LiveSessionBodyCaptureSettings settings)) {
-            return Completable.complete();
-        }
-        Side side = side(ctx, executionPhase);
-        if (side == null) {
-            return Completable.complete();
-        }
-        return capture(ctx, side, settings, eventAttributes);
-    }
-
-    /**
-     * Gives back to the budget every byte the request reserved. Safe to call more than once.
-     */
-    public static void release(final HttpExecutionContext ctx) {
-        Long reservation = ctx.getInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_RESERVATION);
-        if (reservation == null) {
             return;
         }
-        ctx.removeInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_RESERVATION);
-        if (ctx.getInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE) instanceof LiveSessionBodyCaptureSettings settings) {
-            settings.budget().release(reservation);
+        Side side = side(ctx, executionPhase);
+        // The events of a span that is not sampled are never exported: its bodies would be logs nothing refers to
+        if (side == null || !isSampled(span)) {
+            return;
+        }
+        try {
+            capture(ctx, side, settings, span, eventAttributes);
+        } catch (RuntimeException e) {
+            // Not the exception itself, as its message could hold a part of the body
+            ctx
+                .withLogger(log)
+                .debug("Unable to capture the {} body for the live session: {}", side.side().label(), e.getClass().getName());
         }
     }
 
-    private @Nullable Side side(final HttpExecutionContext ctx, final ExecutionPhase executionPhase) {
+    private static boolean isSampled(final Span span) {
+        return span instanceof OpenTelemetrySpan<?> openTelemetrySpan && openTelemetrySpan.span().getSpanContext().isSampled();
+    }
+
+    private static @Nullable Side side(final HttpExecutionContext ctx, final ExecutionPhase executionPhase) {
         if (executionPhase == ExecutionPhase.REQUEST && ctx.request() != null && ctx.request().headers() != null) {
             return new Side(
-                true,
-                ATTR_HTTP_REQUEST_BODY,
-                ATTR_HTTP_REQUEST_BODY_SIZE,
-                ATTR_INTERNAL_LAST_CAPTURED_BODY_PREFIX + executionPhase.name(),
+                LiveSessionBodyLog.Side.REQUEST,
+                ATTR_HTTP_REQUEST_BODY_ID,
                 ctx.request().headers(),
-                BufferedBodyReader.forRequest(ctx.request()),
-                ctx.request()::chunks
+                BufferedBodyReader.forRequest(ctx.request())
             );
         }
         if (executionPhase == ExecutionPhase.RESPONSE && ctx.response() != null && ctx.response().headers() != null) {
             return new Side(
-                false,
-                ATTR_HTTP_RESPONSE_BODY,
-                ATTR_HTTP_RESPONSE_BODY_SIZE,
-                ATTR_INTERNAL_LAST_CAPTURED_BODY_PREFIX + executionPhase.name(),
+                LiveSessionBodyLog.Side.RESPONSE,
+                ATTR_HTTP_RESPONSE_BODY_ID,
                 ctx.response().headers(),
-                BufferedBodyReader.forResponse(ctx.response()),
-                ctx.response()::chunks
+                BufferedBodyReader.forResponse(ctx.response())
             );
         }
         return null;
     }
 
-    private Completable capture(
+    private static void capture(
         final HttpExecutionContext ctx,
         final Side side,
         final LiveSessionBodyCaptureSettings settings,
+        final Span span,
         final Map<String, Object> eventAttributes
     ) {
-        if (!side.request() && isResponseWithoutBody(ctx)) {
-            return forget(ctx, side);
+        LiveSessionBodies bodies = ctx.getInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODIES);
+        if (side.side() == LiveSessionBodyLog.Side.RESPONSE && isResponseWithoutBody(ctx)) {
+            forget(bodies, side);
+            return;
         }
-        if (side.reader() == null) {
-            return mark(ctx, side, NOT_CAPTURED_UNSUPPORTED, eventAttributes);
+        BufferedBodyReader reader = side.reader();
+        Long declaredSize = parseContentLength(side.headers().get(HttpHeaderNames.CONTENT_LENGTH));
+        if (reader == null) {
+            notCaptured(UNSUPPORTED, declaredSize, eventAttributes);
+            return;
+        }
+        String sameBodyId = bodies == null ? null : bodies.idOf(side.side(), reader.version());
+        if (sameBodyId != null) {
+            eventAttributes.put(side.idAttribute(), sameBodyId);
+            return;
+        }
+        Maybe<Buffer> cachedBody = reader.cachedBody();
+        Buffer content = cachedBody == null ? null : cachedBody.blockingGet();
+        if (cachedBody == null ? hasNoBody(side, declaredSize) : content == null || content.length() == 0) {
+            forget(bodies, side);
+            return;
         }
         String contentType = side.headers().get(HttpHeaderNames.CONTENT_TYPE);
-        boolean binary = !settings.loggableContentType().isContentTypeLoggable(contentType, ctx) || isEncoded(side.headers());
-        // Like payload logging, no body is held while the node is short of memory.
-        boolean guarded = settings.memoryPressureGuardActive().getAsBoolean();
-        int maxSize = settings.maxSize();
-
-        Maybe<Buffer> cachedBody = side.reader().cachedBody();
-        if (cachedBody != null) {
-            return read(ctx, side, cachedBody, contentType, cachedBodyMark(binary, guarded), settings, false, eventAttributes);
-        }
-
-        String contentLength = side.headers().get(HttpHeaderNames.CONTENT_LENGTH);
-        if (contentLength == null && side.request() && !side.headers().contains(HttpHeaderNames.TRANSFER_ENCODING)) {
-            return forget(ctx, side);
-        }
-        Long length = parseContentLength(contentLength);
-        if (length != null && length == 0) {
-            return forget(ctx, side);
-        }
-        if (binary) {
-            return mark(ctx, side, BINARY, eventAttributes);
-        }
-        if (guarded) {
-            return notCaptured(ctx, side, NOT_CAPTURED_MEMORY_PRESSURE, length, eventAttributes);
-        }
-        if (length == null) {
-            return mark(ctx, side, NOT_CAPTURED_SIZE_UNKNOWN, eventAttributes);
-        }
-        if (length > maxSize) {
-            return notCaptured(ctx, side, NOT_CAPTURED_MAX_SIZE, length, eventAttributes);
-        }
-        // One reservation for the body read and its text: a body read then refused its text would be held for nothing.
-        if (!reserve(ctx, settings.budget(), length + Math.min(length, maxSize))) {
-            return notCaptured(ctx, side, NOT_CAPTURED_BUDGET, length, eventAttributes);
-        }
-        return read(ctx, side, side.reader().bodyIgnoringInterceptors(), contentType, null, settings, true, eventAttributes);
-    }
-
-    private static @Nullable Mark cachedBodyMark(final boolean binary, final boolean guarded) {
-        if (binary) {
-            return BINARY;
-        }
-        return guarded ? NOT_CAPTURED_MEMORY_PRESSURE : null;
-    }
-
-    private static boolean reserve(final HttpExecutionContext ctx, final LiveSessionBodyBudget budget, final long bytes) {
-        if (!budget.tryReserve(bytes)) {
-            return false;
-        }
-        Long reservation = ctx.getInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_RESERVATION);
-        ctx.putInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_RESERVATION, reservation == null ? bytes : reservation + bytes);
-        return true;
-    }
-
-    private Completable read(
-        final HttpExecutionContext ctx,
-        final Side side,
-        final Maybe<Buffer> body,
-        final @Nullable String contentType,
-        final @Nullable Mark mark,
-        final LiveSessionBodyCaptureSettings settings,
-        final boolean textReserved,
-        final Map<String, Object> eventAttributes
-    ) {
-        return body
-            .onErrorResumeNext(throwable -> {
-                // A hook error is swallowed by the hook pipeline: the next reader of the body must get it instead.
-                side.chunks().accept(Flowable.error(throwable));
-                return Maybe.empty();
-            })
-            .doOnSuccess(buffer -> {
-                if (buffer.length() == 0) {
-                    forgetLastCapturedBody(ctx, side);
-                } else if (mark != null) {
-                    markNow(ctx, side, mark, eventAttributes);
+        LiveSessionBodyCaptureSettings.Destination destination = settings.destination();
+        if (!settings.loggableContentType().isContentTypeLoggable(contentType, ctx) || isEncoded(side.headers())) {
+            forget(bodies, side);
+            eventAttributes.put(ATTR_HTTP_BODY_BINARY, TRUE);
+        } else if (destination == null) {
+            notCaptured(NO_LOGS_ENDPOINT, declaredSize, eventAttributes);
+        } else if (settings.memoryPressureGuardActive().getAsBoolean()) {
+            // Like payload logging, no body is held while the node is short of memory.
+            forget(bodies, side);
+            notCaptured(MEMORY_PRESSURE, declaredSize, eventAttributes);
+        } else {
+            if (bodies == null) {
+                bodies = new LiveSessionBodies(destination.sender(), destination.filtered());
+                ctx.putInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODIES, bodies);
+            }
+            String id = content == null ? null : bodies.idOf(side.side(), reader.version(), content);
+            if (id == null) {
+                id = ctx.request().id() + "." + side.side().label() + "." + reader.version();
+                var log = new LiveSessionBodyLog(
+                    destination.origin(),
+                    id,
+                    side.side(),
+                    span.traceId(),
+                    span.spanId(),
+                    charsetOf(contentType),
+                    declaredSize
+                );
+                if (content == null) {
+                    reader.observeChunks(bodies.follow(log, reader.version()));
                 } else {
-                    addBody(ctx, side, buffer, contentType, settings, textReserved, eventAttributes);
+                    bodies.take(log, reader.version(), content);
                 }
-            })
-            .doOnComplete(() -> forgetLastCapturedBody(ctx, side))
-            .ignoreElement();
-    }
-
-    private void addBody(
-        final HttpExecutionContext ctx,
-        final Side side,
-        final Buffer buffer,
-        final @Nullable String contentType,
-        final LiveSessionBodyCaptureSettings settings,
-        final boolean textReserved,
-        final Map<String, Object> eventAttributes
-    ) {
-        try {
-            int maxSize = settings.maxSize();
-            ByteBuf bytes = buffer.getNativeBuffer();
-            BodyFingerprint fingerprint = BodyFingerprint.of(bytes);
-            if (fingerprint.equals(ctx.getInternalAttribute(side.lastCapturedBodyKey()))) {
-                eventAttributes.put(ATTR_HTTP_BODY_UNCHANGED, TRUE);
-                return;
             }
-            if (!textReserved && !reserve(ctx, settings.budget(), Math.min(bytes.readableBytes(), maxSize))) {
-                putDeclaredSize(parseContentLength(side.headers().get(HttpHeaderNames.CONTENT_LENGTH)), eventAttributes);
-                markNow(ctx, side, NOT_CAPTURED_BUDGET, eventAttributes);
-                return;
-            }
-            boolean cut = bytes.readableBytes() > maxSize;
-            String decoded = decode(bytes, Math.min(bytes.readableBytes(), maxSize), charsetOf(contentType), cut);
-            String text = decoded.substring(0, utf8PrefixLength(decoded, maxSize));
-            boolean truncated = cut || text.length() < decoded.length();
-
-            ctx.putInternalAttribute(side.lastCapturedBodyKey(), fingerprint);
-            eventAttributes.put(side.bodyAttribute(), text);
-            if (truncated) {
-                eventAttributes.put(ATTR_HTTP_BODY_TRUNCATED, TRUE);
-                eventAttributes.put(side.sizeAttribute(), (long) bytes.readableBytes());
-            }
-        } catch (RuntimeException e) {
-            forgetLastCapturedBody(ctx, side);
-            ctx.withLogger(log).debug("Unable to capture the {} for the live session", side.bodyAttribute(), e);
+            eventAttributes.put(side.idAttribute(), id);
         }
     }
 
-    private static Completable mark(
-        final HttpExecutionContext ctx,
-        final Side side,
-        final Mark mark,
-        final Map<String, Object> eventAttributes
-    ) {
-        markNow(ctx, side, mark, eventAttributes);
-        return Completable.complete();
+    private static void forget(final @Nullable LiveSessionBodies bodies, final Side side) {
+        if (bodies != null) {
+            bodies.forget(side.side());
+        }
     }
 
-    private static Completable notCaptured(
-        final HttpExecutionContext ctx,
-        final Side side,
-        final Mark mark,
-        final @Nullable Long declaredSize,
-        final Map<String, Object> eventAttributes
-    ) {
-        putDeclaredSize(declaredSize, eventAttributes);
-        return mark(ctx, side, mark, eventAttributes);
-    }
-
-    private static void putDeclaredSize(final @Nullable Long declaredSize, final Map<String, Object> eventAttributes) {
+    private static void notCaptured(final String reason, final @Nullable Long declaredSize, final Map<String, Object> eventAttributes) {
+        eventAttributes.put(ATTR_HTTP_BODY_NOT_CAPTURED, TRUE);
+        eventAttributes.put(ATTR_HTTP_BODY_NOT_CAPTURED_REASON, reason);
         if (declaredSize != null) {
             eventAttributes.put(ATTR_HTTP_BODY_SIZE_DECLARED, declaredSize);
         }
     }
 
-    private static void markNow(
-        final HttpExecutionContext ctx,
-        final Side side,
-        final Mark mark,
-        final Map<String, Object> eventAttributes
-    ) {
-        eventAttributes.put(mark.attribute(), TRUE);
-        if (mark.reason() != null) {
-            eventAttributes.put(ATTR_HTTP_BODY_NOT_CAPTURED_REASON, mark.reason());
+    private static boolean hasNoBody(final Side side, final @Nullable Long declaredSize) {
+        if (!side.reader().hasChunks() || (declaredSize != null && declaredSize == 0)) {
+            return true;
         }
-        forgetLastCapturedBody(ctx, side);
-    }
-
-    private static Mark notCaptured(final String reason) {
-        return new Mark(ATTR_HTTP_BODY_NOT_CAPTURED, reason);
-    }
-
-    private static Completable forget(final HttpExecutionContext ctx, final Side side) {
-        forgetLastCapturedBody(ctx, side);
-        return Completable.complete();
-    }
-
-    private static void forgetLastCapturedBody(final HttpExecutionContext ctx, final Side side) {
-        ctx.removeInternalAttribute(side.lastCapturedBodyKey());
+        return (
+            side.side() == LiveSessionBodyLog.Side.REQUEST &&
+            !side.headers().contains(HttpHeaderNames.CONTENT_LENGTH) &&
+            !side.headers().contains(HttpHeaderNames.TRANSFER_ENCODING)
+        );
     }
 
     /**
@@ -350,24 +234,6 @@ public class LiveSessionBodyCapture {
     private static boolean isEncoded(final HttpHeaders headers) {
         String contentEncoding = headers.get(HttpHeaderNames.CONTENT_ENCODING);
         return contentEncoding != null && !contentEncoding.isBlank() && !IDENTITY.equalsIgnoreCase(contentEncoding.trim());
-    }
-
-    /**
-     * The max size bounds the exported text, which is UTF-8: a body decoded from another charset, or with replacement
-     * characters, can take up to three times its size once encoded in UTF-8.
-     */
-    private static int utf8PrefixLength(final String text, final int maxBytes) {
-        int bytes = 0;
-        int index = 0;
-        while (index < text.length()) {
-            int codePoint = text.codePointAt(index);
-            bytes += codePoint < 0x80 ? 1 : codePoint < 0x800 ? 2 : codePoint < 0x10000 ? 3 : 4;
-            if (bytes > maxBytes) {
-                return index;
-            }
-            index += Character.charCount(codePoint);
-        }
-        return index;
     }
 
     private static @Nullable Long parseContentLength(final @Nullable String contentLength) {
@@ -400,54 +266,5 @@ public class LiveSessionBodyCapture {
         return StandardCharsets.UTF_8;
     }
 
-    /**
-     * Decodes the first {@code length} bytes. When the body was cut, the bytes of a trailing character left incomplete
-     * by the cut are dropped instead of being decoded as a replacement character.
-     */
-    private static String decode(final ByteBuf bytes, final int length, final Charset charset, final boolean truncated) {
-        CharsetDecoder decoder = charset
-            .newDecoder()
-            .onMalformedInput(CodingErrorAction.REPLACE)
-            .onUnmappableCharacter(CodingErrorAction.REPLACE);
-        ByteBuffer input = bytes.nioBuffer(bytes.readerIndex(), length);
-        CharBuffer output = CharBuffer.allocate((int) Math.ceil(length * (double) decoder.maxCharsPerByte()) + 1);
-        decoder.decode(input, output, !truncated);
-        if (!truncated) {
-            decoder.flush(output);
-        }
-        return output.flip().toString();
-    }
-
-    /**
-     * Identifies the content of a body without holding it: a policy may change the captured buffer in place, and a copy
-     * would double the memory of every captured body in flight.
-     * <p>
-     * FarmHash fingerprint64 hashes 1 MB in about 50 µs, close to a byte comparison, while murmur3_128 and SHA-256
-     * take 5 to 8 times longer; this runs on the event loop at every {@code pre} and {@code post} of a captured
-     * request. Its 64 bits make an accidental collision negligible, unlike a 32-bit hash such as {@code hashCode} or
-     * CRC32C. It is not cryptographic: a crafted collision would only show a changed body as unchanged in the session.
-     */
-    private record BodyFingerprint(int length, long hash) {
-        private static final HashFunction HASH_FUNCTION = Hashing.farmHashFingerprint64();
-
-        static BodyFingerprint of(final ByteBuf bytes) {
-            int length = bytes.readableBytes();
-            long hash = bytes.hasArray()
-                ? HASH_FUNCTION.hashBytes(bytes.array(), bytes.arrayOffset() + bytes.readerIndex(), length).asLong()
-                : HASH_FUNCTION.hashBytes(ByteBufUtil.getBytes(bytes)).asLong();
-            return new BodyFingerprint(length, hash);
-        }
-    }
-
-    private record Mark(String attribute, @Nullable String reason) {}
-
-    private record Side(
-        boolean request,
-        String bodyAttribute,
-        String sizeAttribute,
-        String lastCapturedBodyKey,
-        HttpHeaders headers,
-        @Nullable BufferedBodyReader reader,
-        Consumer<Flowable<Buffer>> chunks
-    ) {}
+    private record Side(LiveSessionBodyLog.Side side, String idAttribute, HttpHeaders headers, @Nullable BufferedBodyReader reader) {}
 }

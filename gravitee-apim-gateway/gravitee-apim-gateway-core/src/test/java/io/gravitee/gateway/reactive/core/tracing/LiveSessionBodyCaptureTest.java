@@ -19,453 +19,838 @@ import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.A
 import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_BODY_NOT_CAPTURED;
 import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_BODY_NOT_CAPTURED_REASON;
 import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_BODY_SIZE_DECLARED;
-import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_BODY_UNCHANGED;
-import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_REQUEST_BODY;
-import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_RESPONSE_BODY;
-import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_INTERNAL_LIVE_SESSION_BODY_RESERVATION;
+import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_REQUEST_BODY_ID;
+import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_RESPONSE_BODY_ID;
 import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCaptureSettings.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import io.gravitee.common.http.HttpMethod;
 import io.gravitee.gateway.api.buffer.Buffer;
 import io.gravitee.gateway.api.http.HttpHeaders;
 import io.gravitee.gateway.core.logging.LoggableContentType;
 import io.gravitee.gateway.reactive.api.ExecutionPhase;
+import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
 import io.gravitee.gateway.reactive.core.context.AbstractRequest;
 import io.gravitee.gateway.reactive.core.context.AbstractResponse;
 import io.gravitee.gateway.reactive.core.context.BufferedBodyReader;
 import io.gravitee.gateway.reactive.core.context.DefaultExecutionContext;
 import io.gravitee.gateway.reactive.core.context.MutableRequest;
+import io.gravitee.node.opentelemetry.tracer.span.OpenTelemetrySpan;
+import io.netty.buffer.Unpooled;
+import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanContext;
+import io.opentelemetry.api.trace.TraceFlags;
+import io.opentelemetry.api.trace.TraceState;
+import io.opentelemetry.context.Context;
+import io.opentelemetry.sdk.common.CompletableResultCode;
+import io.opentelemetry.sdk.logs.data.LogRecordData;
+import io.opentelemetry.sdk.logs.export.LogRecordExporter;
+import io.opentelemetry.sdk.resources.Resource;
 import io.reactivex.rxjava3.core.Flowable;
+import io.reactivex.rxjava3.core.Maybe;
+import io.reactivex.rxjava3.processors.UnicastProcessor;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class LiveSessionBodyCaptureTest {
 
-    private static final int MAX_SIZE = 10;
+    private static final int MAX_SIZE = 2048;
     private static final String JSON = "application/json";
-    private static final String BODY = "0123456789";
+    private static final String TRACE_ID = "0af7651916cd43dd8448eb211c80319c";
+    private static final String FIRST_SPAN = "b7ad6b7169203331";
+    private static final String NEXT_SPAN = "b7ad6b7169203332";
 
-    private final LiveSessionBodyCapture capture = new LiveSessionBodyCapture();
+    private final RecordingExporter exporter = new RecordingExporter();
+    private final LiveSessionBodyBudget budget = new LiveSessionBodyBudget(100 * 1024);
+    private final LiveSessionBodySender sender = new LiveSessionBodySender(exporter, budget, MAX_SIZE);
+    private final long idle = budget.reserved();
+    private final LiveSessionBodyCapture cut = new LiveSessionBodyCapture();
+    private final TestRequest request = new TestRequest();
+    private final TestResponse response = new TestResponse();
+    private final DefaultExecutionContext ctx = new DefaultExecutionContext(request, response);
+
+    LiveSessionBodyCaptureTest() {
+        withSession(false);
+    }
+
+    @AfterEach
+    void tearDown() {
+        sender.stop();
+    }
 
     @Nested
-    class Budget {
+    class Follow {
 
         @Test
-        void should_reserve_the_body_read_and_its_text_before_reading_it() {
+        void should_send_the_body_once_it_has_flowed_linked_to_the_span_of_its_event() {
             // Given
-            var budget = new LiveSessionBodyBudget(100);
-            var ctx = context(budget, false);
-            request(ctx).withBody(JSON, BODY);
+            request.withBody(JSON, "{}");
 
             // When
-            Map<String, Object> event = capture(ctx, ExecutionPhase.REQUEST);
+            Map<String, Object> event = capture(ExecutionPhase.REQUEST, FIRST_SPAN);
 
             // Then
-            assertThat(event).containsEntry(ATTR_HTTP_REQUEST_BODY, BODY);
-            assertThat(budget.reserved()).isEqualTo(20);
-            assertThat((Long) ctx.getInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_RESERVATION)).isEqualTo(20L);
+            assertThat(event).containsOnlyKeys(ATTR_HTTP_REQUEST_BODY_ID);
+            assertThat(BufferedBodyReader.forRequest(request).cachedBody()).isNull();
+            assertThat(budget.reserved()).isEqualTo(idle);
+
+            // When
+            read(request);
+
+            // Then
+            LogRecordData log = onlyLog();
+            assertThat(log.getBody().asString()).isEqualTo("{}");
+            assertThat(attribute(log, "id")).isEqualTo(event.get(ATTR_HTTP_REQUEST_BODY_ID));
+            assertThat(log.getSpanContext().getTraceId()).isEqualTo(TRACE_ID);
+            assertThat(log.getSpanContext().getSpanId()).isEqualTo(FIRST_SPAN);
+            awaitIdle();
         }
 
         @Test
-        void should_not_read_a_body_that_does_not_fit_in_the_budget() {
+        void should_let_each_chunk_reach_its_reader_before_the_next_one_arrives() {
             // Given
-            var budget = new LiveSessionBodyBudget(19);
-            var ctx = context(budget, false);
-            request(ctx).withBody(JSON, BODY);
+            UnicastProcessor<Buffer> backend = UnicastProcessor.create();
+            response.withChunks(JSON, backend);
+            capture(ExecutionPhase.RESPONSE, FIRST_SPAN);
+            var client = response.chunks().map(Buffer::toString).test();
 
             // When
-            Map<String, Object> event = capture(ctx, ExecutionPhase.REQUEST);
+            backend.onNext(Buffer.buffer("first"));
 
             // Then
-            assertThat(event)
-                .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED, "true")
-                .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED_REASON, "budget")
-                .containsEntry(ATTR_HTTP_BODY_SIZE_DECLARED, 10L)
-                .doesNotContainKey(ATTR_HTTP_REQUEST_BODY);
-            assertThat(budget.reserved()).isZero();
-            assertThat((Object) ctx.getInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_RESERVATION)).isNull();
-            assertThat(BufferedBodyReader.forRequest(ctx.request()).cachedBody()).isNull();
-            ctx.request().chunks().map(Buffer::toString).test().assertValues(BODY).assertComplete();
+            client.assertValues("first");
+            backend.onNext(Buffer.buffer("second"));
+            backend.onComplete();
+            client.assertValues("first", "second").assertComplete();
+            assertThat(onlyLog().getBody().asString()).isEqualTo("firstsecond");
         }
 
         @Test
-        void should_refuse_the_body_of_a_second_request_while_the_first_one_holds_the_budget() {
+        void should_take_a_body_already_buffered() {
             // Given
-            var budget = new LiveSessionBodyBudget(30);
-            var first = context(budget, false);
-            request(first).withBody(JSON, BODY);
-            var second = context(budget, false);
-            request(second).withBody(JSON, BODY);
-            capture(first, ExecutionPhase.REQUEST);
+            request.withBody(JSON, "buffered");
+            request.body().test().assertComplete();
 
             // When
-            Map<String, Object> event = capture(second, ExecutionPhase.REQUEST);
+            capture(ExecutionPhase.REQUEST, FIRST_SPAN);
 
             // Then
-            assertThat(event).containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED_REASON, "budget").doesNotContainKey(ATTR_HTTP_REQUEST_BODY);
-            assertThat(budget.reserved()).isEqualTo(20);
+            assertThat(onlyLog().getBody().asString()).isEqualTo("buffered");
+            request.body().map(Buffer::toString).test().assertValue("buffered");
         }
 
         @Test
-        void should_capture_again_once_the_first_request_has_released_its_reservation() {
+        void should_send_a_chunked_body_of_zero_bytes_without_a_reason() {
             // Given
-            var budget = new LiveSessionBodyBudget(30);
-            var first = context(budget, false);
-            request(first).withBody(JSON, BODY);
-            capture(first, ExecutionPhase.REQUEST);
-            LiveSessionBodyCapture.release(first);
-            var next = context(budget, false);
-            request(next).withBody(JSON, BODY);
+            response.withChunks(JSON, Flowable.empty());
+            capture(ExecutionPhase.RESPONSE, FIRST_SPAN);
 
             // When
-            Map<String, Object> event = capture(next, ExecutionPhase.REQUEST);
+            response.chunks().test().assertComplete();
 
             // Then
-            assertThat(event).containsEntry(ATTR_HTTP_REQUEST_BODY, BODY);
-            assertThat(budget.reserved()).isEqualTo(20);
+            LogRecordData log = onlyLog();
+            assertThat(log.getBody().asString()).isEmpty();
+            assertThat(log.getAttributes().get(AttributeKey.longKey("gravitee.live_session.body.size"))).isZero();
+            assertThat(attribute(log, "not_captured_reason")).isNull();
         }
 
         @Test
-        void should_reserve_the_text_of_a_body_already_buffered() {
+        void should_not_send_a_body_above_the_max_size_and_tell_its_declared_size() {
             // Given
-            var budget = new LiveSessionBodyBudget(100);
-            var ctx = context(budget, false);
-            request(ctx).withBody(JSON, BODY);
-            ctx.request().body().test().assertComplete();
+            request.withBody(JSON, "a".repeat(MAX_SIZE + 1));
+            capture(ExecutionPhase.REQUEST, FIRST_SPAN);
 
             // When
-            Map<String, Object> event = capture(ctx, ExecutionPhase.REQUEST);
+            read(request);
 
             // Then
-            assertThat(event).containsEntry(ATTR_HTTP_REQUEST_BODY, BODY);
-            assertThat(budget.reserved()).isEqualTo(10);
+            LogRecordData log = onlyLog();
+            assertThat(log.getBody().asString()).isEmpty();
+            assertThat(attribute(log, "not_captured_reason")).isEqualTo("max_size");
+            assertThat(log.getAttributes().get(AttributeKey.longKey("gravitee.live_session.body.size_declared"))).isEqualTo(MAX_SIZE + 1L);
         }
 
         @Test
-        void should_reserve_no_more_than_the_max_size_for_the_text_of_a_larger_buffered_body() {
+        void should_follow_only_the_first_reading() {
             // Given
-            var budget = new LiveSessionBodyBudget(100);
-            var ctx = context(budget, false);
-            request(ctx).withBody(JSON, BODY + BODY);
-            ctx.request().body().test().assertComplete();
+            request.withBody(JSON, "{}");
+            capture(ExecutionPhase.REQUEST, FIRST_SPAN);
+            Flowable<Buffer> chunks = request.chunks();
+            chunks.test().assertComplete();
 
             // When
-            capture(ctx, ExecutionPhase.REQUEST);
+            chunks.map(Buffer::toString).test().assertValues("{}").assertComplete();
 
             // Then
-            assertThat(budget.reserved()).isEqualTo(MAX_SIZE);
+            assertThat(onlyLog().getBody().asString()).isEqualTo("{}");
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "utf8mb4", "", "\"not a charset\"" })
+        void should_read_an_unknown_charset_as_utf8(final String charset) {
+            // Given
+            request.withBody("text/plain; charset=" + charset, "café");
+            capture(ExecutionPhase.REQUEST, FIRST_SPAN);
+
+            // When
+            read(request);
+
+            // Then
+            assertThat(onlyLog().getBody().asString()).isEqualTo("café");
         }
 
         @Test
-        void should_reserve_nothing_for_an_unchanged_body() {
+        void should_read_the_charset_of_the_content_type() {
             // Given
-            var budget = new LiveSessionBodyBudget(100);
-            var ctx = context(budget, false);
-            request(ctx).withBody(JSON, BODY);
-            capture(ctx, ExecutionPhase.REQUEST);
+            request.withChunks(
+                "text/plain; charset=ISO-8859-1",
+                Flowable.just(Buffer.buffer("café".getBytes(StandardCharsets.ISO_8859_1)))
+            );
+            capture(ExecutionPhase.REQUEST, FIRST_SPAN);
 
             // When
-            Map<String, Object> event = capture(ctx, ExecutionPhase.REQUEST);
+            read(request);
 
             // Then
-            assertThat(event).containsEntry(ATTR_HTTP_BODY_UNCHANGED, "true");
-            assertThat(budget.reserved()).isEqualTo(20);
-        }
-
-        @Test
-        void should_not_capture_the_text_of_a_buffered_body_that_does_not_fit_in_the_budget() {
-            // Given
-            var budget = new LiveSessionBodyBudget(9);
-            var ctx = context(budget, false);
-            request(ctx).withBody(JSON, BODY);
-            ctx.request().body().test().assertComplete();
-
-            // When
-            Map<String, Object> event = capture(ctx, ExecutionPhase.REQUEST);
-
-            // Then
-            assertThat(event)
-                .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED, "true")
-                .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED_REASON, "budget")
-                .containsEntry(ATTR_HTTP_BODY_SIZE_DECLARED, 10L)
-                .doesNotContainKey(ATTR_HTTP_REQUEST_BODY);
-            assertThat(budget.reserved()).isZero();
-        }
-
-        @Test
-        void should_capture_the_body_in_full_after_a_text_refused_by_the_budget() {
-            // Given
-            var budget = new LiveSessionBodyBudget(10);
-            var ctx = context(budget, false);
-            request(ctx).withBody(JSON, BODY);
-            ctx.request().body().test().assertComplete();
-            budget.tryReserve(10);
-            capture(ctx, ExecutionPhase.REQUEST);
-            budget.release(10);
-
-            // When
-            Map<String, Object> event = capture(ctx, ExecutionPhase.REQUEST);
-
-            // Then
-            assertThat(event).containsEntry(ATTR_HTTP_REQUEST_BODY, BODY).doesNotContainKey(ATTR_HTTP_BODY_UNCHANGED);
-        }
-
-        @Test
-        void should_add_each_reservation_of_a_request_to_its_ledger() {
-            // Given
-            var budget = new LiveSessionBodyBudget(100);
-            var ctx = context(budget, false);
-            request(ctx).withBody(JSON, BODY);
-            response(ctx).withBody(JSON, "abcde");
-            capture(ctx, ExecutionPhase.REQUEST);
-
-            // When
-            capture(ctx, ExecutionPhase.RESPONSE);
-
-            // Then
-            assertThat((Long) ctx.getInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_RESERVATION)).isEqualTo(30L);
-            assertThat(budget.reserved()).isEqualTo(30);
-        }
-
-        @Test
-        void should_keep_the_reservation_of_a_read_that_fails_until_the_request_is_released() {
-            // Given
-            var budget = new LiveSessionBodyBudget(100);
-            var ctx = context(budget, false);
-            request(ctx).withBody(JSON, Flowable.error(new IllegalStateException("broken")), 10);
-
-            // When
-            capture(ctx, ExecutionPhase.REQUEST);
-
-            // Then
-            assertThat(budget.reserved()).isEqualTo(20);
-            LiveSessionBodyCapture.release(ctx);
-            assertThat(budget.reserved()).isZero();
+            assertThat(onlyLog().getBody().asString()).isEqualTo("café");
         }
     }
 
     @Nested
-    class Release {
+    class Ids {
 
         @Test
-        void should_give_back_every_byte_reserved_by_the_request_and_remove_its_ledger() {
+        void should_keep_the_id_of_a_body_nothing_has_read() {
             // Given
-            var budget = new LiveSessionBodyBudget(100);
-            var ctx = context(budget, false);
-            request(ctx).withBody(JSON, BODY);
-            response(ctx).withBody(JSON, "abcde");
-            capture(ctx, ExecutionPhase.REQUEST);
-            capture(ctx, ExecutionPhase.RESPONSE);
+            request.withBody(JSON, "{}");
+            Map<String, Object> first = capture(ExecutionPhase.REQUEST, FIRST_SPAN);
 
             // When
-            LiveSessionBodyCapture.release(ctx);
+            Map<String, Object> next = capture(ExecutionPhase.REQUEST, NEXT_SPAN);
 
             // Then
-            assertThat(budget.reserved()).isZero();
-            assertThat((Object) ctx.getInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_RESERVATION)).isNull();
+            assertThat(next).isEqualTo(first);
+            read(request);
+            assertThat(onlyLog().getSpanContext().getSpanId()).isEqualTo(FIRST_SPAN);
         }
 
         @Test
-        void should_release_only_once_when_called_twice() {
+        void should_keep_the_id_of_a_body_that_was_only_read() {
             // Given
-            var budget = new LiveSessionBodyBudget(100);
-            var ctx = context(budget, false);
-            request(ctx).withBody(JSON, BODY);
-            capture(ctx, ExecutionPhase.REQUEST);
-            budget.tryReserve(30);
+            request.withBody(JSON, "{}");
+            Map<String, Object> first = capture(ExecutionPhase.REQUEST, FIRST_SPAN);
+            request.body().test().assertComplete();
 
             // When
-            LiveSessionBodyCapture.release(ctx);
-            LiveSessionBodyCapture.release(ctx);
+            Map<String, Object> next = capture(ExecutionPhase.REQUEST, NEXT_SPAN);
 
             // Then
-            assertThat(budget.reserved()).isEqualTo(30);
+            assertThat(next).isEqualTo(first);
+            onlyLog();
         }
 
         @Test
-        void should_do_nothing_for_a_request_that_reserved_nothing() {
+        void should_keep_the_id_of_a_body_set_again_with_the_same_content() {
             // Given
-            var budget = new LiveSessionBodyBudget(100);
-            budget.tryReserve(30);
-            var ctx = context(budget, false);
+            request.withBody(JSON, "{}");
+            Map<String, Object> first = capture(ExecutionPhase.REQUEST, FIRST_SPAN);
+            request
+                .onBody(body -> body.map(buffer -> Buffer.buffer("{}")))
+                .test()
+                .assertComplete();
 
             // When
-            LiveSessionBodyCapture.release(ctx);
+            Map<String, Object> next = capture(ExecutionPhase.REQUEST, NEXT_SPAN);
 
             // Then
-            assertThat(budget.reserved()).isEqualTo(30);
+            assertThat(next).isEqualTo(first);
+            assertThat(capture(ExecutionPhase.REQUEST, NEXT_SPAN)).isEqualTo(first);
+            onlyLog();
+        }
+
+        @ParameterizedTest
+        @EnumSource(Change.class)
+        void should_give_a_new_id_to_a_changed_body(final Change change) {
+            // Given
+            request.withBody(JSON, "original");
+            Map<String, Object> first = capture(ExecutionPhase.REQUEST, FIRST_SPAN);
+            change.apply(request);
+
+            // When
+            Map<String, Object> next = capture(ExecutionPhase.REQUEST, NEXT_SPAN);
+
+            // Then
+            assertThat(next).containsOnlyKeys(ATTR_HTTP_REQUEST_BODY_ID).isNotEqualTo(first);
+            read(request);
+            LogRecordData changed = logOf(next.get(ATTR_HTTP_REQUEST_BODY_ID));
+            assertThat(changed.getBody().asString()).isEqualTo("original+");
+            assertThat(changed.getSpanContext().getSpanId()).isEqualTo(NEXT_SPAN);
+            assertThat(logOf(first.get(ATTR_HTTP_REQUEST_BODY_ID)).getBody().asString()).isEqualTo("original");
         }
 
         @Test
-        void should_reserve_nothing_for_a_request_outside_a_session_capturing_bodies() {
+        void should_give_a_new_id_to_a_body_restored_after_a_policy_emptied_it() {
             // Given
-            var ctx = new DefaultExecutionContext(new TestRequest(), new TestResponse());
-            request(ctx).withBody(JSON, BODY);
+            request.withBody(JSON, "{}");
+            Map<String, Object> first = capture(ExecutionPhase.REQUEST, FIRST_SPAN);
+            request
+                .onBody(body -> body.filter(buffer -> false))
+                .test()
+                .assertComplete();
+            assertThat(capture(ExecutionPhase.REQUEST, NEXT_SPAN)).isEmpty();
+            request.body(Buffer.buffer("{}"));
 
             // When
-            capture(ctx, ExecutionPhase.REQUEST);
-            LiveSessionBodyCapture.release(ctx);
+            Map<String, Object> next = capture(ExecutionPhase.REQUEST, NEXT_SPAN);
 
             // Then
-            assertThat((Object) ctx.getInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_RESERVATION)).isNull();
+            assertThat(next).containsOnlyKeys(ATTR_HTTP_REQUEST_BODY_ID).isNotEqualTo(first);
+        }
+
+        @Test
+        void should_give_a_new_id_to_the_body_that_follows_a_given_up_one() {
+            // Given
+            String tooLarge = "a".repeat(MAX_SIZE + 1);
+            request.withBody(JSON, tooLarge);
+            Map<String, Object> first = capture(ExecutionPhase.REQUEST, FIRST_SPAN);
+            request
+                .onBody(body -> body.map(buffer -> Buffer.buffer(tooLarge)))
+                .test()
+                .assertComplete();
+
+            // When
+            Map<String, Object> next = capture(ExecutionPhase.REQUEST, NEXT_SPAN);
+
+            // Then
+            assertThat(next).containsOnlyKeys(ATTR_HTTP_REQUEST_BODY_ID).isNotEqualTo(first);
+        }
+
+        @Test
+        void should_tell_the_request_from_the_response() {
+            // Given
+            request.withBody(JSON, "same");
+            response.withBody(JSON, "same");
+
+            // When
+            Map<String, Object> onRequest = capture(ExecutionPhase.REQUEST, FIRST_SPAN);
+            Map<String, Object> onResponse = capture(ExecutionPhase.RESPONSE, NEXT_SPAN);
+
+            // Then
+            assertThat(onResponse).containsOnlyKeys(ATTR_HTTP_RESPONSE_BODY_ID);
+            assertThat(onResponse.get(ATTR_HTTP_RESPONSE_BODY_ID)).isNotEqualTo(onRequest.get(ATTR_HTTP_REQUEST_BODY_ID));
+        }
+
+        enum Change {
+            BODY {
+                @Override
+                void apply(final TestRequest request) {
+                    request.body().test().assertComplete();
+                    request.body(Buffer.buffer("original+"));
+                }
+            },
+            ON_BODY_IN_PLACE {
+                @Override
+                void apply(final TestRequest request) {
+                    request
+                        .onBody(body -> body.map(buffer -> buffer.appendString("+")))
+                        .test()
+                        .assertComplete();
+                }
+            },
+            CHUNKS {
+                @Override
+                void apply(final TestRequest request) {
+                    request.chunks(request.chunks().concatWith(Flowable.just(Buffer.buffer("+"))));
+                }
+            },
+            ON_CHUNKS {
+                @Override
+                void apply(final TestRequest request) {
+                    request
+                        .onChunks(chunks -> chunks.concatWith(Flowable.just(Buffer.buffer("+"))))
+                        .test()
+                        .assertComplete();
+                }
+            };
+
+            abstract void apply(TestRequest request);
         }
     }
 
     @Nested
-    class Reasons {
+    class Failures {
 
         @Test
-        void should_give_the_max_size_reason_for_a_body_declared_larger_than_the_max_size() {
+        void should_hand_the_error_of_the_body_to_its_reader_and_say_it_was_interrupted() {
             // Given
-            var budget = new LiveSessionBodyBudget(100);
-            var ctx = context(budget, false);
-            request(ctx).withBody(JSON, BODY + "!");
+            var failure = new IOException("connection reset");
+            response.withChunks(JSON, Flowable.just(Buffer.buffer("start")).concatWith(Flowable.error(failure)));
+            capture(ExecutionPhase.RESPONSE, FIRST_SPAN);
 
             // When
-            Map<String, Object> event = capture(ctx, ExecutionPhase.REQUEST);
+            response.chunks().test().assertError(failure);
 
             // Then
-            assertThat(event)
-                .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED, "true")
-                .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED_REASON, "max_size")
-                .containsEntry(ATTR_HTTP_BODY_SIZE_DECLARED, 11L);
-            assertThat(budget.reserved()).isZero();
+            LogRecordData log = onlyLog();
+            assertThat(log.getBody().asString()).isEmpty();
+            assertThat(attribute(log, "not_captured_reason")).isEqualTo("interrupted");
+            awaitIdle();
         }
 
         @Test
-        void should_give_the_memory_pressure_reason_while_the_guard_is_active() {
+        void should_say_a_cancelled_body_was_interrupted() {
             // Given
-            var budget = new LiveSessionBodyBudget(100);
-            var ctx = context(budget, true);
-            request(ctx).withBody(JSON, BODY);
+            response.withChunks(JSON, Flowable.just(Buffer.buffer("start")).concatWith(Flowable.never()));
+            capture(ExecutionPhase.RESPONSE, FIRST_SPAN);
 
             // When
-            Map<String, Object> event = capture(ctx, ExecutionPhase.REQUEST);
+            response.chunks().test().cancel();
 
             // Then
-            assertThat(event)
-                .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED, "true")
-                .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED_REASON, "memory_pressure")
-                .containsEntry(ATTR_HTTP_BODY_SIZE_DECLARED, 10L);
-            assertThat(budget.reserved()).isZero();
+            assertThat(attribute(onlyLog(), "not_captured_reason")).isEqualTo("interrupted");
+            awaitIdle();
         }
 
         @Test
-        void should_give_the_memory_pressure_reason_for_a_buffered_body_while_the_guard_is_active() {
+        void should_hand_a_buffer_that_cannot_be_copied_to_its_reader() {
             // Given
-            var budget = new LiveSessionBodyBudget(100);
-            var ctx = context(budget, true);
-            request(ctx).withBody(JSON, BODY);
-            ctx.request().body().test().assertComplete();
+            var released = Unpooled.directBuffer().writeBytes("body".getBytes(StandardCharsets.UTF_8));
+            Buffer body = Buffer.buffer(released);
+            released.release();
+            request.withChunks(JSON, Flowable.just(body));
+            capture(ExecutionPhase.REQUEST, FIRST_SPAN);
 
             // When
-            Map<String, Object> event = capture(ctx, ExecutionPhase.REQUEST);
+            request.chunks().test().assertValue(body).assertComplete();
 
             // Then
-            assertThat(event)
-                .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED, "true")
-                .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED_REASON, "memory_pressure");
-            assertThat(budget.reserved()).isZero();
-        }
-
-        @Test
-        void should_give_the_size_unknown_reason_for_a_chunked_body_not_yet_buffered() {
-            // Given
-            var budget = new LiveSessionBodyBudget(100);
-            var ctx = context(budget, false);
-            request(ctx).withChunks(JSON, BODY);
-            ctx.request().headers().set("Transfer-Encoding", "chunked");
-
-            // When
-            Map<String, Object> event = capture(ctx, ExecutionPhase.REQUEST);
-
-            // Then
-            assertThat(event)
-                .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED, "true")
-                .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED_REASON, "size_unknown")
-                .doesNotContainKey(ATTR_HTTP_BODY_SIZE_DECLARED);
-        }
-
-        @Test
-        void should_give_the_size_unknown_reason_for_an_unparsable_content_length() {
-            // Given
-            var budget = new LiveSessionBodyBudget(100);
-            var ctx = context(budget, false);
-            request(ctx).withChunks(JSON, BODY);
-            ctx.request().headers().set("Content-Length", "ten");
-
-            // When
-            Map<String, Object> event = capture(ctx, ExecutionPhase.REQUEST);
-
-            // Then
-            assertThat(event).containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED_REASON, "size_unknown");
-        }
-
-        @Test
-        void should_give_the_unsupported_reason_without_a_buffered_body_reader() {
-            // Given
-            var budget = new LiveSessionBodyBudget(100);
-            MutableRequest request = mock(MutableRequest.class);
-            when(request.headers()).thenReturn(HttpHeaders.create());
-            var ctx = new DefaultExecutionContext(request, new TestResponse());
-            ctx.putInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE, settings(budget, false));
-
-            // When
-            Map<String, Object> event = capture(ctx, ExecutionPhase.REQUEST);
-
-            // Then
-            assertThat(event)
-                .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED, "true")
-                .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED_REASON, "unsupported");
-        }
-
-        @Test
-        void should_give_no_reason_for_a_binary_body() {
-            // Given
-            var budget = new LiveSessionBodyBudget(100);
-            var ctx = context(budget, false);
-            response(ctx).withBody("image/png", BODY);
-
-            // When
-            Map<String, Object> event = capture(ctx, ExecutionPhase.RESPONSE);
-
-            // Then
-            assertThat(event)
-                .containsEntry(ATTR_HTTP_BODY_BINARY, "true")
-                .doesNotContainKeys(ATTR_HTTP_BODY_NOT_CAPTURED, ATTR_HTTP_BODY_NOT_CAPTURED_REASON, ATTR_HTTP_RESPONSE_BODY);
-            assertThat(budget.reserved()).isZero();
+            assertThat(attribute(onlyLog(), "not_captured_reason")).isNotNull();
+            awaitIdle();
         }
     }
 
-    private Map<String, Object> capture(final DefaultExecutionContext ctx, final ExecutionPhase executionPhase) {
+    @Nested
+    class EndOfRequest {
+
+        @Test
+        void should_say_a_body_was_not_read() {
+            // Given
+            request.withBody(JSON, "{}");
+            capture(ExecutionPhase.REQUEST, FIRST_SPAN);
+
+            // When
+            LiveSessionBodies.end(ctx);
+
+            // Then
+            LogRecordData log = onlyLog();
+            assertThat(attribute(log, "not_captured_reason")).isEqualTo("not_read");
+            assertThat(log.getAttributes().get(AttributeKey.longKey("gravitee.live_session.body.size_declared"))).isEqualTo(2);
+            awaitIdle();
+        }
+
+        @Test
+        void should_give_back_the_bytes_of_a_body_still_flowing() {
+            // Given
+            request.withChunks(JSON, Flowable.just(Buffer.buffer("start")).concatWith(Flowable.never()));
+            capture(ExecutionPhase.REQUEST, FIRST_SPAN);
+            request.chunks().test().assertNotComplete();
+            assertThat(budget.reserved()).isGreaterThan(idle);
+
+            // When
+            LiveSessionBodies.end(ctx);
+
+            // Then
+            assertThat(attribute(onlyLog(), "not_captured_reason")).isEqualTo("interrupted");
+            awaitIdle();
+        }
+
+        @Test
+        void should_do_nothing_for_a_request_without_captured_body() {
+            // When
+            LiveSessionBodies.end(ctx);
+
+            // Then
+            assertThat(budget.reserved()).isEqualTo(idle);
+        }
+
+        @Test
+        void should_drop_the_bodies_of_a_request_nothing_decided_to_keep() {
+            // Given
+            withSession(true);
+            request.withBody(JSON, "{}");
+            capture(ExecutionPhase.REQUEST, FIRST_SPAN);
+            read(request);
+            assertThat(budget.reserved()).isGreaterThan(idle);
+
+            // When
+            LiveSessionBodies.end(ctx);
+
+            // Then
+            assertThat(budget.reserved()).isEqualTo(idle);
+            assertNothingSent();
+        }
+    }
+
+    @Nested
+    class Decision {
+
+        @Test
+        void should_send_every_body_of_a_kept_request_those_ending_later_included() {
+            // Given
+            withSession(true);
+            request.withBody(JSON, "request");
+            response.withBody(JSON, "response");
+            capture(ExecutionPhase.REQUEST, FIRST_SPAN);
+            read(request);
+            capture(ExecutionPhase.RESPONSE, NEXT_SPAN);
+            assertNothingSent();
+
+            // When
+            bodies().keep();
+            response.chunks().test().assertComplete();
+
+            // Then
+            await().untilAsserted(() ->
+                assertThat(exporter.logs)
+                    .extracting(log -> log.getBody().asString())
+                    .containsExactly("request", "response")
+            );
+            awaitIdle();
+        }
+
+        @Test
+        void should_send_no_body_of_a_dropped_request_nor_one_ending_later() {
+            // Given
+            withSession(true);
+            request.withBody(JSON, "request");
+            response.withBody(JSON, "response");
+            capture(ExecutionPhase.REQUEST, FIRST_SPAN);
+            read(request);
+            capture(ExecutionPhase.RESPONSE, NEXT_SPAN);
+
+            // When
+            bodies().drop();
+            response.chunks().test().assertComplete();
+            response.body(Buffer.buffer("changed"));
+            capture(ExecutionPhase.RESPONSE, NEXT_SPAN);
+
+            // Then
+            assertThat(budget.reserved()).isEqualTo(idle);
+            assertNothingSent();
+        }
+
+        private LiveSessionBodies bodies() {
+            return ctx.getInternalAttribute(LiveSessionBodies.ATTR_INTERNAL_LIVE_SESSION_BODIES);
+        }
+    }
+
+    @Nested
+    class NothingToFollow {
+
+        @Test
+        void should_ignore_a_request_without_content_length_nor_transfer_encoding() {
+            // Given
+            request.chunks(Flowable.empty());
+
+            // When / Then
+            assertThat(capture(ExecutionPhase.REQUEST, FIRST_SPAN)).isEmpty();
+        }
+
+        @Test
+        void should_ignore_a_content_length_of_zero() {
+            // Given
+            response.withBody(JSON, "");
+
+            // When / Then
+            assertThat(capture(ExecutionPhase.RESPONSE, FIRST_SPAN)).isEmpty();
+        }
+
+        @ParameterizedTest
+        @ValueSource(ints = { 100, 101, 204, 304 })
+        void should_ignore_a_response_status_without_body(final int status) {
+            // Given
+            response.withChunks(null, Flowable.empty());
+            response.status(status);
+
+            // When / Then
+            assertThat(capture(ExecutionPhase.RESPONSE, FIRST_SPAN)).isEmpty();
+        }
+
+        @Test
+        void should_ignore_the_response_to_a_head_request() {
+            // Given
+            request.method(HttpMethod.HEAD);
+            response.withBody(JSON, "{}");
+
+            // When / Then
+            assertThat(capture(ExecutionPhase.RESPONSE, FIRST_SPAN)).isEmpty();
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "image/png", "application/octet-stream" })
+        void should_mark_a_binary_body(final String contentType) {
+            // Given
+            response.withBody(contentType, "binary");
+
+            // When / Then
+            assertThat(capture(ExecutionPhase.RESPONSE, FIRST_SPAN)).containsOnly(Map.entry(ATTR_HTTP_BODY_BINARY, "true"));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "gzip", "br", "deflate", " GZIP " })
+        void should_mark_an_encoded_body_binary(final String contentEncoding) {
+            // Given
+            response.withBody(JSON, "zipped");
+            response.headers().set("Content-Encoding", contentEncoding);
+
+            // When / Then
+            assertThat(capture(ExecutionPhase.RESPONSE, FIRST_SPAN)).containsOnly(Map.entry(ATTR_HTTP_BODY_BINARY, "true"));
+        }
+
+        @Test
+        void should_follow_a_body_with_the_identity_content_encoding() {
+            // Given
+            response.withBody(JSON, "{}");
+            response.headers().set("Content-Encoding", "identity");
+
+            // When / Then
+            assertThat(capture(ExecutionPhase.RESPONSE, FIRST_SPAN)).containsOnlyKeys(ATTR_HTTP_RESPONSE_BODY_ID);
+        }
+
+        @Test
+        void should_honour_the_content_types_of_the_gateway_and_of_the_request() {
+            // Given
+            var excludingXml = new LoggableContentType();
+            excludingXml.setExcludedResponseTypes("application/xml");
+            withSettings(new LiveSessionBodyCaptureSettings(excludingXml, () -> false, destination(false)));
+            request.withBody("application/xml", "<a/>");
+            response.withBody("application/pdf", "pdf");
+
+            // When / Then
+            assertThat(capture(ExecutionPhase.REQUEST, FIRST_SPAN)).containsOnlyKeys(ATTR_HTTP_BODY_BINARY);
+            assertThat(capture(ExecutionPhase.RESPONSE, FIRST_SPAN)).containsOnlyKeys(ATTR_HTTP_RESPONSE_BODY_ID);
+            ctx.putInternalAttribute(
+                InternalContextAttributes.ATTR_INTERNAL_OVERRIDE_LOGGABLE_CONTENT_TYPE_PATTERN,
+                Pattern.compile("application/json")
+            );
+            assertThat(capture(ExecutionPhase.REQUEST, NEXT_SPAN)).containsOnlyKeys(ATTR_HTTP_REQUEST_BODY_ID);
+        }
+
+        @Test
+        void should_hold_no_body_while_the_memory_pressure_guard_is_active() {
+            // Given
+            withSettings(new LiveSessionBodyCaptureSettings(new LoggableContentType(), () -> true, destination(false)));
+            request.withBody(JSON, "{}");
+
+            // When
+            Map<String, Object> event = capture(ExecutionPhase.REQUEST, FIRST_SPAN);
+
+            // Then
+            assertNotCaptured(event, "memory_pressure");
+            assertThat(event).containsEntry(ATTR_HTTP_BODY_SIZE_DECLARED, 2L);
+        }
+
+        @Test
+        void should_say_there_is_no_logs_endpoint() {
+            // Given
+            withSettings(new LiveSessionBodyCaptureSettings(new LoggableContentType(), () -> false, null));
+            request.withBody(JSON, "{}");
+
+            // When
+            Map<String, Object> event = capture(ExecutionPhase.REQUEST, FIRST_SPAN);
+
+            // Then
+            assertNotCaptured(event, "no_logs_endpoint");
+        }
+
+        @Test
+        void should_say_a_request_that_gives_no_access_to_its_body_is_unsupported() {
+            // Given
+            MutableRequest other = mock(MutableRequest.class);
+            when(other.headers()).thenReturn(HttpHeaders.create());
+            var otherCtx = new DefaultExecutionContext(other, response);
+            otherCtx.putInternalAttribute(
+                ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE,
+                ctx.<Object>getInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE)
+            );
+            Map<String, Object> event = new LinkedHashMap<>();
+
+            // When
+            cut.capture(otherCtx, ExecutionPhase.REQUEST, span(FIRST_SPAN, true), event);
+
+            // Then
+            assertNotCaptured(event, "unsupported");
+        }
+
+        @Test
+        void should_follow_nothing_outside_a_session_that_includes_the_bodies() {
+            // Given
+            ctx.removeInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE);
+            request.withBody(JSON, "{}");
+
+            // When / Then
+            assertThat(capture(ExecutionPhase.REQUEST, FIRST_SPAN)).isEmpty();
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = ExecutionPhase.class, names = { "REQUEST", "RESPONSE" }, mode = EnumSource.Mode.EXCLUDE)
+        void should_follow_nothing_in_a_message_phase(final ExecutionPhase phase) {
+            // Given
+            request.withBody(JSON, "{}");
+            response.withBody(JSON, "{}");
+
+            // When / Then
+            assertThat(capture(phase, FIRST_SPAN)).isEmpty();
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = { true, false })
+        void should_send_nothing_for_a_request_that_is_not_sampled(final boolean filtered) {
+            // Given
+            withSession(filtered);
+            request.withBody(JSON, "{}");
+            Map<String, Object> event = new LinkedHashMap<>();
+
+            // When
+            cut.capture(ctx, ExecutionPhase.REQUEST, span(FIRST_SPAN, false), event);
+            read(request);
+            LiveSessionBodies.end(ctx);
+
+            // Then
+            assertThat(event).isEmpty();
+            assertThat(budget.reserved()).isEqualTo(idle);
+            assertNothingSent();
+        }
+
+        private void assertNotCaptured(final Map<String, Object> event, final String reason) {
+            assertThat(event)
+                .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED, "true")
+                .containsEntry(ATTR_HTTP_BODY_NOT_CAPTURED_REASON, reason)
+                .doesNotContainKey(ATTR_HTTP_REQUEST_BODY_ID);
+            read(request);
+            assertThat(budget.reserved()).isEqualTo(idle);
+            assertNothingSent();
+        }
+    }
+
+    private void withSession(final boolean filtered) {
+        withSettings(new LiveSessionBodyCaptureSettings(new LoggableContentType(), () -> false, destination(filtered)));
+    }
+
+    private void withSettings(final LiveSessionBodyCaptureSettings settings) {
+        ctx.putInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE, settings);
+    }
+
+    private LiveSessionBodyCaptureSettings.Destination destination(final boolean filtered) {
+        var origin = new LiveSessionBodyLog.Origin(Resource.empty(), (name, value) -> value, "api-1", "env-1");
+        return new LiveSessionBodyCaptureSettings.Destination(sender, origin, filtered);
+    }
+
+    private Map<String, Object> capture(final ExecutionPhase executionPhase, final String spanId) {
         Map<String, Object> eventAttributes = new LinkedHashMap<>();
-        capture.capture(ctx, executionPhase, eventAttributes).test().assertComplete();
+        cut.capture(ctx, executionPhase, span(spanId, true), eventAttributes);
         return eventAttributes;
     }
 
-    private static DefaultExecutionContext context(final LiveSessionBodyBudget budget, final boolean guarded) {
-        var ctx = new DefaultExecutionContext(new TestRequest(), new TestResponse());
-        ctx.putInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE, settings(budget, guarded));
-        return ctx;
+    private static OpenTelemetrySpan<?> span(final String spanId, final boolean sampled) {
+        var spanContext = SpanContext.create(
+            TRACE_ID,
+            spanId,
+            sampled ? TraceFlags.getSampled() : TraceFlags.getDefault(),
+            TraceState.getDefault()
+        );
+        return new OpenTelemetrySpan<>(null, Context.root().with(Span.wrap(spanContext)), null, false, null);
     }
 
-    private static LiveSessionBodyCaptureSettings settings(final LiveSessionBodyBudget budget, final boolean guarded) {
-        return new LiveSessionBodyCaptureSettings(MAX_SIZE, new LoggableContentType(), () -> guarded, budget);
+    private static void read(final TestRequest request) {
+        request.chunks().test().assertComplete();
     }
 
-    private static TestRequest request(final DefaultExecutionContext ctx) {
-        return (TestRequest) ctx.request();
+    private LogRecordData onlyLog() {
+        await().untilAsserted(() -> assertThat(exporter.logs).hasSize(1));
+        return exporter.logs.get(0);
     }
 
-    private static TestResponse response(final DefaultExecutionContext ctx) {
-        return (TestResponse) ctx.response();
+    private LogRecordData logOf(final Object id) {
+        return await().until(
+            () ->
+                exporter.logs
+                    .stream()
+                    .filter(log -> id.equals(attribute(log, "id")))
+                    .findFirst()
+                    .orElse(null),
+            log -> log != null
+        );
+    }
+
+    /**
+     * The sender works on its own thread, in order: once a body sent afterwards has arrived, one sent before would have too.
+     */
+    private void assertNothingSent() {
+        sender.send(
+            new LiveSessionBodyLog(
+                new LiveSessionBodyLog.Origin(Resource.empty(), (name, value) -> value, null, null),
+                "witness",
+                LiveSessionBodyLog.Side.REQUEST,
+                TRACE_ID,
+                FIRST_SPAN,
+                StandardCharsets.UTF_8,
+                null
+            ),
+            sender.newBody()
+        );
+        logOf("witness");
+        assertThat(exporter.logs).hasSize(1);
+        exporter.logs.clear();
+    }
+
+    private void awaitIdle() {
+        await().untilAsserted(() -> assertThat(budget.reserved()).isEqualTo(idle));
+    }
+
+    private static String attribute(final LogRecordData log, final String name) {
+        return log.getAttributes().get(AttributeKey.stringKey("gravitee.live_session.body." + name));
+    }
+
+    private static final class RecordingExporter implements LogRecordExporter {
+
+        private final List<LogRecordData> logs = new CopyOnWriteArrayList<>();
+
+        @Override
+        public CompletableResultCode export(final Collection<LogRecordData> exported) {
+            logs.addAll(exported);
+            return CompletableResultCode.ofSuccess();
+        }
+
+        @Override
+        public CompletableResultCode flush() {
+            return CompletableResultCode.ofSuccess();
+        }
+
+        @Override
+        public CompletableResultCode shutdown() {
+            return CompletableResultCode.ofSuccess();
+        }
     }
 
     static final class TestRequest extends AbstractRequest {
@@ -475,21 +860,16 @@ class LiveSessionBodyCaptureTest {
             this.headers = HttpHeaders.create();
         }
 
-        TestRequest withBody(final String contentType, final String body) {
-            return withBody(contentType, Flowable.just(Buffer.buffer(body)), body.length());
+        void withBody(final String contentType, final String body) {
+            withChunks(contentType, Maybe.just(Buffer.buffer(body)).toFlowable());
+            headers.remove("Transfer-Encoding");
+            headers.set("Content-Length", Integer.toString(body.getBytes(StandardCharsets.UTF_8).length));
         }
 
-        TestRequest withBody(final String contentType, final Flowable<Buffer> chunks, final long contentLength) {
+        void withChunks(final String contentType, final Flowable<Buffer> chunks) {
             headers.set("Content-Type", contentType);
-            headers.set("Content-Length", Long.toString(contentLength));
+            headers.set("Transfer-Encoding", "chunked");
             chunks(chunks);
-            return this;
-        }
-
-        TestRequest withChunks(final String contentType, final String body) {
-            headers.set("Content-Type", contentType);
-            chunks(Flowable.just(Buffer.buffer(body)));
-            return this;
         }
     }
 
@@ -499,11 +879,16 @@ class LiveSessionBodyCaptureTest {
             this.headers = HttpHeaders.create();
         }
 
-        TestResponse withBody(final String contentType, final String body) {
-            headers.set("Content-Type", contentType);
-            headers.set("Content-Length", Integer.toString(body.length()));
-            chunks(Flowable.just(Buffer.buffer(body)));
-            return this;
+        void withBody(final String contentType, final String body) {
+            withChunks(contentType, Flowable.just(Buffer.buffer(body)));
+            headers.set("Content-Length", Integer.toString(body.getBytes(StandardCharsets.UTF_8).length));
+        }
+
+        void withChunks(final String contentType, final Flowable<Buffer> chunks) {
+            if (contentType != null) {
+                headers.set("Content-Type", contentType);
+            }
+            chunks(chunks);
         }
     }
 }

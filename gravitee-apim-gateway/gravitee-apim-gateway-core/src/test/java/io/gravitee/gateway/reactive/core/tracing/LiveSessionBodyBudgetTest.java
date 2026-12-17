@@ -136,28 +136,27 @@ class LiveSessionBodyBudgetTest {
             assertThat(budget.limit()).isEqualTo(expectedLimit);
         }
 
-        @Test
-        void should_raise_a_default_below_twice_the_max_size_to_twice_the_max_size() {
-            // Given
-            int maxSize = 20 * ONE_MB;
-
-            // When
-            var budget = LiveSessionBodyBudget.fromConfiguration(null, maxSize);
-
-            // Then
-            assertThat(budget.limit()).isEqualTo(2L * maxSize);
-        }
-
-        @Test
-        void should_raise_a_configured_size_below_twice_the_max_size_to_twice_the_max_size() {
+        @ParameterizedTest
+        @NullSource
+        @ValueSource(strings = { "10MB" })
+        void should_raise_a_size_below_five_times_the_max_size(final String maxMemory) {
             // Given
             int maxSize = 6 * ONE_MB;
 
             // When
-            var budget = LiveSessionBodyBudget.fromConfiguration("10MB", maxSize);
+            var budget = LiveSessionBodyBudget.fromConfiguration(maxMemory, maxSize);
 
             // Then
-            assertThat(budget.limit()).isEqualTo(2L * maxSize);
+            assertThat(budget.limit()).isEqualTo(5L * (maxSize + 1024));
+        }
+
+        @Test
+        void should_not_raise_the_size_for_the_part_of_a_max_size_no_message_can_hold() {
+            // When
+            var budget = LiveSessionBodyBudget.fromConfiguration(null, 100 * ONE_MB);
+
+            // Then
+            assertThat(budget.limit()).isEqualTo(5L * (8 * ONE_MB + 1024));
         }
 
         @ParameterizedTest

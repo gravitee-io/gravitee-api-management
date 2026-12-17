@@ -21,18 +21,22 @@ import lombok.CustomLog;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The memory all the live sessions of a gateway may hold to capture request and response bodies. A capture reserves the
- * bytes it is about to hold before allocating them, and its request gives them back when it ends.
+ * The memory all the live sessions of a gateway may hold for request and response bodies. A body reserves its bytes before
+ * they are copied, and they are given back once the collector has accepted or refused its log, or when it is given up.
  * <p>
- * It is not a bound on the heap: the body text of a span stays in memory until the span is exported, after its request
- * has given its bytes back, and that text takes twice the bytes reserved for it when it holds a character outside
- * Latin-1, such as an emoji.
+ * Only the short-lived copies made to decode and redact the body being sent are not counted.
  */
 @CustomLog
 public class LiveSessionBodyBudget {
 
     public static final String MAX_MEMORY_PROPERTY = "services.opentelemetry.liveSessions.bodies.maxMemory";
     static final String DEFAULT_MAX_MEMORY = "25MB";
+    /**
+     * Half of the budget is for the messages being sent and a tenth for the logs of the bodies given up, see
+     * {@link LiveSessionBodySender}: the rest must hold one body of the max size, on two bytes per character,
+     * and its log.
+     */
+    private static final long MIN_MAX_SIZES = 5;
     private static final String MAX_SIZE_PROPERTY = "reporters.logging.max_size";
 
     private final long limit;
@@ -47,14 +51,15 @@ public class LiveSessionBodyBudget {
      *
      * @param maxMemory the configured size, such as {@code 25MB}, in megabytes without a unit; the default is used when it
      * is {@code null}, blank or not a positive size
-     * @param maxSize the size a captured body is cut to: the budget is raised to hold at least one body read and its text
+     * @param maxSize the size of the largest captured body: the budget is raised to hold and send at least one, up to the
+     * largest one a message can hold
      */
     public static LiveSessionBodyBudget fromConfiguration(final @Nullable String maxMemory, final int maxSize) {
         long limit = parseSize(maxMemory);
-        long minimum = 2L * maxSize;
+        long minimum = MIN_MAX_SIZES * (Math.min(maxSize, LiveSessionBodySender.MAX_SENDING_BYTES) + LiveSessionBodySender.LOG_OVERHEAD);
         if (limit < minimum) {
             log.warn(
-                "{} ({} bytes) should be at least twice {} ({} bytes). Setting it to {} bytes",
+                "{} ({} bytes) is too low to capture a body of {} ({} bytes). Setting it to {} bytes",
                 MAX_MEMORY_PROPERTY,
                 limit,
                 MAX_SIZE_PROPERTY,

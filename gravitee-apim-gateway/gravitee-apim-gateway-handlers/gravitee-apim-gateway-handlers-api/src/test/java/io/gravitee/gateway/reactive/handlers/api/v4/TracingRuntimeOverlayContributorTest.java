@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -39,6 +40,7 @@ import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayContributio
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
 import io.gravitee.gateway.reactive.api.context.http.HttpBaseRequest;
 import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCaptureSettings;
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodySender;
 import io.gravitee.node.api.Node;
 import io.gravitee.node.api.opentelemetry.Tracer;
 import io.gravitee.node.api.opentelemetry.redaction.RedactionConfig;
@@ -46,14 +48,15 @@ import io.gravitee.node.api.opentelemetry.redaction.RedactionRule;
 import io.gravitee.node.opentelemetry.OpenTelemetryFactory;
 import io.gravitee.node.opentelemetry.configuration.OpenTelemetryConfiguration;
 import io.gravitee.node.opentelemetry.exporter.redact.RedactSpanExporter;
+import io.gravitee.node.opentelemetry.exporter.redact.SpanAttributeRedactor;
 import io.gravitee.runtime.overlay.definition.tracing.TracingPayload;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.sdk.common.CompletableResultCode;
+import io.opentelemetry.sdk.resources.Resource;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.SpanProcessor;
-import io.opentelemetry.sdk.trace.data.EventData;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
 import io.opentelemetry.sdk.trace.export.SpanExporter;
@@ -73,8 +76,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.NullSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -85,9 +86,6 @@ class TracingRuntimeOverlayContributorTest {
         "session-1",
         new TracingPayload("api-1", true, null, null, null)
     );
-    private static final AttributeKey<String> REQUEST_BODY = AttributeKey.stringKey("http.request.body");
-    private static final AttributeKey<String> RESPONSE_BODY = AttributeKey.stringKey("http.response.body");
-    private static final AttributeKey<Boolean> BODY_TRUNCATED = AttributeKey.booleanKey("http.body.truncated");
     private static final AttributeKey<Long> RESPONSE_STATUS = AttributeKey.longKey("http.response.status_code");
     private static final AttributeKey<Long> OLD_RESPONSE_STATUS = AttributeKey.longKey("http.status_code");
 
@@ -111,7 +109,6 @@ class TracingRuntimeOverlayContributorTest {
             "my-key-param",
             null,
             null,
-            null,
             () -> false
         );
     }
@@ -119,37 +116,12 @@ class TracingRuntimeOverlayContributorTest {
     @Nested
     class BodyCapture {
 
-        @ParameterizedTest
-        @CsvSource({ "512KB, 524288", "2, 2097152", "0, 0" })
-        void should_contribute_the_body_capture_with_the_configured_max_size(final String maxSize, final int expectedBytes) {
-            // Given
-            var contributor = contributor(maxSize);
-
-            // When
-            var contribution = contributor.contribute(SESSION_WITH_BODIES, api(true)).orElseThrow();
-
-            // Then
-            assertThat(bodyCaptureSettings(contribution).maxSize()).isEqualTo(expectedBytes);
-        }
-
-        @ParameterizedTest
-        @NullSource
-        @ValueSource(strings = { "-1", "not-a-size", "3000MB", "4GB" })
-        void should_contribute_a_1_mb_max_size_when_the_configured_one_is_absent_unlimited_or_unusable(final String maxSize) {
-            // Given
-            var contributor = contributor(maxSize);
-
-            // When
-            var contribution = contributor.contribute(SESSION_WITH_BODIES, api(true)).orElseThrow();
-
-            // Then
-            assertThat(bodyCaptureSettings(contribution).maxSize()).isEqualTo(1_048_576);
-        }
+        private final LiveSessionBodySender bodySender = mock(LiveSessionBodySender.class);
 
         @Test
         void should_contribute_the_body_capture_with_the_payload_logging_excluded_content_types() {
             // Given
-            var contributor = contributor(null, "application/xml", () -> false);
+            var contributor = contributor("application/xml", () -> false);
 
             // When
             var contribution = contributor.contribute(SESSION_WITH_BODIES, api(true)).orElseThrow();
@@ -162,7 +134,7 @@ class TracingRuntimeOverlayContributorTest {
         void should_contribute_the_body_capture_with_the_memory_pressure_guard() {
             // Given
             var guardActive = new AtomicBoolean();
-            var contributor = contributor(null, null, guardActive::get);
+            var contributor = contributor(null, guardActive::get);
             var settings = bodyCaptureSettings(contributor.contribute(SESSION_WITH_BODIES, api(true)).orElseThrow());
 
             // When
@@ -173,100 +145,85 @@ class TracingRuntimeOverlayContributorTest {
         }
 
         @Test
-        void should_contribute_a_budget_of_25_megabytes_by_default() {
+        void should_send_the_bodies_of_all_the_sessions_through_the_sender_of_the_gateway() {
             // Given
-            var contributor = contributor(null);
-
-            // When
-            var contribution = contributor.contribute(SESSION_WITH_BODIES, api(true)).orElseThrow();
-
-            // Then
-            assertThat(bodyCaptureSettings(contribution).budget().limit()).isEqualTo(25L * 1_048_576);
-        }
-
-        @Test
-        void should_contribute_a_budget_of_the_configured_size() {
-            // Given
-            var contributor = contributor("1KB", "5MB");
-
-            // When
-            var contribution = contributor.contribute(SESSION_WITH_BODIES, api(true)).orElseThrow();
-
-            // Then
-            assertThat(bodyCaptureSettings(contribution).budget().limit()).isEqualTo(5L * 1_048_576);
-        }
-
-        @Test
-        void should_share_one_budget_between_all_the_sessions() {
-            // Given
-            var contributor = contributor(null);
+            var contributor = contributor(null, () -> false);
 
             // When
             var first = contributor.contribute(SESSION_WITH_BODIES, api(true)).orElseThrow();
             var second = contributor.contribute(SESSION_WITH_BODIES, api(true)).orElseThrow();
 
             // Then
-            assertThat(bodyCaptureSettings(second).budget()).isSameAs(bodyCaptureSettings(first).budget());
+            assertThat(bodyCaptureSettings(first).destination().sender()).isSameAs(bodySender);
+            assertThat(bodyCaptureSettings(second).destination().sender()).isSameAs(bodySender);
+        }
+
+        @Test
+        void should_identify_the_logs_by_the_resource_of_the_spans_the_api_and_the_environment() {
+            // Given
+            var resource = Resource.create(Attributes.of(AttributeKey.stringKey("gravitee.live_session.id"), "session-1"));
+            when(openTelemetryFactory.createResource(any(), any(), any(), any(), anyMap(), any())).thenReturn(resource);
+            var api = api(true);
+
+            // When
+            var contribution = contributor(null, () -> false)
+                .contribute(SESSION_WITH_BODIES, api)
+                .orElseThrow();
+
+            // Then
+            var origin = bodyCaptureSettings(contribution).destination().origin();
+            assertThat(origin.resource()).isEqualTo(resource);
+            assertThat(origin.apiId()).isEqualTo(api.getId());
+            assertThat(origin.environmentId()).isEqualTo(api.getEnvironmentId());
+            var spanAttributes = resourceAttributes();
+            var spanRules = redactionConfig();
+            verify(openTelemetryFactory).createResource(any(), any(), any(), any(), eq(spanAttributes), eq(spanRules));
+        }
+
+        @Test
+        void should_redact_the_bodies_with_the_rules_of_the_spans() {
+            // Given
+            when(openTelemetryFactory.createRedactor(any())).thenAnswer(invocation -> new SpanAttributeRedactor(invocation.getArgument(0)));
+            var api = api(true, fullRule("http.request.body", "\"password\":\"(?<redact>[^\"]+)"));
+
+            // When
+            var contribution = contributor(null, () -> false)
+                .contribute(SESSION_WITH_BODIES, api)
+                .orElseThrow();
+
+            // Then
+            var redactor = bodyCaptureSettings(contribution).destination().origin().redactor();
+            assertThat(redactor.redact("http.request.body", "{\"password\":\"made-up\"}")).isEqualTo("{\"password\":\"[REDACTED]\"}");
+            assertThat(redactor.redact("http.response.body", "made-up")).isEqualTo("made-up");
+            var spanRules = redactionConfig();
+            verify(openTelemetryFactory).createRedactor(spanRules);
         }
 
         @ParameterizedTest
-        @ValueSource(strings = { "0", "-5MB", "ten", "10%" })
-        void should_contribute_the_default_budget_when_the_configured_one_is_invalid(final String maxMemory) {
+        @CsvSource({ "500, true", ", false" })
+        void should_hold_the_bodies_only_for_a_session_filtered_on_statuses(final Integer status, final boolean filtered) {
             // Given
-            var contributor = contributor(null, maxMemory);
-
-            // When
-            var contribution = contributor.contribute(SESSION_WITH_BODIES, api(true)).orElseThrow();
-
-            // Then
-            assertThat(bodyCaptureSettings(contribution).budget().limit()).isEqualTo(25L * 1_048_576);
-        }
-
-        @Test
-        void should_mask_the_bodies_of_the_policy_events_with_an_api_rule() {
-            // Given
-            cut.contribute(SESSION, api(true, fullRule("http.request.body", null), fullRule("http.response.body", null)));
-
-            // When
-            var events = exportEventsThrough(
-                redactionConfig(),
-                Attributes.of(REQUEST_BODY, "{\"password\":\"my-secret\"}", BODY_TRUNCATED, true),
-                Attributes.of(RESPONSE_BODY, "{\"access_token\":\"my-token\"}")
+            var session = new RuntimeOverlay<>(
+                "session-1",
+                new TracingPayload("api-1", true, null, null, status == null ? null : Set.of(status))
             );
 
+            // When
+            var contribution = contributor(null, () -> false)
+                .contribute(session, api(true))
+                .orElseThrow();
+
             // Then
-            assertThat(events.get(0).get(REQUEST_BODY)).isEqualTo("[REDACTED]");
-            assertThat(events.get(0).get(BODY_TRUNCATED)).isTrue();
-            assertThat(events.get(1).get(RESPONSE_BODY)).isEqualTo("[REDACTED]");
+            assertThat(bodyCaptureSettings(contribution).destination().filtered()).isEqualTo(filtered);
         }
 
         @Test
-        void should_mask_only_the_bodies_matching_the_value_pattern_of_an_api_rule() {
-            // Given
-            cut.contribute(SESSION, api(true, fullRule("http.request.body", "\"password\"")));
-
+        void should_contribute_a_body_capture_without_destination_when_the_gateway_has_no_logs_endpoint() {
             // When
-            var events = exportEventsThrough(
-                redactionConfig(),
-                Attributes.of(REQUEST_BODY, "{\"password\":\"my-secret\"}"),
-                Attributes.of(REQUEST_BODY, "{\"name\":\"my-name\"}")
-            );
+            var contribution = cut.contribute(SESSION_WITH_BODIES, api(true)).orElseThrow();
 
             // Then
-            assertThat(events.get(0).get(REQUEST_BODY)).isEqualTo("[REDACTED]");
-            assertThat(events.get(1).get(REQUEST_BODY)).isEqualTo("{\"name\":\"my-name\"}");
-        }
-
-        @Test
-        void should_export_the_bodies_in_clear_without_a_rule() {
-            // Given
-            cut.contribute(SESSION, api(true));
-
-            // When
-            var events = exportEventsThrough(redactionConfig(), Attributes.of(REQUEST_BODY, "{\"password\":\"my-secret\"}"));
-
-            // Then
-            assertThat(events.getFirst().get(REQUEST_BODY)).isEqualTo("{\"password\":\"my-secret\"}");
+            assertThat(bodyCaptureSettings(contribution).destination()).isNull();
         }
 
         @Test
@@ -280,26 +237,8 @@ class TracingRuntimeOverlayContributorTest {
             );
         }
 
-        private TracingRuntimeOverlayContributor contributor(final String reportersLoggingMaxSize) {
-            return contributor(reportersLoggingMaxSize, null, () -> false);
-        }
-
-        private TracingRuntimeOverlayContributor contributor(final String reportersLoggingMaxSize, final String maxMemory) {
-            return contributor(reportersLoggingMaxSize, null, maxMemory, () -> false);
-        }
-
         private TracingRuntimeOverlayContributor contributor(
-            final String reportersLoggingMaxSize,
             final String reportersLoggingExcludedResponseTypes,
-            final BooleanSupplier memoryPressureGuardActive
-        ) {
-            return contributor(reportersLoggingMaxSize, reportersLoggingExcludedResponseTypes, null, memoryPressureGuardActive);
-        }
-
-        private TracingRuntimeOverlayContributor contributor(
-            final String reportersLoggingMaxSize,
-            final String reportersLoggingExcludedResponseTypes,
-            final String maxMemory,
             final BooleanSupplier memoryPressureGuardActive
         ) {
             return new TracingRuntimeOverlayContributor(
@@ -309,9 +248,8 @@ class TracingRuntimeOverlayContributorTest {
                 openTelemetryConfiguration,
                 "X-My-Key",
                 "my-key-param",
-                reportersLoggingMaxSize,
                 reportersLoggingExcludedResponseTypes,
-                maxMemory,
+                bodySender,
                 memoryPressureGuardActive
             );
         }
@@ -767,7 +705,6 @@ class TracingRuntimeOverlayContributorTest {
                 "my-key-param",
                 null,
                 null,
-                null,
                 () -> true
             );
             contributor.contribute(SESSION_ON_500, api(true));
@@ -836,18 +773,6 @@ class TracingRuntimeOverlayContributorTest {
 
     private static Attributes exportThrough(RedactionConfig config, Attributes attributes) {
         return export(config, span -> span.setAllAttributes(attributes)).getAttributes();
-    }
-
-    private static List<Attributes> exportEventsThrough(RedactionConfig config, Attributes... eventAttributes) {
-        return export(config, span -> {
-            for (Attributes attributes : eventAttributes) {
-                span.addEvent("gravitee.policy.pre", attributes);
-            }
-        })
-            .getEvents()
-            .stream()
-            .map(EventData::getAttributes)
-            .toList();
     }
 
     private static SpanData export(RedactionConfig config, Consumer<Span> recorder) {

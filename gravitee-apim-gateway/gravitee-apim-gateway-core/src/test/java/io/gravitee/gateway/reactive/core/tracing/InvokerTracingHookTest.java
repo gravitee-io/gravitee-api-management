@@ -17,28 +17,31 @@ package io.gravitee.gateway.reactive.core.tracing;
 
 import static io.gravitee.gateway.reactive.api.context.InternalContextAttributes.ATTR_INTERNAL_ENDPOINT_CONNECTOR_ID;
 import static io.gravitee.gateway.reactive.api.context.InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED;
-import static io.gravitee.gateway.reactive.core.tracing.InvokerTracingHook.ATTR_INTERNAL_ENDPOINT_REQUEST_BODY;
-import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture.ATTR_HTTP_REQUEST_BODY;
+import static io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCaptureSettings.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyMap;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import io.gravitee.gateway.core.logging.LoggableContentType;
 import io.gravitee.gateway.reactive.api.ExecutionPhase;
 import io.gravitee.gateway.reactive.api.tracing.Tracer;
+import io.gravitee.gateway.reactive.core.context.BufferedBodyReader;
 import io.gravitee.gateway.reactive.core.context.DefaultExecutionContext;
 import io.gravitee.node.api.opentelemetry.Span;
 import io.gravitee.node.api.opentelemetry.internal.InternalRequest;
 import io.gravitee.node.opentelemetry.tracer.noop.NoOpTracer;
+import io.gravitee.node.opentelemetry.tracer.span.OpenTelemetrySpan;
 import io.gravitee.reporter.api.v4.metric.Metrics;
+import io.opentelemetry.api.trace.SpanContext;
+import io.opentelemetry.api.trace.TraceFlags;
+import io.opentelemetry.api.trace.TraceState;
+import io.opentelemetry.context.Context;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -123,52 +126,103 @@ class InvokerTracingHookTest {
     }
 
     /**
-     * A live session that includes the bodies shows on the invoker span the request body the reactor captured before
-     * invoking the backend.
+     * A live session that includes the bodies shows on the invoker span the request body sent to the backend.
      */
     @Nested
     class EndpointRequestBody {
 
-        private static final String EVENT_ENDPOINT_REQUEST = "gravitee.endpoint.request";
-
-        private final DefaultExecutionContext sessionCtx = new DefaultExecutionContext(null, null);
-        private final Tracer tracer = mock(Tracer.class);
-        private final Span span = mock(Span.class);
         private final List<Map<String, Object>> endpointRequestEvents = new ArrayList<>();
+        private final Map<String, Object> spanAttributes = new HashMap<>();
+        private final LiveSessionBodyCaptureTest.TestRequest request = new LiveSessionBodyCaptureTest.TestRequest();
+        private final DefaultExecutionContext sessionCtx = new DefaultExecutionContext(request, null);
 
         @BeforeEach
         void setUp() {
+            var span = new OpenTelemetrySpan<>(
+                null,
+                Context.root().with(
+                    io.opentelemetry.api.trace.Span.wrap(
+                        SpanContext.create(
+                            "0af7651916cd43dd8448eb211c80319c",
+                            "b7ad6b7169203331",
+                            TraceFlags.getSampled(),
+                            TraceState.getDefault()
+                        )
+                    )
+                ),
+                null,
+                false,
+                null
+            ) {
+                @Override
+                public Span addEvent(final String name, final Map<String, Object> attributes) {
+                    assertThat(name).isEqualTo("gravitee.endpoint.request");
+                    endpointRequestEvents.add(attributes);
+                    return this;
+                }
+
+                @Override
+                public <T> Span withAttribute(final String name, final T value) {
+                    spanAttributes.put(name, value);
+                    return this;
+                }
+            };
+            Tracer tracer = mock(Tracer.class);
             when(tracer.startSpanFrom(any(InternalRequest.class))).thenReturn(span);
-            lenient()
-                .when(span.addEvent(anyString(), anyMap()))
-                .thenAnswer(invocation -> {
-                    if (EVENT_ENDPOINT_REQUEST.equals(invocation.getArgument(0))) {
-                        endpointRequestEvents.add(new LinkedHashMap<>(invocation.getArgument(1)));
-                    }
-                    return span;
-                });
             sessionCtx.tracer(tracer);
             sessionCtx.putInternalAttribute(ATTR_INTERNAL_TRACING_ENABLED, true);
+            // Without a logs endpoint, the event says so: enough to tell what the hook asks to capture
+            sessionCtx.putInternalAttribute(
+                ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE,
+                new LiveSessionBodyCaptureSettings(new LoggableContentType(), () -> false, null)
+            );
+            request.withBody("application/json", "{}");
         }
 
         @Test
-        void should_add_the_request_body_captured_before_the_invocation_to_the_invoker_span() {
-            // Given
-            sessionCtx.putInternalAttribute(ATTR_INTERNAL_ENDPOINT_REQUEST_BODY, Map.of(ATTR_HTTP_REQUEST_BODY, "{\"a\":1}"));
-
+        void should_add_the_request_body_to_the_invoker_span_without_reading_it() {
             // When
-            invoke();
+            hook.pre("endpoint-invoker", sessionCtx, ExecutionPhase.REQUEST).test().assertComplete();
 
             // Then
             assertThat(endpointRequestEvents)
                 .singleElement()
-                .satisfies(attributes -> assertThat(attributes).containsEntry(ATTR_HTTP_REQUEST_BODY, "{\"a\":1}"));
+                .satisfies(attributes -> assertThat(attributes).containsEntry("http.body.not_captured_reason", "no_logs_endpoint"));
+            assertThat(BufferedBodyReader.forRequest(request).cachedBody()).isNull();
         }
 
         @Test
-        void should_add_no_event_when_no_request_body_was_captured() {
+        void should_still_set_the_endpoint_id_on_the_invoker_span() {
+            // Given
+            sessionCtx.putInternalAttribute(ATTR_INTERNAL_ENDPOINT_CONNECTOR_ID, "http-proxy");
+
             // When
-            invoke();
+            hook.pre("endpoint-invoker", sessionCtx, ExecutionPhase.REQUEST).test().assertComplete();
+            hook.post("endpoint-invoker", sessionCtx, ExecutionPhase.REQUEST).test().assertComplete();
+
+            // Then
+            assertThat(spanAttributes).containsEntry(InvokerTracingHook.SPAN_ENDPOINT_ID_ATTR, "http-proxy");
+        }
+
+        @Test
+        void should_add_no_event_for_a_request_without_body() {
+            // Given
+            request.withBody("application/json", "");
+
+            // When
+            hook.pre("endpoint-invoker", sessionCtx, ExecutionPhase.REQUEST).test().assertComplete();
+
+            // Then
+            assertThat(endpointRequestEvents).isEmpty();
+        }
+
+        @Test
+        void should_add_no_event_outside_a_session_that_includes_the_bodies() {
+            // Given
+            sessionCtx.removeInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE);
+
+            // When
+            hook.pre("endpoint-invoker", sessionCtx, ExecutionPhase.REQUEST).test().assertComplete();
 
             // Then
             assertThat(endpointRequestEvents).isEmpty();
@@ -178,43 +232,12 @@ class InvokerTracingHookTest {
         void should_add_no_event_when_the_request_is_not_traced() {
             // Given
             sessionCtx.putInternalAttribute(ATTR_INTERNAL_TRACING_ENABLED, false);
-            sessionCtx.putInternalAttribute(ATTR_INTERNAL_ENDPOINT_REQUEST_BODY, Map.of(ATTR_HTTP_REQUEST_BODY, "{\"a\":1}"));
 
             // When
-            invoke();
+            hook.pre("endpoint-invoker", sessionCtx, ExecutionPhase.REQUEST).test().assertComplete();
 
             // Then
             assertThat(endpointRequestEvents).isEmpty();
-        }
-
-        @Test
-        void should_release_the_captured_request_body_from_the_context_once_read() {
-            // Given
-            sessionCtx.putInternalAttribute(ATTR_INTERNAL_ENDPOINT_REQUEST_BODY, Map.of(ATTR_HTTP_REQUEST_BODY, "{\"a\":1}"));
-
-            // When
-            invoke();
-
-            // Then
-            assertThat(sessionCtx.<Map<String, Object>>getInternalAttribute(ATTR_INTERNAL_ENDPOINT_REQUEST_BODY)).isNull();
-        }
-
-        @Test
-        void should_still_set_the_endpoint_id_on_the_invoker_span() {
-            // Given
-            sessionCtx.putInternalAttribute(ATTR_INTERNAL_ENDPOINT_REQUEST_BODY, Map.of(ATTR_HTTP_REQUEST_BODY, "{\"a\":1}"));
-            sessionCtx.putInternalAttribute(ATTR_INTERNAL_ENDPOINT_CONNECTOR_ID, "http-proxy");
-
-            // When
-            invoke();
-
-            // Then
-            verify(span).withAttribute(InvokerTracingHook.SPAN_ENDPOINT_ID_ATTR, "http-proxy");
-        }
-
-        private void invoke() {
-            hook.pre("endpoint-invoker", sessionCtx, ExecutionPhase.REQUEST).test().assertComplete();
-            hook.post("endpoint-invoker", sessionCtx, ExecutionPhase.REQUEST).test().assertComplete();
         }
     }
 }

@@ -24,14 +24,12 @@ import io.reactivex.rxjava3.core.Maybe;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Reads the body of a request or a response for an observer, without changing what the rest of the execution sees:
+ * Looks at the body of a request or a response for an observer, without changing what the rest of the execution sees:
  * it neither resets the buffered body nor triggers the buffer interceptors (e.g. the endpoint request log), which must
  * only fire when the body actually flows to its destination.
  * <p>
  * Lives in the {@code context} package to access the protected {@code lazyBufferFlow()} of {@link AbstractRequest} and
  * {@link AbstractResponse}.
- *
- * @see BufferFlow#bodyIgnoringInterceptors()
  */
 public final class BufferedBodyReader {
 
@@ -79,12 +77,5 @@ public final class BufferedBodyReader {
      */
     public void observeChunks(final FlowableTransformer<Buffer, Buffer> observer) {
         bufferFlow.observeChunks(observer);
-    }
-
-    /**
-     * Buffers and caches the body without applying the buffer interceptors, which stay registered for the next access.
-     */
-    public Maybe<Buffer> bodyIgnoringInterceptors() {
-        return bufferFlow.bodyIgnoringInterceptors();
     }
 }
