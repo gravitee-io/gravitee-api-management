@@ -45,11 +45,19 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
     Map<String, List<SubscriptionEntity>> closedSubscriptions = new HashMap<>();
     Map<String, List<SubscriptionEntity>> subscribedSubscriptions = new HashMap<>();
     Map<String, Throwable> subscriptionFailures = new HashMap<>();
+    private final Map<String, IntegrationSubscription.Identity> subscriptionIdentities = new HashMap<>();
+    private final List<SubscriptionParameter> sentSubscriptionParameters = new ArrayList<>();
     Set<String> integrationsWithOldAgent = new HashSet<>();
     Map<String, Throwable> unsubscribeFailures = new HashMap<>();
+    private final Map<String, Map<String, String>> subscriptionMetadata = new HashMap<>();
+    private final Set<String> unansweredStatuses = new HashSet<>();
+    private final Set<String> repliesWithoutMetadata = new HashSet<>();
 
     @Override
     public Single<Status> getAgentStatusFor(String integrationId) {
+        if (unansweredStatuses.contains(integrationId)) {
+            return Single.never();
+        }
         return Single.just(statuses.getOrDefault(integrationId, Status.CONNECTED));
     }
 
@@ -75,6 +83,7 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
         if (failure != null) {
             return Single.error(failure);
         }
+        sentSubscriptionParameters.add(subscriptionParameter);
         subscriptions.compute(integrationId, (integration, subscriptionIds) -> {
             if (subscriptionIds == null) {
                 subscriptionIds = new ArrayList<>();
@@ -88,6 +97,8 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
             type = IntegrationSubscription.Type.API_KEY;
         } else if (subscriptionParameter instanceof SubscriptionParameter.OAuth) {
             type = IntegrationSubscription.Type.OAUTH2;
+        } else if (subscriptionParameter instanceof SubscriptionParameter.Mtls) {
+            type = IntegrationSubscription.Type.MTLS;
         } else {
             throw new IntegrationIngestionException("Unsupported subscription parameter: " + subscriptionParameter);
         }
@@ -95,12 +106,17 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
         if (!providerMetadata.isEmpty()) {
             metadata.putAll(providerMetadata);
         }
+        metadata.putAll(subscriptionMetadata.getOrDefault(integrationId, Map.of()));
         return Single.just(
             new IntegrationSubscription(
                 integrationId,
                 type,
-                String.join("-", type.name(), subscription.getId(), application.getId(), application.getName()),
-                metadata
+                // The agent returns no API key for an mTLS subscription
+                type == IntegrationSubscription.Type.MTLS
+                    ? null
+                    : String.join("-", type.name(), subscription.getId(), application.getId(), application.getName()),
+                repliesWithoutMetadata.contains(integrationId) ? null : metadata,
+                subscriptionIdentities.get(integrationId)
             )
         );
     }
@@ -141,8 +157,13 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
         this.statuses.clear();
         this.subscriptionFailures.clear();
         this.subscribedSubscriptions.clear();
+        this.subscriptionIdentities.clear();
+        this.sentSubscriptionParameters.clear();
         this.integrationsWithOldAgent.clear();
         this.unsubscribeFailures.clear();
+        this.subscriptionMetadata.clear();
+        this.unansweredStatuses.clear();
+        this.repliesWithoutMetadata.clear();
     }
 
     @Override
@@ -172,6 +193,26 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
 
     public void configureOldAgentFor(String integrationId) {
         integrationsWithOldAgent.add(integrationId);
+    }
+
+    public List<SubscriptionParameter> sentSubscriptionParameters() {
+        return List.copyOf(sentSubscriptionParameters);
+    }
+
+    public void configureSubscriptionIdentityFor(String integrationId, IntegrationSubscription.Identity identity) {
+        subscriptionIdentities.put(integrationId, identity);
+    }
+
+    public void configureSubscriptionMetadataFor(String integrationId, Map<String, String> metadata) {
+        subscriptionMetadata.put(integrationId, metadata);
+    }
+
+    public void configureReplyWithoutMetadataFor(String integrationId) {
+        repliesWithoutMetadata.add(integrationId);
+    }
+
+    public void configureUnansweredStatusFor(String integrationId) {
+        unansweredStatuses.add(integrationId);
     }
 
     public void configureSubscriptionFailureFor(String integrationId, Throwable failure) {

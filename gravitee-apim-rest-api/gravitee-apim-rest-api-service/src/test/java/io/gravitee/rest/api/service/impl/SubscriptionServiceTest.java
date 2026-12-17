@@ -28,6 +28,7 @@ import static java.util.Arrays.asList;
 import static java.util.Collections.singleton;
 import static java.util.Collections.singletonList;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.AdditionalAnswers.returnsFirstArg;
@@ -54,6 +55,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
+import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
 import io.gravitee.apim.core.notification.model.UserNotificationTemplateData;
@@ -159,6 +161,7 @@ import io.gravitee.rest.api.service.v4.PlanSearchService;
 import io.gravitee.rest.api.service.v4.validation.SubscriptionValidationService;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.Collections;
@@ -1207,7 +1210,9 @@ public class SubscriptionServiceTest {
         when(applicationService.findById(GraviteeContext.getExecutionContext(), APPLICATION_ID)).thenReturn(application);
         when(apiTemplateService.findByIdForTemplates(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(apiModelEntity);
         when(subscriptionRepository.create(any())).thenAnswer(returnsFirstArg());
-        when(federatedMtlsCertificateRulesDomainService.checkSubscribe(PLAN_ID, APPLICATION_ID)).thenReturn(Optional.of("consumer_alpha"));
+        when(federatedMtlsCertificateRulesDomainService.checkSubscribe(eq(PLAN_ID), eq(APPLICATION_ID), any())).thenReturn(
+            Optional.of("consumer_alpha")
+        );
         SecurityContextHolder.setContext(generateSecurityContext());
 
         subscriptionService.create(GraviteeContext.getExecutionContext(), new NewSubscriptionEntity(PLAN_ID, APPLICATION_ID));
@@ -1215,6 +1220,58 @@ public class SubscriptionServiceTest {
         ArgumentCaptor<Subscription> created = ArgumentCaptor.forClass(Subscription.class);
         verify(subscriptionRepository).create(created.capture());
         assertThat(created.getValue().getFederatedMtlsCommonName()).isEqualTo("consumer_alpha");
+        assertThat(created.getValue().getMetadata()).as("no metadata sent, none stored").isNull();
+        ArgumentCaptor<AuditInfo> caller = ArgumentCaptor.forClass(AuditInfo.class);
+        verify(federatedMtlsCertificateRulesDomainService, times(2)).checkSubscribe(eq(PLAN_ID), eq(APPLICATION_ID), caller.capture());
+        assertThat(caller.getValue().organizationId()).isEqualTo(GraviteeContext.getExecutionContext().getOrganizationId());
+        assertThat(caller.getValue().environmentId()).isEqualTo(GraviteeContext.getExecutionContext().getEnvironmentId());
+        assertThat(caller.getValue().actor()).isNotNull();
+        verify(subscriptionRepository, never()).delete(any());
+    }
+
+    @Test
+    public void shouldRemoveAFederatedMtlsSubscriptionWhenACertificateWithAnotherCnWasStoredMeanwhile() throws Exception {
+        planEntity.setSecurity(PlanSecurityType.MTLS);
+        application.setSettings(ApplicationSettings.builder().tls(TlsSettings.builder().clientCertificate("certificate").build()).build());
+        when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(planEntity);
+        when(applicationService.findById(GraviteeContext.getExecutionContext(), APPLICATION_ID)).thenReturn(application);
+        when(subscriptionRepository.create(any())).thenAnswer(returnsFirstArg());
+        // The second check runs once the subscription is stored and sees the certificate written in between.
+        when(federatedMtlsCertificateRulesDomainService.checkSubscribe(eq(PLAN_ID), eq(APPLICATION_ID), any()))
+            .thenReturn(Optional.of("consumer_alpha"))
+            .thenThrow(new ValidationDomainException("the active certificates must share one CN"));
+        SecurityContextHolder.setContext(generateSecurityContext());
+
+        assertThatThrownBy(() ->
+            subscriptionService.create(GraviteeContext.getExecutionContext(), new NewSubscriptionEntity(PLAN_ID, APPLICATION_ID))
+        )
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessageContaining("one CN");
+        ArgumentCaptor<Subscription> created = ArgumentCaptor.forClass(Subscription.class);
+        verify(subscriptionRepository).create(created.capture());
+        verify(subscriptionRepository).delete(created.getValue().getId());
+    }
+
+    @Test
+    public void shouldRemoveAFederatedMtlsSubscriptionWhenTheCnChangedMeanwhile() throws Exception {
+        planEntity.setSecurity(PlanSecurityType.MTLS);
+        application.setSettings(ApplicationSettings.builder().tls(TlsSettings.builder().clientCertificate("certificate").build()).build());
+        when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(planEntity);
+        when(applicationService.findById(GraviteeContext.getExecutionContext(), APPLICATION_ID)).thenReturn(application);
+        when(subscriptionRepository.create(any())).thenAnswer(returnsFirstArg());
+        when(federatedMtlsCertificateRulesDomainService.checkSubscribe(eq(PLAN_ID), eq(APPLICATION_ID), any()))
+            .thenReturn(Optional.of("consumer_alpha"))
+            .thenReturn(Optional.of("consumer_beta"));
+        SecurityContextHolder.setContext(generateSecurityContext());
+
+        assertThatThrownBy(() ->
+            subscriptionService.create(GraviteeContext.getExecutionContext(), new NewSubscriptionEntity(PLAN_ID, APPLICATION_ID))
+        )
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessageContaining("changed while subscribing");
+        ArgumentCaptor<Subscription> created = ArgumentCaptor.forClass(Subscription.class);
+        verify(subscriptionRepository).create(created.capture());
+        verify(subscriptionRepository).delete(created.getValue().getId());
     }
 
     @Test
@@ -1225,7 +1282,7 @@ public class SubscriptionServiceTest {
         when(applicationService.findById(GraviteeContext.getExecutionContext(), APPLICATION_ID)).thenReturn(application);
         doThrow(new ValidationDomainException("the active certificates must share one CN"))
             .when(federatedMtlsCertificateRulesDomainService)
-            .checkSubscribe(PLAN_ID, APPLICATION_ID);
+            .checkSubscribe(eq(PLAN_ID), eq(APPLICATION_ID), any());
         SecurityContextHolder.setContext(generateSecurityContext());
 
         assertThatThrownBy(() ->
@@ -3118,6 +3175,92 @@ public class SubscriptionServiceTest {
     }
 
     @Test
+    public void shouldDropIdentityKeysFromTheCallerMetadataOnCreate() throws Exception {
+        planEntity.setSecurity(PlanSecurityType.MTLS);
+        application.setSettings(ApplicationSettings.builder().tls(TlsSettings.builder().clientCertificate("certificate").build()).build());
+        when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(planEntity);
+        when(applicationService.findById(GraviteeContext.getExecutionContext(), APPLICATION_ID)).thenReturn(application);
+        when(apiTemplateService.findByIdForTemplates(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(apiModelEntity);
+        when(subscriptionRepository.create(any())).thenAnswer(returnsFirstArg());
+        SecurityContextHolder.setContext(generateSecurityContext());
+        var newSubscription = new NewSubscriptionEntity(PLAN_ID, APPLICATION_ID);
+        newSubscription.setMetadata(callerMetadataWithIdentityKeys());
+
+        subscriptionService.create(GraviteeContext.getExecutionContext(), newSubscription);
+
+        ArgumentCaptor<Subscription> created = ArgumentCaptor.forClass(Subscription.class);
+        verify(subscriptionRepository).create(created.capture());
+        assertThat(created.getValue().getMetadata()).containsExactly(Map.entry("key", "value"));
+    }
+
+    @Test
+    public void shouldKeepTheStoredIdentityKeysOnUpdate() throws Exception {
+        Subscription subscription = buildTestSubscription(ACCEPTED);
+        subscription.setMetadata(storedMetadataWithIdentityKeys());
+        when(subscriptionRepository.findById(SUBSCRIPTION_ID)).thenReturn(Optional.of(subscription));
+        when(subscriptionRepository.update(any())).thenAnswer(returnsFirstArg());
+        when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(planEntity);
+        UpdateSubscriptionEntity update = new UpdateSubscriptionEntity();
+        update.setId(SUBSCRIPTION_ID);
+        update.setMetadata(callerMetadataWithIdentityKeys());
+
+        subscriptionService.update(GraviteeContext.getExecutionContext(), update);
+
+        ArgumentCaptor<Subscription> updated = ArgumentCaptor.forClass(Subscription.class);
+        verify(subscriptionRepository).update(updated.capture());
+        assertThat(updated.getValue().getMetadata()).isEqualTo(
+            Map.of("key", "value", "registrationId", "registration-1", "identityConfirmed", "true")
+        );
+    }
+
+    @Test
+    public void shouldKeepTheStoredIdentityKeysOnAConfigurationUpdate() throws TechnicalException {
+        io.gravitee.rest.api.model.v4.plan.PlanEntity planV4 = new io.gravitee.rest.api.model.v4.plan.PlanEntity();
+        planV4.setValidation(AUTO);
+        planV4.setMode(PlanMode.PUSH);
+        when(planSearchService.findById(eq(GraviteeContext.getExecutionContext()), eq(PLAN_ID))).thenReturn(planV4);
+        Subscription subscription = new Subscription();
+        subscription.setStatus(Subscription.Status.ACCEPTED);
+        subscription.setPlan(PLAN_ID);
+        subscription.setMetadata(storedMetadataWithIdentityKeys());
+        when(subscriptionRepository.findById(SUBSCRIPTION_ID)).thenReturn(Optional.of(subscription));
+        when(subscriptionRepository.update(any())).thenAnswer(returnsFirstArg());
+        UpdateSubscriptionConfigurationEntity update = new UpdateSubscriptionConfigurationEntity();
+        update.setSubscriptionId(SUBSCRIPTION_ID);
+        update.setMetadata(callerMetadataWithIdentityKeys());
+        update.setUpdateMetadata(true);
+        SubscriptionConfigurationEntity configuration = new SubscriptionConfigurationEntity();
+        configuration.setEntrypointId("entrypointId");
+        configuration.setEntrypointConfiguration("{\"key\":\"value\"}");
+        update.setConfiguration(configuration);
+
+        subscriptionService.update(GraviteeContext.getExecutionContext(), update);
+
+        ArgumentCaptor<Subscription> updated = ArgumentCaptor.forClass(Subscription.class);
+        verify(subscriptionRepository).update(updated.capture());
+        assertThat(updated.getValue().getMetadata()).isEqualTo(
+            Map.of("key", "value", "registrationId", "registration-1", "identityConfirmed", "true")
+        );
+    }
+
+    private static Map<String, String> callerMetadataWithIdentityKeys() {
+        return Map.of(
+            "key",
+            "value",
+            "registrationId",
+            "registration-2",
+            "accessRequestId",
+            "access-request-2",
+            "identityConfirmed",
+            "false"
+        );
+    }
+
+    private static Map<String, String> storedMetadataWithIdentityKeys() {
+        return Map.of("registrationId", "registration-1", "identityConfirmed", "true", "replaced", "by the caller");
+    }
+
+    @Test
     public void shouldUpdateSubscriptionConfigurationOnPlanWithAutomaticValidation() throws TechnicalException {
         io.gravitee.rest.api.model.v4.plan.PlanEntity planV4 = new io.gravitee.rest.api.model.v4.plan.PlanEntity();
         planV4.setValidation(AUTO);
@@ -4435,6 +4578,29 @@ public class SubscriptionServiceTest {
         assertThatThrownBy(() -> subscriptionService.restore(GraviteeContext.getExecutionContext(), SUBSCRIPTION_ID)).isInstanceOf(
             PlanAlreadySubscribedException.class
         );
+    }
+
+    @Test
+    public void should_leave_a_closed_or_rejected_federated_mtls_subscription_as_it_is_on_restore() throws Exception {
+        for (var status : List.of(Subscription.Status.CLOSED, Subscription.Status.REJECTED)) {
+            Subscription federatedMtls = buildTestSubscription(SUBSCRIPTION_ID, API_ID, status, PLAN_ID, APPLICATION_ID, SUBSCRIBER_ID);
+            federatedMtls.setFederatedMtlsCommonName("consumer-alpha");
+            when(subscriptionRepository.findById(SUBSCRIPTION_ID)).thenReturn(Optional.of(federatedMtls));
+
+            var restored = new ArrayList<SubscriptionEntity>();
+            assertThatCode(() ->
+                restored.add(subscriptionService.restore(GraviteeContext.getExecutionContext(), SUBSCRIPTION_ID))
+            ).doesNotThrowAnyException();
+
+            assertThat(restored)
+                .singleElement()
+                .satisfies(entity -> {
+                    assertThat(entity.getStatus()).isEqualTo(SubscriptionStatus.valueOf(status.name()));
+                    assertThat(entity.getFederatedMtlsCommonName()).isEqualTo("consumer-alpha");
+                });
+        }
+        verify(subscriptionRepository, never()).update(any());
+        verifyNoInteractions(auditService);
     }
 
     @Test

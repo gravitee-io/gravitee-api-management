@@ -25,6 +25,7 @@ import io.gravitee.apim.core.audit.model.event.PlanAuditEvent;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.exception.FederatedCloseRefusedException;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
@@ -58,6 +59,9 @@ public class ClosePlanDomainService {
             .forEach(subscription -> {
                 try {
                     closeSubscriptionDomainService.closeSubscription(subscription.getId(), auditInfo);
+                } catch (FederatedCloseRefusedException e) {
+                    // The provider still grants the access: closing the plan would hide a live subscription.
+                    throw e;
                 } catch (Exception e) {
                     log.warn("Could not close subscription {} while closing plan {}", subscription.getId(), planId, e);
                 }

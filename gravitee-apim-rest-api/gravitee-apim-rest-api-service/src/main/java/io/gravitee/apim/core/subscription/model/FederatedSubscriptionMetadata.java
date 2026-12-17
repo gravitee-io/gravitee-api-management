@@ -1,0 +1,120 @@
+/*
+ * Copyright © 2015 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.gravitee.apim.core.subscription.model;
+
+import io.gravitee.apim.core.integration.model.IntegrationSubscription;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * Subscription metadata keys that record what APIM did with the provider of a federated subscription. Only APIM writes
+ * them: a caller's metadata can neither set, change nor remove them.
+ */
+public final class FederatedSubscriptionMetadata {
+
+    /** When a close was sent to the agent and its answer is not known yet. */
+    public static final String CLOSE_REQUESTED_AT = "closeRequestedAt";
+    /** When the subscribe command of a federated mTLS approval was sent; kept when the subscription is rejected. */
+    public static final String SUBSCRIBE_COMMAND_SENT_AT = "subscribeCommandSentAt";
+    /** The provider organization the subscribe command was sent to. */
+    public static final String SUBSCRIBE_COMMAND_ORGANIZATION_ID = "subscribeCommandOrganizationId";
+    /** The close was made in Gravitee only: what the subscription created in the provider may remain. */
+    public static final String CLOSED_IN_GRAVITEE_ONLY = "closedInGraviteeOnly";
+    /** The close went to an agent that predates recorded identities. */
+    public static final String CLOSED_WITH_OLD_AGENT = "closedWithOldAgent";
+    public static final String CLOSED_WITH_OLD_AGENT_CLIENT_ID = "closedWithOldAgentClientId";
+
+    /** The keys that record what APIM did: never sent to an agent, never taken from one. */
+    public static final Set<String> MARK_KEYS = Set.of(
+        CLOSE_REQUESTED_AT,
+        SUBSCRIBE_COMMAND_SENT_AT,
+        SUBSCRIBE_COMMAND_ORGANIZATION_ID,
+        CLOSED_IN_GRAVITEE_ONLY,
+        CLOSED_WITH_OLD_AGENT,
+        CLOSED_WITH_OLD_AGENT_CLIENT_ID
+    );
+
+    public static final Set<String> APIM_ONLY_KEYS;
+
+    static {
+        var keys = new HashSet<>(IntegrationSubscription.IDENTITY_METADATA_KEYS);
+        keys.addAll(MARK_KEYS);
+        APIM_ONLY_KEYS = Set.copyOf(keys);
+    }
+
+    private FederatedSubscriptionMetadata() {}
+
+    public static boolean has(SubscriptionEntity subscription, String key) {
+        return subscription.getMetadata() != null && subscription.getMetadata().get(key) != null;
+    }
+
+    /** The metadata without the marks, empty when there is no metadata. */
+    public static Optional<Map<String, String>> withoutMarks(Map<String, String> metadata) {
+        if (metadata == null) {
+            return Optional.empty();
+        }
+        var result = new HashMap<>(metadata);
+        result.keySet().removeAll(MARK_KEYS);
+        return Optional.of(result);
+    }
+
+    public static SubscriptionEntity with(SubscriptionEntity subscription, Map<String, String> entries) {
+        var metadata = subscription.getMetadata() != null ? new HashMap<>(subscription.getMetadata()) : new HashMap<String, String>();
+        metadata.putAll(entries);
+        return subscription.toBuilder().metadata(metadata).build();
+    }
+
+    public static SubscriptionEntity without(SubscriptionEntity subscription, String key) {
+        if (!has(subscription, key)) {
+            return subscription;
+        }
+        var metadata = new HashMap<>(subscription.getMetadata());
+        metadata.remove(key);
+        return subscription.toBuilder().metadata(metadata).build();
+    }
+
+    /**
+     * The metadata to store from a caller's: its own keys, without the APIM-only ones, plus the APIM-only keys already
+     * stored. Empty when the caller gives no metadata and none is stored, so none is stored either.
+     */
+    public static Optional<Map<String, String>> withStoredApimOnlyKeys(
+        Map<String, String> callerMetadata,
+        Map<String, String> storedMetadata
+    ) {
+        if (callerMetadata == null && (storedMetadata == null || storedMetadata.isEmpty())) {
+            return Optional.empty();
+        }
+        var metadata = new HashMap<String, String>();
+        if (callerMetadata != null) {
+            callerMetadata.forEach((key, value) -> {
+                if (!APIM_ONLY_KEYS.contains(key)) {
+                    metadata.put(key, value);
+                }
+            });
+        }
+        if (storedMetadata != null) {
+            APIM_ONLY_KEYS.forEach(key -> {
+                if (storedMetadata.containsKey(key)) {
+                    metadata.put(key, storedMetadata.get(key));
+                }
+            });
+        }
+        return Optional.of(metadata);
+    }
+}

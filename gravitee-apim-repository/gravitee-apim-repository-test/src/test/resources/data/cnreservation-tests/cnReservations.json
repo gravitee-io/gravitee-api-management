@@ -1,0 +1,34 @@
+[
+  {
+    "id": "5d1c7f0e-1c3b-4b8e-9a51-0f6e2a7c3d11",
+    "organizationId": "organization-1",
+    "commonName": "Consumer_Alpha",
+    "applicationId": "application-alpha",
+    "environmentId": "DEFAULT",
+    "latestCertificateExpiry": 1798761600000,
+    "sent": true,
+    "createdAt": 1764547200000,
+    "updatedAt": 1764633600000
+  },
+  {
+    "id": "8a2e4b61-7d90-4f3a-b2c5-6e1d9f8a0b22",
+    "organizationId": "organization-1",
+    "commonName": "consumer_held",
+    "applicationId": "application-beta",
+    "environmentId": "DEFAULT",
+    "sent": false,
+    "createdAt": 1764547200000,
+    "updatedAt": 1764547200000
+  },
+  {
+    "id": "c3f9a7d2-5e84-4c16-8b0a-2d7e6f1b9c33",
+    "organizationId": "organization-2",
+    "commonName": "Consumer_Alpha",
+    "applicationId": "application-beta",
+    "environmentId": "OTHER",
+    "latestCertificateExpiry": 1767225600000,
+    "sent": true,
+    "createdAt": 1764547200000,
+    "updatedAt": 1764547200000
+  }
+]

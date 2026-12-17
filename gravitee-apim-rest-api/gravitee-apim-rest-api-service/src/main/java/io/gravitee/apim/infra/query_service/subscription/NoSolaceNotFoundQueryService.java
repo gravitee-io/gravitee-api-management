@@ -13,16 +13,18 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.gravitee.apim.infra.domain_service.application_certificates;
+package io.gravitee.apim.infra.query_service.subscription;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
+import io.gravitee.apim.core.subscription.query_service.SolaceNotFoundQueryService;
+import org.springframework.stereotype.Service;
 
-import org.junit.jupiter.api.Test;
+/** The provider's accesses are not read yet: no access is reported as not found. */
+@Service
+public class NoSolaceNotFoundQueryService implements SolaceNotFoundQueryService {
 
-class NoCnReservationCheckerTest {
-
-    @Test
-    void should_reserve_no_cn() {
-        assertThat(new NoCnReservationChecker().isReservedByAnotherApplication("app-id", "consumer_alpha")).isFalse();
+    @Override
+    public boolean isNotFound(SubscriptionEntity subscription) {
+        return false;
     }
 }

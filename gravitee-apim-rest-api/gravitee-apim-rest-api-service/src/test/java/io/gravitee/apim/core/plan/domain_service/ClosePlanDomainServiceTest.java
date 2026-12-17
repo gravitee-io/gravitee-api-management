@@ -16,6 +16,7 @@
 package io.gravitee.apim.core.plan.domain_service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
@@ -36,6 +37,7 @@ import io.gravitee.apim.core.audit.model.event.PlanAuditEvent;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.exception.FederatedCloseRefusedException;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
 import io.gravitee.common.utils.TimeProvider;
@@ -210,6 +212,24 @@ class ClosePlanDomainServiceTest {
 
         // Then — plan is still closed despite the subscription failure
         assertThat(planCrudService.storage().get(0).getPlanStatus()).isEqualTo(io.gravitee.definition.model.v4.plan.PlanStatus.CLOSED);
+    }
+
+    @Test
+    void should_keep_the_plan_open_when_the_provider_refuses_a_federated_close() {
+        var plan = givenExistingPlan(PlanFixtures.HttpV4.anApiKey());
+        var subscription = SubscriptionFixtures.aSubscription()
+            .toBuilder()
+            .planId(plan.getId())
+            .status(SubscriptionEntity.Status.ACCEPTED)
+            .build();
+        givenExistingSubscriptions(subscription);
+        doThrow(new FederatedCloseRefusedException(subscription.getId(), "Event Portal answered 500"))
+            .when(closeSubscriptionDomainService)
+            .closeSubscription(eq(subscription.getId()), eq(AUDIT_INFO));
+
+        assertThatThrownBy(() -> service.close(plan.getId(), AUDIT_INFO)).isInstanceOf(FederatedCloseRefusedException.class);
+
+        assertThat(planCrudService.storage().get(0).getPlanStatus()).isNotEqualTo(io.gravitee.definition.model.v4.plan.PlanStatus.CLOSED);
     }
 
     @Test

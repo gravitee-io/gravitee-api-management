@@ -109,7 +109,15 @@ public interface ApplicationService {
 
     ApplicationEntity restore(final ExecutionContext executionContext, String applicationId);
 
-    void archive(final ExecutionContext executionContext, String applicationId);
+    default void archive(final ExecutionContext executionContext, String applicationId) {
+        archive(executionContext, applicationId, false, false);
+    }
+
+    /**
+     * @param closeInGraviteeOnly close in Gravitee only the federated subscriptions whose close the provider cannot confirm
+     * @param acknowledged the caller acknowledges that the access of those subscriptions may remain in the provider
+     */
+    void archive(final ExecutionContext executionContext, String applicationId, boolean closeInGraviteeOnly, boolean acknowledged);
 
     InlinePictureEntity getPicture(final ExecutionContext executionContext, String apiId);
 

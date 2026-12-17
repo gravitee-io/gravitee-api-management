@@ -535,6 +535,29 @@ public class TriggerNotificationDomainServiceFacadeImplTest {
         }
 
         @Test
+        public void should_give_the_integration_error_to_the_api_notification() {
+            givenExistingApi(anApi().withId(API_ID), PrimaryOwnerEntity.builder().id(USER_ID).build());
+
+            service.triggerApiNotification(
+                ORGANIZATION_ID,
+                ENVIRONMENT_ID,
+                new SimpleApiHookContextForTest(
+                    API_ID,
+                    Map.of(HookContextEntry.INTEGRATION_ERROR, "agent error"),
+                    ApiHook.SUBSCRIPTION_REJECTED
+                )
+            );
+
+            verify(notifierService).trigger(
+                eq(new ExecutionContext(ORGANIZATION_ID, ENVIRONMENT_ID)),
+                eq(ApiHook.SUBSCRIPTION_REJECTED),
+                eq(API_ID),
+                paramsCaptor.capture()
+            );
+            assertThat(paramsCaptor.getValue()).containsEntry("integrationError", "agent error");
+        }
+
+        @Test
         public void should_call_notifier_with_4_args_for_api_hook_context() {
             final SimpleApiHookContextForTest apiHookContext = new SimpleApiHookContextForTest(API_ID);
             givenExistingApi(anApi().withId(API_ID), PrimaryOwnerEntity.builder().id(USER_ID).build());

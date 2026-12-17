@@ -42,6 +42,7 @@ import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
+import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.definition.model.federation.SubscriptionParameter;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.exchange.api.command.Command;
@@ -64,6 +65,9 @@ import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -71,6 +75,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -95,6 +100,11 @@ class IntegrationAgentImplTest {
     IntegrationCrudServiceInMemory integrationCrudService = new IntegrationCrudServiceInMemory();
 
     IntegrationAgentImpl agent;
+
+    @AfterEach
+    void resetClock() {
+        TimeProvider.overrideClock(Clock.systemDefaultZone());
+    }
 
     @BeforeEach
     void setUp() {
@@ -355,6 +365,138 @@ class IntegrationAgentImplTest {
                         )
                     )
                 );
+        }
+
+        @Test
+        void should_send_command_to_subscribe_for_mtls_with_the_common_name_and_its_timing() {
+            TimeProvider.overrideClock(Clock.fixed(Instant.parse("2026-12-13T12:00:00Z"), ZoneOffset.UTC));
+            var subscriptionParameter = new SubscriptionParameter.Mtls(
+                "consumer-alpha",
+                PlanFixtures.aFederatedPlan()
+                    .toBuilder()
+                    .security(PlanSecurity.builder().type("mtls").build())
+                    .providerId("plan-provider-id")
+                    .build()
+            );
+            agent
+                .subscribe(
+                    INTEGRATION_ID,
+                    ApiDefinitionFixtures.aFederatedApi().toBuilder().providerId("api-provider-id").server(Map.of()).build(),
+                    subscriptionParameter,
+                    SUBSCRIPTION,
+                    APPLICATION,
+                    Map.of()
+                )
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS);
+
+            assertThat(subscribeCommandCaptor.getValue())
+                .extracting(Command::getPayload)
+                .isEqualTo(
+                    new SubscribeCommand.Payload(
+                        "api-provider-id",
+                        new Subscription(
+                            SUBSCRIPTION_ID,
+                            APPLICATION_ID,
+                            APPLICATION_NAME,
+                            SubscriptionType.MTLS,
+                            Map.of(Subscription.METADATA_PLAN_ID, "plan-provider-id"),
+                            "consumer-alpha"
+                        ),
+                        Instant.parse("2026-12-13T12:00:00Z").toEpochMilli(),
+                        (long) subscribeCommandCaptor.getValue().getReplyTimeoutMs(),
+                        null
+                    )
+                );
+            assertThat(subscribeCommandCaptor.getValue().getReplyTimeoutMs()).isEqualTo(Command.COMMAND_REPLY_TIMEOUT_MS);
+        }
+
+        @Test
+        void should_return_the_identity_of_an_mtls_subscription() {
+            givenReply(
+                SubscriptionResult.builder()
+                    .metadata(Map.of())
+                    .identity(new ProviderIdentity("registration-id", "access-request-id", "organization-id"))
+                    .build()
+            );
+
+            var result = agent
+                .subscribe(
+                    INTEGRATION_ID,
+                    ApiDefinitionFixtures.aFederatedApi(),
+                    new SubscriptionParameter.Mtls(
+                        "consumer-alpha",
+                        PlanFixtures.aFederatedPlan().toBuilder().security(PlanSecurity.builder().type("mtls").build()).build()
+                    ),
+                    SUBSCRIPTION,
+                    APPLICATION,
+                    Map.of()
+                )
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .values();
+
+            assertThat(result).containsExactly(
+                new IntegrationSubscription(
+                    INTEGRATION_ID,
+                    IntegrationSubscription.Type.MTLS,
+                    null,
+                    Map.of(),
+                    new IntegrationSubscription.Identity("registration-id", "access-request-id", "organization-id")
+                )
+            );
+        }
+
+        @Test
+        void should_return_the_identity_of_an_oauth_subscription() {
+            givenReply(
+                SubscriptionResult.builder()
+                    .metadata(Map.of("key", "value"))
+                    .identity(new ProviderIdentity("client-id", "subscription-id", "organization-id"))
+                    .build()
+            );
+
+            var result = agent
+                .subscribe(
+                    INTEGRATION_ID,
+                    ApiDefinitionFixtures.aFederatedApi(),
+                    new SubscriptionParameter.OAuth(
+                        "client-id",
+                        PlanFixtures.aFederatedPlan().toBuilder().security(PlanSecurity.builder().type("oauth2").build()).build()
+                    ),
+                    SUBSCRIPTION,
+                    APPLICATION,
+                    Map.of()
+                )
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .values();
+
+            assertThat(result)
+                .singleElement()
+                .extracting(IntegrationSubscription::identity)
+                .isEqualTo(new IntegrationSubscription.Identity("client-id", "subscription-id", "organization-id"));
+        }
+
+        @Test
+        void should_record_the_identity_under_the_keys_the_contract_reads_on_a_close() {
+            assertThat(
+                List.of(
+                    IntegrationSubscription.METADATA_REGISTRATION_ID,
+                    IntegrationSubscription.METADATA_ACCESS_REQUEST_ID,
+                    IntegrationSubscription.METADATA_IDENTITY_CONFIRMED
+                )
+            ).containsExactly(
+                Subscription.METADATA_REGISTRATION_ID,
+                Subscription.METADATA_ACCESS_REQUEST_ID,
+                Subscription.METADATA_IDENTITY_CONFIRMED
+            );
+        }
+
+        private void givenReply(SubscriptionResult result) {
+            when(controller.sendCommand(subscribeCommandCaptor.capture(), any())).thenReturn(
+                Single.just(new SubscribeReply("command-id", result))
+            );
         }
 
         @Test
@@ -685,6 +827,44 @@ class IntegrationAgentImplTest {
         @BeforeEach
         void setUp() {
             lenient().when(controller.sendCommand(any(), any())).thenReturn(Single.just(new UnsubscribeReply("command-id")));
+            lenient()
+                .when(controller.channelsMetricsForTarget(INTEGRATION_ID))
+                .thenReturn(Flowable.just(ChannelMetric.builder().id("c1").targetId(INTEGRATION_ID).active(true).primary(true).build()));
+        }
+
+        @Test
+        void should_refuse_without_sending_while_the_agent_is_not_connected() {
+            when(controller.channelsMetricsForTarget(INTEGRATION_ID)).thenReturn(Flowable.empty());
+
+            unsubscribe()
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertError(error -> {
+                    assertThat(error).isInstanceOf(IntegrationAgentRefusedException.class).hasMessage("the agent is not connected");
+                    return true;
+                });
+            Mockito.verify(controller, Mockito.never()).sendCommand(any(), any());
+        }
+
+        @Test
+        void should_send_the_close_when_the_agent_status_is_not_read_in_time() {
+            when(controller.channelsMetricsForTarget(INTEGRATION_ID)).thenReturn(Flowable.never());
+
+            unsubscribe().test().awaitDone(10, TimeUnit.SECONDS).assertComplete();
+            Mockito.verify(controller).sendCommand(any(UnsubscribeCommand.class), eq(INTEGRATION_ID));
+        }
+
+        @Test
+        void should_report_an_error_when_the_close_command_gets_no_reply() {
+            when(controller.sendCommand(any(), any())).thenReturn(Single.error(new RuntimeException("No reply received in time")));
+
+            unsubscribe()
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertError(error -> {
+                    assertThat(error).isInstanceOf(IntegrationSubscriptionException.class).hasMessage("No reply received in time");
+                    return true;
+                });
         }
 
         @Test
@@ -737,6 +917,50 @@ class IntegrationAgentImplTest {
         }
 
         @Test
+        void should_send_the_identity_but_not_the_marks_only_apim_writes() {
+            agent
+                .unsubscribe(
+                    INTEGRATION_ID,
+                    ApiDefinitionFixtures.aFederatedApi().toBuilder().id("gravitee-api-id").providerId("api-provider-id").build(),
+                    SubscriptionEntity.builder()
+                        .id("subscription-id")
+                        .metadata(
+                            Map.of(
+                                "registrationId",
+                                "registration-id",
+                                "closeRequestedAt",
+                                "1",
+                                "subscribeCommandSentAt",
+                                "1",
+                                "subscribeCommandOrganizationId",
+                                "org-1",
+                                "closedInGraviteeOnly",
+                                "true",
+                                "closedWithOldAgent",
+                                "true",
+                                "closedWithOldAgentClientId",
+                                "client-id"
+                            )
+                        )
+                        .build()
+                )
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertComplete();
+
+            var captor = ArgumentCaptor.forClass(Command.class);
+            Mockito.verify(controller).sendCommand(captor.capture(), eq(INTEGRATION_ID));
+            assertThat(captor.getValue())
+                .extracting(Command::getPayload)
+                .isEqualTo(
+                    new UnsubscribeCommand.Payload(
+                        "api-provider-id",
+                        new Subscription("subscription-id", null, null, null, Map.of("registrationId", "registration-id"))
+                    )
+                );
+        }
+
+        @Test
         void should_refuse_without_sending_while_the_integration_is_held() {
             givenSolaceIntegration(
                 IntegrationAgentState.initial().connected(Set.of("identity"), "org-1").connected(Set.of("identity"), "org-2")
@@ -768,6 +992,68 @@ class IntegrationAgentImplTest {
                     return true;
                 });
             Mockito.verify(controller, Mockito.never()).sendCommand(any(), any());
+        }
+
+        @Test
+        void should_refuse_an_mtls_close_without_sending_when_the_agent_lacks_the_mtls_capability() {
+            givenSolaceIntegration(IntegrationAgentState.initial().connected(Set.of("identity"), "org-1"));
+
+            mtlsUnsubscribe()
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertError(error -> {
+                    assertThat(error)
+                        .isInstanceOf(IntegrationAgentRefusedException.class)
+                        .hasMessage(IntegrationAgentState.MTLS_NOT_SUPPORTED_MESSAGE);
+                    return true;
+                });
+            Mockito.verify(controller, Mockito.never()).sendCommand(any(), any());
+        }
+
+        @Test
+        void should_send_an_mtls_close_when_the_agent_has_the_mtls_capability() {
+            givenSolaceIntegration(IntegrationAgentState.initial().connected(Set.of("identity", "mtls"), "org-1"));
+
+            mtlsUnsubscribe().test().awaitDone(10, TimeUnit.SECONDS).assertComplete();
+
+            Mockito.verify(controller).sendCommand(any(UnsubscribeCommand.class), eq(INTEGRATION_ID));
+        }
+
+        @Test
+        void should_refuse_an_mtls_close_without_sending_while_an_mtls_capable_integration_is_held() {
+            givenSolaceIntegration(
+                IntegrationAgentState.initial()
+                    .connected(Set.of("identity", "mtls"), "org-1")
+                    .connected(Set.of("identity", "mtls"), "org-2")
+            );
+
+            mtlsUnsubscribe()
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertError(error -> {
+                    assertThat(error)
+                        .isInstanceOf(IntegrationAgentRefusedException.class)
+                        .hasMessage("Organization mismatch: reconnect the agent to org-1");
+                    return true;
+                });
+            Mockito.verify(controller, Mockito.never()).sendCommand(any(), any());
+        }
+
+        @Test
+        void should_send_a_close_of_another_plan_type_when_the_agent_lacks_the_mtls_capability() {
+            givenSolaceIntegration(IntegrationAgentState.initial().connected(Set.of("identity"), "org-1"));
+
+            unsubscribe().test().awaitDone(10, TimeUnit.SECONDS).assertComplete();
+
+            Mockito.verify(controller).sendCommand(any(UnsubscribeCommand.class), eq(INTEGRATION_ID));
+        }
+
+        private Completable mtlsUnsubscribe() {
+            return agent.unsubscribe(
+                INTEGRATION_ID,
+                ApiDefinitionFixtures.aFederatedApi().toBuilder().id("gravitee-api-id").providerId("api-provider-id").build(),
+                SubscriptionEntity.builder().id("subscription-id").federatedMtlsCommonName("consumer-alpha").build()
+            );
         }
 
         @Test

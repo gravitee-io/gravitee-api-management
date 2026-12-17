@@ -19,6 +19,7 @@ import static io.gravitee.repository.management.model.ApiKeyMode.SHARED;
 import static io.gravitee.repository.management.model.Application.METADATA_CLIENT_ID;
 import static io.gravitee.repository.management.model.Application.METADATA_REGISTRATION_PAYLOAD;
 import static io.gravitee.rest.api.model.ApiKeyMode.UNSPECIFIED;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -37,6 +38,7 @@ import inmemory.ClientCertificateCrudServiceInMemory;
 import io.gravitee.apim.core.application.domain_service.ValidateApplicationImagesDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService.CertificateInfo;
+import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.MtlsSubscriptionSyncDomainService;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.infra.domain_service.application.ValidateApplicationImagesDomainServiceImpl;
@@ -193,6 +195,9 @@ public class ApplicationService_UpdateTest {
 
     @Mock
     private io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService clientCertificateCrudService;
+
+    @Mock
+    private FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
 
     @Mock
     private ClientCertificateValidationDomainService clientCertificateValidationDomainService;
@@ -1534,10 +1539,158 @@ public class ApplicationService_UpdateTest {
 
         verify(clientCertificateCrudService).create(eq(APPLICATION_ID), any());
         verify(clientCertificateValidationDomainService).validateForCreation(any(), any(), eq(APPLICATION_ID));
+        verify(federatedMtlsCertificateRulesDomainService).recordCertificates(eq(APPLICATION_ID), argThat(written -> written.size() == 1));
+    }
+
+    @Test
+    public void should_restore_a_date_edit_during_sync_when_a_federated_mtls_subscription_was_stored_meanwhile() throws TechnicalException {
+        var stored = new io.gravitee.apim.core.application_certificate.model.ClientCertificate(
+            "stored-cert-id",
+            null,
+            APPLICATION_ID,
+            "stored name",
+            null,
+            null,
+            new java.util.Date(),
+            new java.util.Date(),
+            VALID_PEM_1,
+            null,
+            "CN=consumer_alpha",
+            null,
+            null,
+            GraviteeContext.getExecutionContext().getEnvironmentId(),
+            io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus.ACTIVE
+        );
+        ApplicationSettings settings = new ApplicationSettings();
+        settings.setApp(new SimpleApplicationSettings());
+        settings.setTls(TlsSettings.builder().clientCertificate(VALID_PEM_1).build());
+        when(updateApplication.getSettings()).thenReturn(settings);
+        when(updateApplication.getName()).thenReturn(APPLICATION_NAME);
+        when(
+            clientCertificateCrudService.findByApplicationIdAndStatuses(
+                any(),
+                any(io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus.class),
+                any(io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus.class)
+            )
+        ).thenReturn(List.of(stored));
+        when(federatedMtlsCertificateRulesDomainService.writeViolations(eq(APPLICATION_ID), any(), any(), any(), any())).thenReturn(
+            List.of("the edit ends the last valid certificate")
+        );
+
+        assertThatThrownBy(() ->
+            applicationService.syncClientCertificates(GraviteeContext.getExecutionContext(), APPLICATION_ID, updateApplication)
+        ).isInstanceOf(ValidationDomainException.class);
+
+        verify(clientCertificateCrudService).update(eq("stored-cert-id"), argThat(edit -> !"stored name".equals(edit.name())));
+        verify(clientCertificateCrudService).update("stored-cert-id", stored);
+        verify(clientCertificateCrudService, never()).delete(any());
+        verify(federatedMtlsCertificateRulesDomainService).writeViolations(
+            eq(APPLICATION_ID),
+            eq(List.of(stored)),
+            argThat(after -> after.size() == 1 && !"stored name".equals(after.iterator().next().name())),
+            eq(List.of()),
+            argThat(redated -> redated.size() == 1)
+        );
+    }
+
+    @Test
+    public void should_remove_the_created_certificate_during_sync_when_a_federated_mtls_subscription_with_another_cn_was_stored_meanwhile()
+        throws TechnicalException {
+        ClientCertificateCrudServiceInMemory backingStore = new ClientCertificateCrudServiceInMemory();
+        ClientCertificateValidationDomainServiceImpl realValidation = new ClientCertificateValidationDomainServiceImpl(backingStore);
+        var certInfo = realValidation.validate(VALID_PEM_1);
+
+        backingStore.initWith(
+            List.of(
+                new io.gravitee.apim.core.application_certificate.model.ClientCertificate(
+                    "stored-cert-id",
+                    null,
+                    APPLICATION_ID,
+                    "existing",
+                    null,
+                    null,
+                    new java.util.Date(),
+                    new java.util.Date(),
+                    VALID_PEM_1,
+                    null,
+                    null,
+                    null,
+                    certInfo.fingerprint(),
+                    GraviteeContext.getExecutionContext().getEnvironmentId(),
+                    io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus.ACTIVE
+                )
+            )
+        );
+
+        ApplicationSettings settings = new ApplicationSettings();
+        settings.setApp(new SimpleApplicationSettings());
+        settings.setTls(TlsSettings.builder().clientCertificate(VALID_PEM_1).build());
+
+        when(updateApplication.getSettings()).thenReturn(settings);
+        when(updateApplication.getName()).thenReturn(APPLICATION_NAME);
+
+        io.gravitee.apim.core.application_certificate.model.ClientCertificate staleExisting =
+            new io.gravitee.apim.core.application_certificate.model.ClientCertificate(
+                "stored-cert-id",
+                null,
+                APPLICATION_ID,
+                "existing",
+                null,
+                null,
+                new java.util.Date(),
+                new java.util.Date(),
+                VALID_PEM_1,
+                null,
+                null,
+                null,
+                "stale-fingerprint",
+                null,
+                io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus.ACTIVE
+            );
+        when(
+            clientCertificateCrudService.findByApplicationIdAndStatuses(
+                any(),
+                any(io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus.class),
+                any(io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus.class)
+            )
+        ).thenReturn(java.util.List.of(staleExisting));
+        when(clientCertificateCrudService.create(eq(APPLICATION_ID), any())).thenAnswer(invocation ->
+            backingStore.create(invocation.getArgument(0), invocation.getArgument(1))
+        );
+        when(clientCertificateValidationDomainService.validate(any())).thenAnswer(invocation ->
+            realValidation.validate(invocation.getArgument(0))
+        );
+        when(clientCertificateValidationDomainService.validateForCreation(any(), any(), any())).thenAnswer(invocation ->
+            realValidation.validateForCreation(invocation.getArgument(0), invocation.getArgument(1), invocation.getArgument(2))
+        );
+
+        when(federatedMtlsCertificateRulesDomainService.writeViolations(eq(APPLICATION_ID), any(), any(), any(), any())).thenReturn(
+            java.util.List.of("a federated mTLS subscription with another CN was stored meanwhile")
+        );
+
+        assertThatThrownBy(() ->
+            applicationService.syncClientCertificates(GraviteeContext.getExecutionContext(), APPLICATION_ID, updateApplication)
+        )
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessageContaining("stored meanwhile");
+
+        var deleted = ArgumentCaptor.forClass(String.class);
+        verify(clientCertificateCrudService).delete(deleted.capture());
+        assertThat(deleted.getValue()).isEqualTo(backingStore.storage().getLast().id()).isNotEqualTo("stored-cert-id");
+        // Judged as the settings check judged it: the certificate the sync removes is not in the result.
+        verify(federatedMtlsCertificateRulesDomainService).writeViolations(
+            eq(APPLICATION_ID),
+            any(),
+            argThat(after -> after.size() == 1 && after.stream().noneMatch(certificate -> "stored-cert-id".equals(certificate.id()))),
+            argThat(created -> created.size() == 1),
+            eq(List.of())
+        );
+        verify(federatedMtlsCertificateRulesDomainService, never()).recordCertificates(any(), any());
     }
 
     @Test
     public void should_update_client_certificate_via_crud_service() throws TechnicalException {
+        when(clientCertificateCrudService.create(eq(APPLICATION_ID), any())).thenAnswer(invocation -> invocation.getArgument(1));
         ApplicationSettings settings = new ApplicationSettings();
         settings.setApp(new SimpleApplicationSettings());
         settings.setTls(TlsSettings.builder().clientCertificate(VALID_PEM_1).build());
@@ -1560,6 +1713,7 @@ public class ApplicationService_UpdateTest {
 
     @Test
     public void should_update_certificate_and_expire_old_one() throws TechnicalException {
+        when(clientCertificateCrudService.create(eq(APPLICATION_ID), any())).thenAnswer(invocation -> invocation.getArgument(1));
         ApplicationSettings settings = new ApplicationSettings();
         SimpleApplicationSettings clientSettings = new SimpleApplicationSettings();
         clientSettings.setClientId(CLIENT_ID);
@@ -1603,6 +1757,7 @@ public class ApplicationService_UpdateTest {
 
     @Test
     public void should_create_multiple_certificates_from_list() throws TechnicalException {
+        when(clientCertificateCrudService.create(eq(APPLICATION_ID), any())).thenAnswer(invocation -> invocation.getArgument(1));
         ApplicationSettings settings = new ApplicationSettings();
         settings.setApp(new SimpleApplicationSettings());
         settings.setTls(
@@ -1639,6 +1794,7 @@ public class ApplicationService_UpdateTest {
 
     @Test
     public void should_keep_existing_cert_and_add_new_one() throws TechnicalException {
+        when(clientCertificateCrudService.create(eq(APPLICATION_ID), any())).thenAnswer(invocation -> invocation.getArgument(1));
         ApplicationSettings settings = new ApplicationSettings();
         settings.setApp(new SimpleApplicationSettings());
         settings.setTls(

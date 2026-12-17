@@ -87,6 +87,7 @@ import org.springframework.util.CollectionUtils;
 public abstract class AbstractResource {
 
     public static final String ORGANIZATION_ADMIN = RoleScope.ORGANIZATION.name() + ':' + SystemRole.ADMIN.name();
+    public static final String ENVIRONMENT_ADMIN = RoleScope.ENVIRONMENT.name() + ':' + SystemRole.ADMIN.name();
 
     @Context
     protected SecurityContext securityContext;
@@ -136,6 +137,10 @@ public abstract class AbstractResource {
 
     protected boolean isAdmin() {
         return isUserInRole(ORGANIZATION_ADMIN);
+    }
+
+    protected boolean isEnvironmentAdmin() {
+        return isAdmin() || isUserInRole(ENVIRONMENT_ADMIN);
     }
 
     private boolean isUserInRole(String role) {

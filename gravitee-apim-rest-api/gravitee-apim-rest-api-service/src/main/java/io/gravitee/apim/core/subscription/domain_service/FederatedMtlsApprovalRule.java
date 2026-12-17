@@ -13,19 +13,17 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.gravitee.apim.infra.domain_service.application_certificates;
+package io.gravitee.apim.core.subscription.domain_service;
 
-import io.gravitee.apim.core.application_certificate.domain_service.CnReservationChecker;
-import org.springframework.stereotype.Service;
+import io.gravitee.apim.core.plan.model.Plan;
+import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
+import java.util.Optional;
 
 /**
- * Reserves no CN, until CN reservations are recorded per Solace organization.
+ * A rule of the gate before the subscribe command of a federated mTLS approval. A rule that holds the approval leaves the
+ * subscription pending with its reason, and nothing is sent to the provider.
  */
-@Service
-public class NoCnReservationChecker implements CnReservationChecker {
-
-    @Override
-    public boolean isReservedByAnotherApplication(String applicationId, String commonName) {
-        return false;
-    }
+public interface FederatedMtlsApprovalRule {
+    /** Why the approval is held, empty when this rule lets it through. */
+    Optional<String> holdReason(SubscriptionEntity subscription, Plan plan);
 }

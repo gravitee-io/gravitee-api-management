@@ -16,6 +16,7 @@
 package io.gravitee.apim.core.notification.model.hook;
 
 import io.gravitee.rest.api.service.notification.ApiHook;
+import java.util.EnumMap;
 import java.util.Map;
 
 public class SubscriptionRejectedApiHookContext extends ApiHookContext {
@@ -24,6 +25,7 @@ public class SubscriptionRejectedApiHookContext extends ApiHookContext {
     private final String planId;
     private final String subscriptionId;
     private final String applicationPrimaryOwner;
+    private final String integrationError;
 
     public SubscriptionRejectedApiHookContext(
         String referenceId,
@@ -32,24 +34,39 @@ public class SubscriptionRejectedApiHookContext extends ApiHookContext {
         String subscriptionId,
         String applicationPrimaryOwner
     ) {
+        this(referenceId, applicationId, planId, subscriptionId, applicationPrimaryOwner, null);
+    }
+
+    /**
+     * @param integrationError the full error of the federation agent that failed the subscription, if any: it goes to the
+     *                         API owners, never to the application side.
+     */
+    public SubscriptionRejectedApiHookContext(
+        String referenceId,
+        String applicationId,
+        String planId,
+        String subscriptionId,
+        String applicationPrimaryOwner,
+        String integrationError
+    ) {
         super(ApiHook.SUBSCRIPTION_REJECTED, referenceId);
         this.applicationId = applicationId;
         this.planId = planId;
         this.subscriptionId = subscriptionId;
         this.applicationPrimaryOwner = applicationPrimaryOwner;
+        this.integrationError = integrationError;
     }
 
     @Override
     protected Map<HookContextEntry, String> getChildProperties() {
-        return Map.of(
-            HookContextEntry.APPLICATION_ID,
-            applicationId,
-            HookContextEntry.PLAN_ID,
-            planId,
-            HookContextEntry.SUBSCRIPTION_ID,
-            subscriptionId,
-            HookContextEntry.OWNER,
-            applicationPrimaryOwner
-        );
+        var properties = new EnumMap<HookContextEntry, String>(HookContextEntry.class);
+        properties.put(HookContextEntry.APPLICATION_ID, applicationId);
+        properties.put(HookContextEntry.PLAN_ID, planId);
+        properties.put(HookContextEntry.SUBSCRIPTION_ID, subscriptionId);
+        properties.put(HookContextEntry.OWNER, applicationPrimaryOwner);
+        if (integrationError != null) {
+            properties.put(HookContextEntry.INTEGRATION_ERROR, integrationError);
+        }
+        return properties;
     }
 }

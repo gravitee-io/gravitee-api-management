@@ -27,4 +27,6 @@ public enum HookContextEntry {
     USER_ID,
     CLIENT_CERTIFICATE_ID,
     CLIENT_CERTIFICATE_REQUEST_ID,
+    /** The full error a federation agent returned; only on API owner notifications. */
+    INTEGRATION_ERROR,
 }

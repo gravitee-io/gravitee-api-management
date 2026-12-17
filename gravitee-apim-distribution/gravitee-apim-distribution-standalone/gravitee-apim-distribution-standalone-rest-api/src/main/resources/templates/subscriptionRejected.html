@@ -11,6 +11,11 @@
             Message
 			<p style="border: 1px solid grey; margin: 0 32px; padding: 16px; font-style: italic;">${subscription.reason}</p>
 			</#if>
+
+			<#if integrationError??>
+            Error reported by the federation agent
+			<p style="border: 1px solid grey; margin: 0 32px; padding: 16px; font-style: italic;">${integrationError?html}</p>
+			</#if>
 		</div>
 	</body>
 </html>

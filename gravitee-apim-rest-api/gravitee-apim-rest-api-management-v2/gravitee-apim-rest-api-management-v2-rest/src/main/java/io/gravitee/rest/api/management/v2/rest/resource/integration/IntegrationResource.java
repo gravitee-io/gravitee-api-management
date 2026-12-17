@@ -20,6 +20,7 @@ import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.cn_reservation.use_case.ReleaseCnReservationUseCase;
 import io.gravitee.apim.core.integration.use_case.DeleteIngestedApisUseCase;
 import io.gravitee.apim.core.integration.use_case.DeleteIntegrationUseCase;
 import io.gravitee.apim.core.integration.use_case.DiscoveryUseCase;
@@ -29,9 +30,13 @@ import io.gravitee.apim.core.integration.use_case.StartIngestIntegrationApisUseC
 import io.gravitee.apim.core.integration.use_case.UpdateIntegrationUseCase;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.management.v2.rest.mapper.ApiMapper;
+import io.gravitee.rest.api.management.v2.rest.mapper.DateMapper;
 import io.gravitee.rest.api.management.v2.rest.mapper.IntegrationMapper;
 import io.gravitee.rest.api.management.v2.rest.model.ApisIngest;
 import io.gravitee.rest.api.management.v2.rest.model.AsyncJobStatus;
+import io.gravitee.rest.api.management.v2.rest.model.CnReservationRelease;
+import io.gravitee.rest.api.management.v2.rest.model.CnReservationReleaseResponse;
+import io.gravitee.rest.api.management.v2.rest.model.CnReservationReleaseResponseHolder;
 import io.gravitee.rest.api.management.v2.rest.model.DeletedIngestedApisResponse;
 import io.gravitee.rest.api.management.v2.rest.model.IngestedApisResponse;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationIngestionResponse;
@@ -64,6 +69,7 @@ import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.container.AsyncResponse;
 import jakarta.ws.rs.container.ResourceContext;
 import jakarta.ws.rs.container.Suspended;
@@ -101,6 +107,9 @@ public class IntegrationResource extends AbstractResource {
 
     @Inject
     private GetIngestedApisUseCase getIngestedApisUseCase;
+
+    @Inject
+    private ReleaseCnReservationUseCase releaseCnReservationUseCase;
 
     @Inject
     DeleteIngestedApisUseCase deleteIngestedApisUseCase;
@@ -167,6 +176,30 @@ public class IntegrationResource extends AbstractResource {
             .subscribe(status -> response.resume(new IntegrationIngestionResponse().status(AsyncJobStatus.PENDING)), response::resume);
     }
 
+    @POST
+    @Path("/cn-reservations/_release")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Permissions(@Permission(value = RolePermission.ENVIRONMENT_INTEGRATION, acls = { RolePermissionAction.UPDATE }))
+    public CnReservationReleaseResponse releaseCnReservation(
+        @PathParam("integrationId") String integrationId,
+        @Valid @NotNull CnReservationRelease release
+    ) {
+        var output = releaseCnReservationUseCase.execute(
+            ReleaseCnReservationUseCase.Input.builder()
+                .integrationId(integrationId)
+                .commonName(release.getCommonName())
+                .acknowledged(Boolean.TRUE.equals(release.getAcknowledged()))
+                .auditInfo(getAuditInfo())
+                .build()
+        );
+        return new CnReservationReleaseResponse()
+            .released(output.released())
+            .commonName(output.commonName())
+            .holder(new CnReservationReleaseResponseHolder().id(output.holderId()).name(output.holderName()))
+            .latestCertificateExpiry(DateMapper.INSTANCE.map(output.latestCertificateExpiry()))
+            .warning(output.warning());
+    }
+
     @GET
     @Path("/_preview")
     @Produces(MediaType.APPLICATION_JSON)
@@ -211,10 +244,17 @@ public class IntegrationResource extends AbstractResource {
             @Permission(value = RolePermission.ENVIRONMENT_INTEGRATION, acls = { RolePermissionAction.DELETE }),
         }
     )
-    public DeletedIngestedApisResponse deleteIngestedApis(@PathParam("integrationId") String integrationId) {
+    public DeletedIngestedApisResponse deleteIngestedApis(
+        @PathParam("integrationId") String integrationId,
+        @QueryParam("acknowledged") boolean acknowledged
+    ) {
         AuditInfo audit = getAuditInfo();
 
-        var input = DeleteIngestedApisUseCase.Input.builder().integrationId(integrationId).auditInfo(audit).build();
+        var input = DeleteIngestedApisUseCase.Input.builder()
+            .integrationId(integrationId)
+            .auditInfo(audit)
+            .acknowledged(acknowledged)
+            .build();
         var output = deleteIngestedApisUseCase.execute(input);
 
         return new DeletedIngestedApisResponse().deleted(output.deleted()).skipped(output.skipped()).errors(output.errors());

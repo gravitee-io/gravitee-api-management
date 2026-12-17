@@ -46,7 +46,14 @@ public interface ApiService {
 
     void validate(final ExecutionContext executionContext, final String apiId, final UpdateApiEntity api, final String userId);
 
-    void delete(final ExecutionContext executionContext, final String apiId, boolean closePlans);
+    default void delete(final ExecutionContext executionContext, final String apiId, boolean closePlans) {
+        delete(executionContext, apiId, closePlans, false);
+    }
+
+    /**
+     * @param acknowledged the caller acknowledges that the access of some federated subscriptions may remain in the provider
+     */
+    void delete(final ExecutionContext executionContext, final String apiId, boolean closePlans, boolean acknowledged);
 
     Page<GenericApiEntity> findAll(
         final ExecutionContext executionContext,

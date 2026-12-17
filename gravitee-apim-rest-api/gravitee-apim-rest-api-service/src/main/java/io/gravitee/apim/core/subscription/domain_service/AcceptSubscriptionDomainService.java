@@ -15,6 +15,7 @@
  */
 package io.gravitee.apim.core.subscription.domain_service;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import io.gravitee.apim.core.DomainService;
 import io.gravitee.apim.core.api.crud_service.ApiCrudService;
 import io.gravitee.apim.core.api_key.domain_service.GenerateApiKeyDomainService;
@@ -26,8 +27,10 @@ import io.gravitee.apim.core.audit.model.ApplicationAuditLogEntity;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.AuditProperties;
 import io.gravitee.apim.core.audit.model.event.SubscriptionAuditEvent;
+import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.exception.IntegrationNotFoundException;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
@@ -42,13 +45,17 @@ import io.gravitee.apim.core.notification.model.hook.SubscriptionRejectedApplica
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
+import io.gravitee.apim.core.subscription.service_provider.FederatedSubscribeLeftoverWatch;
 import io.gravitee.apim.core.user.crud_service.UserCrudService;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.definition.model.federation.FederatedApi;
 import io.gravitee.definition.model.federation.SubscriptionParameter;
 import io.gravitee.rest.api.model.context.OriginContext;
+import io.reactivex.rxjava3.core.Single;
+import jakarta.inject.Inject;
 import java.time.ZonedDateTime;
 import java.util.Collection;
 import java.util.Collections;
@@ -67,6 +74,8 @@ public class AcceptSubscriptionDomainService {
 
     /** Size of the subscription reason column in the JDBC repository. */
     public static final int REJECT_REASON_MAX_LENGTH = 1024;
+    /** What the consumer sees when the agent fails a federated mTLS subscribe. */
+    public static final String MTLS_REJECTION_REASON = "Solace could not create the access";
 
     private final SubscriptionCrudService subscriptionCrudService;
     private final AuditDomainService auditDomainService;
@@ -80,6 +89,32 @@ public class AcceptSubscriptionDomainService {
     private final ApplicationPrimaryOwnerDomainService applicationPrimaryOwnerDomainService;
     private final MetadataCrudService metadataCrudService;
     private final IntegrationCrudService integrationCrudService;
+    private FederatedMtlsApprovalDomainService federatedMtlsApprovalDomainService = new FederatedMtlsApprovalUnsupported();
+    private FederatedSubscribeLeftoverWatch federatedSubscribeLeftoverWatch = rejected -> {};
+
+    @Inject
+    public void setFederatedSubscribeLeftoverWatch(FederatedSubscribeLeftoverWatch federatedSubscribeLeftoverWatch) {
+        this.federatedSubscribeLeftoverWatch = federatedSubscribeLeftoverWatch;
+    }
+
+    /** Without it, approving a federated mTLS subscription is refused. */
+    @Inject
+    public void setFederatedMtlsApprovalDomainService(FederatedMtlsApprovalDomainService federatedMtlsApprovalDomainService) {
+        this.federatedMtlsApprovalDomainService = federatedMtlsApprovalDomainService;
+    }
+
+    private static final class FederatedMtlsApprovalUnsupported implements FederatedMtlsApprovalDomainService {
+
+        @Override
+        public Approval prepare(SubscriptionEntity subscription, Plan plan, AuditInfo auditInfo) {
+            throw new IllegalArgumentException("Only OAuth and API KEY plans are supported");
+        }
+
+        @Override
+        public void finish(Approval approval, boolean sent) {
+            // nothing is prepared, so nothing is in flight
+        }
+    }
 
     /**
      * Auto accept a subscription when Plan is configured with AUTO validation.
@@ -128,39 +163,31 @@ public class AcceptSubscriptionDomainService {
         String customKey,
         AuditInfo auditInfo
     ) {
+        return acceptAndReport(subscription, plan, startingAt, endingAt, reason, customKey, auditInfo).subscription();
+    }
+
+    /**
+     * The subscription once processed, and the agent's full error when the agent failed a federated mTLS subscribe: the
+     * subscription then holds only a short reason, and the full error is for the person who approved it.
+     */
+    public record Outcome(SubscriptionEntity subscription, String integrationError) {}
+
+    /** As {@link #accept}, with the agent's full error of a failed federated mTLS subscribe. */
+    public Outcome acceptAndReport(
+        SubscriptionEntity subscription,
+        Plan plan,
+        ZonedDateTime startingAt,
+        ZonedDateTime endingAt,
+        String reason,
+        String customKey,
+        AuditInfo auditInfo
+    ) {
         if (subscription == null) {
             throw new IllegalArgumentException("Subscription should not be null");
         }
 
         if (plan.isFederated()) {
-            var api = apiCrudService.get(subscription.getApiId());
-            var application = applicationCrudService.findById(subscription.getApplicationId(), api.getEnvironmentId());
-            var metadata = metadataCrudService.findByApiId(subscription.getApiId());
-            var integrationId = api.getOriginContext() instanceof OriginContext.Integration(Object a, String integId, Object c, Object d)
-                ? integId
-                : null;
-            var apiDefinition = api.getApiDefinitionValue() instanceof FederatedApi federatedApi ? federatedApi : null;
-
-            SubscriptionParameter subscriptionParams;
-            if (plan.isApiKey()) {
-                subscriptionParams = SubscriptionParameter.apiKey(plan.getFederatedPlanDefinition());
-            } else if (plan.getFederatedPlanDefinition().isOAuth()) {
-                subscriptionParams = SubscriptionParameter.oAuth(subscription.getClientId(), plan.getFederatedPlanDefinition());
-            } else {
-                throw new IllegalArgumentException("Only OAuth and API KEY plans are supported");
-            }
-
-            var integration = integrationCrudService
-                .findApiIntegrationById(integrationId)
-                .orElseThrow(() -> new IntegrationNotFoundException(integrationId));
-            // Refused before the subscribe chain below, which would reject the subscription instead of leaving it pending.
-            integration.checkCommandsAllowed();
-            var providerMetadata = getProviderRelatedMetadata(metadata, integration.provider());
-            return integrationAgent
-                .subscribe(integrationId, apiDefinition, subscriptionParams, subscription, application, providerMetadata)
-                .map(integrationSubscription -> acceptByIntegration(subscription.getId(), integrationSubscription, auditInfo))
-                .onErrorReturn(throwable -> rejectByIntegration(integrationId, subscription.getId(), auditInfo, throwable.getMessage()))
-                .blockingGet();
+            return acceptFederated(subscription, plan, auditInfo);
         }
 
         var acceptedSubscription = subscription.acceptBy(
@@ -182,7 +209,128 @@ public class AcceptSubscriptionDomainService {
 
         triggerNotifications(auditInfo.organizationId(), auditInfo.environmentId(), acceptedSubscription);
 
-        return acceptedSubscription;
+        return new Outcome(acceptedSubscription, null);
+    }
+
+    private Outcome acceptFederated(SubscriptionEntity subscription, Plan plan, AuditInfo auditInfo) {
+        var api = apiCrudService.get(subscription.getApiId());
+        var application = applicationCrudService.findById(subscription.getApplicationId(), api.getEnvironmentId());
+        var metadata = metadataCrudService.findByApiId(subscription.getApiId());
+        var integrationId = api.getOriginContext() instanceof OriginContext.Integration(Object a, String integId, Object c, Object d)
+            ? integId
+            : null;
+        var apiDefinition = api.getApiDefinitionValue() instanceof FederatedApi federatedApi ? federatedApi : null;
+
+        var federatedPlan = plan.getFederatedPlanDefinition();
+        if (!plan.isApiKey() && !federatedPlan.isOAuth() && !federatedPlan.isMtls()) {
+            throw new IllegalArgumentException("Only OAuth, API KEY and mTLS plans are supported");
+        }
+
+        var integration = integrationCrudService
+            .findApiIntegrationById(integrationId)
+            .orElseThrow(() -> new IntegrationNotFoundException(integrationId));
+        // Refused before the subscribe chain below, which would reject the subscription instead of leaving it pending.
+        integration.checkCommandsAllowed();
+
+        SubscriptionParameter subscriptionParams;
+        FederatedMtlsApprovalDomainService.Approval approval = null;
+        if (plan.isApiKey()) {
+            subscriptionParams = SubscriptionParameter.apiKey(federatedPlan);
+        } else if (federatedPlan.isOAuth()) {
+            subscriptionParams = SubscriptionParameter.oAuth(subscription.getClientId(), federatedPlan);
+        } else {
+            if (!integration.agentStateOrInitial().mtlsSupported()) {
+                return new Outcome(
+                    rejectWithoutCommand(subscription.getId(), IntegrationAgentState.MTLS_NOT_SUPPORTED_MESSAGE, null, auditInfo),
+                    null
+                );
+            }
+            approval = federatedMtlsApprovalDomainService.prepare(subscription, plan, auditInfo);
+            subscriptionParams = SubscriptionParameter.mtls(approval.commonName(), federatedPlan);
+        }
+        var mtls = approval != null;
+        var sent = false;
+        try {
+            if (mtls) {
+                recordSubscribeCommandSent(subscription.getId(), approval.organizationId());
+            }
+            var providerMetadata = getProviderRelatedMetadata(metadata, integration.provider());
+            sent = true;
+            var agentSubscribe = integrationAgent.subscribe(
+                integrationId,
+                apiDefinition,
+                subscriptionParams,
+                subscription,
+                application,
+                providerMetadata
+            );
+            if (mtls) {
+                return acceptByMtlsIntegration(agentSubscribe, integrationId, subscription.getId(), auditInfo);
+            }
+            return agentSubscribe
+                .map(integrationSubscription ->
+                    new Outcome(acceptByIntegration(subscription.getId(), integrationSubscription, auditInfo), null)
+                )
+                .onErrorReturn(throwable ->
+                    rejectByIntegration(integrationId, subscription.getId(), auditInfo, throwable.getMessage(), false)
+                )
+                .blockingGet();
+        } finally {
+            if (approval != null) {
+                federatedMtlsApprovalDomainService.finish(approval, sent);
+            }
+        }
+    }
+
+    /**
+     * Recorded on the pending subscription before its subscribe command is sent, and kept if it is rejected, so what the
+     * command created can be found. A subscription withdrawn or rejected meanwhile is not sent: it is read again after the
+     * write, which a withdrawal checks against the approval in flight after its own write.
+     */
+    private void recordSubscribeCommandSent(String subscriptionId, String organizationId) {
+        var pending = subscriptionCrudService.get(subscriptionId);
+        if (!pending.isPending()) {
+            throw subscriptionNoLongerPending(subscriptionId);
+        }
+        var sentAt = String.valueOf(TimeProvider.instantNow().toEpochMilli());
+        subscriptionCrudService.update(
+            FederatedSubscriptionMetadata.with(
+                pending,
+                Map.of(
+                    FederatedSubscriptionMetadata.SUBSCRIBE_COMMAND_SENT_AT,
+                    sentAt,
+                    FederatedSubscriptionMetadata.SUBSCRIBE_COMMAND_ORGANIZATION_ID,
+                    organizationId
+                )
+            )
+        );
+        var recorded = subscriptionCrudService.get(subscriptionId);
+        if (!recorded.isPending() || !sentAt.equals(recorded.getMetadata().get(FederatedSubscriptionMetadata.SUBSCRIBE_COMMAND_SENT_AT))) {
+            throw subscriptionNoLongerPending(subscriptionId);
+        }
+    }
+
+    private static ValidationDomainException subscriptionNoLongerPending(String subscriptionId) {
+        return new ValidationDomainException(
+            "Approving the federated mTLS subscription is refused: it was withdrawn or rejected meanwhile",
+            Map.of("subscriptionId", subscriptionId)
+        );
+    }
+
+    /**
+     * Only the agent's refusal rejects the subscription: a failure after its successful answer is thrown to the caller.
+     */
+    private Outcome acceptByMtlsIntegration(
+        Single<IntegrationSubscription> agentSubscribe,
+        String integrationId,
+        String subscriptionId,
+        AuditInfo auditInfo
+    ) {
+        var answer = agentSubscribe.materialize().blockingGet();
+        if (answer.isOnError()) {
+            return rejectByIntegration(integrationId, subscriptionId, auditInfo, answer.getError().getMessage(), true);
+        }
+        return new Outcome(acceptByIntegration(subscriptionId, answer.getValue(), auditInfo), null);
     }
 
     private Map<String, String> getProviderRelatedMetadata(Collection<Metadata> metadata, String provider) {
@@ -208,13 +356,18 @@ public class AcceptSubscriptionDomainService {
 
         var subscription = subscriptionCrudService.get(subscriptionId);
 
-        var acceptedSubscription = subscription.acceptBy(
-            auditInfo.actor().userId(),
-            TimeProvider.now(),
-            null,
-            subscription.getReasonMessage(),
-            integrationSubscription.metadata()
-        );
+        // The reply is merged into the stored metadata: the marks of the pending approval end with it
+        var acceptedSubscription = subscription
+            .toBuilder()
+            .metadata(FederatedSubscriptionMetadata.withoutMarks(subscription.getMetadata()).orElse(null))
+            .build()
+            .acceptBy(
+                auditInfo.actor().userId(),
+                TimeProvider.now(),
+                null,
+                subscription.getReasonMessage(),
+                FederatedSubscriptionMetadata.withoutMarks(integrationSubscription.metadataWithIdentity()).orElse(null)
+            );
 
         subscriptionCrudService.update(acceptedSubscription);
         if (integrationSubscription.apiKey() != null && !integrationSubscription.apiKey().isBlank()) {
@@ -230,14 +383,22 @@ public class AcceptSubscriptionDomainService {
 
     /**
      * Reject a subscription once the integration fails to do its job.
-     * The reason sent by the agent is kept as the rejection reason, or a generic one when the agent gives none.
+     * The reason sent by the agent is kept as the rejection reason, or a generic one when the agent gives none. For an
+     * mTLS plan the rejection reason is short and the agent's reason is the outcome's integration error.
      *
      * @param integrationId  The integration that failed to process the subscription.
      * @param subscriptionId The subscription to reject.
      * @param auditInfo      Audit information about whom accepting the subscription.
      * @param errorMessage   The reason sent by the agent.
+     * @param mtls           Whether the subscription is on a federated mTLS plan.
      */
-    private SubscriptionEntity rejectByIntegration(String integrationId, String subscriptionId, AuditInfo auditInfo, String errorMessage) {
+    private Outcome rejectByIntegration(
+        String integrationId,
+        String subscriptionId,
+        AuditInfo auditInfo,
+        String errorMessage,
+        boolean mtls
+    ) {
         log.warn(
             "Subscription fail to be processed by Integration [integrationId={}] [subscriptionId={}]: {}",
             integrationId,
@@ -245,15 +406,27 @@ public class AcceptSubscriptionDomainService {
             errorMessage
         );
 
+        if (mtls) {
+            var fullError = errorMessage == null || errorMessage.isBlank() ? REJECT_BY_TECHNICAL_ERROR_MESSAGE : errorMessage.strip();
+            // The consumer of an mTLS plan gets a short reason; the agent's error goes to the audit, the API owner and the
+            // approval answer.
+            var rejected = rejectWithoutCommand(subscriptionId, MTLS_REJECTION_REASON, fullError, auditInfo);
+            federatedSubscribeLeftoverWatch.watchRejectedAfterSubscribe(rejected);
+            return new Outcome(rejected, fullError);
+        }
+        return new Outcome(rejectWithoutCommand(subscriptionId, integrationRejectionReason(errorMessage), null, auditInfo), null);
+    }
+
+    private SubscriptionEntity rejectWithoutCommand(String subscriptionId, String reason, String integrationError, AuditInfo auditInfo) {
         var subscription = subscriptionCrudService.get(subscriptionId);
 
-        var rejected = subscription.rejectBy("system", integrationRejectionReason(errorMessage));
+        var rejected = subscription.rejectBy("system", reason);
 
         subscriptionCrudService.update(rejected);
 
-        createAudit(subscription, rejected, auditInfo);
+        createAudit(subscription, rejected, auditInfo, integrationError);
 
-        triggerRejectionNotifications(auditInfo.organizationId(), auditInfo.environmentId(), rejected);
+        triggerRejectionNotifications(auditInfo.organizationId(), auditInfo.environmentId(), rejected, integrationError);
 
         return rejected;
     }
@@ -267,8 +440,21 @@ public class AcceptSubscriptionDomainService {
     }
 
     private void createAudit(SubscriptionEntity subscriptionEntity, SubscriptionEntity acceptedSubscriptionEntity, AuditInfo auditInfo) {
+        createAudit(subscriptionEntity, acceptedSubscriptionEntity, auditInfo, null);
+    }
+
+    private void createAudit(
+        SubscriptionEntity subscriptionEntity,
+        SubscriptionEntity acceptedSubscriptionEntity,
+        AuditInfo auditInfo,
+        String integrationError
+    ) {
         String referenceId = subscriptionEntity.getReferenceId();
         boolean isApiProduct = SubscriptionReferenceType.API_PRODUCT == subscriptionEntity.getReferenceType();
+        // The agent's error reaches the API-side entry only; the application-side one keeps the short reason.
+        Object apiSideNewValue = integrationError == null
+            ? acceptedSubscriptionEntity
+            : new AuditedRejection(acceptedSubscriptionEntity, integrationError);
         var createdAt = acceptedSubscriptionEntity.getProcessedAt() != null
             ? acceptedSubscriptionEntity.getProcessedAt()
             : acceptedSubscriptionEntity.getClosedAt();
@@ -282,7 +468,7 @@ public class AcceptSubscriptionDomainService {
                     .apiProductId(referenceId)
                     .event(SubscriptionAuditEvent.SUBSCRIPTION_UPDATED)
                     .oldValue(subscriptionEntity)
-                    .newValue(acceptedSubscriptionEntity)
+                    .newValue(apiSideNewValue)
                     .createdAt(createdAt)
                     .properties(Collections.singletonMap(AuditProperties.APPLICATION, subscriptionEntity.getApplicationId()))
                     .build()
@@ -296,7 +482,7 @@ public class AcceptSubscriptionDomainService {
                     .apiId(referenceId)
                     .event(SubscriptionAuditEvent.SUBSCRIPTION_UPDATED)
                     .oldValue(subscriptionEntity)
-                    .newValue(acceptedSubscriptionEntity)
+                    .newValue(apiSideNewValue)
                     .createdAt(createdAt)
                     .properties(Collections.singletonMap(AuditProperties.APPLICATION, subscriptionEntity.getApplicationId()))
                     .build()
@@ -316,6 +502,9 @@ public class AcceptSubscriptionDomainService {
                 .build()
         );
     }
+
+    /** The rejected subscription as its API-side audit entry records it: with the agent's error, never stored on it. */
+    record AuditedRejection(@JsonUnwrapped SubscriptionEntity subscription, String integrationError) {}
 
     private void triggerNotifications(String organizationId, String environmentId, SubscriptionEntity acceptedSubscription) {
         var additionalRecipients = SubscriberRecipients.of(userCrudService, acceptedSubscription);
@@ -368,7 +557,12 @@ public class AcceptSubscriptionDomainService {
         );
     }
 
-    private void triggerRejectionNotifications(String organizationId, String environmentId, SubscriptionEntity rejectedSubscription) {
+    private void triggerRejectionNotifications(
+        String organizationId,
+        String environmentId,
+        SubscriptionEntity rejectedSubscription,
+        String integrationError
+    ) {
         var additionalRecipients = SubscriberRecipients.of(userCrudService, rejectedSubscription);
 
         var applicationPrimaryOwner = applicationPrimaryOwnerDomainService.getApplicationPrimaryOwner(
@@ -387,7 +581,8 @@ public class AcceptSubscriptionDomainService {
                 rejectedSubscription.getApplicationId(),
                 rejectedSubscription.getPlanId(),
                 rejectedSubscription.getId(),
-                applicationPrimaryOwner.id()
+                applicationPrimaryOwner.id(),
+                integrationError
             )
         );
         triggerNotificationDomainService.triggerApplicationNotification(

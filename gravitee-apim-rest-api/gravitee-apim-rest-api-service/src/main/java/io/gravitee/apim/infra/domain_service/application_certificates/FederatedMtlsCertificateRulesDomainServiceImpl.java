@@ -15,20 +15,34 @@
  */
 package io.gravitee.apim.infra.domain_service.application_certificates;
 
+import io.gravitee.apim.core.api.crud_service.ApiCrudService;
+import io.gravitee.apim.core.application.crud_service.ApplicationCrudService;
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService;
-import io.gravitee.apim.core.application_certificate.domain_service.CnReservationChecker;
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
 import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateFlag;
 import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateRules;
+import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.cn_reservation.domain_service.CnReservationDomainService;
+import io.gravitee.apim.core.cn_reservation.exception.CnReservedException;
+import io.gravitee.apim.core.cn_reservation.model.CnReservation;
+import io.gravitee.apim.core.environment.crud_service.EnvironmentCrudService;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
+import io.gravitee.apim.core.permission.domain_service.PermissionDomainService;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
 import io.gravitee.common.utils.TimeProvider;
+import io.gravitee.rest.api.model.context.OriginContext;
+import io.gravitee.rest.api.model.permissions.RolePermission;
+import io.gravitee.rest.api.model.permissions.RolePermissionAction;
+import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.model.v4.plan.PlanSecurityType;
+import io.gravitee.rest.api.service.exceptions.EnvironmentNotFoundException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -51,25 +65,49 @@ public class FederatedMtlsCertificateRulesDomainServiceImpl implements Federated
     private final PlanCrudService planCrudService;
     private final SubscriptionQueryService subscriptionQueryService;
     private final ClientCertificateCrudService clientCertificateCrudService;
-    private final CnReservationChecker cnReservationChecker;
+    private final CnReservationDomainService cnReservationDomainService;
+    private final PermissionDomainService permissionDomainService;
+    private final ApplicationCrudService applicationCrudService;
+    private final EnvironmentCrudService environmentCrudService;
+    private final ApiCrudService apiCrudService;
+    private final IntegrationCrudService integrationCrudService;
 
     @Override
-    public Optional<String> checkSubscribe(String planId, String applicationId) {
-        if (!isFederatedMtls(planCrudService.getById(planId))) {
+    public Optional<String> checkSubscribe(String planId, String applicationId, AuditInfo caller) {
+        var plan = planCrudService.getById(planId);
+        if (!isFederatedMtls(plan)) {
             return Optional.empty();
+        }
+        if (!mtlsSupported(plan)) {
+            throw new ValidationDomainException(
+                "Subscribing to a federated mTLS plan is refused: " + IntegrationAgentState.MTLS_NOT_SUPPORTED_MESSAGE,
+                Map.of("applicationId", applicationId, "planId", planId)
+            );
         }
         var certificates = liveCertificates(applicationId);
         var now = TimeProvider.instantNow();
         var violations = new ArrayList<>(FederatedMtlsCertificateRules.subscribeViolations(certificates, now));
         var commonName = FederatedMtlsCertificateRules.sharedCommonName(certificates, now);
         if (violations.isEmpty()) {
-            commonName.flatMap(cn -> reservationViolation(applicationId, cn)).ifPresent(violations::add);
+            var organizationIds = cnReservationDomainService.organizationOf(plan).stream().toList();
+            commonName.flatMap(cn -> reservationViolation(organizationIds, applicationId, cn, caller)).ifPresent(violations::add);
         }
         if (!violations.isEmpty()) {
             var message = "Subscribing to a federated mTLS plan is refused: " + String.join("; ", violations);
             throw new ValidationDomainException(message, Map.of("applicationId", applicationId, "planId", planId));
         }
         return commonName;
+    }
+
+    /** False when the plan's integration is known and its agent lacks the mtls capability, connected or not. */
+    private boolean mtlsSupported(Plan plan) {
+        // An ingested federated plan records its API as its reference only.
+        return Optional.ofNullable(plan.getReferenceType() == GenericPlanEntity.ReferenceType.API ? plan.getReferenceId() : null)
+            .flatMap(apiCrudService::findById)
+            .map(api -> api.getOriginContext() instanceof OriginContext.Integration integration ? integration.integrationId() : null)
+            .flatMap(integrationCrudService::findApiIntegrationById)
+            .map(integration -> integration.agentStateOrInitial().mtlsSupported())
+            .orElse(true);
     }
 
     @Override
@@ -111,6 +149,11 @@ public class FederatedMtlsCertificateRulesDomainServiceImpl implements Federated
     }
 
     @Override
+    public void recordCertificates(String applicationId, Collection<ClientCertificate> written) {
+        cnReservationDomainService.recordCertificates(applicationId, written);
+    }
+
+    @Override
     public List<String> writeViolations(
         String applicationId,
         Collection<ClientCertificate> before,
@@ -123,6 +166,7 @@ public class FederatedMtlsCertificateRulesDomainServiceImpl implements Federated
             return List.of();
         }
         var applicationCommonName = applicationCommonName(applicationId, subscriptions);
+        var organizationIds = organizationsOf(subscriptions);
         var violations = new ArrayList<>(
             FederatedMtlsCertificateRules.writeViolations(applicationCommonName, before, after, created, redated, TimeProvider.instantNow())
         );
@@ -133,7 +177,7 @@ public class FederatedMtlsCertificateRulesDomainServiceImpl implements Federated
             .flatMap(Optional::stream)
             .filter(cn -> !FederatedMtlsCertificateRules.sameCommonName(cn, applicationCommonName))
             .distinct()
-            .map(cn -> reservationViolation(applicationId, cn))
+            .map(cn -> reservationViolation(organizationIds, applicationId, cn, null))
             .flatMap(Optional::stream)
             .forEach(violations::add);
         return violations;
@@ -153,16 +197,65 @@ public class FederatedMtlsCertificateRulesDomainServiceImpl implements Federated
             .orElse(null);
     }
 
-    private Optional<String> reservationViolation(String applicationId, String commonName) {
-        if (!cnReservationChecker.isReservedByAnotherApplication(applicationId, commonName)) {
-            return Optional.empty();
+    private List<String> organizationsOf(List<SubscriptionEntity> subscriptions) {
+        return planCrudService
+            .findByIds(subscriptions.stream().map(SubscriptionEntity::getPlanId).distinct().toList())
+            .stream()
+            .map(cnReservationDomainService::organizationOf)
+            .flatMap(Optional::stream)
+            .distinct()
+            .toList();
+    }
+
+    private Optional<String> reservationViolation(
+        Collection<String> organizationIds,
+        String applicationId,
+        String commonName,
+        AuditInfo caller
+    ) {
+        return organizationIds
+            .stream()
+            .map(organizationId -> cnReservationDomainService.findHeldByAnotherApplication(organizationId, applicationId, commonName))
+            .flatMap(Optional::stream)
+            .findFirst()
+            .map(reservation -> CnReservedException.message(commonName, visibleHolderName(reservation, caller)));
+    }
+
+    /** The holder's name, only for a caller of the holder's organization who can read that application. */
+    private String visibleHolderName(CnReservation reservation, AuditInfo caller) {
+        if (caller == null || caller.actor() == null || caller.actor().userId() == null) {
+            return null;
         }
-        return Optional.of(
-            String.format(
-                "the CN '%s' is reserved by another application in the Solace organization; an environment admin can release it",
-                commonName
-            )
-        );
+        if (!environmentBelongsTo(reservation.environmentId(), caller.organizationId())) {
+            return null;
+        }
+        var userId = caller.actor().userId();
+        var canSee =
+            permissionDomainService.isAdmin(caller.organizationId(), reservation.environmentId(), userId) ||
+            permissionDomainService.hasPermission(
+                caller.organizationId(),
+                userId,
+                RolePermission.APPLICATION_DEFINITION,
+                reservation.applicationId(),
+                RolePermissionAction.READ
+            );
+        if (!canSee) {
+            return null;
+        }
+        return applicationCrudService
+            .findByIds(List.of(reservation.applicationId()), reservation.environmentId())
+            .stream()
+            .findFirst()
+            .map(application -> application.getName())
+            .orElse(null);
+    }
+
+    private boolean environmentBelongsTo(String environmentId, String organizationId) {
+        try {
+            return environmentCrudService.get(environmentId).getOrganizationId().equals(organizationId);
+        } catch (EnvironmentNotFoundException e) {
+            return false;
+        }
     }
 
     private List<ClientCertificate> liveCertificates(String applicationId) {

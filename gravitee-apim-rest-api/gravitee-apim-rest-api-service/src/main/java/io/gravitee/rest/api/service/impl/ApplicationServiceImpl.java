@@ -37,13 +37,14 @@ import io.gravitee.apim.core.application.domain_service.ValidateApplicationImage
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService;
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateRequestCrudService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService;
+import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.MtlsSubscriptionSyncDomainService;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.integration.model.MtlsRegistrationPrefix;
-import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
 import io.gravitee.apim.core.utils.CollectionUtils;
 import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.common.data.domain.Page;
@@ -139,7 +140,6 @@ import io.gravitee.rest.api.service.exceptions.InvalidApplicationTypeException;
 import io.gravitee.rest.api.service.exceptions.PlanAlreadySubscribedException;
 import io.gravitee.rest.api.service.exceptions.ReservedClientIdPrefixException;
 import io.gravitee.rest.api.service.exceptions.RoleNotFoundException;
-import io.gravitee.rest.api.service.exceptions.SubscriptionNotClosableException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotPausedException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.impl.configuration.application.registration.client.register.ClientRegistrationResponse;
@@ -158,6 +158,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -188,6 +189,9 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
     private ApplicationRepository applicationRepository;
 
     @Autowired
+    private FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
+
+    @Autowired
     private UserService userService;
 
     @Autowired
@@ -203,7 +207,7 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
     private SubscriptionService subscriptionService;
 
     @Autowired
-    private CloseSubscriptionDomainService closeSubscriptionDomainService;
+    private FederatedSubscriptionsClosureDomainService federatedSubscriptionsClosureDomainService;
 
     @Autowired
     private ApiKeyService apiKeyService;
@@ -907,6 +911,8 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
             .stream()
             .collect(Collectors.toMap(cert -> cert, cert -> fingerprint(cert.certificate())));
         Set<String> matchedIds = new HashSet<>();
+        List<ClientCertificate> createdCertificates = new ArrayList<>();
+        Map<ClientCertificate, ClientCertificate> redatedFrom = new LinkedHashMap<>();
         for (CreateClientCertificate incomingCert : incoming) {
             String incomingFingerprint = incomingFingerprints.get(incomingCert);
             ClientCertificate existingCert = existingByFingerprint.get(incomingFingerprint);
@@ -917,7 +923,11 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
                     incomingCert.startsAt(),
                     incomingCert.endsAt()
                 );
-                clientCertificateCrudService.create(applicationId, validateAndEnrich(certToCreate, executionContext, applicationId));
+                var created = clientCertificateCrudService.create(
+                    applicationId,
+                    validateAndEnrich(certToCreate, executionContext, applicationId)
+                );
+                createdCertificates.add(created);
             } else {
                 matchedIds.add(existingCert.id());
                 if (hasChanges(incomingCert, existingCert)) {
@@ -925,9 +935,13 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
                         existingCert.id(),
                         new ClientCertificate(incomingCert.name(), incomingCert.startsAt(), incomingCert.endsAt())
                     );
+                    redatedFrom.put(redated(existingCert, incomingCert), existingCert);
                 }
             }
         }
+
+        recheckFederatedMtlsRules(applicationId, existing, matchedIds, createdCertificates, redatedFrom);
+        federatedMtlsCertificateRulesDomainService.recordCertificates(applicationId, createdCertificates);
 
         for (ClientCertificate cert : existing) {
             if (!matchedIds.contains(cert.id())) {
@@ -936,6 +950,62 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
         }
 
         applicationCertificatesUpdateDomainService.updateActiveMTLSSubscriptions(applicationId);
+    }
+
+    /**
+     * Runs the federated mTLS rules of the settings check again once the certificates are written: a federated mTLS
+     * subscription stored meanwhile is seen now, as the subscribe re-checks the certificates once its subscription is
+     * stored. On a violation the creations and date edits are undone, before any existing certificate is deleted.
+     */
+    private void recheckFederatedMtlsRules(
+        String applicationId,
+        List<ClientCertificate> existing,
+        Set<String> matchedIds,
+        List<ClientCertificate> created,
+        Map<ClientCertificate, ClientCertificate> redatedFrom
+    ) {
+        var after = new ArrayList<ClientCertificate>(created);
+        after.addAll(redatedFrom.keySet());
+        var redatedIds = redatedFrom.keySet().stream().map(ClientCertificate::id).collect(Collectors.toSet());
+        existing
+            .stream()
+            .filter(certificate -> matchedIds.contains(certificate.id()) && !redatedIds.contains(certificate.id()))
+            .forEach(after::add);
+        var violations = federatedMtlsCertificateRulesDomainService.writeViolations(
+            applicationId,
+            existing,
+            after,
+            created,
+            List.copyOf(redatedFrom.keySet())
+        );
+        if (!violations.isEmpty()) {
+            created.forEach(certificate -> clientCertificateCrudService.delete(certificate.id()));
+            redatedFrom.values().forEach(original -> clientCertificateCrudService.update(original.id(), original));
+            throw new ValidationDomainException(
+                "Certificate refused by the federated mTLS rules: " + String.join("; ", violations),
+                Map.of("applicationId", applicationId)
+            );
+        }
+    }
+
+    private static ClientCertificate redated(ClientCertificate existing, CreateClientCertificate incoming) {
+        return new ClientCertificate(
+            existing.id(),
+            existing.crossId(),
+            existing.applicationId(),
+            incoming.name(),
+            incoming.startsAt(),
+            incoming.endsAt(),
+            existing.createdAt(),
+            existing.updatedAt(),
+            existing.certificate(),
+            existing.certificateExpiration(),
+            existing.subject(),
+            existing.issuer(),
+            existing.fingerprint(),
+            existing.environmentId(),
+            existing.status()
+        );
     }
 
     private ClientCertificate validateAndEnrich(
@@ -1433,7 +1503,7 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
     }
 
     @Override
-    public void archive(final ExecutionContext executionContext, String applicationId) {
+    public void archive(final ExecutionContext executionContext, String applicationId, boolean closeInGraviteeOnly, boolean acknowledged) {
         try {
             log.debug("Delete application {}", applicationId);
 
@@ -1447,21 +1517,17 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
                 null
             );
 
-            subscriptions.forEach(subscription -> {
-                try {
-                    closeSubscriptionDomainService.closeSubscription(
-                        subscription.getId(),
-                        AuditInfo.builder()
-                            .organizationId(executionContext.getOrganizationId())
-                            .environmentId(executionContext.getEnvironmentId())
-                            .actor(getAuthenticatedUserAsAuditActor())
-                            .build()
-                    );
-                } catch (SubscriptionNotClosableException snce) {
-                    // Subscription cannot be closed because it is already closed or not yet accepted
-                    log.debug("The subscription cannot be closed: {}", snce.getMessage());
-                }
-            });
+            var subscriptionIds = subscriptions.stream().map(SubscriptionEntity::getId).toList();
+            var auditInfo = AuditInfo.builder()
+                .organizationId(executionContext.getOrganizationId())
+                .environmentId(executionContext.getEnvironmentId())
+                .actor(getAuthenticatedUserAsAuditActor())
+                .build();
+            if (closeInGraviteeOnly) {
+                federatedSubscriptionsClosureDomainService.closeAllOrInGraviteeOnly(subscriptionIds, acknowledged, auditInfo);
+            } else {
+                federatedSubscriptionsClosureDomainService.closeAll(subscriptionIds, auditInfo);
+            }
             // After the subscriptions are closed, so that their keys are revoked first.
             apiKeyService.deleteByApplication(applicationId);
 

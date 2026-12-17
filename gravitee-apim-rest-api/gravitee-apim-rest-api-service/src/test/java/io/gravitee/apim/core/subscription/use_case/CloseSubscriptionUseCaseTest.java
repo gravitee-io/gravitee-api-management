@@ -17,6 +17,7 @@ package io.gravitee.apim.core.subscription.use_case;
 
 import static fixtures.core.model.MembershipFixtures.anApplicationPrimaryOwnerUserMembership;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.ThrowableAssert.catchThrowable;
 
 import fixtures.ApplicationModelFixtures;
@@ -48,6 +49,7 @@ import io.gravitee.apim.core.audit.model.AuditEntity;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.event.SubscriptionAuditEvent;
 import io.gravitee.apim.core.integration.exception.IntegrationAgentRefusedException;
+import io.gravitee.apim.core.integration.exception.IntegrationSubscriptionException;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.notification.model.hook.SubscriptionClosedApiHookContext;
 import io.gravitee.apim.core.notification.model.hook.SubscriptionClosedApiProductHookContext;
@@ -55,19 +57,23 @@ import io.gravitee.apim.core.notification.model.hook.SubscriptionClosedApplicati
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.domain_service.RejectSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.exception.FederatedCloseRefusedException;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.apim.core.subscription.use_case.CloseSubscriptionUseCase.Input;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
+import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
 import io.gravitee.rest.api.model.ApiKeyMode;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.model.PrimaryOwnerEntity;
 import io.gravitee.rest.api.service.common.UuidString;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotFoundException;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -79,6 +85,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 class CloseSubscriptionUseCaseTest {
 
@@ -102,6 +109,7 @@ class CloseSubscriptionUseCaseTest {
     private final MembershipQueryServiceInMemory membershipQueryService = new MembershipQueryServiceInMemory();
     private final RoleQueryServiceInMemory roleQueryService = new RoleQueryServiceInMemory();
     private CloseSubscriptionUseCase usecase;
+    private CloseSubscriptionDomainService closeSubscriptionDomainService;
 
     @BeforeEach
     void setUp() {
@@ -132,19 +140,17 @@ class CloseSubscriptionUseCaseTest {
             triggerNotificationService
         );
 
-        usecase = new CloseSubscriptionUseCase(
+        closeSubscriptionDomainService = new CloseSubscriptionDomainService(
             subscriptionCrudService,
-            new CloseSubscriptionDomainService(
-                subscriptionCrudService,
-                applicationCrudService,
-                auditDomainService,
-                triggerNotificationService,
-                rejectSubscriptionDomainService,
-                revokeApiKeyDomainService,
-                apiCrudService,
-                integrationAgent
-            )
+            applicationCrudService,
+            auditDomainService,
+            triggerNotificationService,
+            rejectSubscriptionDomainService,
+            revokeApiKeyDomainService,
+            apiCrudService,
+            integrationAgent
         );
+        usecase = new CloseSubscriptionUseCase(subscriptionCrudService, closeSubscriptionDomainService);
 
         membershipQueryService.initWith(List.of(anApplicationPrimaryOwnerUserMembership(APPLICATION_ID, USER_ID, ORGANIZATION_ID)));
         applicationCrudService.initWith(
@@ -173,6 +179,7 @@ class CloseSubscriptionUseCaseTest {
             planCrudService
         ).forEach(InMemoryAlternative::reset);
         triggerNotificationService.reset();
+        TimeProvider.overrideClock(Clock.systemDefaultZone());
     }
 
     @AfterAll
@@ -562,7 +569,10 @@ class CloseSubscriptionUseCaseTest {
         usecase.execute(new Input(SUBSCRIPTION_ID, AUDIT_INFO));
 
         // Then
-        assertThat(integrationAgent.closedSubscriptions("integration-id")).containsExactly(subscription);
+        assertThat(integrationAgent.closedSubscriptions("integration-id"))
+            .extracting(SubscriptionEntity::getId)
+            .containsExactly(SUBSCRIPTION_ID);
+        assertThat(subscriptionCrudService.get(subscription.getId()).getStatus()).isEqualTo(SubscriptionEntity.Status.CLOSED);
     }
 
     @Test
@@ -590,14 +600,213 @@ class CloseSubscriptionUseCaseTest {
     }
 
     @Test
-    void should_keep_a_federated_subscription_accepted_when_the_agent_refuses_the_close() {
-        var subscription = givenAcceptedFederatedSubscription();
-        integrationAgent.configureUnsubscribeFailureFor("integration-id", new IntegrationAgentRefusedException("integration-id", "held"));
+    void should_record_the_close_request_before_sending_the_close_and_remove_it_once_closed() {
+        givenAcceptedFederatedSubscription();
+
+        usecase.execute(new Input(SUBSCRIPTION_ID, AUDIT_INFO));
+
+        assertThat(integrationAgent.closedSubscriptions("integration-id"))
+            .singleElement()
+            .satisfies(sent ->
+                assertThat(sent.getMetadata()).containsKey("closeRequestedAt").containsEntry("api-key-provider-id", "value")
+            );
+        var closed = subscriptionCrudService.get(SUBSCRIPTION_ID);
+        assertThat(closed.getStatus()).isEqualTo(SubscriptionEntity.Status.CLOSED);
+        assertThat(closed.getMetadata()).doesNotContainKey("closeRequestedAt").containsEntry("api-key-provider-id", "value");
+    }
+
+    static Stream<RuntimeException> refusalsBeforeSending() {
+        return Stream.of(
+            new IntegrationAgentRefusedException("integration-id", "Organization unreadable"),
+            new IntegrationAgentRefusedException("integration-id", "the agent is not connected")
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("refusalsBeforeSending")
+    void should_refuse_the_close_with_the_reason_and_clear_the_close_request_when_nothing_was_sent(RuntimeException refusal) {
+        givenAcceptedFederatedSubscription();
+        integrationAgent.configureUnsubscribeFailureFor("integration-id", refusal);
 
         var throwable = catchThrowable(() -> usecase.execute(new Input(SUBSCRIPTION_ID, AUDIT_INFO)));
 
-        assertThat(throwable).isInstanceOf(IntegrationAgentRefusedException.class);
+        assertThat(throwable)
+            .isInstanceOf(FederatedCloseRefusedException.class)
+            .hasMessage("Solace could not remove the access: the subscription is still active. Reason: " + refusal.getMessage());
+        var stored = subscriptionCrudService.get(SUBSCRIPTION_ID);
+        assertThat(stored.getStatus()).isEqualTo(SubscriptionEntity.Status.ACCEPTED);
+        assertThat(stored.getMetadata()).doesNotContainKey("closeRequestedAt");
+        assertThat(triggerNotificationService.getApplicationNotifications()).isEmpty();
+    }
+
+    static Stream<RuntimeException> failuresAfterSending() {
+        return Stream.of(
+            new IntegrationSubscriptionException("Access request ar-1 could not be deleted: Event Portal answered 500"),
+            new IntegrationSubscriptionException("No reply received in time"),
+            new IllegalStateException("No reply received in time")
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("failuresAfterSending")
+    void should_refuse_the_close_and_keep_the_close_request_when_the_agent_answers_an_error_or_not_at_all(RuntimeException failure) {
+        givenAcceptedFederatedSubscription();
+        integrationAgent.configureUnsubscribeFailureFor("integration-id", failure);
+
+        var throwable = catchThrowable(() -> usecase.execute(new Input(SUBSCRIPTION_ID, AUDIT_INFO)));
+
+        assertThat(throwable)
+            .isInstanceOf(FederatedCloseRefusedException.class)
+            .hasMessage("Solace could not remove the access: the subscription is still active. Reason: " + failure.getMessage());
+        var stored = subscriptionCrudService.get(SUBSCRIPTION_ID);
+        assertThat(stored.getStatus()).isEqualTo(SubscriptionEntity.Status.ACCEPTED);
+        assertThat(stored.getMetadata()).containsKey("closeRequestedAt");
+    }
+
+    @Test
+    void should_keep_the_close_request_of_a_sent_attempt_when_a_retry_is_refused_before_sending() {
+        givenAcceptedFederatedSubscription();
+        TimeProvider.overrideClock(Clock.fixed(Instant.ofEpochMilli(1000), ZoneOffset.UTC));
+        integrationAgent.configureUnsubscribeFailureFor(
+            "integration-id",
+            new IntegrationSubscriptionException("No reply received in time")
+        );
+        catchThrowable(() -> usecase.execute(new Input(SUBSCRIPTION_ID, AUDIT_INFO)));
+        TimeProvider.overrideClock(Clock.fixed(Instant.ofEpochMilli(2000), ZoneOffset.UTC));
+        integrationAgent.configureUnsubscribeFailureFor(
+            "integration-id",
+            new IntegrationAgentRefusedException("integration-id", "the agent is not connected")
+        );
+
+        var throwable = catchThrowable(() -> usecase.execute(new Input(SUBSCRIPTION_ID, AUDIT_INFO)));
+
+        assertThat(throwable).isInstanceOf(FederatedCloseRefusedException.class).hasMessageEndingWith("the agent is not connected");
+        assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getMetadata()).containsEntry("closeRequestedAt", "1000");
+    }
+
+    @Test
+    void should_return_and_audit_the_agent_reason_on_one_line_and_cut_at_500_characters() {
+        givenAcceptedFederatedSubscription();
+        var longTail = "x".repeat(600);
+        integrationAgent.configureUnsubscribeFailureFor(
+            "integration-id",
+            new IntegrationSubscriptionException("first line\nsecond\u0007line " + longTail)
+        );
+
+        var throwable = catchThrowable(() -> usecase.execute(new Input(SUBSCRIPTION_ID, AUDIT_INFO)));
+
+        var expectedReason = ("first line second line " + longTail).substring(0, 500);
+        assertThat(throwable)
+            .isInstanceOf(FederatedCloseRefusedException.class)
+            .hasMessage("Solace could not remove the access: the subscription is still active. Reason: " + expectedReason);
+        assertThat(auditCrudServiceInMemory.storage()).allSatisfy(audit ->
+            assertThat(audit.getPatch()).contains(expectedReason).doesNotContain(expectedReason + "x")
+        );
+    }
+
+    @Test
+    void should_refuse_the_close_of_an_access_reported_not_found_without_recording_it_or_calling_the_agent() {
+        givenAcceptedFederatedSubscription();
+        closeSubscriptionDomainService.setSolaceNotFoundQueryService(subscription -> SUBSCRIPTION_ID.equals(subscription.getId()));
+
+        var throwable = catchThrowable(() -> usecase.execute(new Input(SUBSCRIPTION_ID, AUDIT_INFO)));
+
+        assertThat(throwable)
+            .isInstanceOf(FederatedCloseRefusedException.class)
+            .hasMessage(
+                "Solace could not remove the access: the subscription is still active. Reason: Solace reports this access as not " +
+                    "found: recreate it in Solace, or close the subscription in Gravitee only"
+            );
+        var stored = subscriptionCrudService.get(SUBSCRIPTION_ID);
+        assertThat(stored.getStatus()).isEqualTo(SubscriptionEntity.Status.ACCEPTED);
+        assertThat(stored.getMetadata()).doesNotContainKey("closeRequestedAt");
+        assertThat(integrationAgent.closedSubscriptions("integration-id")).isNull();
+        assertThat(auditCrudServiceInMemory.storage()).extracting(AuditEntity::getEvent).contains("SUBSCRIPTION_CLOSE_REFUSED");
+    }
+
+    @Test
+    void should_audit_a_refused_close_on_the_api_and_the_application_with_the_reason() {
+        var subscription = givenAcceptedFederatedSubscription();
+        integrationAgent.configureUnsubscribeFailureFor("integration-id", new IntegrationAgentRefusedException("integration-id", "held"));
+
+        catchThrowable(() -> usecase.execute(new Input(SUBSCRIPTION_ID, AUDIT_INFO)));
+
+        assertThat(auditCrudServiceInMemory.storage())
+            .extracting(AuditEntity::getReferenceType, AuditEntity::getEvent)
+            .containsExactly(
+                tuple(AuditEntity.AuditReferenceType.API, "SUBSCRIPTION_CLOSE_REFUSED"),
+                tuple(AuditEntity.AuditReferenceType.APPLICATION, "SUBSCRIPTION_CLOSE_REFUSED")
+            );
+        assertThat(auditCrudServiceInMemory.storage()).allSatisfy(audit ->
+            assertThat(audit.getPatch()).contains("/closeRefusal").contains("held").doesNotContain("CLOSED")
+        );
         assertThat(subscriptionCrudService.get(subscription.getId()).getStatus()).isEqualTo(SubscriptionEntity.Status.ACCEPTED);
+    }
+
+    @Test
+    void should_complete_a_requested_close_without_calling_the_agent() {
+        givenAcceptedFederatedSubscription();
+        integrationAgent.configureUnsubscribeFailureFor(
+            "integration-id",
+            new IntegrationSubscriptionException("No reply received in time")
+        );
+        catchThrowable(() -> usecase.execute(new Input(SUBSCRIPTION_ID, AUDIT_INFO)));
+
+        var completed = closeSubscriptionDomainService.completeRequestedClose(SUBSCRIPTION_ID, AUDIT_INFO);
+
+        assertThat(completed.getStatus()).isEqualTo(SubscriptionEntity.Status.CLOSED);
+        assertThat(completed.getMetadata()).doesNotContainKey("closeRequestedAt");
+        assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getStatus()).isEqualTo(SubscriptionEntity.Status.CLOSED);
+        assertThat(integrationAgent.closedSubscriptions("integration-id")).isNull();
+        assertThat(auditCrudServiceInMemory.storage()).extracting(AuditEntity::getEvent).contains("SUBSCRIPTION_CLOSED");
+    }
+
+    @Test
+    void should_complete_a_requested_close_of_a_paused_subscription() {
+        var subscription = givenAcceptedFederatedSubscription();
+        subscriptionCrudService.update(
+            subscription.toBuilder().status(SubscriptionEntity.Status.PAUSED).metadata(Map.of("closeRequestedAt", "1")).build()
+        );
+
+        var completed = closeSubscriptionDomainService.completeRequestedClose(SUBSCRIPTION_ID, AUDIT_INFO);
+
+        assertThat(completed.getStatus()).isEqualTo(SubscriptionEntity.Status.CLOSED);
+        assertThat(integrationAgent.closedSubscriptions("integration-id")).isNull();
+    }
+
+    @Test
+    void should_refuse_the_close_with_a_placeholder_reason_when_the_failure_has_no_message() {
+        givenAcceptedFederatedSubscription();
+        integrationAgent.configureUnsubscribeFailureFor("integration-id", new IntegrationSubscriptionException(" "));
+
+        var throwable = catchThrowable(() -> usecase.execute(new Input(SUBSCRIPTION_ID, AUDIT_INFO)));
+
+        assertThat(throwable).isInstanceOf(FederatedCloseRefusedException.class).hasMessageEndingWith("Reason: no reason given");
+    }
+
+    @Test
+    void should_not_complete_a_requested_close_of_a_subscription_no_longer_accepted() {
+        var subscription = givenAcceptedFederatedSubscription();
+        subscriptionCrudService.update(
+            subscription.close().toBuilder().metadata(Map.of("closeRequestedAt", "1", "api-key-provider-id", "value")).build()
+        );
+
+        var result = closeSubscriptionDomainService.completeRequestedClose(SUBSCRIPTION_ID, AUDIT_INFO);
+
+        assertThat(result.getMetadata()).containsKey("closeRequestedAt");
+        assertThat(auditCrudServiceInMemory.storage()).isEmpty();
+        assertThat(triggerNotificationService.getApplicationNotifications()).isEmpty();
+    }
+
+    @Test
+    void should_not_complete_a_close_that_was_not_requested() {
+        givenAcceptedFederatedSubscription();
+
+        var result = closeSubscriptionDomainService.completeRequestedClose(SUBSCRIPTION_ID, AUDIT_INFO);
+
+        assertThat(result.getStatus()).isEqualTo(SubscriptionEntity.Status.ACCEPTED);
+        assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getStatus()).isEqualTo(SubscriptionEntity.Status.ACCEPTED);
+        assertThat(auditCrudServiceInMemory.storage()).isEmpty();
     }
 
     private SubscriptionEntity givenAcceptedFederatedSubscription() {

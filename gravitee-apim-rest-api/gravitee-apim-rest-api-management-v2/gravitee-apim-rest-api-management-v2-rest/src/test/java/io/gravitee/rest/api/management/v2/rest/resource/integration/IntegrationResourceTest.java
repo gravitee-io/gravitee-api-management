@@ -16,10 +16,13 @@
 package io.gravitee.rest.api.management.v2.rest.resource.integration;
 
 import static assertions.MAPIAssertions.assertThat;
+import static io.gravitee.common.http.HttpStatusCode.BAD_REQUEST_400;
 import static io.gravitee.common.http.HttpStatusCode.FORBIDDEN_403;
 import static io.gravitee.common.http.HttpStatusCode.OK_200;
 import static io.gravitee.rest.api.management.v2.rest.model.IngestionPreviewResponseApisInner.StateEnum.NEW;
 import static io.gravitee.rest.api.management.v2.rest.resource.integration.IntegrationsResourceTest.INTEGRATION_PROVIDER;
+import static jakarta.ws.rs.client.Entity.json;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.reset;
@@ -30,22 +33,35 @@ import fixtures.core.model.AsyncJobFixture;
 import fixtures.core.model.IntegrationApiFixtures;
 import fixtures.core.model.IntegrationFixture;
 import fixtures.core.model.LicenseFixtures;
+import fixtures.core.model.PlanFixtures;
+import fixtures.core.model.SubscriptionFixtures;
 import inmemory.ApiCrudServiceInMemory;
+import inmemory.ApplicationCrudServiceInMemory;
 import inmemory.ApplicationQueryServiceInMemory;
 import inmemory.AsyncJobCrudServiceInMemory;
+import inmemory.AuditCrudServiceInMemory;
+import inmemory.CnReservationCrudServiceInMemory;
 import inmemory.InMemoryAlternative;
 import inmemory.IntegrationAgentInMemory;
 import inmemory.IntegrationCrudServiceInMemory;
+import inmemory.PlanCrudServiceInMemory;
+import inmemory.SubscriptionCrudServiceInMemory;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.async_job.model.AsyncJob;
+import io.gravitee.apim.core.cn_reservation.domain_service.CnReservationDomainService;
+import io.gravitee.apim.core.cn_reservation.model.CnReservation;
 import io.gravitee.apim.core.group.model.Group;
 import io.gravitee.apim.core.membership.model.Membership;
+import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.common.http.HttpStatusCode;
 import io.gravitee.node.api.license.LicenseManager;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.rest.api.management.v2.rest.model.ApisIngest;
 import io.gravitee.rest.api.management.v2.rest.model.AsyncJobStatus;
+import io.gravitee.rest.api.management.v2.rest.model.CnReservationRelease;
+import io.gravitee.rest.api.management.v2.rest.model.CnReservationReleaseResponse;
+import io.gravitee.rest.api.management.v2.rest.model.CnReservationReleaseResponseHolder;
 import io.gravitee.rest.api.management.v2.rest.model.DeletedIngestedApisResponse;
 import io.gravitee.rest.api.management.v2.rest.model.IngestedApi;
 import io.gravitee.rest.api.management.v2.rest.model.IngestedApisResponse;
@@ -60,11 +76,17 @@ import io.gravitee.rest.api.management.v2.rest.model.Pagination;
 import io.gravitee.rest.api.management.v2.rest.model.PrimaryOwner;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResourceTest;
 import io.gravitee.rest.api.model.ApplicationEntity;
+import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.model.EnvironmentEntity;
+import io.gravitee.rest.api.model.MembershipMemberType;
+import io.gravitee.rest.api.model.MembershipReferenceType;
+import io.gravitee.rest.api.model.RoleEntity;
 import io.gravitee.rest.api.model.application.ApplicationSettings;
 import io.gravitee.rest.api.model.application.SimpleApplicationSettings;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
+import io.gravitee.rest.api.model.permissions.RoleScope;
+import io.gravitee.rest.api.model.permissions.SystemRole;
 import io.gravitee.rest.api.model.settings.ApiPrimaryOwnerMode;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.ws.rs.client.Entity;
@@ -72,9 +94,12 @@ import jakarta.ws.rs.client.WebTarget;
 import jakarta.ws.rs.core.GenericType;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -93,10 +118,28 @@ public class IntegrationResourceTest extends AbstractResourceTest {
     IntegrationCrudServiceInMemory integrationCrudServiceInMemory;
 
     @Autowired
+    CnReservationCrudServiceInMemory cnReservationCrudServiceInMemory;
+
+    @Autowired
+    ApplicationCrudServiceInMemory applicationCrudServiceInMemory;
+
+    @Autowired
+    AuditCrudServiceInMemory auditCrudServiceInMemory;
+
+    @Autowired
+    CnReservationDomainService cnReservationDomainService;
+
+    @Autowired
     AsyncJobCrudServiceInMemory asyncJobCrudServiceInMemory;
 
     @Autowired
     ApiCrudServiceInMemory apiCrudServiceInMemory;
+
+    @Autowired
+    PlanCrudServiceInMemory planCrudServiceInMemory;
+
+    @Autowired
+    SubscriptionCrudServiceInMemory subscriptionCrudServiceInMemory;
 
     @Autowired
     IntegrationAgentInMemory integrationAgentInMemory;
@@ -148,7 +191,9 @@ public class IntegrationResourceTest extends AbstractResourceTest {
             asyncJobCrudServiceInMemory,
             membershipQueryServiceInMemory,
             integrationAgentInMemory,
-            applicationQueryServiceInMemory
+            applicationQueryServiceInMemory,
+            planCrudServiceInMemory,
+            subscriptionCrudServiceInMemory
         ).forEach(InMemoryAlternative::reset);
         GraviteeContext.cleanContext();
         reset(licenseManager);
@@ -753,6 +798,35 @@ public class IntegrationResourceTest extends AbstractResourceTest {
         }
 
         @Test
+        void should_delete_a_subscription_closed_in_gravitee_only_only_with_the_acknowledgement() {
+            var api = ApiFixtures.aFederatedApi().toBuilder().apiLifecycleState(Api.ApiLifecycleState.UNPUBLISHED).build();
+            apiCrudServiceInMemory.initWith(List.of(api));
+            planCrudServiceInMemory.initWith(List.of(PlanFixtures.aFederatedPlan()));
+            subscriptionCrudServiceInMemory.initWith(
+                List.of(
+                    SubscriptionFixtures.aSubscription()
+                        .toBuilder()
+                        .apiId(api.getId())
+                        .referenceId(api.getId())
+                        .planId(PlanFixtures.aFederatedPlan().getId())
+                        .status(SubscriptionEntity.Status.CLOSED)
+                        .metadata(Map.of("closedInGraviteeOnly", "true"))
+                        .build()
+                )
+            );
+
+            Response refused = target.path("/apis").request().delete();
+            Response deleted = target.path("/apis").queryParam("acknowledged", true).request().delete();
+
+            assertThat(refused).hasStatus(BAD_REQUEST_400);
+            assertThat(deleted)
+                .hasStatus(OK_200)
+                .asEntity(DeletedIngestedApisResponse.class)
+                .isEqualTo(new DeletedIngestedApisResponse().deleted(1).skipped(0).errors(0));
+            assertThat(subscriptionCrudServiceInMemory.storage()).isEmpty();
+        }
+
+        @Test
         public void should_return_skipped_apis() {
             apiCrudServiceInMemory.initWith(
                 List.of(ApiFixtures.aFederatedApi().toBuilder().apiLifecycleState(Api.ApiLifecycleState.PUBLISHED).build())
@@ -862,6 +936,151 @@ public class IntegrationResourceTest extends AbstractResourceTest {
                             List.of(new IngestionPreviewResponseApisInner().id("asset-id").name("An alien API").version("1.0.0").state(NEW))
                         )
                 );
+        }
+    }
+
+    @Nested
+    class ReleaseCnReservation {
+
+        private static final String SOLACE_ORGANIZATION = "solace-organization-1";
+
+        @BeforeEach
+        void setUp() {
+            integrationCrudServiceInMemory.initWith(
+                List.of(
+                    IntegrationFixture.anApiIntegration().withAgentState(
+                        new io.gravitee.apim.core.integration.model.IntegrationAgentState(
+                            Set.of("identity", "mtls"),
+                            true,
+                            SOLACE_ORGANIZATION,
+                            SOLACE_ORGANIZATION,
+                            Map.of()
+                        )
+                    )
+                )
+            );
+            applicationCrudServiceInMemory.initWith(
+                List.of(BaseApplicationEntity.builder().id("holder-app").name("Holder App").environmentId(ENVIRONMENT).build())
+            );
+            cnReservationCrudServiceInMemory.initWith(
+                List.of(
+                    CnReservation.builder()
+                        .id("reservation-1")
+                        .organizationId(SOLACE_ORGANIZATION)
+                        .commonName("Consumer_Alpha")
+                        .applicationId("holder-app")
+                        .environmentId(ENVIRONMENT)
+                        .latestCertificateExpiry(new Date(1798761600000L))
+                        .sent(true)
+                        .createdAt(new Date(1764547200000L))
+                        .updatedAt(new Date(1764547200000L))
+                        .build()
+                )
+            );
+            when(cnReservationDomainService.latestCertificateExpiry(any())).thenReturn(Optional.of(new Date(1798761600000L)));
+            when(
+                membershipService.getRoles(MembershipReferenceType.ENVIRONMENT, ENVIRONMENT, MembershipMemberType.USER, USER_NAME)
+            ).thenReturn(Set.of(RoleEntity.builder().scope(RoleScope.ENVIRONMENT).name(SystemRole.ADMIN.name()).build()));
+        }
+
+        @AfterEach
+        void tearDown() {
+            cnReservationCrudServiceInMemory.reset();
+            applicationCrudServiceInMemory.reset();
+            auditCrudServiceInMemory.reset();
+            reset(cnReservationDomainService, membershipService);
+        }
+
+        @Test
+        void should_answer_the_warning_and_keep_the_reservation_without_acknowledgement() {
+            var response = target
+                .path("/cn-reservations/_release")
+                .request()
+                .post(json(new CnReservationRelease().commonName("consumer_alpha")));
+
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(CnReservationReleaseResponse.class)
+                .isEqualTo(
+                    new CnReservationReleaseResponse()
+                        .released(false)
+                        .commonName("Consumer_Alpha")
+                        .holder(new CnReservationReleaseResponseHolder().id("holder-app").name("Holder App"))
+                        .latestCertificateExpiry(OffsetDateTime.parse("2027-01-01T00:00:00Z"))
+                        .warning(
+                            "A certificate with this CN that is still valid will get the broker permissions of the next application that uses this CN."
+                        )
+                );
+            assertThat(cnReservationCrudServiceInMemory.storage()).hasSize(1);
+        }
+
+        @Test
+        void should_release_the_reservation_and_audit_it_with_acknowledgement() {
+            var response = target
+                .path("/cn-reservations/_release")
+                .request()
+                .post(json(new CnReservationRelease().commonName("consumer_alpha").acknowledged(true)));
+
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(CnReservationReleaseResponse.class)
+                .extracting(CnReservationReleaseResponse::getReleased)
+                .isEqualTo(true);
+            assertThat(cnReservationCrudServiceInMemory.storage()).isEmpty();
+            assertThat(auditCrudServiceInMemory.storage())
+                .singleElement()
+                .satisfies(audit -> {
+                    assertThat(audit.getEvent()).isEqualTo("CN_RESERVATION_RELEASED");
+                    assertThat(audit.getPatch()).contains("{\"op\":\"add\",\"path\":\"/acknowledged\",\"value\":true}");
+                });
+        }
+
+        @Test
+        void should_refuse_while_the_holder_has_an_accepted_or_paused_subscription_with_the_cn() {
+            when(cnReservationDomainService.holderHasLiveSubscription(any())).thenReturn(true);
+
+            var response = target
+                .path("/cn-reservations/_release")
+                .request()
+                .post(json(new CnReservationRelease().commonName("consumer_alpha").acknowledged(true)));
+
+            assertThat(response).hasStatus(BAD_REQUEST_400);
+            assertThat(cnReservationCrudServiceInMemory.storage()).hasSize(1);
+        }
+
+        @Test
+        void should_refuse_a_caller_who_is_not_environment_admin() {
+            when(
+                membershipService.getRoles(MembershipReferenceType.ENVIRONMENT, ENVIRONMENT, MembershipMemberType.USER, USER_NAME)
+            ).thenReturn(Set.of());
+
+            var response = target
+                .path("/cn-reservations/_release")
+                .request()
+                .post(json(new CnReservationRelease().commonName("consumer_alpha").acknowledged(true)));
+
+            assertThat(response).hasStatus(FORBIDDEN_403);
+            assertThat(cnReservationCrudServiceInMemory.storage()).hasSize(1);
+        }
+
+        @Test
+        void should_refuse_a_caller_without_environment_integration_update() {
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.ENVIRONMENT_INTEGRATION,
+                    ENVIRONMENT,
+                    RolePermissionAction.UPDATE
+                )
+            ).thenReturn(false);
+
+            var response = target
+                .path("/cn-reservations/_release")
+                .request()
+                .post(json(new CnReservationRelease().commonName("consumer_alpha").acknowledged(true)));
+
+            assertThat(response).hasStatus(FORBIDDEN_403);
+            assertThat(cnReservationCrudServiceInMemory.storage()).hasSize(1);
         }
     }
 

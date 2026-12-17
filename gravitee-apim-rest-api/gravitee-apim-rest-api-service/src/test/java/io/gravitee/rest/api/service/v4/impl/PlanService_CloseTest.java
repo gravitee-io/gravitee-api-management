@@ -21,13 +21,15 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.ArgumentMatchers.notNull;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
+import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.repository.exceptions.TechnicalException;
@@ -49,6 +51,7 @@ import io.gravitee.rest.api.service.v4.PlanService;
 import io.gravitee.rest.api.service.v4.mapper.GenericPlanMapper;
 import io.gravitee.rest.api.service.v4.mapper.PlanMapper;
 import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -84,7 +87,7 @@ public class PlanService_CloseTest {
     private SubscriptionService subscriptionService;
 
     @Mock
-    private CloseSubscriptionDomainService closeSubscriptionDomainService;
+    private FederatedSubscriptionsClosureDomainService federatedSubscriptionsClosureDomainService;
 
     @Mock
     private SubscriptionEntity subscription;
@@ -133,6 +136,32 @@ public class PlanService_CloseTest {
     }
 
     @Test
+    public void should_keep_the_plan_open_when_a_federated_close_is_refused() throws TechnicalException {
+        var plan = Plan.builder()
+            .status(Plan.Status.PUBLISHED)
+            .type(Plan.PlanType.API)
+            .validation(Plan.PlanValidationType.AUTO)
+            .referenceId(API_ID)
+            .referenceType(Plan.PlanReferenceType.API)
+            .build();
+        when(planRepository.findById(PLAN_ID)).thenReturn(Optional.of(plan));
+        when(subscription.getId()).thenReturn(SUBSCRIPTION_ID);
+        when(subscriptionService.findByPlan(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(
+            Collections.singleton(subscription)
+        );
+        when(apiRepository.findById(API_ID)).thenReturn(Optional.of(new Api()));
+        doThrow(new ValidationDomainException("Solace could not remove the access"))
+            .when(federatedSubscriptionsClosureDomainService)
+            .closeAll(eq(List.of(SUBSCRIPTION_ID)), notNull());
+
+        assertThatThrownBy(() -> planService.close(GraviteeContext.getExecutionContext(), PLAN_ID)).isInstanceOf(
+            ValidationDomainException.class
+        );
+
+        verify(planRepository, never()).update(any());
+    }
+
+    @Test
     public void shouldClosePlanV4AndAcceptedSubscription() throws TechnicalException {
         var plan = Plan.builder()
             .status(Plan.Status.PUBLISHED)
@@ -165,7 +194,7 @@ public class PlanService_CloseTest {
 
         verify(planRepository, times(1)).update(plan.toBuilder().status(Plan.Status.CLOSED).build());
 
-        verify(closeSubscriptionDomainService, times(1)).closeSubscription(eq(SUBSCRIPTION_ID), notNull());
+        verify(federatedSubscriptionsClosureDomainService, times(1)).closeAll(eq(List.of(SUBSCRIPTION_ID)), notNull());
     }
 
     @Test
@@ -199,7 +228,7 @@ public class PlanService_CloseTest {
 
         verify(planRepository, times(1)).update(plan.toBuilder().status(Plan.Status.CLOSED).build());
 
-        verify(closeSubscriptionDomainService, times(1)).closeSubscription(eq(SUBSCRIPTION_ID), notNull());
+        verify(federatedSubscriptionsClosureDomainService, times(1)).closeAll(eq(List.of(SUBSCRIPTION_ID)), notNull());
     }
 
     @Test
@@ -225,7 +254,7 @@ public class PlanService_CloseTest {
 
         verify(planRepository, times(1)).update(plan.toBuilder().status(Plan.Status.CLOSED).build());
 
-        verify(closeSubscriptionDomainService, times(1)).closeSubscription(eq(SUBSCRIPTION_ID), notNull());
+        verify(federatedSubscriptionsClosureDomainService, times(1)).closeAll(eq(List.of(SUBSCRIPTION_ID)), notNull());
     }
 
     @Test

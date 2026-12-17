@@ -18,8 +18,10 @@ package io.gravitee.rest.api.management.rest.resource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 
+import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.common.http.HttpStatusCode;
 import io.gravitee.rest.api.model.ApplicationEntity;
 import io.gravitee.rest.api.model.InlinePictureEntity;
@@ -93,6 +95,18 @@ public class ApplicationResourceTest extends AbstractResourceTest {
 
         final Response response = envTarget().request().put(Entity.json(entity));
         assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
+    }
+
+    @Test
+    public void should_refuse_archiving_while_a_federated_close_cannot_be_confirmed() {
+        doThrow(new ValidationDomainException("Solace could not remove the access: the subscription is still active"))
+            .when(applicationService)
+            .archive(any(), eq("123"));
+
+        final Response response = envTarget().request().delete();
+
+        assertThat(response.getStatus()).isEqualTo(HttpStatusCode.BAD_REQUEST_400);
+        assertThat(response.readEntity(String.class)).contains("Solace could not remove the access: the subscription is still active");
     }
 
     private static ConsoleConfigEntity getConsoleConfigEntity(boolean userGroupRequired) {

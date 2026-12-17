@@ -1,0 +1,443 @@
+/*
+ * Copyright © 2015 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.gravitee.apim.core.subscription.domain_service;
+
+import static fixtures.core.model.MembershipFixtures.anApplicationPrimaryOwnerUserMembership;
+import static io.gravitee.apim.core.subscription.model.SubscriptionEntity.Status.ACCEPTED;
+import static io.gravitee.apim.core.subscription.model.SubscriptionEntity.Status.CLOSED;
+import static io.gravitee.apim.core.subscription.model.SubscriptionEntity.Status.PAUSED;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+
+import fixtures.ApplicationModelFixtures;
+import fixtures.core.model.ApiFixtures;
+import fixtures.core.model.AuditInfoFixtures;
+import fixtures.core.model.IntegrationFixture;
+import fixtures.core.model.SubscriptionFixtures;
+import inmemory.ApiCrudServiceInMemory;
+import inmemory.ApiKeyCrudServiceInMemory;
+import inmemory.ApiKeyQueryServiceInMemory;
+import inmemory.ApplicationCrudServiceInMemory;
+import inmemory.AuditCrudServiceInMemory;
+import inmemory.GroupQueryServiceInMemory;
+import inmemory.IntegrationAgentInMemory;
+import inmemory.IntegrationCrudServiceInMemory;
+import inmemory.MembershipQueryServiceInMemory;
+import inmemory.RoleQueryServiceInMemory;
+import inmemory.SubscriptionCrudServiceInMemory;
+import inmemory.TriggerNotificationDomainServiceInMemory;
+import inmemory.UserCrudServiceInMemory;
+import io.gravitee.apim.core.api.model.Api;
+import io.gravitee.apim.core.api_key.domain_service.RevokeApiKeyDomainService;
+import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
+import io.gravitee.apim.core.audit.model.AuditEntity;
+import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.integration.exception.IntegrationSubscriptionException;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
+import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
+import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
+import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
+import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
+import io.gravitee.apim.core.subscription.service_provider.FederatedSubscribeLeftoverWatch;
+import io.gravitee.apim.core.user.model.BaseUserEntity;
+import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
+import io.gravitee.rest.api.model.PrimaryOwnerEntity;
+import io.gravitee.rest.api.service.common.UuidString;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class FederatedSubscriptionsClosureDomainServiceTest {
+
+    private static final String ORGANIZATION_ID = "organization-id";
+    private static final String USER_ID = "user-id";
+    private static final AuditInfo AUDIT_INFO = AuditInfoFixtures.anAuditInfo(ORGANIZATION_ID, "environment-id", USER_ID);
+    private static final String APPLICATION_ID = "application-id";
+    private static final String INTEGRATION_ID = "integration-id";
+    private static final String PROXY_API_ID = "proxy-api";
+
+    private final SubscriptionCrudServiceInMemory subscriptionCrudService = new SubscriptionCrudServiceInMemory();
+    private final AuditCrudServiceInMemory auditCrudService = new AuditCrudServiceInMemory();
+    private final TriggerNotificationDomainServiceInMemory triggerNotificationService = new TriggerNotificationDomainServiceInMemory();
+    private final ApplicationCrudServiceInMemory applicationCrudService = new ApplicationCrudServiceInMemory();
+    private final ApiCrudServiceInMemory apiCrudService = new ApiCrudServiceInMemory();
+    private final ApiKeyCrudServiceInMemory apiKeyCrudService = new ApiKeyCrudServiceInMemory();
+    private final IntegrationAgentInMemory integrationAgent = new IntegrationAgentInMemory();
+    private final IntegrationCrudServiceInMemory integrationCrudService = new IntegrationCrudServiceInMemory();
+    private final MembershipQueryServiceInMemory membershipQueryService = new MembershipQueryServiceInMemory();
+    private final RoleQueryServiceInMemory roleQueryService = new RoleQueryServiceInMemory();
+    private final List<SubscriptionEntity> watchEnded = new ArrayList<>();
+    private final List<SubscriptionEntity> watchedClosedInGraviteeOnly = new ArrayList<>();
+    private final List<String> notFoundInSolace = new ArrayList<>();
+    private Api federatedApi;
+    private FederatedSubscriptionsClosureDomainService service;
+
+    @BeforeEach
+    void setUp() {
+        UuidString.overrideGenerator(() -> "audit-id");
+        var userCrudService = new UserCrudServiceInMemory();
+        var auditDomainService = new AuditDomainService(auditCrudService, userCrudService, new JacksonJsonDiffProcessor());
+        var applicationPrimaryOwnerDomainService = new ApplicationPrimaryOwnerDomainService(
+            new GroupQueryServiceInMemory(),
+            membershipQueryService,
+            roleQueryService,
+            userCrudService
+        );
+        var closeSubscriptionDomainService = new CloseSubscriptionDomainService(
+            subscriptionCrudService,
+            applicationCrudService,
+            auditDomainService,
+            triggerNotificationService,
+            new RejectSubscriptionDomainService(
+                subscriptionCrudService,
+                auditDomainService,
+                new TriggerNotificationDomainServiceInMemory(),
+                userCrudService,
+                applicationPrimaryOwnerDomainService
+            ),
+            new RevokeApiKeyDomainService(
+                apiKeyCrudService,
+                new ApiKeyQueryServiceInMemory(apiKeyCrudService),
+                subscriptionCrudService,
+                auditDomainService,
+                triggerNotificationService
+            ),
+            apiCrudService,
+            integrationAgent
+        );
+        closeSubscriptionDomainService.setSolaceNotFoundQueryService(subscription -> notFoundInSolace.contains(subscription.getId()));
+        service = new FederatedSubscriptionsClosureDomainService(
+            subscriptionCrudService,
+            apiCrudService,
+            integrationCrudService,
+            integrationAgent,
+            closeSubscriptionDomainService,
+            new FederatedSubscribeLeftoverWatch() {
+                @Override
+                public void watchRejectedAfterSubscribe(SubscriptionEntity rejected) {
+                    // not observed by these tests
+                }
+
+                @Override
+                public void watchClosedInGraviteeOnly(SubscriptionEntity closed) {
+                    watchedClosedInGraviteeOnly.add(closed);
+                }
+
+                @Override
+                public void endWatch(SubscriptionEntity leftover) {
+                    watchEnded.add(leftover);
+                }
+            }
+        );
+
+        membershipQueryService.initWith(List.of(anApplicationPrimaryOwnerUserMembership(APPLICATION_ID, USER_ID, ORGANIZATION_ID)));
+        roleQueryService.resetSystemRoles(ORGANIZATION_ID);
+        userCrudService.initWith(
+            List.of(BaseUserEntity.builder().id(USER_ID).firstname("Jane").lastname("Doe").email("jane.doe@gravitee.io").build())
+        );
+        applicationCrudService.initWith(
+            List.of(
+                ApplicationModelFixtures.anApplicationEntity()
+                    .toBuilder()
+                    .id(APPLICATION_ID)
+                    .primaryOwner(PrimaryOwnerEntity.builder().id(USER_ID).displayName("Jane").build())
+                    .build()
+            )
+        );
+        federatedApi = ApiFixtures.aFederatedApi();
+        apiCrudService.initWith(List.of(federatedApi, ApiFixtures.aProxyApiV4().toBuilder().id(PROXY_API_ID).build()));
+        integrationCrudService.initWith(
+            List.of(
+                IntegrationFixture.anApiIntegration().withAgentState(
+                    IntegrationAgentState.initial().connected(Set.of(IntegrationAgentState.IDENTITY), ORGANIZATION_ID)
+                )
+            )
+        );
+    }
+
+    @AfterEach
+    void tearDown() {
+        integrationAgent.reset();
+        UuidString.reset();
+    }
+
+    @Test
+    void should_refuse_as_a_whole_and_close_nothing_while_the_agent_is_offline() {
+        givenSubscriptions(
+            aSubscription("proxy-subscription", PROXY_API_ID, ACCEPTED),
+            aSubscription("federated", federatedApi.getId(), ACCEPTED)
+        );
+        integrationAgent.configureAgentFor(INTEGRATION_ID, IntegrationAgent.Status.DISCONNECTED);
+
+        var throwable = catchThrowable(() -> service.closeAll(List.of("proxy-subscription", "federated"), AUDIT_INFO));
+
+        assertThat(throwable)
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessage(
+                "Solace could not remove the access: the subscription is still active. Reason: the agent is not connected. " +
+                    "Nothing was closed; subscriptions involved: [federated]"
+            );
+        assertThat(subscriptionCrudService.storage()).extracting(SubscriptionEntity::getStatus).containsOnly(ACCEPTED);
+    }
+
+    @Test
+    void should_refuse_as_a_whole_while_the_integration_is_held() {
+        givenSubscriptions(aSubscription("federated", federatedApi.getId(), PAUSED));
+        integrationCrudService.initWith(
+            List.of(
+                IntegrationFixture.anApiIntegration().withAgentState(
+                    IntegrationAgentState.initial().connected(Set.of(IntegrationAgentState.IDENTITY), null)
+                )
+            )
+        );
+
+        var throwable = catchThrowable(() -> service.closeAll(List.of("federated"), AUDIT_INFO));
+
+        assertThat(throwable).isInstanceOf(ValidationDomainException.class).hasMessageContaining("Organization unreadable");
+        assertThat(subscriptionCrudService.get("federated").getStatus()).isEqualTo(PAUSED);
+    }
+
+    @Test
+    void should_refuse_as_a_whole_while_solace_reports_an_access_not_found() {
+        givenSubscriptions(
+            aSubscription("proxy-subscription", PROXY_API_ID, ACCEPTED),
+            aSubscription("federated", federatedApi.getId(), ACCEPTED)
+        );
+        notFoundInSolace.add("federated");
+
+        var throwable = catchThrowable(() -> service.closeAll(List.of("proxy-subscription", "federated"), AUDIT_INFO));
+
+        assertThat(throwable).isInstanceOf(ValidationDomainException.class).hasMessageContaining("Solace reports this access as not found");
+        assertThat(subscriptionCrudService.storage()).extracting(SubscriptionEntity::getStatus).containsOnly(ACCEPTED);
+    }
+
+    @Test
+    void should_close_in_gravitee_only_an_access_reported_not_found() {
+        givenSubscriptions(aSubscription("federated", federatedApi.getId(), ACCEPTED));
+        notFoundInSolace.add("federated");
+
+        service.closeAllOrInGraviteeOnly(List.of("federated"), true, AUDIT_INFO);
+
+        assertThat(subscriptionCrudService.get("federated").getMetadata()).containsEntry("closedInGraviteeOnly", "true");
+    }
+
+    @Test
+    void should_not_hold_back_a_pending_federated_subscription_while_the_agent_is_offline() {
+        givenSubscriptions(aSubscription("federated", federatedApi.getId(), SubscriptionEntity.Status.PENDING));
+        integrationAgent.configureAgentFor(INTEGRATION_ID, IntegrationAgent.Status.DISCONNECTED);
+
+        service.closeAll(List.of("federated"), AUDIT_INFO);
+
+        assertThat(subscriptionCrudService.get("federated").getStatus()).isEqualTo(SubscriptionEntity.Status.REJECTED);
+    }
+
+    @Test
+    void should_keep_the_closes_done_report_the_rest_and_resume_when_run_again() {
+        givenSubscriptions(
+            aSubscription("proxy-subscription", PROXY_API_ID, ACCEPTED),
+            aSubscription("federated", federatedApi.getId(), ACCEPTED)
+        );
+        integrationAgent.configureUnsubscribeFailureFor(INTEGRATION_ID, new IntegrationSubscriptionException("Event Portal answered 500"));
+
+        var throwable = catchThrowable(() -> service.closeAll(List.of("proxy-subscription", "federated"), AUDIT_INFO));
+
+        assertThat(throwable)
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessage(
+                "Solace could not remove the access: the subscription is still active. Reason: Event Portal answered 500. " +
+                    "Not closed: [federated]"
+            );
+        assertThat(subscriptionCrudService.get("proxy-subscription").getStatus()).isEqualTo(CLOSED);
+        assertThat(subscriptionCrudService.get("federated").getStatus()).isEqualTo(ACCEPTED);
+
+        integrationAgent.configureUnsubscribeFailureFor(INTEGRATION_ID, null);
+        service.closeAll(List.of("proxy-subscription", "federated"), AUDIT_INFO);
+
+        assertThat(subscriptionCrudService.storage()).extracting(SubscriptionEntity::getStatus).containsOnly(CLOSED);
+    }
+
+    @Test
+    void should_stop_at_the_first_close_that_fails_and_report_the_rest_unsent() {
+        givenSubscriptions(
+            aSubscription("proxy-subscription", PROXY_API_ID, ACCEPTED),
+            aSubscription("federated", federatedApi.getId(), ACCEPTED),
+            aSubscription("federated-2", federatedApi.getId(), ACCEPTED)
+        );
+        integrationAgent.configureUnsubscribeFailureFor(INTEGRATION_ID, new IntegrationSubscriptionException("Event Portal answered 500"));
+
+        var throwable = catchThrowable(() -> service.closeAll(List.of("proxy-subscription", "federated", "federated-2"), AUDIT_INFO));
+
+        assertThat(throwable).isInstanceOf(ValidationDomainException.class).hasMessageEndingWith("Not closed: [federated, federated-2]");
+        assertThat(subscriptionCrudService.get("proxy-subscription").getStatus()).isEqualTo(CLOSED);
+        assertThat(subscriptionCrudService.get("federated").getMetadata()).containsKey("closeRequestedAt");
+        assertThat(subscriptionCrudService.get("federated-2").getMetadata()).doesNotContainKey("closeRequestedAt");
+    }
+
+    @Test
+    void should_not_hold_back_a_close_when_the_agent_status_is_not_read_in_time() {
+        givenSubscriptions(aSubscription("federated", federatedApi.getId(), ACCEPTED));
+        integrationAgent.configureUnansweredStatusFor(INTEGRATION_ID);
+
+        assertTimeoutPreemptively(Duration.ofSeconds(15), () ->
+            assertThatCode(() -> service.closeAll(List.of("federated"), AUDIT_INFO)).doesNotThrowAnyException()
+        );
+
+        assertThat(subscriptionCrudService.get("federated").getStatus()).isEqualTo(CLOSED);
+    }
+
+    @Test
+    void should_close_nothing_in_gravitee_only_without_the_acknowledgement() {
+        givenSubscriptions(
+            aSubscription("proxy-subscription", PROXY_API_ID, ACCEPTED),
+            aSubscription("federated", federatedApi.getId(), ACCEPTED)
+        );
+        integrationAgent.configureAgentFor(INTEGRATION_ID, IntegrationAgent.Status.DISCONNECTED);
+
+        var throwable = catchThrowable(() ->
+            service.closeAllOrInGraviteeOnly(List.of("proxy-subscription", "federated"), false, AUDIT_INFO)
+        );
+
+        assertThat(throwable)
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessage(
+                "Solace access may remain: remove it in Event Portal. Access requests: federated (search the provider for this subscription id)"
+            );
+        assertThat(subscriptionCrudService.storage()).extracting(SubscriptionEntity::getStatus).containsOnly(ACCEPTED);
+    }
+
+    @Test
+    void should_close_in_gravitee_only_what_the_provider_cannot_confirm_and_the_rest_as_confirmed_closes() {
+        givenSubscriptions(
+            aSubscription("proxy-subscription", PROXY_API_ID, ACCEPTED),
+            aSubscription("federated", federatedApi.getId(), PAUSED)
+        );
+        integrationAgent.configureAgentFor(INTEGRATION_ID, IntegrationAgent.Status.DISCONNECTED);
+
+        service.closeAllOrInGraviteeOnly(List.of("proxy-subscription", "federated"), true, AUDIT_INFO);
+
+        assertThat(subscriptionCrudService.storage()).extracting(SubscriptionEntity::getStatus).containsOnly(CLOSED);
+        assertThat(subscriptionCrudService.get("federated").getMetadata()).containsEntry("closedInGraviteeOnly", "true");
+        assertThat(subscriptionCrudService.get("proxy-subscription").getMetadata()).doesNotContainKey("closedInGraviteeOnly");
+        assertThat(watchedClosedInGraviteeOnly).extracting(SubscriptionEntity::getId).containsExactly("federated");
+    }
+
+    @Test
+    void should_refuse_deleting_leftovers_without_the_acknowledgement_and_list_their_access_requests() {
+        givenSubscriptions(
+            aSubscription(
+                "closed-in-gravitee",
+                federatedApi.getId(),
+                CLOSED,
+                Map.of(
+                    "closedInGraviteeOnly",
+                    "true",
+                    "registrationId",
+                    "registration-1",
+                    "accessRequestId",
+                    "access-request-1",
+                    "identityConfirmed",
+                    "true"
+                )
+            ),
+            aSubscription(
+                "rejected-after-subscribe",
+                federatedApi.getId(),
+                SubscriptionEntity.Status.REJECTED,
+                Map.of("subscribeCommandSentAt", "1")
+            ),
+            aSubscription(
+                "pending-after-subscribe",
+                federatedApi.getId(),
+                SubscriptionEntity.Status.PENDING,
+                Map.of("subscribeCommandSentAt", "1")
+            ),
+            aSubscription("closed", federatedApi.getId(), CLOSED, Map.of()),
+            aSubscription("rejected", federatedApi.getId(), SubscriptionEntity.Status.REJECTED, Map.of()),
+            aSubscription("pending", federatedApi.getId(), SubscriptionEntity.Status.PENDING, Map.of()),
+            aSubscription("accepted-after-subscribe", federatedApi.getId(), ACCEPTED, Map.of("subscribeCommandSentAt", "1"))
+        );
+        var all = List.of(
+            "closed-in-gravitee",
+            "rejected-after-subscribe",
+            "pending-after-subscribe",
+            "closed",
+            "rejected",
+            "pending",
+            "accepted-after-subscribe"
+        );
+
+        var throwable = catchThrowable(() -> service.checkLeftoversAcknowledged(all, false));
+
+        assertThat(throwable)
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessage(
+                FederatedSubscriptionsClosureDomainService.LEFTOVERS_WARNING +
+                    ". Access requests: closed-in-gravitee (registration registration-1, access request access-request-1), " +
+                    "rejected-after-subscribe (search the provider for this subscription id), " +
+                    "pending-after-subscribe (search the provider for this subscription id)"
+            );
+        assertThatCode(() -> service.checkLeftoversAcknowledged(all, true)).doesNotThrowAnyException();
+        assertThatCode(() ->
+            service.checkLeftoversAcknowledged(List.of("closed", "rejected", "pending", "accepted-after-subscribe"), false)
+        ).doesNotThrowAnyException();
+    }
+
+    @Test
+    void should_audit_the_acknowledged_leftovers_and_end_their_watch() {
+        givenSubscriptions(
+            aSubscription("closed-in-gravitee", federatedApi.getId(), CLOSED, Map.of("closedInGraviteeOnly", "true")),
+            aSubscription("closed", federatedApi.getId(), CLOSED, Map.of())
+        );
+
+        service.endWatchedLeftovers(List.of("closed-in-gravitee", "closed"), AUDIT_INFO);
+
+        assertThat(watchEnded).extracting(SubscriptionEntity::getId).containsExactly("closed-in-gravitee");
+        assertThat(auditCrudService.storage())
+            .extracting(AuditEntity::getEvent)
+            .containsOnly("SUBSCRIPTION_LEFTOVER_ACKNOWLEDGED")
+            .hasSize(2);
+    }
+
+    private void givenSubscriptions(SubscriptionEntity... subscriptions) {
+        subscriptionCrudService.initWith(List.of(subscriptions));
+    }
+
+    private SubscriptionEntity aSubscription(String id, String apiId, SubscriptionEntity.Status status) {
+        return aSubscription(id, apiId, status, Map.of());
+    }
+
+    private SubscriptionEntity aSubscription(String id, String apiId, SubscriptionEntity.Status status, Map<String, String> metadata) {
+        return SubscriptionFixtures.aSubscription()
+            .toBuilder()
+            .id(id)
+            .apiId(apiId)
+            .referenceId(apiId)
+            .referenceType(SubscriptionReferenceType.API)
+            .applicationId(APPLICATION_ID)
+            .status(status)
+            .metadata(new HashMap<>(metadata))
+            .build();
+    }
+}

@@ -40,10 +40,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.apim.core.api_product.crud_service.ApiProductCrudService;
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
 import io.gravitee.apim.core.plan.domain_service.PlanExcludedGroupsDomainService;
 import io.gravitee.apim.core.subscription.domain_service.AcceptSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.domain_service.RejectSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.infra.adapter.SubscriptionAdapter;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.common.security.PKCS7Utils;
@@ -716,7 +718,9 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             String clientCertificate = null;
             String federatedMtlsCommonName = null;
             if (planSecurityType == PlanSecurityType.MTLS) {
-                federatedMtlsCommonName = federatedMtlsCertificateRulesDomainService.checkSubscribe(plan, application).orElse(null);
+                federatedMtlsCommonName = federatedMtlsCertificateRulesDomainService
+                    .checkSubscribe(plan, application, federatedMtlsCaller(executionContext))
+                    .orElse(null);
                 clientCertificate = extractAndEncodeClientCertificate(applicationEntity).orElseThrow(
                     PlanNotSubscribableWithoutClientCertificateException::new
                 );
@@ -738,7 +742,9 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             subscription.setClientId(clientId);
             subscription.setClientCertificate(clientCertificate);
             subscription.setFederatedMtlsCommonName(federatedMtlsCommonName);
-            subscription.setMetadata(newSubscriptionEntity.getMetadata());
+            subscription.setMetadata(
+                FederatedSubscriptionMetadata.withStoredApimOnlyKeys(newSubscriptionEntity.getMetadata(), null).orElse(null)
+            );
             subscription.setOrigin(newSubscriptionEntity.getOrigin().name());
 
             setSubscriptionConfig(newSubscriptionEntity.getConfiguration(), subscription);
@@ -768,6 +774,9 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             } catch (DuplicateKeyException e) {
                 // Created meanwhile by a concurrent request, which the check of the existing subscriptions above cannot see.
                 throw planAlreadySubscribed(plan, e);
+            }
+            if (federatedMtlsCommonName != null) {
+                recheckFederatedMtlsSubscribe(executionContext, plan, application, subscription, federatedMtlsCommonName);
             }
 
             createAudit(
@@ -1127,7 +1136,12 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             );
             subscription.setFailureCause(null);
             setSubscriptionConfig(subscriptionConfigEntity.getConfiguration(), subscription);
-            subscription.setMetadata(federated ? federatedMetadata : subscriptionConfigEntity.getMetadata());
+            subscription.setMetadata(
+                FederatedSubscriptionMetadata.withStoredApimOnlyKeys(
+                    federated ? federatedMetadata : subscriptionConfigEntity.getMetadata(),
+                    previousSubscription.getMetadata()
+                ).orElse(null)
+            );
 
             subscription = updateUnlessAlreadySubscribed(subscription, subscription.getPlan());
             String referenceId = planEntity.getReferenceId();
@@ -1209,6 +1223,42 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             return subscriptionRepository.update(subscription);
         } catch (DuplicateKeyException e) {
             throw planAlreadySubscribed(plan, e);
+        }
+    }
+
+    private AuditInfo federatedMtlsCaller(ExecutionContext executionContext) {
+        return AuditInfo.builder()
+            .organizationId(executionContext.getOrganizationId())
+            .environmentId(executionContext.getEnvironmentId())
+            .actor(getAuthenticatedUserAsAuditActor())
+            .build();
+    }
+
+    /**
+     * Re-checks the certificates once the subscription is stored, as a certificate write re-checks the subscriptions once
+     * the certificate is stored: of two concurrent writes, at least one sees the other. A certificate stored meanwhile
+     * removes this subscription.
+     */
+    private void recheckFederatedMtlsSubscribe(
+        ExecutionContext executionContext,
+        String plan,
+        String application,
+        Subscription subscription,
+        String federatedMtlsCommonName
+    ) throws TechnicalException {
+        try {
+            var commonName = federatedMtlsCertificateRulesDomainService
+                .checkSubscribe(plan, application, federatedMtlsCaller(executionContext))
+                .orElse(null);
+            if (!federatedMtlsCommonName.equals(commonName)) {
+                throw new ValidationDomainException(
+                    "Subscribing to a federated mTLS plan is refused: the application's certificates changed while subscribing",
+                    Map.of("applicationId", application, "planId", plan)
+                );
+            }
+        } catch (RuntimeException e) {
+            subscriptionRepository.delete(subscription.getId());
+            throw e;
         }
     }
 
@@ -1297,7 +1347,12 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
 
                 Subscription previousSubscription = new Subscription(subscription);
                 setSubscriptionConfig(updateSubscription.getConfiguration(), subscription);
-                subscription.setMetadata(federated ? federatedMetadata : updateSubscription.getMetadata());
+                subscription.setMetadata(
+                    FederatedSubscriptionMetadata.withStoredApimOnlyKeys(
+                        federated ? federatedMetadata : updateSubscription.getMetadata(),
+                        previousSubscription.getMetadata()
+                    ).orElse(null)
+                );
                 subscription.setUpdatedAt(new Date());
                 subscription.setStartingAt(updateSubscription.getStartingAt());
                 subscription.setEndingAt(updateSubscription.getEndingAt());
@@ -1860,6 +1915,13 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             Subscription subscription = subscriptionRepository
                 .findById(subscriptionId)
                 .orElseThrow(() -> new SubscriptionNotFoundException(subscriptionId));
+
+            // A federated mTLS subscription stays closed or rejected: its access was removed from the provider, and the
+            // archive deleted the certificates its common name came from.
+            if (subscription.getFederatedMtlsCommonName() != null) {
+                log.debug("Subscription {} is a federated mTLS subscription: it is not restored", subscriptionId);
+                return convert(subscription);
+            }
 
             if (subscription.getStatus() == Subscription.Status.CLOSED || subscription.getStatus() == Subscription.Status.REJECTED) {
                 Subscription previousSubscription = new Subscription(subscription);
@@ -2562,6 +2624,7 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             }
         }
         entity.setMetadata(subscription.getMetadata());
+        entity.setFederatedMtlsCommonName(subscription.getFederatedMtlsCommonName());
         entity.setFailureCause(subscription.getFailureCause());
         entity.setOrigin(subscription.getOrigin());
         return entity;
