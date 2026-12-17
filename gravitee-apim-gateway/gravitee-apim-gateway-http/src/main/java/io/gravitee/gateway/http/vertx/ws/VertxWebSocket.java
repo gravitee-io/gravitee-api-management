@@ -18,6 +18,8 @@ package io.gravitee.gateway.http.vertx.ws;
 import io.gravitee.gateway.api.handler.Handler;
 import io.gravitee.gateway.api.ws.WebSocket;
 import io.gravitee.gateway.api.ws.WebSocketFrame;
+import io.gravitee.gateway.http.utils.RequestUtils;
+import io.reactivex.rxjava3.disposables.Disposable;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.http.HttpServerRequest;
 import io.vertx.core.http.ServerWebSocket;
@@ -42,7 +44,7 @@ class VertxWebSocket implements WebSocket {
 
     @Override
     public CompletableFuture<WebSocket> upgrade() {
-        return httpServerRequest
+        final CompletableFuture<WebSocket> upgrade = httpServerRequest
             .toWebSocket()
             .map(
                 (Function<ServerWebSocket, WebSocket>) serverWebSocket -> {
@@ -61,6 +63,9 @@ class VertxWebSocket implements WebSocket {
             )
             .toCompletionStage()
             .toCompletableFuture();
+        final Disposable connectionClosed = RequestUtils.connectionClosed(httpServerRequest).subscribe(() -> upgrade.cancel(false));
+        upgrade.whenComplete((webSocket, throwable) -> connectionClosed.dispose());
+        return upgrade;
     }
 
     @Override
