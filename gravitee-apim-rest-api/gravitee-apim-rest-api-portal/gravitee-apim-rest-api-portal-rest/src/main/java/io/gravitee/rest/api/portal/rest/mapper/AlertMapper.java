@@ -19,6 +19,7 @@ import static java.util.Collections.singletonList;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectWriter;
 import io.gravitee.alert.api.condition.AggregationCondition;
 import io.gravitee.alert.api.condition.Condition;
 import io.gravitee.alert.api.condition.Filter;
@@ -62,9 +63,11 @@ public class AlertMapper {
     public static final String DEFAULT_WEBHOOK_NOTIFIER = "webhook-notifier";
 
     private final ObjectMapper objectMapper;
+    private final ObjectWriter webhookBodyWriter;
 
     public AlertMapper(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
+        this.webhookBodyWriter = objectMapper.writer(new TemplateSafeCharacterEscapes());
     }
 
     public NewAlertTriggerEntity convert(AlertInput alertInput) {
@@ -204,7 +207,7 @@ public class AlertMapper {
                     alertInput.getWebhook().getHttpMethod() == HttpMethod.PATCH
                 ) {
                     webhookConfig.getHeaders().add(new HttpHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON));
-                    webhookConfig.setBody(objectMapper.writeValueAsString(alertInput));
+                    webhookConfig.setBody(webhookBodyWriter.writeValueAsString(alertInput));
                 }
                 Notification webhookNotification = new Notification();
                 webhookNotification.setType(DEFAULT_WEBHOOK_NOTIFIER);
