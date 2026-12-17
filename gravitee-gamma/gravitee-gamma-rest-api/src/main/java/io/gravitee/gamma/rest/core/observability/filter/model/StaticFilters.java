@@ -146,6 +146,7 @@ public enum StaticFilters {
     CONSUMER_IP("Consumer IP", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.LOGS_ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
     USER("End user", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.LOGS_ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
     HTTP_USER_AGENT_OS_NAME("User Agent OS", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.LOGS_ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
+    HTTP_USER_AGENT_NAME("User Agent", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.LOGS_ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
     HTTP_USER_AGENT_DEVICE(
         "User Agent Device",
         FilterType.KEYWORD,

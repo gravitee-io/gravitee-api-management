@@ -7664,6 +7664,7 @@ components:
                 - GEO_IP_CONTINENT
                 - CONSUMER_IP
                 - HTTP_USER_AGENT_OS_NAME
+                - HTTP_USER_AGENT_NAME
                 - HTTP_USER_AGENT_DEVICE
                 - MESSAGE_CONNECTOR_TYPE
                 - MESSAGE_CONNECTOR_ID
@@ -7697,6 +7698,7 @@ components:
                 - GEO_IP_CONTINENT
                 - CONSUMER_IP
                 - HTTP_USER_AGENT_OS_NAME
+                - HTTP_USER_AGENT_NAME
                 - HTTP_USER_AGENT_DEVICE
                 - MESSAGE_CONNECTOR_TYPE
                 - MESSAGE_CONNECTOR_ID

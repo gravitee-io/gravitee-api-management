@@ -604,6 +604,18 @@ class ObservabilityLogsDataPortAdapterTest {
         }
 
         @Test
+        void should_keep_an_endpoint_prefix_when_a_blank_value_comes_first() {
+            stubEmptySearchResult();
+            var query = queryWith(
+                new FilterCondition("ENDPOINT", FilterOperator.STARTS_WITH, Arrays.asList("", "https://backend.example.com"))
+            );
+
+            adapter.searchLogs(ORG, ENV, query);
+
+            assertThat(captureSearchFilters().endpoint()).isEqualTo("https://backend.example.com");
+        }
+
+        @Test
         void should_translate_one_consumer_address_as_a_dimension() {
             stubEmptySearchResult();
             var query = queryWith(new FilterCondition("CONSUMER_IP", FilterOperator.EQ, List.of("10.0.0.8")));
@@ -664,6 +676,7 @@ class ObservabilityLogsDataPortAdapterTest {
                 new FilterCondition("GEO_IP_CITY", FilterOperator.EQ, List.of("Paris")),
                 new FilterCondition("GEO_IP_CONTINENT", FilterOperator.EQ, List.of("EU")),
                 new FilterCondition("HTTP_USER_AGENT_OS_NAME", FilterOperator.EQ, List.of("Linux")),
+                new FilterCondition("HTTP_USER_AGENT_NAME", FilterOperator.EQ, List.of("Chrome")),
                 new FilterCondition("HTTP_USER_AGENT_DEVICE", FilterOperator.EQ, List.of("Other")),
                 new FilterCondition("GATEWAY", FilterOperator.EQ, List.of("gw-1"))
             );
@@ -682,6 +695,7 @@ class ObservabilityLogsDataPortAdapterTest {
                     "GEO_IP_CITY",
                     "GEO_IP_CONTINENT",
                     "HTTP_USER_AGENT_OS_NAME",
+                    "HTTP_USER_AGENT_NAME",
                     "HTTP_USER_AGENT_DEVICE",
                     "GATEWAY"
                 );

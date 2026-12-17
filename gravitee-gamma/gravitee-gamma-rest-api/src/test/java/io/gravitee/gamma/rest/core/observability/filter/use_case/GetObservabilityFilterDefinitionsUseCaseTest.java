@@ -154,6 +154,7 @@ class GetObservabilityFilterDefinitionsUseCaseTest {
             "CONSUMER_IP",
             "GEO_IP_COUNTRY",
             "HTTP_USER_AGENT_OS_NAME",
+            "HTTP_USER_AGENT_NAME",
             "HTTP_USER_AGENT_DEVICE"
         );
         // A Message API records no connection-level body and no backend endpoint. Zone is not a logs filter.
