@@ -160,6 +160,10 @@ public class TemplateDataFetcher {
                 Map.entry("clientCertificate", (Object) templateData)
             );
             case INTEGRATION_ERROR -> Optional.of(Map.entry("integrationError", (Object) entry.getValue()));
+            case PROVIDER_ACCESS_STATUS -> Optional.of(Map.entry("providerAccessStatus", (Object) entry.getValue()));
+            case PROVIDER_ACCESS_MESSAGE -> Optional.of(Map.entry("providerAccessMessage", (Object) entry.getValue()));
+            case PROVIDER_REGISTRATION_ID -> Optional.of(Map.entry("registrationId", (Object) entry.getValue()));
+            case PROVIDER_ACCESS_REQUEST_ID -> Optional.of(Map.entry("accessRequestId", (Object) entry.getValue()));
         };
     }
 

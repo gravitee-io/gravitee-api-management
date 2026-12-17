@@ -127,6 +127,7 @@ public class ApplicationService_ArchiveTest {
             APPLICATION_ID
         );
         verify(federatedSubscriptionsClosureDomainService, times(1)).closeAll(eq(List.of("sub")), notNull(AuditInfo.class));
+        verify(federatedSubscriptionsClosureDomainService).releaseClosedByProvider(eq(List.of("sub")), notNull(AuditInfo.class));
         verify(application, times(1)).setStatus(ApplicationStatus.ARCHIVED);
         verify(applicationRepository, times(1)).update(application);
         verify(applicationAlertService, times(1)).deleteAll(APPLICATION_ID);
@@ -146,6 +147,7 @@ public class ApplicationService_ArchiveTest {
 
         verify(federatedSubscriptionsClosureDomainService).closeAllOrInGraviteeOnly(eq(List.of("sub")), eq(true), notNull(AuditInfo.class));
         verify(federatedSubscriptionsClosureDomainService, never()).closeAll(any(), any());
+        verify(federatedSubscriptionsClosureDomainService).releaseClosedByProvider(eq(List.of("sub")), notNull(AuditInfo.class));
         verify(application).setStatus(ApplicationStatus.ARCHIVED);
     }
 
@@ -165,6 +167,7 @@ public class ApplicationService_ArchiveTest {
         );
 
         verify(applicationRepository, never()).update(any());
+        verify(federatedSubscriptionsClosureDomainService, never()).releaseClosedByProvider(any(), any());
         verify(apiKeyService, never()).deleteByApplication(any());
         verify(membershipService, never()).deleteReference(any(), any(), any());
     }

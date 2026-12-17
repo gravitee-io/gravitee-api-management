@@ -15,7 +15,9 @@
  */
 package io.gravitee.apim.infra.notification;
 
+import io.gravitee.apim.core.membership.model.PrimaryOwnerEntity;
 import io.gravitee.apim.core.notification.domain_service.TriggerNotificationDomainService;
+import io.gravitee.apim.core.notification.model.ApiNotificationTemplateData;
 import io.gravitee.apim.core.notification.model.Recipient;
 import io.gravitee.apim.core.notification.model.hook.ApiHookContext;
 import io.gravitee.apim.core.notification.model.hook.ApiProductHookContext;
@@ -26,6 +28,7 @@ import io.gravitee.rest.api.service.NotifierService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.notification.ApplicationHook;
 import io.gravitee.rest.api.service.notification.NotificationParamsBuilder;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -68,6 +71,34 @@ public class TriggerNotificationDomainServiceFacadeImpl implements TriggerNotifi
         var executionContext = new ExecutionContext(organizationId, environmentId);
         var notificationParameters = templateDataFetcher.fetchData(organizationId, context);
         notifierService.trigger(executionContext, context.getHook(), notifierReferenceId, notificationParameters);
+    }
+
+    @Override
+    public void triggerApiNotificationToPrimaryOwner(String organizationId, String environmentId, ApiHookContext context) {
+        var notificationParameters = templateDataFetcher.fetchData(organizationId, context);
+        notifierService.trigger(
+            new ExecutionContext(organizationId, environmentId),
+            context.getHook(),
+            context.getReferenceId(),
+            notificationParameters,
+            primaryOwnerRecipients(notificationParameters)
+        );
+    }
+
+    /** A group primary owner gets the email only: a portal notification goes to a user. */
+    static List<Recipient> primaryOwnerRecipients(Map<String, Object> notificationParameters) {
+        if (!(notificationParameters.get("api") instanceof ApiNotificationTemplateData api) || api.getPrimaryOwner() == null) {
+            return List.of();
+        }
+        var owner = api.getPrimaryOwner();
+        var recipients = new ArrayList<Recipient>();
+        if (owner.getEmail() != null) {
+            recipients.add(Recipient.email(owner.getEmail()));
+        }
+        if (PrimaryOwnerEntity.Type.USER.name().equals(owner.getType())) {
+            recipients.add(Recipient.portalUser(owner.getId()));
+        }
+        return recipients;
     }
 
     @Override

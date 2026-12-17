@@ -40,11 +40,13 @@ import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
+import io.gravitee.apim.core.integration.model.WatchedEntry;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.definition.model.federation.SubscriptionParameter;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
+import io.gravitee.exchange.api.channel.exception.ChannelNoReplyException;
 import io.gravitee.exchange.api.command.Command;
 import io.gravitee.exchange.api.controller.ExchangeController;
 import io.gravitee.exchange.api.controller.metrics.ChannelMetric;
@@ -57,6 +59,8 @@ import io.gravitee.integration.api.command.subscribe.SubscribeCommand;
 import io.gravitee.integration.api.command.subscribe.SubscribeReply;
 import io.gravitee.integration.api.command.unsubscribe.UnsubscribeCommand;
 import io.gravitee.integration.api.command.unsubscribe.UnsubscribeReply;
+import io.gravitee.integration.api.command.watch.WatchCommand;
+import io.gravitee.integration.api.command.watch.WatchReply;
 import io.gravitee.integration.api.model.*;
 import io.gravitee.node.api.cache.CacheConfiguration;
 import io.gravitee.node.api.cache.CacheManager;
@@ -1342,5 +1346,72 @@ class IntegrationAgentImplTest {
                 assertThat(error).isInstanceOf(TechnicalDomainException.class).hasMessage("Federation feature not enabled");
                 return true;
             });
+    }
+
+    @Nested
+    class Watch {
+
+        private static final WatchedEntry ENTRY = new WatchedEntry("subscription-1", "registration-1", "access-request-1", true, false);
+
+        @Test
+        void should_send_the_entries_and_report_a_delivered_list() {
+            when(controller.sendCommand(any(), any())).thenReturn(Single.just(new WatchReply("command-id", new WatchReply.Payload())));
+
+            agent
+                .watch(INTEGRATION_ID, List.of(ENTRY))
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertValue(IntegrationAgent.WatchResult.DELIVERED);
+
+            var captor = ArgumentCaptor.forClass(WatchCommand.class);
+            verify(controller).sendCommand(captor.capture(), eq(INTEGRATION_ID));
+            assertThat(captor.getValue().getPayload().entries()).containsExactly(
+                new io.gravitee.integration.api.model.WatchedEntry("subscription-1", "registration-1", "access-request-1", true, false)
+            );
+        }
+
+        @Test
+        void should_report_a_list_the_agent_cannot_take_as_not_supported() {
+            when(controller.sendCommand(any(), any())).thenReturn(
+                Single.error(new RuntimeException(new ChannelNoReplyException("No handler found for command type 'WATCH'. Ignoring")))
+            );
+
+            agent
+                .watch(INTEGRATION_ID, List.of(ENTRY))
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertValue(IntegrationAgent.WatchResult.NOT_SUPPORTED);
+        }
+
+        @Test
+        void should_report_a_channel_not_registered_yet_as_failed_so_that_it_is_retried() {
+            when(controller.sendCommand(any(), any())).thenReturn(Single.error(new RuntimeException("No channel available for target")));
+
+            agent
+                .watch(INTEGRATION_ID, List.of(ENTRY))
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertValue(IntegrationAgent.WatchResult.FAILED);
+        }
+
+        @Test
+        void should_report_an_error_reply_as_failed() {
+            when(controller.sendCommand(any(), any())).thenReturn(Single.just(new WatchReply("command-id", "provider error")));
+
+            agent
+                .watch(INTEGRATION_ID, List.of(ENTRY))
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertValue(IntegrationAgent.WatchResult.FAILED);
+        }
+
+        @Test
+        void should_report_failed_without_federation() {
+            new IntegrationAgentImpl(Optional.empty(), agentCapabilities, integrationCrudService)
+                .watch(INTEGRATION_ID, List.of(ENTRY))
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertValue(IntegrationAgent.WatchResult.FAILED);
+        }
     }
 }

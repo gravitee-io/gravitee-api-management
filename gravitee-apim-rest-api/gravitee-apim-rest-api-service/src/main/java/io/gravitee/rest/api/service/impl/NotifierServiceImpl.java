@@ -171,6 +171,26 @@ public class NotifierServiceImpl extends AbstractService implements NotifierServ
     @Async
     public void trigger(
         final ExecutionContext executionContext,
+        final ApiHook hook,
+        final String apiId,
+        Map<String, Object> params,
+        List<Recipient> recipients
+    ) {
+        var data = TriggerNotificationsData.builder()
+            .hook(hook)
+            .referenceType(NotificationReferenceType.API)
+            .referenceId(apiId)
+            .params(params)
+            .recipients(recipients)
+            .build();
+        triggerPortalNotifications(executionContext, data);
+        triggerGenericNotifications(executionContext, data);
+    }
+
+    @Override
+    @Async
+    public void trigger(
+        final ExecutionContext executionContext,
         final ApiProductHook hook,
         final String apiProductId,
         final Map<String, Object> params
@@ -249,9 +269,13 @@ public class NotifierServiceImpl extends AbstractService implements NotifierServ
             } else {
                 portalNotificationConfigs = portalNotificationConfigRepository.findByHookAndOrganizationId(data.hook.name(), data.orgId);
             }
-            List<String> userIds = portalNotificationConfigs
-                .stream()
-                .flatMap(n -> users(executionContext, n))
+            List<String> userIds = Stream.concat(
+                portalNotificationConfigs.stream().flatMap(n -> users(executionContext, n)),
+                Stream.ofNullable(data.recipients)
+                    .flatMap(List::stream)
+                    .filter(r -> Recipient.PORTAL_USER_TYPE.equals(r.type()))
+                    .map(Recipient::value)
+            )
                 .distinct()
                 .collect(Collectors.toList());
             if (!userIds.isEmpty()) {

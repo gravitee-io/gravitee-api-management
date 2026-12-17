@@ -66,7 +66,9 @@ public class IntegrationCrudServiceInMemory implements IntegrationCrudService, I
     public Optional<IntegrationAgentState> updateAgentState(String integrationId, UnaryOperator<IntegrationAgentState> change) {
         return findApiIntegrationById(integrationId).map(integration -> {
             var changed = change.apply(integration.agentStateOrInitial());
-            update(integration.withAgentState(changed));
+            if (!changed.equals(integration.agentStateOrInitial())) {
+                update(integration.withAgentState(changed));
+            }
             return changed;
         });
     }

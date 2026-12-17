@@ -41,6 +41,7 @@ import io.gravitee.apim.core.api_product.crud_service.ApiProductCrudService;
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.federated_subscription_status.crud_service.FederatedSubscriptionStatusCrudService;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
 import io.gravitee.apim.core.plan.domain_service.PlanExcludedGroupsDomainService;
 import io.gravitee.apim.core.subscription.domain_service.AcceptSubscriptionDomainService;
@@ -196,6 +197,10 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
     @Lazy
     @Autowired
     private SubscriptionRepository subscriptionRepository;
+
+    @Lazy
+    @Autowired
+    private FederatedSubscriptionStatusCrudService federatedSubscriptionStatusCrudService;
 
     @Autowired
     private ApiKeyService apiKeyService;
@@ -1975,6 +1980,7 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
 
             // Delete subscription
             subscriptionRepository.delete(subscriptionId);
+            federatedSubscriptionStatusCrudService.delete(subscriptionId);
             createAudit(
                 executionContext,
                 subscription.getReferenceId(),

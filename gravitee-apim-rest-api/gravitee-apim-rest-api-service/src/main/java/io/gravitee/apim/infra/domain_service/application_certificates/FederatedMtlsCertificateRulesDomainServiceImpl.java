@@ -21,6 +21,7 @@ import io.gravitee.apim.core.application_certificate.crud_service.ClientCertific
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
+import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificate;
 import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateFlag;
 import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateRules;
 import io.gravitee.apim.core.audit.model.AuditInfo;
@@ -36,6 +37,7 @@ import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
+import io.gravitee.common.util.KeyStoreUtils;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.rest.api.model.context.OriginContext;
 import io.gravitee.rest.api.model.permissions.RolePermission;
@@ -43,6 +45,7 @@ import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.model.v4.plan.PlanSecurityType;
 import io.gravitee.rest.api.service.exceptions.EnvironmentNotFoundException;
+import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -142,6 +145,42 @@ public class FederatedMtlsCertificateRulesDomainServiceImpl implements Federated
         return FederatedMtlsCertificateRules.certificateFlag(allCertificates(applicationId), TimeProvider.instantNow())
             .map(flag -> flag.type() != FederatedMtlsCertificateFlag.Type.NO_VALID_CERTIFICATE)
             .orElse(true);
+    }
+
+    @Override
+    public List<FederatedMtlsCertificate> certificatesOf(String applicationId, String commonName) {
+        var now = TimeProvider.instantNow();
+        // The stored status can lag behind the certificate's dates: an ended certificate can still be stored as active.
+        return liveCertificates(applicationId)
+            .stream()
+            .filter(
+                certificate ->
+                    ClientCertificateStatus.computeStatus(certificate.startsAt(), certificate.endsAt(), now) !=
+                    ClientCertificateStatus.REVOKED
+            )
+            .filter(certificate ->
+                FederatedMtlsCertificateRules.commonName(certificate.subject())
+                    .filter(cn -> FederatedMtlsCertificateRules.sameCommonName(cn, commonName))
+                    .isPresent()
+            )
+            .map(FederatedMtlsCertificateRulesDomainServiceImpl::shown)
+            .toList();
+    }
+
+    /** The X.509 validity is read from the certificate; an unreadable one shows only the expiry stored with it. */
+    private static FederatedMtlsCertificate shown(ClientCertificate certificate) {
+        try {
+            var x509 = (X509Certificate) KeyStoreUtils.loadPemCertificates(certificate.certificate())[0];
+            return new FederatedMtlsCertificate(certificate.subject(), certificate.issuer(), x509.getNotBefore(), x509.getNotAfter());
+        } catch (Exception e) {
+            log.debug(
+                "Certificate {} of application {} not readable: {}",
+                certificate.id(),
+                certificate.applicationId(),
+                e.getClass().getSimpleName()
+            );
+            return new FederatedMtlsCertificate(certificate.subject(), certificate.issuer(), null, certificate.certificateExpiration());
+        }
     }
 
     private List<ClientCertificate> allCertificates(String applicationId) {

@@ -34,6 +34,7 @@ import inmemory.ApiKeyCrudServiceInMemory;
 import inmemory.ApiKeyQueryServiceInMemory;
 import inmemory.ApplicationCrudServiceInMemory;
 import inmemory.AuditCrudServiceInMemory;
+import inmemory.FederatedSubscriptionStatusCrudServiceInMemory;
 import inmemory.GroupQueryServiceInMemory;
 import inmemory.IntegrationAgentInMemory;
 import inmemory.IntegrationCrudServiceInMemory;
@@ -48,6 +49,8 @@ import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.audit.model.AuditEntity;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.ClosedByProviderAccessDomainService;
+import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.integration.exception.IntegrationSubscriptionException;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
@@ -61,6 +64,7 @@ import io.gravitee.rest.api.model.PrimaryOwnerEntity;
 import io.gravitee.rest.api.service.common.UuidString;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -93,6 +97,8 @@ class FederatedSubscriptionsClosureDomainServiceTest {
     private final List<String> notFoundInSolace = new ArrayList<>();
     private Api federatedApi;
     private FederatedSubscriptionsClosureDomainService service;
+
+    private final FederatedSubscriptionStatusCrudServiceInMemory statusCrudService = new FederatedSubscriptionStatusCrudServiceInMemory();
 
     @BeforeEach
     void setUp() {
@@ -149,7 +155,8 @@ class FederatedSubscriptionsClosureDomainServiceTest {
                 public void endWatch(SubscriptionEntity leftover) {
                     watchEnded.add(leftover);
                 }
-            }
+            },
+            new ClosedByProviderAccessDomainService(statusCrudService, auditDomainService)
         );
 
         membershipQueryService.initWith(List.of(anApplicationPrimaryOwnerUserMembership(APPLICATION_ID, USER_ID, ORGANIZATION_ID)));
@@ -418,6 +425,71 @@ class FederatedSubscriptionsClosureDomainServiceTest {
             .extracting(AuditEntity::getEvent)
             .containsOnly("SUBSCRIPTION_LEFTOVER_ACKNOWLEDGED")
             .hasSize(2);
+    }
+
+    @Test
+    void should_count_an_access_closed_by_the_provider_and_not_released_as_a_leftover() {
+        givenSubscriptions(
+            aSubscription("revoked", federatedApi.getId(), CLOSED, Map.of()),
+            aSubscription("revoked-released", federatedApi.getId(), CLOSED, Map.of()),
+            aSubscription("revoked-reopened", federatedApi.getId(), ACCEPTED, Map.of())
+        );
+        statusCrudService.initWith(
+            List.of(
+                closedByProvider("revoked").build(),
+                closedByProvider("revoked-released").releasedAt(new Date()).build(),
+                closedByProvider("revoked-reopened").build()
+            )
+        );
+
+        var throwable = catchThrowable(() ->
+            service.checkLeftoversAcknowledged(List.of("revoked", "revoked-released", "revoked-reopened"), false)
+        );
+
+        assertThat(throwable).isInstanceOf(ValidationDomainException.class).hasMessageContaining("Access requests: revoked (");
+        assertThat(throwable).hasMessageNotContaining("revoked-released").hasMessageNotContaining("revoked-reopened");
+    }
+
+    @Test
+    void should_release_the_accesses_closed_by_the_provider_only() {
+        givenSubscriptions(
+            aSubscription("revoked", federatedApi.getId(), CLOSED, Map.of("registrationId", "registration-1")),
+            aSubscription("closed", federatedApi.getId(), CLOSED, Map.of())
+        );
+        statusCrudService.initWith(
+            List.of(
+                closedByProvider("revoked").organizationId("organization-1").build(),
+                FederatedSubscriptionStatus.builder().subscriptionId("closed").integrationId("integration-id").build()
+            )
+        );
+
+        // "unknown" has no status row and is not stored: it is not read.
+        assertThatCode(() ->
+            service.releaseClosedByProvider(List.of("revoked", "closed", "unknown"), AUDIT_INFO)
+        ).doesNotThrowAnyException();
+
+        assertThat(statusCrudService.findBySubscriptionId("revoked")).hasValueSatisfying(released -> {
+            assertThat(released.releasedAt()).isNotNull();
+            assertThat(released.deletionState()).isEqualTo(FederatedSubscriptionStatus.DeletionState.PENDING);
+        });
+        assertThat(statusCrudService.findBySubscriptionId("closed")).hasValueSatisfying(status -> assertThat(status.releasedAt()).isNull());
+        assertThat(auditCrudService.storage()).extracting(AuditEntity::getEvent).containsExactly("SUBSCRIPTION_ACCESS_RELEASED");
+    }
+
+    @Test
+    void should_read_no_subscription_when_none_has_a_watched_access() {
+        statusCrudService.initWith(List.of(closedByProvider("released").releasedAt(new Date()).build()));
+
+        assertThatCode(() -> service.releaseClosedByProvider(List.of("released", "unknown"), AUDIT_INFO)).doesNotThrowAnyException();
+        assertThat(auditCrudService.storage()).isEmpty();
+    }
+
+    private static FederatedSubscriptionStatus.FederatedSubscriptionStatusBuilder closedByProvider(String subscriptionId) {
+        return FederatedSubscriptionStatus.builder()
+            .subscriptionId(subscriptionId)
+            .integrationId("integration-id")
+            .status(FederatedSubscriptionStatus.Status.REVOKED)
+            .closedByProvider(FederatedSubscriptionStatus.Status.REVOKED);
     }
 
     private void givenSubscriptions(SubscriptionEntity... subscriptions) {

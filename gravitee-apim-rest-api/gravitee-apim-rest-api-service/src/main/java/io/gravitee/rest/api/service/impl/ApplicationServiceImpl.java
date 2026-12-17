@@ -1528,6 +1528,7 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
             } else {
                 federatedSubscriptionsClosureDomainService.closeAll(subscriptionIds, auditInfo);
             }
+            federatedSubscriptionsClosureDomainService.releaseClosedByProvider(subscriptionIds, auditInfo);
             // After the subscriptions are closed, so that their keys are revoked first.
             apiKeyService.deleteByApplication(applicationId);
 

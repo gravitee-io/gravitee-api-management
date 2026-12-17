@@ -28,8 +28,11 @@ import assertions.MAPIAssertions;
 import fixtures.ApplicationFixtures;
 import fixtures.PlanFixtures;
 import fixtures.SubscriptionFixtures;
+import inmemory.FederatedSubscriptionStatusCrudServiceInMemory;
+import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.rest.api.management.v2.rest.model.Error;
+import io.gravitee.rest.api.management.v2.rest.model.FederatedAccessStatus;
 import io.gravitee.rest.api.management.v2.rest.model.Links;
 import io.gravitee.rest.api.management.v2.rest.model.Pagination;
 import io.gravitee.rest.api.management.v2.rest.model.Subscription;
@@ -42,12 +45,23 @@ import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.model.subscription.SubscriptionQuery;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.ws.rs.core.Response;
+import java.util.Date;
 import java.util.List;
 import java.util.Set;
 import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 public class ApiSubscriptionsResource_ListTest extends AbstractApiSubscriptionsResourceTest {
+
+    @Autowired
+    private FederatedSubscriptionStatusCrudServiceInMemory federatedSubscriptionStatusCrudService;
+
+    @AfterEach
+    void resetFederatedStatuses() {
+        federatedSubscriptionStatusCrudService.reset();
+    }
 
     @Override
     protected String contextPath() {
@@ -149,6 +163,39 @@ public class ApiSubscriptionsResource_ListTest extends AbstractApiSubscriptionsR
         assertNull(links.getPrevious());
         assertNull(links.getNext());
         assertNull(links.getLast());
+    }
+
+    @Test
+    public void should_return_the_solace_access_of_each_federated_subscription_listed() {
+        when(subscriptionService.search(any(), any(), any(), eq(false), eq(false))).thenReturn(
+            new Page<>(
+                List.of(
+                    SubscriptionFixtures.aSubscriptionEntity().toBuilder().id("federated").build(),
+                    SubscriptionFixtures.aSubscriptionEntity().toBuilder().id("gateway").build()
+                ),
+                1,
+                10,
+                2
+            )
+        );
+        federatedSubscriptionStatusCrudService.initWith(
+            List.of(
+                FederatedSubscriptionStatus.builder()
+                    .subscriptionId("federated")
+                    .status(FederatedSubscriptionStatus.Status.NOT_FOUND)
+                    .unreadableSince(new Date())
+                    .build()
+            )
+        );
+
+        final Response response = rootTarget().request().get();
+
+        assertEquals(OK_200, response.getStatus());
+        var data = response.readEntity(SubscriptionsResponse.class).getData();
+        assertNotNull(data.get(0).getProviderAccess());
+        assertEquals(FederatedAccessStatus.UNKNOWN, data.get(0).getProviderAccess().getStatus());
+        assertEquals(FederatedAccessStatus.NOT_FOUND, data.get(0).getProviderAccess().getLastKnownStatus());
+        assertNull(data.get(1).getProviderAccess());
     }
 
     @Test

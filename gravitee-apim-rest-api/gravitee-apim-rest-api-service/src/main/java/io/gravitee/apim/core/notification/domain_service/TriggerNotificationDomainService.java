@@ -27,6 +27,12 @@ public interface TriggerNotificationDomainService {
 
     void triggerApiSubscriptionNotification(String organizationId, String environmentId, String referenceId, ApiHookContext context);
 
+    /**
+     * Notifies the API as {@link #triggerApiNotification} does, and its primary owner too, on the portal and by email, whatever
+     * the notification settings of the API.
+     */
+    void triggerApiNotificationToPrimaryOwner(String organizationId, String environmentId, ApiHookContext context);
+
     void triggerApiProductNotification(String organizationId, String environmentId, ApiProductHookContext context);
 
     void triggerApplicationNotification(String organizationId, String environmentId, final ApplicationHookContext context);

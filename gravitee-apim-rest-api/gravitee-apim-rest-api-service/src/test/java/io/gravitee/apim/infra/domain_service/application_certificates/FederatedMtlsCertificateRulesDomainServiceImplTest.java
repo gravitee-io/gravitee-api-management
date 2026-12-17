@@ -601,6 +601,108 @@ class FederatedMtlsCertificateRulesDomainServiceImplTest {
      * writes land in, at least one side sees the other and refuses.
      */
     @Nested
+    class CertificatesOf {
+
+        private static final String READABLE_PEM = """
+            -----BEGIN CERTIFICATE-----
+            MIIFxjCCA64CCQD9kAnHVVL02TANBgkqhkiG9w0BAQsFADCBozEsMCoGCSqGSIb3
+            DQEJARYddW5pdC50ZXN0c0BncmF2aXRlZXNvdXJjZS5jb20xEzARBgNVBAMMCnVu
+            aXQtdGVzdHMxFzAVBgNVBAsMDkdyYXZpdGVlU291cmNlMRcwFQYDVQQKDA5HcmF2
+            aXRlZVNvdXJjZTEOMAwGA1UEBwwFTGlsbGUxDzANBgNVBAgMBkZyYW5jZTELMAkG
+            A1UEBhMCRlIwIBcNMjExMDE5MTUyMDQxWhgPMjEyMTA5MjUxNTIwNDFaMIGjMSww
+            KgYJKoZIhvcNAQkBFh11bml0LnRlc3RzQGdyYXZpdGVlc291cmNlLmNvbTETMBEG
+            A1UEAwwKdW5pdC10ZXN0czEXMBUGA1UECwwOR3Jhdml0ZWVTb3VyY2UxFzAVBgNV
+            BAoMDkdyYXZpdGVlU291cmNlMQ4wDAYDVQQHDAVMaWxsZTEPMA0GA1UECAwGRnJh
+            bmNlMQswCQYDVQQGEwJGUjCCAiIwDQYJKoZIhvcNAQEBBQADggIPADCCAgoCggIB
+            AOKxBeF33XOd5sVaHbavIGFU+DMTX+cqTbRiJQJqAlrrDeuPQ3YEfga7hpHHB3ev
+            OjunNCBJp4p/6VsBhylqcqd8KU+xqQ/wvNsqzp/50ssMkud+0sbPFjjjxM1rDI9X
+            JVCqGqa15jlKfylcOOggH6KAOugM4BquBjeTRH0mGv2MBgZvtKHAieW0gzPslXxp
+            UZZZ+gvvSSLo7NkAv7awWKSoV+yMlXma0yX0ygAj14EK1AxhFLZFgWDm8Ex919ry
+            rbcPV6tqUHjw7Us8cy8p/pqftOUnwyRQ4LmaSdqwESZmdU+GXNXq22sAB6rX0G7u
+            tXmoXVwQVlD8kEb79JbbIEOfPvLATyr8VStCK5dSXyc/JuzDo7QCquQUdrGpWrSy
+            wdKKbCbOWDStakmBTEkgB0Bqg6yWFrHjgj+rzNeWFvIoZA+sLV2UCrlhDQ8BUV9O
+            PMdgGBMKu4TrdEezt1NqDHjvThC3c6quxixxmaO/K7YPncVzguypijw7U7yl8CkG
+            DlUJ+rPddEgsQCf+1E6z/xIeh8sCEdLm6TN80Dsw1yTdwzhRO9KvVY/gjE/ZaUYL
+            g8Z0Htjq6vvnMwvr4C/8ykRk9oMYlv3o52pXQEcsbiZYm7LCTwgCs6k7KEiaHUze
+            ySEqlkqFC8PG2GzCC6dM50xYktbcmwC+mep7c6bTAsexAgMBAAEwDQYJKoZIhvcN
+            AQELBQADggIBAIHpb9solYTIPszzgvw0S6BVBAGzARDNDSi/jj+4KXKlKxYvVvq+
+            bTX7YE6rC/wFGpyCjwfoWzzIrfLiIcmVTfu1o13Y/B8IEP4WyiAYrGszLqbjy1wM
+            cyfwaxYpP/XfIQgcP5idI6kAA7hbGrFrLijIcdfYhh4tr6dsjD81uNrsVhp+JcAV
+            CPv2o5YeRSMFUJrImAU5s73yX/x6fb2nCUR6PIMiPm9gveIAuY2+L12NzIJUugwN
+            EZjqCeOr52f/yDuA+pAvVCGnZSSdkVWUh02ZsPxM4TiRzmxSkM5ODb59XWHeoFT1
+            yvKA2F7+WFAL2R8BhBoVlBp1hug33Mrsix7L6yG4G9Ljss9Y0pzEd4B+IFGbpMZN
+            R4dqZGpKS0aiStnvnurXBVWwIcJ3kCaAl2OgXZO5ivi+iNIx8e5qtXqDCnnlpeGz
+            1KVhzZaqND1I+X1JS6I/V/HiTsnuVdg5aBZPYbQI0QLSgB+0SOjmTlWzjyJEt0PS
+            kyOEs4bB9CPf3JaWgB9aORczsgn/cz8S7kEc8JlXDflePiSl4QPWYbX05wY9l2lJ
+            yzuug/vKMCWUq0cU2i8WSA02N0+tEm4hCNol04KLKa3MRAa/yOSmDIJ4z+2D/BSD
+            FZHaYejhPQFZzv73SxOAu2QCaXH5vIBEDx4Mb+lvc4BukgeIT2Gyi2gg
+            -----END CERTIFICATE-----
+                """;
+
+        @Test
+        void should_show_the_subject_issuer_and_x509_validity_of_the_live_certificates_with_the_cn() {
+            clientCertificateCrudService.initWith(
+                List.of(
+                    cert("active", "consumer_alpha", days(-10), null, READABLE_PEM),
+                    cert("scheduled", "consumer_alpha", days(10), days(100), READABLE_PEM),
+                    cert("other-cn", "consumer_beta", days(-10), null, READABLE_PEM),
+                    cert("ended", "consumer_alpha", days(-10), days(-1), READABLE_PEM)
+                )
+            );
+
+            assertThat(service.certificatesOf(APPLICATION_ID, "consumer_alpha"))
+                .hasSize(2)
+                .allSatisfy(certificate -> {
+                    assertThat(certificate.subject()).isEqualTo("CN=consumer_alpha,O=Example");
+                    assertThat(certificate.issuer()).isEqualTo("CN=Example CA");
+                    assertThat(certificate.notBefore()).isEqualTo(Date.from(Instant.parse("2021-10-19T15:20:41Z")));
+                    assertThat(certificate.notAfter()).isEqualTo(Date.from(Instant.parse("2121-09-25T15:20:41Z")));
+                });
+        }
+
+        @Test
+        void should_not_show_an_ended_certificate_still_stored_as_active() {
+            var ended = cert("ended", "consumer_alpha", days(-10), days(-1), READABLE_PEM);
+            clientCertificateCrudService.initWith(
+                List.of(
+                    new ClientCertificate(
+                        ended.id(),
+                        ended.crossId(),
+                        ended.applicationId(),
+                        ended.name(),
+                        ended.startsAt(),
+                        ended.endsAt(),
+                        ended.createdAt(),
+                        ended.updatedAt(),
+                        ended.certificate(),
+                        ended.certificateExpiration(),
+                        ended.subject(),
+                        ended.issuer(),
+                        ended.fingerprint(),
+                        ended.environmentId(),
+                        ClientCertificateStatus.ACTIVE_WITH_END
+                    ),
+                    cert("active", "consumer_alpha", days(-10), null, READABLE_PEM)
+                )
+            );
+
+            assertThat(service.certificatesOf(APPLICATION_ID, "consumer_alpha")).hasSize(1);
+        }
+
+        @Test
+        void should_show_the_stored_expiry_of_a_certificate_that_cannot_be_read() {
+            clientCertificateCrudService.initWith(List.of(x509(cert("unreadable", "consumer_alpha", days(-10), null), days(30))));
+
+            assertThat(service.certificatesOf(APPLICATION_ID, "consumer_alpha"))
+                .singleElement()
+                .satisfies(certificate -> {
+                    assertThat(certificate.notBefore()).isNull();
+                    assertThat(certificate.notAfter()).isEqualTo(days(30));
+                });
+        }
+    }
+
+    @Nested
     class WriteRace {
 
         private final List<Runnable> onCertificateWrite = new ArrayList<>();

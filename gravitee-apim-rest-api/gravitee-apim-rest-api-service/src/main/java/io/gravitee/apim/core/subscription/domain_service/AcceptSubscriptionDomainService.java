@@ -333,7 +333,8 @@ public class AcceptSubscriptionDomainService {
         return new Outcome(acceptByIntegration(subscriptionId, answer.getValue(), auditInfo), null);
     }
 
-    private Map<String, String> getProviderRelatedMetadata(Collection<Metadata> metadata, String provider) {
+    /** The API metadata of this provider, sent with a subscribe command. */
+    public static Map<String, String> getProviderRelatedMetadata(Collection<Metadata> metadata, String provider) {
         return metadata
             .stream()
             .filter(md -> md.getKey().contains(provider))

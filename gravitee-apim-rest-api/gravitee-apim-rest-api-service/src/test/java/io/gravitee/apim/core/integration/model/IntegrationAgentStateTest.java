@@ -247,4 +247,89 @@ class IntegrationAgentStateTest {
             assertThat(state.productPlanSettings()).containsExactly(entry(PRODUCT_P, OAUTH2_AND_MTLS));
         }
     }
+
+    @Nested
+    class StatusReport {
+
+        private static final IntegrationAgentState.Broker BROKER = new IntegrationAgentState.Broker(
+            "ms-1",
+            "cs-1",
+            "EXISTS",
+            "ENABLED",
+            "REACHABLE"
+        );
+
+        @Test
+        void should_resume_a_hold_on_a_matching_organization_read() {
+            var held = IntegrationAgentState.initial().connected(UPGRADED, "org-1").connected(UPGRADED, null);
+
+            var state = held.organizationRead("org-1");
+
+            assertThat(held.held()).isTrue();
+            assertThat(state.held()).isFalse();
+            assertThat(state.capabilities()).isEqualTo(UPGRADED);
+        }
+
+        @Test
+        void should_record_the_first_organization_read_and_hold_on_another_one() {
+            var first = new IntegrationAgentState(UPGRADED, true, null, null, null).organizationRead("org-1");
+            var other = first.organizationRead("org-2");
+
+            assertThat(first.recordedOrganizationId()).isEqualTo("org-1");
+            assertThat(other.recordedOrganizationId()).isEqualTo("org-1");
+            assertThat(other.organizationMismatch()).isTrue();
+        }
+
+        @Test
+        void should_keep_the_brokers_when_the_report_carries_none_and_clear_them_on_an_empty_list() {
+            var state = IntegrationAgentState.initial().withBrokers(Map.of("product-1", BROKER));
+
+            var kept = new AtomicReference<IntegrationAgentState>();
+            assertThatCode(() -> kept.set(state.withBrokers(null))).doesNotThrowAnyException();
+            assertThat(kept.get().brokers()).containsExactly(entry("product-1", BROKER));
+            assertThat(state.withBrokers(Map.of()).brokers()).isEmpty();
+        }
+
+        @Test
+        void should_keep_the_last_broker_of_a_product_reported_without_messaging_service() {
+            var noService = new IntegrationAgentState.Broker(null, null, "READ_FAILED", null, null);
+            var state = IntegrationAgentState.initial()
+                .withBrokers(Map.of("product-1", BROKER))
+                .withBrokers(Map.of("product-1", noService, "product-2", noService));
+
+            assertThat(state.brokers()).containsOnly(entry("product-1", BROKER), entry("product-2", noService));
+        }
+
+        @Test
+        void should_skip_a_broker_without_product() {
+            var reported = new HashMap<String, IntegrationAgentState.Broker>();
+            reported.put(null, BROKER);
+            reported.put("product-1", null);
+
+            assertThat(IntegrationAgentState.initial().withBrokers(reported).brokers()).isEmpty();
+        }
+
+        @Test
+        void should_clear_the_status_sync_failure_on_a_new_connection_of_any_agent() {
+            var failed = IntegrationAgentState.initial()
+                .connected(UPGRADED, "org-1")
+                .withStatusSyncFailure(IntegrationAgentState.WATCH_NOT_DELIVERED_MESSAGE);
+
+            assertThat(failed.statusSyncFailure()).isEqualTo(IntegrationAgentState.WATCH_NOT_DELIVERED_MESSAGE);
+            assertThat(failed.connected(UPGRADED, "org-1").statusSyncFailure()).isNull();
+            assertThat(failed.connected(Set.of(), null).statusSyncFailure()).isNull();
+        }
+
+        @Test
+        void should_keep_brokers_and_failure_on_an_organization_read() {
+            var state = IntegrationAgentState.initial()
+                .connected(UPGRADED, "org-1")
+                .withBrokers(Map.of("product-1", BROKER))
+                .withStatusSyncFailure("failure")
+                .organizationRead("org-1");
+
+            assertThat(state.brokers()).containsOnlyKeys("product-1");
+            assertThat(state.statusSyncFailure()).isEqualTo("failure");
+        }
+    }
 }

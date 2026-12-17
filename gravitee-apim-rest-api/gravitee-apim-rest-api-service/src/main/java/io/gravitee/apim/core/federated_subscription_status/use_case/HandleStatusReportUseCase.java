@@ -1,0 +1,583 @@
+/*
+ * Copyright © 2015 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.gravitee.apim.core.federated_subscription_status.use_case;
+
+import static io.gravitee.apim.core.integration.model.IntegrationAgentState.AGENT_DOWNGRADED_MESSAGE;
+
+import io.gravitee.apim.core.UseCase;
+import io.gravitee.apim.core.api.crud_service.ApiCrudService;
+import io.gravitee.apim.core.audit.model.AuditActor;
+import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.audit.model.event.SubscriptionAuditEvent;
+import io.gravitee.apim.core.federated_subscription_status.crud_service.FederatedSubscriptionStatusCrudService;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.ClosedByProviderAccessDomainService;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.FederatedAccessProperties;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.WatchedAccessDomainService;
+import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
+import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
+import io.gravitee.apim.core.integration.model.Integration;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
+import io.gravitee.apim.core.integration.model.ProductPlanSetting;
+import io.gravitee.apim.core.notification.domain_service.TriggerNotificationDomainService;
+import io.gravitee.apim.core.notification.model.hook.FederatedSubscriptionAccessIssueApiHookContext;
+import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
+import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
+import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
+import io.gravitee.common.utils.TimeProvider;
+import io.gravitee.rest.api.service.exceptions.SubscriptionNotFoundException;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import lombok.CustomLog;
+import lombok.RequiredArgsConstructor;
+
+/**
+ * Applies one status report of an integration's agent: the organization it read, the brokers and plan settings it read, and the
+ * access status of the subscriptions it watches. Nothing the agent sends is trusted: a status is applied only to a subscription
+ * this integration watches, for the access recorded on it.
+ */
+@UseCase
+@RequiredArgsConstructor
+@CustomLog
+public class HandleStatusReportUseCase {
+
+    static final int MAX_ITEMS = 100;
+    static final int MAX_BROKERS = 10_000;
+    static final int MAX_PLAN_SETTINGS = 10_000;
+    static final int MAX_OUTCOMES = 1_000;
+    static final int MAX_ID_LENGTH = 128;
+    static final int MAX_MESSAGE_LENGTH = 500;
+    static final String TOO_LARGE_MESSAGE = "Status report too large";
+    static final String NO_INTEGRATION_MESSAGE = "Status report refused: the agent is not connected to an API integration";
+    static final String STOPPED_MESSAGE = "Status sync stopped: %s";
+    static final String NOT_SUPPORTED_MESSAGE = "not supported by this agent";
+    static final String REJECTED_REASON = "Rejected in Solace";
+    static final String REVOKED_REASON = "Revoked in Solace";
+    /** A close request younger than this is completed by its own reply: the agent may still be answering it. */
+    static final Duration CLOSE_REPLY_BOUND = Duration.ofSeconds(60);
+
+    private final IntegrationCrudService integrationCrudService;
+    private final SubscriptionCrudService subscriptionCrudService;
+    private final ApiCrudService apiCrudService;
+    private final FederatedSubscriptionStatusCrudService statusCrudService;
+    private final CloseSubscriptionDomainService closeSubscriptionDomainService;
+    private final TriggerNotificationDomainService triggerNotificationDomainService;
+    private final ClosedByProviderAccessDomainService closedByProviderAccessDomainService;
+    private final FederatedAccessProperties federatedAccessProperties;
+
+    public Output execute(Input input) {
+        if (input.integrationId() == null) {
+            return Output.refused(NO_INTEGRATION_MESSAGE);
+        }
+        if (tooLarge(input)) {
+            return Output.refused(TOO_LARGE_MESSAGE);
+        }
+        var integration = integrationCrudService.findApiIntegrationById(input.integrationId());
+        if (integration.isEmpty()) {
+            return Output.refused(NO_INTEGRATION_MESSAGE);
+        }
+        var state = integrationCrudService.updateAgentState(input.integrationId(), stored -> applyToState(stored, input)).orElse(null);
+        if (state == null) {
+            return Output.refused(NO_INTEGRATION_MESSAGE);
+        }
+        var stopped = stoppedReason(state);
+        if (stopped != null) {
+            return Output.refused(STOPPED_MESSAGE.formatted(stopped));
+        }
+        var auditInfo = new AuditInfo(
+            input.agentUser() != null ? input.agentUser().organizationId() : null,
+            integration.get().environmentId(),
+            new AuditActor(input.agentUser() != null ? input.agentUser().userId() : null, null, null)
+        );
+        applyItems(integration.get(), state.recordedOrganizationId(), input.items(), auditInfo);
+        applyOutcomes(integration.get(), input.deletionOutcomes(), auditInfo);
+        return Output.applied(deletionsDue(integration.get()));
+    }
+
+    private static boolean tooLarge(Input input) {
+        return (
+            size(input.items()) > MAX_ITEMS ||
+            (input.brokers() != null && input.brokers().size() > MAX_BROKERS) ||
+            (input.productPlanSettings() != null && input.productPlanSettings().size() > MAX_PLAN_SETTINGS) ||
+            size(input.deletionOutcomes()) > MAX_OUTCOMES ||
+            input.droppedSubscriptions() > MAX_OUTCOMES
+        );
+    }
+
+    private static int size(List<?> list) {
+        return list != null ? list.size() : 0;
+    }
+
+    /**
+     * The organization read is recorded first, so that a matching read resumes a held integration. Brokers and plan settings are
+     * recorded only when the integration is neither held nor downgraded.
+     */
+    private static IntegrationAgentState applyToState(IntegrationAgentState stored, Input input) {
+        var state = stored;
+        if (stored.reportsIdentity() && input.organization() != null) {
+            state = stored.organizationRead(input.organization().failure() == null ? input.organization().id() : null);
+        }
+        if (stoppedReason(state) != null) {
+            return state;
+        }
+        return state.withBrokers(validBrokers(input.brokers())).withProductPlanSettings(validSettings(input.productPlanSettings()));
+    }
+
+    /** A broker whose product or service id is longer than {@link #MAX_ID_LENGTH} is not stored. */
+    private static Map<String, IntegrationAgentState.Broker> validBrokers(Map<String, IntegrationAgentState.Broker> brokers) {
+        if (brokers == null) {
+            return null;
+        }
+        var valid = new HashMap<String, IntegrationAgentState.Broker>();
+        brokers.forEach((productId, broker) -> {
+            if (validId(productId) && broker != null && optionalId(broker.messagingServiceId()) && optionalId(broker.cloudServiceId())) {
+                valid.put(productId, broker);
+            }
+        });
+        return valid;
+    }
+
+    private static Map<String, ProductPlanSetting> validSettings(Map<String, ProductPlanSetting> settings) {
+        if (settings == null) {
+            return null;
+        }
+        var valid = new HashMap<String, ProductPlanSetting>();
+        settings.forEach((productId, setting) -> {
+            if (validId(productId) && setting != null) {
+                valid.put(productId, setting);
+            }
+        });
+        return valid;
+    }
+
+    private static boolean optionalId(String id) {
+        return id == null || id.length() <= MAX_ID_LENGTH;
+    }
+
+    private static String stoppedReason(IntegrationAgentState state) {
+        if (state.held()) {
+            return state.holdMessage();
+        }
+        if (state.downgraded()) {
+            return AGENT_DOWNGRADED_MESSAGE;
+        }
+        if (!state.reportsIdentity()) {
+            return NOT_SUPPORTED_MESSAGE;
+        }
+        return null;
+    }
+
+    private void applyItems(Integration.ApiIntegration integration, String organizationId, List<Item> items, AuditInfo auditInfo) {
+        if (items == null) {
+            return;
+        }
+        var seen = new HashSet<String>();
+        var ignored = 0;
+        for (var item : items) {
+            if (
+                item == null ||
+                !validId(item.subscriptionId()) ||
+                !seen.add(item.subscriptionId()) ||
+                !apply(integration, organizationId, item, auditInfo)
+            ) {
+                ignored++;
+            }
+        }
+        if (ignored > 0) {
+            log.warn("Status report of integration {}: {} of {} items ignored", integration.id(), ignored, items.size());
+        }
+    }
+
+    private static boolean validId(String id) {
+        return id != null && !id.isBlank() && id.length() <= MAX_ID_LENGTH;
+    }
+
+    private boolean apply(Integration.ApiIntegration integration, String organizationId, Item item, AuditInfo auditInfo) {
+        var watched = watchedSubscription(integration, item);
+        if (watched.isEmpty()) {
+            return false;
+        }
+        var subscription = watched.get();
+        var now = TimeProvider.instantNow();
+        var stored = statusCrudService.findBySubscriptionId(item.subscriptionId());
+        var current = stored
+            .orElseGet(() ->
+                FederatedSubscriptionStatus.builder()
+                    .subscriptionId(item.subscriptionId())
+                    .integrationId(integration.id())
+                    .environmentId(integration.environmentId())
+                    .apiId(subscription.getApiId())
+                    .build()
+            )
+            .toBuilder()
+            .organizationId(organizationId)
+            .commonName(lowerCase(subscription.getFederatedMtlsCommonName()))
+            .build();
+        var read = statusOf(item.state());
+        if (!(subscription.isAccepted() || subscription.isPaused())) {
+            return applyToClosedByProvider(subscription, current, read, sanitize(item.message()), Date.from(now), auditInfo);
+        }
+        if (read == null) {
+            save(stored.isPresent(), current.readFailed(Date.from(now)));
+            return true;
+        }
+        var changed = current.read(read, sanitize(item.message()), Date.from(now));
+        if (read == FederatedSubscriptionStatus.Status.REJECTED || read == FederatedSubscriptionStatus.Status.REVOKED) {
+            save(stored.isPresent(), changed.toBuilder().closedByProvider(read).build());
+            closeSubscriptionDomainService.closeByProvider(
+                subscription.getId(),
+                read == FederatedSubscriptionStatus.Status.REJECTED ? REJECTED_REASON : REVOKED_REASON,
+                auditInfo
+            );
+            return true;
+        }
+        if (appliedToRequestedClose(subscription, stored.isPresent(), changed, read, now, auditInfo)) {
+            return true;
+        }
+        save(stored.isPresent(), changed.notified());
+        if (changed.needsNotification()) {
+            notifyAccessIssue(subscription, changed, item, auditInfo);
+        }
+        return true;
+    }
+
+    private boolean appliedToRequestedClose(
+        SubscriptionEntity subscription,
+        boolean stored,
+        FederatedSubscriptionStatus changed,
+        FederatedSubscriptionStatus.Status read,
+        Instant now,
+        AuditInfo auditInfo
+    ) {
+        var closeRequestedAt = closeRequestedAt(subscription);
+        if (closeRequestedAt == null) {
+            return false;
+        }
+        var age = Duration.between(closeRequestedAt, now);
+        if (read == FederatedSubscriptionStatus.Status.NOT_FOUND) {
+            // The access is gone: the close happened, its answer was lost or is still on its way.
+            save(stored, changed);
+            if (age.compareTo(CLOSE_REPLY_BOUND) > 0) {
+                closeSubscriptionDomainService.completeRequestedClose(subscription.getId(), auditInfo);
+            }
+            return true;
+        }
+        // While the close request is within the window, the agent may still be closing the access the read shows present.
+        if (age.compareTo(federatedAccessProperties.closeRequestWindow()) <= 0) {
+            save(stored, changed);
+            return true;
+        }
+        endCloseRequest(subscription);
+        return false;
+    }
+
+    /**
+     * A subscription the provider closed stays watched until it is released: an access read live or approved again is flagged and
+     * audited once, and an access read missing ends the watch, nothing being left to delete. Nobody is notified.
+     */
+    private boolean applyToClosedByProvider(
+        SubscriptionEntity subscription,
+        FederatedSubscriptionStatus current,
+        FederatedSubscriptionStatus.Status read,
+        String message,
+        Date now,
+        AuditInfo auditInfo
+    ) {
+        if (read == null) {
+            statusCrudService.update(current.readFailed(now));
+            return true;
+        }
+        var changed = current.read(read, message, now);
+        switch (read) {
+            case GRANTED, APPROVED -> {
+                if (current.liveAccessOnClosedSince() == null) {
+                    var live = statusCrudService.update(changed.toBuilder().liveAccessOnClosedSince(now).build());
+                    closedByProviderAccessDomainService.audit(
+                        subscription,
+                        live,
+                        SubscriptionAuditEvent.SUBSCRIPTION_LIVE_ACCESS_ON_CLOSED,
+                        auditInfo
+                    );
+                    return true;
+                }
+            }
+            case REJECTED, REVOKED -> changed = changed.toBuilder().liveAccessOnClosedSince(null).build();
+            case NOT_FOUND -> changed = changed
+                .toBuilder()
+                .liveAccessOnClosedSince(null)
+                .deletionState(FederatedSubscriptionStatus.DeletionState.DONE)
+                .build();
+            case PENDING_APPROVAL, ERROR -> {
+                // Kept as read: the access is neither live nor gone.
+            }
+        }
+        statusCrudService.update(changed);
+        return true;
+    }
+
+    /**
+     * The agent's answers to listed deletions, applied only to a listed deletion of this integration that matches field by field.
+     */
+    private void applyOutcomes(Integration.ApiIntegration integration, List<DeletionOutcome> outcomes, AuditInfo auditInfo) {
+        if (outcomes == null) {
+            return;
+        }
+        var now = Date.from(TimeProvider.instantNow());
+        var ignored = 0;
+        for (var outcome : outcomes) {
+            if (!applyOutcome(integration, outcome, now, auditInfo)) {
+                ignored++;
+            }
+        }
+        if (ignored > 0) {
+            log.warn("Status report of integration {}: {} of {} deletion outcomes ignored", integration.id(), ignored, outcomes.size());
+        }
+    }
+
+    private boolean applyOutcome(Integration.ApiIntegration integration, DeletionOutcome outcome, Date now, AuditInfo auditInfo) {
+        if (outcome == null || outcome.result() == null || !validId(outcome.subscriptionId())) {
+            return false;
+        }
+        var listed = statusCrudService
+            .findBySubscriptionId(outcome.subscriptionId())
+            .filter(status -> integration.id().equals(status.integrationId()))
+            .filter(status -> status.deletionState() == FederatedSubscriptionStatus.DeletionState.LISTED);
+        if (listed.isEmpty()) {
+            return false;
+        }
+        SubscriptionEntity subscription;
+        try {
+            subscription = subscriptionCrudService.get(outcome.subscriptionId());
+        } catch (SubscriptionNotFoundException e) {
+            return false;
+        }
+        if (!ClosedByProviderAccessDomainService.deletionOf(subscription, listed.get()).equals(outcome.deletion())) {
+            return false;
+        }
+        var answered = statusCrudService.update(listed.get().deletionAnswered(outcome.result(), now));
+        if (outcome.result() == FederatedSubscriptionStatus.DeletionOutcome.DELETED) {
+            closedByProviderAccessDomainService.audit(
+                subscription,
+                answered,
+                SubscriptionAuditEvent.SUBSCRIPTION_ACCESS_DELETED,
+                auditInfo
+            );
+        }
+        return true;
+    }
+
+    private boolean deletionsDue(Integration.ApiIntegration integration) {
+        var now = TimeProvider.instantNow();
+        return statusCrudService
+            .findClosedByProviderNotDeleted(integration.id())
+            .stream()
+            .anyMatch(status -> status.deletionDue(now));
+    }
+
+    private void save(boolean stored, FederatedSubscriptionStatus status) {
+        if (stored) {
+            statusCrudService.update(status);
+        } else {
+            statusCrudService.create(status);
+        }
+    }
+
+    private static String lowerCase(String commonName) {
+        return commonName != null ? commonName.toLowerCase(Locale.ROOT) : null;
+    }
+
+    /** When the close of this subscription was requested; an unreadable value counts as an old request. */
+    private static Instant closeRequestedAt(SubscriptionEntity subscription) {
+        if (!FederatedSubscriptionMetadata.has(subscription, FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT)) {
+            return null;
+        }
+        try {
+            return Instant.ofEpochMilli(Long.parseLong(subscription.getMetadata().get(FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT)));
+        } catch (NumberFormatException e) {
+            return Instant.EPOCH;
+        }
+    }
+
+    /**
+     * A close request older than the window while the access is still read present: the close did not happen. Removed only when
+     * no new request replaced it meanwhile; the subscription stays as it was and nobody is notified.
+     */
+    private void endCloseRequest(SubscriptionEntity read) {
+        var requested = read.getMetadata().get(FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT);
+        var current = subscriptionCrudService.get(read.getId());
+        if (
+            FederatedSubscriptionMetadata.has(current, FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT) &&
+            requested.equals(current.getMetadata().get(FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT))
+        ) {
+            subscriptionCrudService.update(
+                FederatedSubscriptionMetadata.without(current, FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT)
+            );
+        }
+    }
+
+    private void notifyAccessIssue(SubscriptionEntity subscription, FederatedSubscriptionStatus status, Item item, AuditInfo auditInfo) {
+        triggerNotificationDomainService.triggerApiNotificationToPrimaryOwner(
+            auditInfo.organizationId(),
+            auditInfo.environmentId(),
+            new FederatedSubscriptionAccessIssueApiHookContext(
+                subscription.getApiId(),
+                subscription.getApplicationId(),
+                subscription.getPlanId(),
+                subscription.getId(),
+                status.status().name(),
+                status.message(),
+                item.registrationId(),
+                item.accessRequestId()
+            )
+        );
+    }
+
+    private Optional<SubscriptionEntity> watchedSubscription(Integration.ApiIntegration integration, Item item) {
+        SubscriptionEntity subscription;
+        try {
+            subscription = subscriptionCrudService.get(item.subscriptionId());
+        } catch (SubscriptionNotFoundException e) {
+            return Optional.empty();
+        }
+        if (!integration.environmentId().equals(subscription.getEnvironmentId())) {
+            return Optional.empty();
+        }
+        var ofIntegration = apiCrudService
+            .findById(subscription.getApiId())
+            .flatMap(FederatedSubscriptionsClosureDomainService::integrationIdOf)
+            .filter(integration.id()::equals)
+            .isPresent();
+        if (!ofIntegration) {
+            return Optional.empty();
+        }
+        var recorded = WatchedAccessDomainService.recordedEntryOf(subscription).filter(entry ->
+            WatchedAccessDomainService.readsRecordedAccess(entry, item.registrationId(), item.accessRequestId())
+        );
+        if (recorded.isEmpty()) {
+            return Optional.empty();
+        }
+        if (subscription.isAccepted() || subscription.isPaused()) {
+            return Optional.of(subscription);
+        }
+        var closedByProviderAndWatched =
+            subscription.getStatus() == SubscriptionEntity.Status.CLOSED &&
+            statusCrudService
+                .findBySubscriptionId(subscription.getId())
+                .filter(FederatedSubscriptionStatus::closedByProviderAndWatched)
+                .isPresent();
+        return closedByProviderAndWatched ? Optional.of(subscription) : Optional.empty();
+    }
+
+    /** Null for a read that failed or that the agent could not interpret. */
+    private static FederatedSubscriptionStatus.Status statusOf(ProviderState state) {
+        if (state == null) {
+            return null;
+        }
+        return switch (state) {
+            case LIVE -> FederatedSubscriptionStatus.Status.GRANTED;
+            case APPROVED -> FederatedSubscriptionStatus.Status.APPROVED;
+            case PENDING_APPROVAL -> FederatedSubscriptionStatus.Status.PENDING_APPROVAL;
+            case ERROR -> FederatedSubscriptionStatus.Status.ERROR;
+            case NOT_FOUND -> FederatedSubscriptionStatus.Status.NOT_FOUND;
+            case REJECTED -> FederatedSubscriptionStatus.Status.REJECTED;
+            case REVOKED -> FederatedSubscriptionStatus.Status.REVOKED;
+            case READ_FAILED, UNKNOWN -> null;
+        };
+    }
+
+    /** The provider's text, without control characters and at most {@link #MAX_MESSAGE_LENGTH} characters. */
+    static String sanitize(String message) {
+        if (message == null) {
+            return null;
+        }
+        var cleaned = message.replaceAll("\\p{Cntrl}", "");
+        return cleaned.length() > MAX_MESSAGE_LENGTH ? cleaned.substring(0, MAX_MESSAGE_LENGTH) : cleaned;
+    }
+
+    public enum ProviderState {
+        PENDING_APPROVAL,
+        APPROVED,
+        LIVE,
+        ERROR,
+        REJECTED,
+        REVOKED,
+        NOT_FOUND,
+        READ_FAILED,
+        UNKNOWN,
+    }
+
+    public record Organization(String id, String failure) {}
+
+    public record Item(String subscriptionId, String registrationId, String accessRequestId, ProviderState state, String message) {}
+
+    /**
+     * @param organization the organization read of the report, null when it carries none
+     * @param brokers the brokers read per provider product id, null when the report carries none
+     * @param productPlanSettings the plan settings per provider product id, null when the report carries none
+     * @param deletionOutcomes the agent's answers to the deletions listed to it, null when the report carries none
+     * @param droppedSubscriptions how many dropped subscription ids the report carries
+     * @param agentUser the user of the agent's token
+     */
+    public record Input(
+        String integrationId,
+        Organization organization,
+        List<Item> items,
+        Map<String, IntegrationAgentState.Broker> brokers,
+        Map<String, ProductPlanSetting> productPlanSettings,
+        List<DeletionOutcome> deletionOutcomes,
+        int droppedSubscriptions,
+        AgentUser agentUser
+    ) {}
+
+    /** The organization and user of the agent's token, who the audits of a report name. */
+    public record AgentUser(String organizationId, String userId) {}
+
+    /**
+     * @param deletion the deletion the agent answers, as listed to it
+     * @param result null for a result APIM does not know
+     */
+    public record DeletionOutcome(
+        ClosedByProviderAccessDomainService.Deletion deletion,
+        FederatedSubscriptionStatus.DeletionOutcome result
+    ) {
+        String subscriptionId() {
+            return deletion != null ? deletion.subscriptionId() : null;
+        }
+    }
+
+    /**
+     * @param refusal why the report was refused, null when it was applied
+     * @param deletionsDue whether released accesses of the integration are to be listed to the agent for deletion
+     */
+    public record Output(String refusal, boolean deletionsDue) {
+        static Output applied(boolean deletionsDue) {
+            return new Output(null, deletionsDue);
+        }
+
+        static Output refused(String refusal) {
+            return new Output(Objects.requireNonNull(refusal), false);
+        }
+    }
+}

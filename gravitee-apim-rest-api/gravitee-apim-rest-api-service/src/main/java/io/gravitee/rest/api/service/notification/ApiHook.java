@@ -31,6 +31,11 @@ public enum ApiHook implements Hook {
     SUBSCRIPTION_REJECTED("Subscription Rejected", "Triggered when a Subscription is rejected.", "SUBSCRIPTION"),
     SUBSCRIPTION_TRANSFERRED("Subscription Transferred", "Triggered when a Subscription is transferred.", "SUBSCRIPTION"),
     SUBSCRIPTION_FAILED("Subscription Failed", "Triggered when a Subscription fails.", "SUBSCRIPTION"),
+    FEDERATED_SUBSCRIPTION_ACCESS_ISSUE(
+        "Federated access needs action",
+        "Triggered when the provider reports the access of a federated subscription in error, or no longer finds it.",
+        "SUBSCRIPTION"
+    ),
     NEW_SUPPORT_TICKET("New Support Ticket", "Triggered when a new support ticket is created", "SUPPORT"),
     API_STARTED("API Started", "Triggered when an API is started", "LIFECYCLE"),
     API_STOPPED("API Stopped", "Triggered when an API is stopped", "LIFECYCLE"),

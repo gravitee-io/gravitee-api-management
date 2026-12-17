@@ -18,8 +18,14 @@ package io.gravitee.apim.core.notification.model;
 public record Recipient(String type, String value) {
     /** The type {@code NotifierServiceImpl} emails a caller-given recipient for. */
     public static final String EMAIL_TYPE = "EMAIL";
+    /** The type {@code NotifierServiceImpl} sends a portal notification to, the value being a user id. */
+    public static final String PORTAL_USER_TYPE = "PORTAL_USER";
 
     public static Recipient email(String address) {
         return new Recipient(EMAIL_TYPE, address);
+    }
+
+    public static Recipient portalUser(String userId) {
+        return new Recipient(PORTAL_USER_TYPE, userId);
     }
 }

@@ -20,6 +20,7 @@ import io.gravitee.apim.core.integration.model.DiscoveredApis;
 import io.gravitee.apim.core.integration.model.IngestStarted;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
+import io.gravitee.apim.core.integration.model.WatchedEntry;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.definition.model.federation.FederatedApi;
@@ -28,6 +29,7 @@ import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -151,8 +153,29 @@ public class IntegrationAgentInMemory implements IntegrationAgent, InMemoryAlter
         this.storage.addAll(items);
     }
 
+    private final Map<String, List<List<WatchedEntry>>> watchedLists = new HashMap<>();
+    private final ArrayDeque<WatchResult> watchResults = new ArrayDeque<>();
+
+    @Override
+    public Single<WatchResult> watch(String integrationId, List<WatchedEntry> entries) {
+        watchedLists.computeIfAbsent(integrationId, id -> new ArrayList<>()).add(List.copyOf(entries));
+        return Single.just(watchResults.isEmpty() ? WatchResult.DELIVERED : watchResults.poll());
+    }
+
+    /** The results of the next watch calls, in order; once used up, every list is delivered. */
+    public void watchResults(WatchResult... results) {
+        watchResults.addAll(List.of(results));
+    }
+
+    /** Every list sent to the agent of the integration, oldest first. */
+    public List<List<WatchedEntry>> watchedLists(String integrationId) {
+        return watchedLists.getOrDefault(integrationId, List.of());
+    }
+
     @Override
     public void reset() {
+        this.watchedLists.clear();
+        this.watchResults.clear();
         this.storage.clear();
         this.statuses.clear();
         this.subscriptionFailures.clear();
