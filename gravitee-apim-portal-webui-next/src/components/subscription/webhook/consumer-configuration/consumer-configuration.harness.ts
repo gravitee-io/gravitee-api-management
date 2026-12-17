@@ -16,7 +16,7 @@
 
 import { ComponentHarness, parallel } from '@angular/cdk/testing';
 import { MatButtonHarness } from '@angular/material/button/testing';
-import { MatErrorHarness } from '@angular/material/form-field/testing';
+import { MatErrorHarness, MatFormFieldHarness } from '@angular/material/form-field/testing';
 import { MatInputHarness } from '@angular/material/input/testing';
 import { MatSelectHarness } from '@angular/material/select/testing';
 import { MatSlideToggleHarness } from '@angular/material/slide-toggle/testing';
@@ -34,6 +34,17 @@ export class ConsumerConfigurationComponentHarness extends ComponentHarness {
     const input: MatInputHarness = await this.locatorFor(MatInputHarness.with({ selector: `[formcontrolname='${formControlName}']` }))();
     await input.setValue(newValue);
     return input.blur();
+  }
+
+  async getFormFieldTexts(formControlName: string): Promise<{ label: string | null; hint: string; placeholder: string; value: string }> {
+    const formField = await this.locatorFor(MatFormFieldHarness.with({ selector: `.form-field-${formControlName}` }))();
+    const input = await this.locatorFor(MatInputHarness.with({ selector: `[formcontrolname='${formControlName}']` }))();
+    return {
+      label: await formField.getLabel(),
+      hint: (await formField.getTextHints()).join(' '),
+      placeholder: await input.getPlaceholder(),
+      value: await input.getValue(),
+    };
   }
 
   async selectOption(formControlName: string, newValue: string): Promise<void> {

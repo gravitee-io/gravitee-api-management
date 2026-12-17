@@ -69,5 +69,27 @@
         }
       </mat-form-field>
     }
+
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="form-field-validityCondition">
+      <mat-label i18n="@@consumerConfigurationRetryValidityCondition">Validity condition</mat-label>
+      <textarea
+        matInput
+        formControlName="validityCondition"
+        data-testid="retry-validity-condition"
+        [placeholder]="validityConditionExample"
+      ></textarea>
+      <mat-hint>{{ validityConditionHint }}</mat-hint>
+    </mat-form-field>
+
+    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="form-field-retryCondition">
+      <mat-label i18n="@@consumerConfigurationRetryRetryCondition">Retry condition</mat-label>
+      <textarea
+        matInput
+        formControlName="retryCondition"
+        data-testid="retry-retry-condition"
+        [placeholder]="retryConditionExample"
+      ></textarea>
+      <mat-hint>{{ retryConditionHint }}</mat-hint>
+    </mat-form-field>
   </form>
 </app-accordion>
