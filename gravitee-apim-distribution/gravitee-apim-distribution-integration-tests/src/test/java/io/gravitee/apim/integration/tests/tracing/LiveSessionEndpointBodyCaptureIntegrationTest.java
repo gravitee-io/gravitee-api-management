@@ -25,8 +25,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.github.tomakehurst.wiremock.client.WireMock;
-import com.github.tomakehurst.wiremock.core.Options;
-import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import io.gravitee.apim.gateway.tests.sdk.AbstractGatewayTest;
 import io.gravitee.apim.gateway.tests.sdk.annotations.DeployApi;
@@ -72,6 +70,7 @@ import org.junit.jupiter.api.Test;
 class LiveSessionEndpointBodyCaptureIntegrationTest extends AbstractGatewayTest {
 
     private static final JaegerTestContainer container = new JaegerTestContainer();
+    private static final OtlpHttpCollector logsCollector = new OtlpHttpCollector();
 
     private static final String MAX_SIZE = "1KB";
     private static final String API_ID = "my-endpoint-body-capture-api-v4";
@@ -82,17 +81,17 @@ class LiveSessionEndpointBodyCaptureIntegrationTest extends AbstractGatewayTest 
     private static final String RESPONSE_PHASE_SPAN = "Response phase";
     private static final String EVENT_ENDPOINT_REQUEST = "gravitee.endpoint.request";
     private static final String EVENT_ENDPOINT_RESPONSE = "gravitee.endpoint.response";
-    private static final String REQUEST_BODY = "http.request.body";
-    private static final String RESPONSE_BODY = "http.response.body";
+    private static final String REQUEST_BODY_ID = "http.request.body.id";
+    private static final String RESPONSE_BODY_ID = "http.response.body.id";
     private static final String BINARY = "http.body.binary";
-    private static final String NOT_CAPTURED = "http.body.not_captured";
-    private static final String SIZE_DECLARED = "http.body.size_declared";
+    private static final String SIZE_DECLARED = "gravitee.live_session.body.size_declared";
     private static final String ORIGINAL_REQUEST = "{\"name\":\"original request\"}";
     private static final String BACKEND_RESPONSE = "{\"name\":\"response from backend\"}";
 
     @AfterAll
     static void stop() {
         container.stop();
+        logsCollector.stop();
     }
 
     @BeforeEach
@@ -103,18 +102,14 @@ class LiveSessionEndpointBodyCaptureIntegrationTest extends AbstractGatewayTest 
     @Override
     protected void configureGateway(final GatewayConfigurationBuilder gatewayConfigurationBuilder) {
         container.start();
+        logsCollector.start();
         gatewayConfigurationBuilder
             .set("services.opentelemetry.enabled", "true")
             .set("services.opentelemetry.exporter.endpoint", "http://localhost:" + container.getCollectorGrpcPort())
             .set("services.opentelemetry.exporter.protocol", "grpc")
+            .set("services.opentelemetry.exporter.logsEndpoint", logsCollector.logsEndpoint())
             .set("services.opentelemetry.verbose", "true")
             .set("reporters.logging.max_size", MAX_SIZE);
-    }
-
-    @Override
-    protected void configureWireMock(final WireMockConfiguration configuration) {
-        // A response without Content-Length is not captured: the backend must neither chunk nor gzip its responses.
-        configuration.useChunkedTransferEncoding(Options.ChunkedEncodingPolicy.NEVER).gzipDisabled(true);
     }
 
     @Override
@@ -144,8 +139,10 @@ class LiveSessionEndpointBodyCaptureIntegrationTest extends AbstractGatewayTest 
                 .atMost(40, SECONDS)
                 .untilAsserted(() -> {
                     var trace = singleTrace(API_ID, since);
-                    assertThat(event(trace, INVOKER_SPAN, EVENT_ENDPOINT_REQUEST)).containsEntry(REQUEST_BODY, ORIGINAL_REQUEST);
-                    assertThat(event(trace, RESPONSE_PHASE_SPAN, EVENT_ENDPOINT_RESPONSE)).containsEntry(RESPONSE_BODY, BACKEND_RESPONSE);
+                    assertThat(body(event(trace, INVOKER_SPAN, EVENT_ENDPOINT_REQUEST), REQUEST_BODY_ID)).isEqualTo(ORIGINAL_REQUEST);
+                    assertThat(body(event(trace, RESPONSE_PHASE_SPAN, EVENT_ENDPOINT_RESPONSE), RESPONSE_BODY_ID)).isEqualTo(
+                        BACKEND_RESPONSE
+                    );
                 });
         } finally {
             undeployGenericEvent(session);
@@ -168,10 +165,12 @@ class LiveSessionEndpointBodyCaptureIntegrationTest extends AbstractGatewayTest 
                 .atMost(40, SECONDS)
                 .untilAsserted(() -> {
                     var trace = singleTrace(API_ID, since);
-                    assertThat(event(trace, INVOKER_SPAN, EVENT_ENDPOINT_REQUEST))
-                        .containsEntry(NOT_CAPTURED, "true")
-                        .containsEntry(SIZE_DECLARED, String.valueOf(largeBody.length()))
-                        .doesNotContainKey(REQUEST_BODY);
+                    var event = event(trace, INVOKER_SPAN, EVENT_ENDPOINT_REQUEST);
+                    assertThat(notCapturedReason(event, REQUEST_BODY_ID)).isEqualTo("max_size");
+                    assertThat(logsCollector.bodyLog(event.get(REQUEST_BODY_ID)).attributes()).containsEntry(
+                        SIZE_DECLARED,
+                        String.valueOf(largeBody.length())
+                    );
                 });
             wiremock.verify(postRequestedFor(urlPathEqualTo("/endpoint/large-request")).withRequestBody(equalTo(largeBody)));
         } finally {
@@ -196,7 +195,7 @@ class LiveSessionEndpointBodyCaptureIntegrationTest extends AbstractGatewayTest 
                     var trace = singleTrace(API_ID, since);
                     assertThat(event(trace, INVOKER_SPAN, EVENT_ENDPOINT_REQUEST))
                         .containsEntry(BINARY, "true")
-                        .doesNotContainKey(REQUEST_BODY);
+                        .doesNotContainKey(REQUEST_BODY_ID);
                 });
         } finally {
             undeployGenericEvent(session);
@@ -225,9 +224,9 @@ class LiveSessionEndpointBodyCaptureIntegrationTest extends AbstractGatewayTest 
                 .atMost(40, SECONDS)
                 .untilAsserted(() -> {
                     var trace = singleTrace(API_ID, since);
-                    assertThat(event(trace, RESPONSE_PHASE_SPAN, EVENT_ENDPOINT_RESPONSE))
-                        .containsEntry(NOT_CAPTURED, "true")
-                        .doesNotContainKey(RESPONSE_BODY);
+                    var event = event(trace, RESPONSE_PHASE_SPAN, EVENT_ENDPOINT_RESPONSE);
+                    assertThat(body(event, RESPONSE_BODY_ID)).isEmpty();
+                    assertThat(notCapturedReason(event, RESPONSE_BODY_ID)).isEqualTo("max_size");
                 });
         } finally {
             undeployGenericEvent(session);
@@ -251,8 +250,10 @@ class LiveSessionEndpointBodyCaptureIntegrationTest extends AbstractGatewayTest 
                 .atMost(40, SECONDS)
                 .untilAsserted(() -> {
                     var trace = singleTrace(UNTRACED_API_ID, since);
-                    assertThat(event(trace, INVOKER_SPAN, EVENT_ENDPOINT_REQUEST)).containsEntry(REQUEST_BODY, ORIGINAL_REQUEST);
-                    assertThat(event(trace, RESPONSE_PHASE_SPAN, EVENT_ENDPOINT_RESPONSE)).containsEntry(RESPONSE_BODY, BACKEND_RESPONSE);
+                    assertThat(body(event(trace, INVOKER_SPAN, EVENT_ENDPOINT_REQUEST), REQUEST_BODY_ID)).isEqualTo(ORIGINAL_REQUEST);
+                    assertThat(body(event(trace, RESPONSE_PHASE_SPAN, EVENT_ENDPOINT_RESPONSE), RESPONSE_BODY_ID)).isEqualTo(
+                        BACKEND_RESPONSE
+                    );
                 });
         } finally {
             undeployGenericEvent(session);
@@ -290,8 +291,12 @@ class LiveSessionEndpointBodyCaptureIntegrationTest extends AbstractGatewayTest 
                 .atMost(40, SECONDS)
                 .untilAsserted(() -> {
                     var trace = singleTrace(FAILOVER_API_ID, since);
-                    assertThat(event(trace, FAILOVER_INVOKER_SPAN, EVENT_ENDPOINT_REQUEST)).containsEntry(REQUEST_BODY, ORIGINAL_REQUEST);
-                    assertThat(event(trace, RESPONSE_PHASE_SPAN, EVENT_ENDPOINT_RESPONSE)).containsEntry(RESPONSE_BODY, BACKEND_RESPONSE);
+                    assertThat(body(event(trace, FAILOVER_INVOKER_SPAN, EVENT_ENDPOINT_REQUEST), REQUEST_BODY_ID)).isEqualTo(
+                        ORIGINAL_REQUEST
+                    );
+                    assertThat(body(event(trace, RESPONSE_PHASE_SPAN, EVENT_ENDPOINT_RESPONSE), RESPONSE_BODY_ID)).isEqualTo(
+                        BACKEND_RESPONSE
+                    );
                 });
         } finally {
             undeployGenericEvent(session);
@@ -313,6 +318,14 @@ class LiveSessionEndpointBodyCaptureIntegrationTest extends AbstractGatewayTest 
             .assertNoErrors()
             .values()
             .get(0);
+    }
+
+    private static String body(Map<String, String> event, String idAttribute) {
+        return logsCollector.bodyLog(event.get(idAttribute)).body();
+    }
+
+    private static String notCapturedReason(Map<String, String> event, String idAttribute) {
+        return logsCollector.bodyLog(event.get(idAttribute)).attributes().get("gravitee.live_session.body.not_captured_reason");
     }
 
     private static GenericEvent session(String id, String apiId) {

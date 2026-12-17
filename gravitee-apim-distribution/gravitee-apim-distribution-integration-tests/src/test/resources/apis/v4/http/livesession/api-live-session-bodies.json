@@ -1,0 +1,186 @@
+{
+    "id": "live-session-bodies",
+    "name": "live-session-bodies",
+    "gravitee": "4.0.0",
+    "type": "proxy",
+    "listeners": [
+        {
+            "type": "http",
+            "paths": [
+                {
+                    "path": "/bodies"
+                }
+            ],
+            "entrypoints": [
+                {
+                    "type": "http-proxy"
+                }
+            ]
+        }
+    ],
+    "endpointGroups": [
+        {
+            "name": "default-group",
+            "type": "http-proxy",
+            "endpoints": [
+                {
+                    "name": "default",
+                    "type": "http-proxy",
+                    "weight": 1,
+                    "inheritConfiguration": false,
+                    "configuration": {
+                        "target": "http://localhost:8080/endpoint"
+                    }
+                }
+            ]
+        }
+    ],
+    "flows": [
+        {
+            "name": "headers-only",
+            "enabled": true,
+            "selectors": [
+                {
+                    "type": "http",
+                    "path": "/headers-only",
+                    "pathOperator": "START_WITH",
+                    "methods": []
+                }
+            ],
+            "request": [
+                {
+                    "name": "headers-only",
+                    "enabled": true,
+                    "policy": "headers-only",
+                    "configuration": {}
+                }
+            ],
+            "response": [
+                {
+                    "name": "headers-only",
+                    "enabled": true,
+                    "policy": "headers-only",
+                    "configuration": {}
+                }
+            ]
+        },
+        {
+            "name": "read-body",
+            "enabled": true,
+            "selectors": [
+                {
+                    "type": "http",
+                    "path": "/read-body",
+                    "pathOperator": "START_WITH",
+                    "methods": []
+                }
+            ],
+            "request": [
+                {
+                    "name": "read-body",
+                    "enabled": true,
+                    "policy": "read-body",
+                    "configuration": {}
+                }
+            ],
+            "response": [
+                {
+                    "name": "read-body",
+                    "enabled": true,
+                    "policy": "read-body",
+                    "configuration": {}
+                }
+            ]
+        },
+        {
+            "name": "change-body",
+            "enabled": true,
+            "selectors": [
+                {
+                    "type": "http",
+                    "path": "/change-body",
+                    "pathOperator": "START_WITH",
+                    "methods": []
+                }
+            ],
+            "request": [
+                {
+                    "name": "change-body",
+                    "enabled": true,
+                    "policy": "change-body",
+                    "configuration": {}
+                }
+            ],
+            "response": [
+                {
+                    "name": "change-body",
+                    "enabled": true,
+                    "policy": "change-body",
+                    "configuration": {}
+                }
+            ]
+        },
+        {
+            "name": "change-on-chunks",
+            "enabled": true,
+            "selectors": [
+                {
+                    "type": "http",
+                    "path": "/change-on-chunks",
+                    "pathOperator": "START_WITH",
+                    "methods": []
+                }
+            ],
+            "request": [
+                {
+                    "name": "change-on-chunks",
+                    "enabled": true,
+                    "policy": "change-on-chunks",
+                    "configuration": {}
+                }
+            ],
+            "response": [
+                {
+                    "name": "change-on-chunks",
+                    "enabled": true,
+                    "policy": "change-on-chunks",
+                    "configuration": {}
+                }
+            ]
+        },
+        {
+            "name": "change-stream",
+            "enabled": true,
+            "selectors": [
+                {
+                    "type": "http",
+                    "path": "/change-stream",
+                    "pathOperator": "START_WITH",
+                    "methods": []
+                }
+            ],
+            "request": [
+                {
+                    "name": "change-stream",
+                    "enabled": true,
+                    "policy": "change-stream",
+                    "configuration": {}
+                }
+            ],
+            "response": [
+                {
+                    "name": "change-stream",
+                    "enabled": true,
+                    "policy": "change-stream",
+                    "configuration": {}
+                }
+            ]
+        }
+    ],
+    "analytics": {
+        "enabled": false,
+        "tracing": {
+            "enabled": false
+        }
+    }
+}
