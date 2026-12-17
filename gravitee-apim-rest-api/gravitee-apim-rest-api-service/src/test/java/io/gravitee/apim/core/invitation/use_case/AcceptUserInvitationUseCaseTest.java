@@ -54,6 +54,7 @@ import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.exceptions.PasswordFormatInvalidException;
 import io.gravitee.rest.api.service.exceptions.UserAlreadyFinalizedException;
 import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
+import io.gravitee.rest.api.service.exceptions.UserRegistrationPendingApprovalException;
 import io.gravitee.rest.api.service.exceptions.UserRegistrationUnavailableException;
 import io.gravitee.rest.api.service.exceptions.UserStateConflictException;
 import io.gravitee.rest.api.service.notification.PortalHook;
@@ -69,6 +70,8 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -282,6 +285,46 @@ class AcceptUserInvitationUseCaseTest extends AbstractUseCaseTest {
                     )
                 )
             ).isInstanceOf(UserAlreadyFinalizedException.class);
+        }
+
+        @Test
+        void should_throw_when_user_registration_is_pending_approval() {
+            assertThatThrownBy(() -> finalizeExistingUserWithStatus("PENDING")).isInstanceOf(
+                UserRegistrationPendingApprovalException.class
+            );
+            assertThat(userCrudService.isPasswordSet(EXISTING_USER_ID)).isFalse();
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "REJECTED", "ARCHIVED" })
+        void should_throw_when_user_cannot_be_finalized_anymore(String status) {
+            assertThatThrownBy(() -> finalizeExistingUserWithStatus(status)).isInstanceOf(UserStateConflictException.class);
+            assertThat(userCrudService.isPasswordSet(EXISTING_USER_ID)).isFalse();
+        }
+
+        private void finalizeExistingUserWithStatus(String status) {
+            var existingUser = aBaseUserEntity(EXISTING_USER_ID, USER_EMAIL);
+            existingUser.setStatus(status);
+            userCrudService.initWith(List.of(existingUser));
+            when(passwordValidator.validate(RAW_PASSWORD.value())).thenReturn(true);
+            when(
+                parameterService.findAsBoolean(
+                    executionContext,
+                    Key.PORTAL_USERCREATION_ENABLED,
+                    ENV_ID,
+                    ParameterReferenceType.ENVIRONMENT
+                )
+            ).thenReturn(true);
+
+            cut.execute(
+                new AcceptUserInvitationUseCase.Input(
+                    executionContext,
+                    new UserRegistrationAction(USER_EMAIL, Optional.of(EXISTING_USER_ID)),
+                    Optional.of(RAW_PASSWORD),
+                    Optional.empty(),
+                    Optional.empty()
+                )
+            );
         }
 
         @Test
