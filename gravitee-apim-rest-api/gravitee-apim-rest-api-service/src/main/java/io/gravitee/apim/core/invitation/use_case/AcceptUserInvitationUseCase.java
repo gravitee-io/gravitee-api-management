@@ -70,6 +70,9 @@ public class AcceptUserInvitationUseCase {
                 yield List.<Invitation>of();
             }
             case InvitationBasedAction a -> {
+                if (a.existingUserId().isEmpty() && (a.email() == null || a.email().isBlank())) {
+                    throw new UserStateConflictException("Invitation token does not reference any email");
+                }
                 var invitations = invitationCrudService.findByEmail(a.email());
                 if (invitations.isEmpty()) {
                     throw new InvitationCanceledException(a.email());
