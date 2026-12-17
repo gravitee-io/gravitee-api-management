@@ -119,6 +119,7 @@ import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.builder.EmailNotificationBuilder;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.common.JWTHelper;
 import io.gravitee.rest.api.service.common.JWTHelper.ACTION;
 import io.gravitee.rest.api.service.common.JWTHelper.Claims;
 import io.gravitee.rest.api.service.common.ReferenceContext;
@@ -534,13 +535,22 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
             DecodedJWT jwt = getDecodedJWT(registerUserEntity.getToken());
 
             final String action = jwt.getClaim(Claims.ACTION).asString();
-            if (RESET_PASSWORD.name().equals(action)) {
-                throw new UserStateConflictException("Reset password forbidden on this resource");
+            JWTHelper.checkRegistrationAction(action);
+            final boolean invitationAction = GROUP_INVITATION.name().equals(action);
+
+            // Only an invitation may finalize a user who does not exist yet: every other token names the pending user.
+            if (jwt.getSubject() == null) {
+                if (!invitationAction) {
+                    throw new UserStateConflictException("Registration token does not reference any user");
+                }
+                if (isBlank(jwt.getClaim(Claims.EMAIL).asString())) {
+                    throw new UserStateConflictException("Invitation token does not reference any email");
+                }
             }
 
             if (USER_REGISTRATION.name().equals(action)) {
                 checkUserRegistrationEnabled(executionContext);
-            } else if (GROUP_INVITATION.name().equals(action)) {
+            } else if (invitationAction) {
                 // check invitations
                 final String email = jwt.getClaim(Claims.EMAIL).asString();
                 final List<InvitationEntity> invitations = invitationService.findAll();
