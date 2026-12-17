@@ -55,12 +55,14 @@ public interface IntegrationRepository {
 
     /**
      * Writes only the agent state of an API integration: {@link #update(Integration)} leaves it untouched, so a rename and an agent
-     * connection never overwrite each other. The write happens only while the stored state records {@code recordedOrganizationId}
-     * (null: no organization recorded yet, or no state at all), so the first organization read is recorded once.
+     * connection never overwrite each other. The write is a compare-and-set: it happens only while the stored state still has
+     * {@code revision} (0 when no state was ever written) and records {@code recordedOrganizationId} (null: none recorded yet), so
+     * the first organization read is recorded once and no writer overwrites a change it did not read. The written state gets
+     * {@code revision + 1}.
      *
-     * @return false when no integration has this id, or when the stored state records another organization
+     * @return false when no integration has this id, or when another write changed the stored state since it was read
      */
-    boolean updateAgentState(String integrationId, String recordedOrganizationId, IntegrationAgentState agentState)
+    boolean updateAgentState(String integrationId, long revision, String recordedOrganizationId, IntegrationAgentState agentState)
         throws TechnicalException;
     void delete(String id) throws TechnicalException;
 }

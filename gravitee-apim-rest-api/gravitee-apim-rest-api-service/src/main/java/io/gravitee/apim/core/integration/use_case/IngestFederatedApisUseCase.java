@@ -55,6 +55,7 @@ import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomain
 import io.gravitee.apim.core.subscription.domain_service.DeleteSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
 import io.gravitee.common.utils.TimeProvider;
+import io.gravitee.rest.api.model.v4.plan.PlanSecurityType;
 import io.gravitee.rest.api.service.common.UuidString;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Maybe;
@@ -64,6 +65,7 @@ import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
@@ -127,8 +129,8 @@ public class IngestFederatedApisUseCase {
                         apiCrudService
                             .findById(federatedApi.getId())
                             .ifPresentOrElse(
-                                existingApi -> updateApi(bulk, federatedApi, api, auditInfo, primaryOwner),
-                                () -> createApi(bulk, federatedApi, api, auditInfo, primaryOwner)
+                                existingApi -> updateApi(bulk, federatedApi, api, integration, auditInfo, primaryOwner),
+                                () -> createApi(bulk, federatedApi, api, integration, auditInfo, primaryOwner)
                             );
                         List<ApiMetadata> metadata = metadata(api, federatedApi);
                         apiMetadataDomainService.saveApiMetadata(federatedApi.getId(), metadata, bulk.auditInfo());
@@ -152,6 +154,7 @@ public class IngestFederatedApisUseCase {
         ApiIndexerDomainService.Bulk bulk,
         Api federatedApi,
         IntegrationApi integrationApi,
+        Integration.ApiIntegration integration,
         AuditInfo auditInfo,
         PrimaryOwnerEntity primaryOwner
     ) {
@@ -166,6 +169,7 @@ public class IngestFederatedApisUseCase {
 
             ingestablePlans(integrationApi, Set.of())
                 .map(plan -> PlanModelFactory.fromIntegration(plan, federatedApi))
+                .filter(plan -> isOffered(plan, integration))
                 .forEach(p -> createPlanDomainService.create(p, List.of(), federatedApi, bulk.auditInfo()));
 
             var pages = stream(integrationApi.pages())
@@ -189,6 +193,7 @@ public class IngestFederatedApisUseCase {
         ApiIndexerDomainService.Bulk bulk,
         Api federatedApi,
         IntegrationApi integrationApi,
+        Integration.ApiIntegration integration,
         AuditInfo auditInfo,
         PrimaryOwnerEntity primaryOwner
     ) {
@@ -216,13 +221,74 @@ public class IngestFederatedApisUseCase {
                 .filter(plan -> !keptPlanIds.contains(plan.getId()))
                 .toList();
             Map<String, Plan> existingPlanMap = plans.stream().collect(Collectors.toMap(Plan::getId, p -> p));
+            // Removals are decided on every plan the agent sent, so holding a new plan back never removes an existing one.
             Map<String, Plan> integrationPlanMap = ingestablePlans(integrationApi, keptProviderIds)
                 .map(plan -> PlanModelFactory.fromIntegration(plan, federatedApi))
                 .filter(plan -> !keptPlanIds.contains(plan.getId()))
                 .collect(Collectors.toMap(Plan::getId, p -> p));
 
-            for (Plan existing : plans) {
-                if (!integrationPlanMap.containsKey(existing.getId())) {
+            removePlansNoLongerSent(plans, integrationPlanMap, federatedApi, auditInfo, bulk);
+            createOrUpdatePlans(integrationPlanMap, existingPlanMap, federatedApi, integration, bulk);
+            ingestPages(integrationApi, federatedApi, bulk);
+        } catch (Exception e) {
+            log.warn("An error occurred while updating api {}", federatedApi, e);
+        }
+    }
+
+    private void ingestPages(IntegrationApi integrationApi, Api federatedApi, ApiIndexerDomainService.Bulk bulk) {
+        var ingestedPagesNames = integrationApi.pages().stream().map(IntegrationApi.Page::filename).toList();
+        clearIngestedApiDocumentationDomainService.clearIngestedPagesOf(federatedApi.getId(), ingestedPagesNames, bulk.auditInfo());
+        var pagesOfApi = pageQueryService.searchByApiId(federatedApi.getId());
+        var existingPages = pagesOfApi
+            .stream()
+            .filter(IngestFederatedApisUseCase::isUpdatableByProvider)
+            .collect(Collectors.toMap(Page::getName, Function.identity(), (first, second) -> first.isIngested() ? first : second));
+        List<Page> updatedOrNewPages = stream(integrationApi.pages())
+            .flatMap(page -> buildPage(page, integrationApi, federatedApi.getId()))
+            .filter(page -> existingPages.containsKey(page.getName()) || !isNameTakenInGravitee(page, pagesOfApi))
+            .map(page -> {
+                /*
+                 * We let agent choose coherent page name and rely on it to updating
+                 */
+                Page existingPage = existingPages.get(page.getName());
+                if (existingPage == null) {
+                    return createApiDocumentationDomainService.createPage(page, bulk.auditInfo());
+                } else {
+                    // The provider owns the content; visibility, publication, placement and viewer settings belong to the publisher
+                    var updatedPage = existingPage
+                        .toBuilder()
+                        .name(page.getName())
+                        .type(page.getType())
+                        .content(page.getContent())
+                        .updatedAt(page.getUpdatedAt())
+                        .ingested(true)
+                        .build();
+                    return updateApiDocumentationDomainService.updatePage(updatedPage, existingPage, bulk.auditInfo());
+                }
+            })
+            .toList();
+        updatedOrNewPages
+            .stream()
+            .filter(Page::isHomepage)
+            .sorted(Comparator.comparing(Page::getCreatedAt).reversed())
+            .map(Page::getId)
+            .distinct()
+            .findFirst()
+            .ifPresent(homepageId -> homepageDomainService.setPreviousHomepageToFalse(federatedApi.getId(), homepageId));
+    }
+
+    private void removePlansNoLongerSent(
+        Collection<Plan> plans,
+        Map<String, Plan> integrationPlanMap,
+        Api federatedApi,
+        AuditInfo auditInfo,
+        ApiIndexerDomainService.Bulk bulk
+    ) {
+        for (Plan existing : plans) {
+            if (!integrationPlanMap.containsKey(existing.getId())) {
+                // A subscription the agent refuses to close (held or downgraded agent) keeps its plan until a later ingest,
+                // so the other plans and the pages of the API are still updated.
+                try {
                     log.debug("Plan has been removed in provider, so close and delete all subscriptions from APIM");
                     subscriptionQueryService
                         .findActiveSubscriptionsByPlan(existing.getId())
@@ -236,60 +302,77 @@ public class IngestFederatedApisUseCase {
                         .forEach(subscription -> deleteSubscriptionDomainService.delete(subscription, auditInfo));
                     log.debug("Plan has been removed in provider, so finally delete the plan from APIM");
                     deletePlanDomainService.delete(existing, bulk.auditInfo());
+                } catch (Exception e) {
+                    log.warn(
+                        "Keeping plan {} of API {} removed in the provider: closing its subscriptions failed",
+                        existing.getId(),
+                        federatedApi.getId(),
+                        e
+                    );
                 }
             }
-            for (String integratedPlanId : integrationPlanMap.keySet()) {
-                Plan planToUpdate = integrationPlanMap.get(integratedPlanId);
-                if (existingPlanMap.containsKey(integratedPlanId)) {
-                    log.debug("Plan has been updated in provider, so update in APIM");
-                    updatePlanDomainService.update(planToUpdate, List.of(), Map.of(), null, bulk.auditInfo());
-                } else {
-                    log.debug("New plan in provider, so create in APIM");
-                    createPlanDomainService.create(planToUpdate, List.of(), federatedApi, bulk.auditInfo());
-                }
-            }
-            var ingestedPagesNames = integrationApi.pages().stream().map(IntegrationApi.Page::filename).toList();
-            clearIngestedApiDocumentationDomainService.clearIngestedPagesOf(federatedApi.getId(), ingestedPagesNames, bulk.auditInfo());
-            var pagesOfApi = pageQueryService.searchByApiId(federatedApi.getId());
-            var existingPages = pagesOfApi
-                .stream()
-                .filter(IngestFederatedApisUseCase::isUpdatableByProvider)
-                .collect(Collectors.toMap(Page::getName, Function.identity(), (first, second) -> first.isIngested() ? first : second));
-            List<Page> updatedOrNewPages = stream(integrationApi.pages())
-                .flatMap(page -> buildPage(page, integrationApi, federatedApi.getId()))
-                .filter(page -> existingPages.containsKey(page.getName()) || !isNameTakenInGravitee(page, pagesOfApi))
-                .map(page -> {
-                    /*
-                     * We let agent choose coherent page name and rely on it to updating
-                     */
-                    Page existingPage = existingPages.get(page.getName());
-                    if (existingPage == null) {
-                        return createApiDocumentationDomainService.createPage(page, bulk.auditInfo());
-                    } else {
-                        // The provider owns the content; visibility, publication, placement and viewer settings belong to the publisher
-                        var updatedPage = existingPage
-                            .toBuilder()
-                            .name(page.getName())
-                            .type(page.getType())
-                            .content(page.getContent())
-                            .updatedAt(page.getUpdatedAt())
-                            .ingested(true)
-                            .build();
-                        return updateApiDocumentationDomainService.updatePage(updatedPage, existingPage, bulk.auditInfo());
-                    }
-                })
-                .toList();
-            updatedOrNewPages
-                .stream()
-                .filter(Page::isHomepage)
-                .sorted(Comparator.comparing(Page::getCreatedAt).reversed())
-                .map(Page::getId)
-                .distinct()
-                .findFirst()
-                .ifPresent(homepageId -> homepageDomainService.setPreviousHomepageToFalse(federatedApi.getId(), homepageId));
-        } catch (Exception e) {
-            log.warn("An error occurred while updating api {}", federatedApi, e);
         }
+    }
+
+    private void createOrUpdatePlans(
+        Map<String, Plan> integrationPlanMap,
+        Map<String, Plan> existingPlanMap,
+        Api federatedApi,
+        Integration.ApiIntegration integration,
+        ApiIndexerDomainService.Bulk bulk
+    ) {
+        for (String integratedPlanId : integrationPlanMap.keySet()) {
+            Plan planToUpdate = integrationPlanMap.get(integratedPlanId);
+            if (existingPlanMap.containsKey(integratedPlanId)) {
+                var storedType = securityType(existingPlanMap.get(integratedPlanId));
+                var incomingType = securityType(planToUpdate);
+                if (!Objects.equals(storedType, incomingType)) {
+                    log.warn(
+                        "Not updating plan {} of API {}: the provider sent type {} for a plan stored as {}",
+                        integratedPlanId,
+                        federatedApi.getId(),
+                        incomingType,
+                        storedType
+                    );
+                    continue;
+                }
+                log.debug("Plan has been updated in provider, so update in APIM");
+                // An existing plan keeps the validation mode its API owner set: ingest only sets it on creation.
+                var toUpdate = planToUpdate.toBuilder().validation(null).build();
+                updatePlanDomainService.update(toUpdate, List.of(), Map.of(), null, bulk.auditInfo());
+            } else if (isOffered(planToUpdate, integration)) {
+                log.debug("New plan in provider, so create in APIM");
+                createPlanDomainService.create(planToUpdate, List.of(), federatedApi, bulk.auditInfo());
+            }
+        }
+    }
+
+    /** Stored plans may carry the enum name ("API_KEY") or the label ("api-key"): both read as the label. */
+    private static String securityType(Plan plan) {
+        var definition = plan.getFederatedPlanDefinition();
+        var type = definition != null && definition.getSecurity() != null ? definition.getSecurity().getType() : null;
+        var known = PlanSecurityType.valueOfLabel(type);
+        return known != null ? known.getLabel() : type;
+    }
+
+    /**
+     * An mTLS plan is offered only once the agent reports it can subscribe to one.
+     */
+    private static boolean isOffered(Plan plan, Integration.ApiIntegration integration) {
+        if (!plan.getFederatedPlanDefinition().isMtls()) {
+            return true;
+        }
+        var agentState = integration.agentState();
+        if (agentState != null && agentState.mtlsSupported()) {
+            return true;
+        }
+        log.warn(
+            "Skipping new mTLS plan {} of API {}: the agent of integration {} does not report mTLS support",
+            plan.getFederatedPlanDefinition().getProviderId(),
+            plan.getReferenceId(),
+            integration.id()
+        );
+        return false;
     }
 
     /**

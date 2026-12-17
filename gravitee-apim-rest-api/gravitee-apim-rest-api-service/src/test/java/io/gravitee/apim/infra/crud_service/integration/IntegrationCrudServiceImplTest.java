@@ -16,24 +16,34 @@
 package io.gravitee.apim.infra.crud_service.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import fixtures.core.model.IntegrationFixture;
 import io.gravitee.apim.core.integration.model.Integration;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.IntegrationRepository;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Date;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import lombok.SneakyThrows;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -217,6 +227,126 @@ class IntegrationCrudServiceImplTest {
                 .isInstanceOf(TechnicalManagementException.class)
                 .hasMessage("Error when deleting Integration: integration-id");
             verify(integrationRepository).delete("integration-id");
+        }
+    }
+
+    @Nested
+    class UpdateAgentState {
+
+        private static final String INTEGRATION_ID = "integration-id";
+        private static final String PRODUCT_P = "evtapiprod-7qx2l";
+
+        @Test
+        @SneakyThrows
+        void should_apply_the_change_again_to_a_state_another_write_changed_since_the_read() {
+            var read = storedState(1, null);
+            var changedSinceRead = storedState(
+                2,
+                Map.of(
+                    PRODUCT_P,
+                    new io.gravitee.repository.management.model.integration.IntegrationAgentState.ProductPlanSetting(
+                        List.of("OAUTH2"),
+                        "ATTRIBUTE"
+                    )
+                )
+            );
+            when(integrationRepository.findByIntegrationId(INTEGRATION_ID)).thenReturn(
+                Optional.of(stored(read)),
+                Optional.of(stored(changedSinceRead))
+            );
+            when(integrationRepository.updateAgentState(eq(INTEGRATION_ID), eq(2L), eq("org-1"), any())).thenReturn(true);
+            var written = new AtomicReference<Optional<IntegrationAgentState>>();
+
+            assertThatCode(() ->
+                written.set(service.updateAgentState(INTEGRATION_ID, state -> state.connected(Set.of("identity", "mtls"), "org-1")))
+            ).doesNotThrowAnyException();
+
+            assertThat(written.get()).hasValueSatisfying(state -> {
+                assertThat(state.mtlsSupported()).isTrue();
+                assertThat(state.productPlanSettings()).containsOnlyKeys(PRODUCT_P);
+            });
+            var captor = ArgumentCaptor.forClass(io.gravitee.repository.management.model.integration.IntegrationAgentState.class);
+            verify(integrationRepository).updateAgentState(eq(INTEGRATION_ID), eq(2L), eq("org-1"), captor.capture());
+            assertThat(captor.getValue().getCapabilities()).containsExactlyInAnyOrder("identity", "mtls");
+            assertThat(captor.getValue().getProductPlanSettings()).containsOnlyKeys(PRODUCT_P);
+        }
+
+        @Test
+        @SneakyThrows
+        void should_fail_after_a_bounded_number_of_refused_writes() {
+            when(integrationRepository.findByIntegrationId(INTEGRATION_ID)).thenReturn(Optional.of(stored(storedState(1, null))));
+            // a sixth attempt would succeed: the service must give up after five
+            when(integrationRepository.updateAgentState(any(), anyLong(), any(), any())).thenReturn(
+                false,
+                false,
+                false,
+                false,
+                false,
+                true
+            );
+
+            assertThatThrownBy(() -> service.updateAgentState(INTEGRATION_ID, state -> state)).isInstanceOf(IllegalStateException.class);
+            verify(integrationRepository, times(5)).updateAgentState(any(), anyLong(), any(), any());
+        }
+
+        @Test
+        @SneakyThrows
+        void should_write_a_first_state_at_revision_zero_without_organization() {
+            when(integrationRepository.findByIntegrationId(INTEGRATION_ID)).thenReturn(Optional.of(stored(null)));
+            when(integrationRepository.updateAgentState(any(), anyLong(), any(), any())).thenReturn(true);
+
+            service.updateAgentState(INTEGRATION_ID, state -> state.connected(Set.of("identity"), "org-1"));
+
+            verify(integrationRepository).updateAgentState(eq(INTEGRATION_ID), eq(0L), isNull(), any());
+        }
+
+        @Test
+        @SneakyThrows
+        void should_write_nothing_for_an_a2a_integration() {
+            when(integrationRepository.findByIntegrationId(INTEGRATION_ID)).thenReturn(
+                Optional.of(stored(null).toBuilder().provider(io.gravitee.repository.management.model.Integration.A2A).build())
+            );
+            when(integrationRepository.updateAgentState(any(), anyLong(), any(), any())).thenReturn(true);
+
+            assertThat(service.updateAgentState(INTEGRATION_ID, state -> state)).isEmpty();
+            verify(integrationRepository, never()).updateAgentState(any(), anyLong(), any(), any());
+        }
+
+        @Test
+        @SneakyThrows
+        void should_write_nothing_for_an_unknown_integration() {
+            when(integrationRepository.findByIntegrationId(INTEGRATION_ID)).thenReturn(Optional.empty());
+
+            assertThat(service.updateAgentState(INTEGRATION_ID, state -> state)).isEmpty();
+            verify(integrationRepository, never()).updateAgentState(any(), anyLong(), any(), any());
+        }
+
+        private static io.gravitee.repository.management.model.integration.IntegrationAgentState storedState(
+            long revision,
+            Map<String, io.gravitee.repository.management.model.integration.IntegrationAgentState.ProductPlanSetting> settings
+        ) {
+            return io.gravitee.repository.management.model.integration.IntegrationAgentState.builder()
+                .capabilities(Set.of("identity"))
+                .identityReported(true)
+                .recordedOrganizationId("org-1")
+                .lastOrganizationId("org-1")
+                .productPlanSettings(settings)
+                .revision(revision)
+                .build();
+        }
+
+        private static io.gravitee.repository.management.model.Integration stored(
+            io.gravitee.repository.management.model.integration.IntegrationAgentState state
+        ) {
+            return io.gravitee.repository.management.model.Integration.builder()
+                .id(INTEGRATION_ID)
+                .name("solace")
+                .provider("solace")
+                .environmentId("my-env")
+                .createdAt(new Date())
+                .updatedAt(new Date())
+                .agentState(state)
+                .build();
         }
     }
 }

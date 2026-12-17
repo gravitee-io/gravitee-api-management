@@ -509,3 +509,5 @@ databaseChangeLog:
         - file: liquibase/changelogs/v4_15_0/04_add_client_certificate_expiry_notification_day.yml
     - include:
         - file: liquibase/changelogs/v4_15_0/05_add_agent_state_to_integrations_table.yml
+    - include:
+        - file: liquibase/changelogs/v4_15_0/06_add_agent_state_revision_to_integrations_table.yml

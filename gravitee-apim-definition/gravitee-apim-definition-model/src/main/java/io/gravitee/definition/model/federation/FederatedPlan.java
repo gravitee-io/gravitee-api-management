@@ -83,6 +83,11 @@ public class FederatedPlan implements Serializable {
         return (this.getSecurity() != null && "oauth2".equalsIgnoreCase(this.getSecurity().getType()));
     }
 
+    @JsonIgnore
+    public final boolean isMtls() {
+        return (this.getSecurity() != null && "mtls".equalsIgnoreCase(this.getSecurity().getType()));
+    }
+
     public FederatedPlan update(FederatedPlan plan) {
         return toBuilder()
             .mode(plan.getMode())
