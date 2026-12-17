@@ -71,6 +71,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -522,6 +523,25 @@ class AcceptUserInvitationUseCaseTest extends AbstractUseCaseTest {
                 .isInstanceOf(InvitationCanceledException.class)
                 .hasMessageContaining("user@example.com");
         }
+
+        @ParameterizedTest
+        @NullAndEmptySource
+        @ValueSource(strings = { " " })
+        void should_throw_and_create_no_user_when_invitation_names_no_email(String email) {
+            assertThatThrownBy(() ->
+                cut.execute(
+                    new AcceptUserInvitationUseCase.Input(
+                        executionContext,
+                        new GroupInvitationAction(email, Optional.empty()),
+                        Optional.empty(),
+                        Optional.empty(),
+                        Optional.empty()
+                    )
+                )
+            ).isInstanceOf(UserStateConflictException.class);
+
+            assertThat(userCrudService.storage()).isEmpty();
+        }
     }
 
     @Nested
@@ -619,6 +639,25 @@ class AcceptUserInvitationUseCaseTest extends AbstractUseCaseTest {
             )
                 .isInstanceOf(InvitationCanceledException.class)
                 .hasMessageContaining("user@example.com");
+        }
+
+        @ParameterizedTest
+        @NullAndEmptySource
+        @ValueSource(strings = { " " })
+        void should_throw_and_create_no_user_when_invitation_names_no_email(String email) {
+            assertThatThrownBy(() ->
+                cut.execute(
+                    new AcceptUserInvitationUseCase.Input(
+                        executionContext,
+                        new ApplicationInvitationAction(email, Optional.empty()),
+                        Optional.empty(),
+                        Optional.empty(),
+                        Optional.empty()
+                    )
+                )
+            ).isInstanceOf(UserStateConflictException.class);
+
+            assertThat(userCrudService.storage()).isEmpty();
         }
     }
 }
