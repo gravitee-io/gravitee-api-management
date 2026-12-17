@@ -70,26 +70,32 @@
       </mat-form-field>
     }
 
-    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="form-field-validityCondition">
-      <mat-label i18n="@@consumerConfigurationRetryValidityCondition">Validity condition</mat-label>
-      <textarea
-        matInput
-        formControlName="validityCondition"
-        data-testid="retry-validity-condition"
-        [placeholder]="validityConditionExample"
-      ></textarea>
-      <mat-hint>{{ validityConditionHint }}</mat-hint>
-    </mat-form-field>
+    <div class="retry__condition">
+      <mat-form-field appearance="outline" class="form-field-validityCondition">
+        <mat-label i18n="@@consumerConfigurationRetryValidityCondition">Validity condition</mat-label>
+        <textarea
+          matInput
+          formControlName="validityCondition"
+          data-testid="retry-validity-condition"
+          aria-describedby="validityCondition-help"
+          [placeholder]="validityConditionExample"
+        ></textarea>
+      </mat-form-field>
+      <span id="validityCondition-help" class="m3-body-small retry__condition__help">{{ validityConditionHint }}</span>
+    </div>
 
-    <mat-form-field appearance="outline" subscriptSizing="dynamic" class="form-field-retryCondition">
-      <mat-label i18n="@@consumerConfigurationRetryRetryCondition">Retry condition</mat-label>
-      <textarea
-        matInput
-        formControlName="retryCondition"
-        data-testid="retry-retry-condition"
-        [placeholder]="retryConditionExample"
-      ></textarea>
-      <mat-hint>{{ retryConditionHint }}</mat-hint>
-    </mat-form-field>
+    <div class="retry__condition">
+      <mat-form-field appearance="outline" class="form-field-retryCondition">
+        <mat-label i18n="@@consumerConfigurationRetryRetryCondition">Retry condition</mat-label>
+        <textarea
+          matInput
+          formControlName="retryCondition"
+          data-testid="retry-retry-condition"
+          aria-describedby="retryCondition-help"
+          [placeholder]="retryConditionExample"
+        ></textarea>
+      </mat-form-field>
+      <span id="retryCondition-help" class="m3-body-small retry__condition__help">{{ retryConditionHint }}</span>
+    </div>
   </form>
 </app-accordion>

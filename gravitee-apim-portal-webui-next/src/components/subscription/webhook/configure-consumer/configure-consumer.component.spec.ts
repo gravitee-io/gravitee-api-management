@@ -235,13 +235,15 @@ describe('ConfigureConsumerComponent', () => {
 
           expect(await consumerConfigurationForm?.getFormFieldTexts('validityCondition')).toStrictEqual({
             label: 'Validity condition',
-            hint: VALIDITY_CONDITION_HELP_TEXT,
+            helpText: VALIDITY_CONDITION_HELP_TEXT,
+            isHelpTextDescribingInput: true,
             placeholder: VALIDITY_CONDITION_FIRST_EXAMPLE,
             value: '',
           });
           expect(await consumerConfigurationForm?.getFormFieldTexts('retryCondition')).toStrictEqual({
             label: 'Retry condition',
-            hint: RETRY_CONDITION_HELP_TEXT,
+            helpText: RETRY_CONDITION_HELP_TEXT,
+            isHelpTextDescribingInput: true,
             placeholder: RETRY_CONDITION_EXAMPLE,
             value: '',
           });

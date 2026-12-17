@@ -36,12 +36,17 @@ export class ConsumerConfigurationComponentHarness extends ComponentHarness {
     return input.blur();
   }
 
-  async getFormFieldTexts(formControlName: string): Promise<{ label: string | null; hint: string; placeholder: string; value: string }> {
+  async getFormFieldTexts(
+    formControlName: string,
+  ): Promise<{ label: string | null; helpText: string; isHelpTextDescribingInput: boolean; placeholder: string; value: string }> {
     const formField = await this.locatorFor(MatFormFieldHarness.with({ selector: `.form-field-${formControlName}` }))();
     const input = await this.locatorFor(MatInputHarness.with({ selector: `[formcontrolname='${formControlName}']` }))();
+    const helpText = await this.locatorFor(`#${formControlName}-help`)();
+    const describedBy = (await (await input.host()).getAttribute('aria-describedby')) ?? '';
     return {
       label: await formField.getLabel(),
-      hint: (await formField.getTextHints()).join(' '),
+      helpText: await helpText.text(),
+      isHelpTextDescribingInput: describedBy.split(' ').includes(`${formControlName}-help`),
       placeholder: await input.getPlaceholder(),
       value: await input.getValue(),
     };
