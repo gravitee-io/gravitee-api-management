@@ -618,7 +618,7 @@ public class InMemoryConfiguration {
 
     @Bean
     public FederatedAccessProperties federatedAccessProperties() {
-        return new FederatedAccessPropertiesImpl(15, 5);
+        return new FederatedAccessPropertiesImpl(15, 5, 24);
     }
 
     @Bean

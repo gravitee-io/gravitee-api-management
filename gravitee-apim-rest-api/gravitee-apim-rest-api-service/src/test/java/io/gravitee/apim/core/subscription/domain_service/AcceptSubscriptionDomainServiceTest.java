@@ -52,6 +52,8 @@ import io.gravitee.apim.core.notification.model.hook.SubscriptionAcceptedApplica
 import io.gravitee.apim.core.notification.model.hook.SubscriptionRejectedApiHookContext;
 import io.gravitee.apim.core.notification.model.hook.SubscriptionRejectedApplicationHookContext;
 import io.gravitee.apim.core.plan.model.Plan;
+import io.gravitee.apim.core.subscription.exception.FederatedMtlsApprovalHeldException;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
@@ -1347,6 +1349,69 @@ class AcceptSubscriptionDomainServiceTest {
             assertThat(triggerNotificationDomainService.getHookNotifications()).isEmpty();
         }
 
+        @Test
+        void should_record_why_the_approval_is_held_and_send_nothing() {
+            givenAgentCapabilities(Set.of(IntegrationAgentState.IDENTITY, IntegrationAgentState.MTLS));
+            federatedMtlsApproval.failure = new FederatedMtlsApprovalHeldException("held: ", "held", subscription.getId());
+
+            var throwable = catchThrowable(() -> accept(subscription, plan));
+
+            assertThat(throwable).isSameAs(federatedMtlsApproval.failure);
+            assertThat(subscriptionCrudService.get(subscription.getId())).satisfies(held -> {
+                assertThat(held.getStatus()).isEqualTo(SubscriptionEntity.Status.PENDING);
+                assertThat(held.getMetadata())
+                    .containsEntry("heldReason", "held")
+                    .containsEntry("heldSince", String.valueOf(INSTANT_NOW.toEpochMilli()))
+                    .containsEntry("heldBy", USER_ID)
+                    .doesNotContainKeys("subscribeCommandSentAt", "subscribeCommandOrganizationId");
+            });
+            assertThat(integrationAgent.sentSubscriptionParameters()).isEmpty();
+        }
+
+        @Test
+        void should_end_the_hold_once_the_approval_is_sent() {
+            givenAgentCapabilities(Set.of(IntegrationAgentState.IDENTITY, IntegrationAgentState.MTLS));
+            integrationAgent.configureSubscriptionIdentityFor(
+                "integration-id",
+                new IntegrationSubscription.Identity("gravitee-mtls-application-id", "subscription-id", "organization-id")
+            );
+            var held = subscription
+                .toBuilder()
+                .metadata(Map.of("heldReason", "held", "heldSince", "1", "heldBy", USER_ID, "heldNoticeSentAt", "2"))
+                .build();
+            // The accept is not stored, so the pending subscription shows what was written when the command was sent
+            var storeFailingOnAccept = new SubscriptionCrudServiceInMemory() {
+                @Override
+                public SubscriptionEntity update(SubscriptionEntity subscriptionEntity) {
+                    if (subscriptionEntity.getStatus() == SubscriptionEntity.Status.ACCEPTED) {
+                        throw new IllegalStateException("storage unavailable");
+                    }
+                    return super.update(subscriptionEntity);
+                }
+            };
+            storeFailingOnAccept.initWith(List.of(held));
+            var service = serviceWith(storeFailingOnAccept, auditDomainService, triggerNotificationDomainService, integrationAgent);
+
+            catchThrowable(() -> service.acceptAndReport(held, plan, STARTING_AT, ENDING_AT, REASON, "", AUDIT_INFO));
+
+            assertThat(storeFailingOnAccept.get(subscription.getId()).getMetadata())
+                .containsKey("subscribeCommandSentAt")
+                .doesNotContainKeys("heldReason", "heldSince", "heldBy", "heldNoticeSentAt");
+        }
+
+        @Test
+        void should_not_hold_an_approval_rejected_while_it_was_checked() {
+            givenAgentCapabilities(Set.of(IntegrationAgentState.IDENTITY, IntegrationAgentState.MTLS));
+            givenExistingSubscription(subscription);
+            federatedMtlsApproval.failure = new FederatedMtlsApprovalHeldException("held: ", "held", subscription.getId());
+            federatedMtlsApproval.meanwhile = () ->
+                subscriptionCrudService.update(subscription.toBuilder().status(SubscriptionEntity.Status.REJECTED).build());
+
+            catchThrowable(() -> accept(subscription, plan));
+
+            assertThat(FederatedSubscriptionMetadata.has(subscriptionCrudService.get(subscription.getId()), "heldReason")).isFalse();
+        }
+
         private AcceptSubscriptionDomainService serviceWith(
             SubscriptionCrudServiceInMemory subscriptions,
             AuditDomainService audits,
@@ -1400,9 +1465,11 @@ class AcceptSubscriptionDomainServiceTest {
         private final List<String> prepared = new ArrayList<>();
         private final List<String> finished = new ArrayList<>();
         private RuntimeException failure;
+        private Runnable meanwhile = () -> {};
 
         @Override
         public Approval prepare(SubscriptionEntity subscription, Plan plan, AuditInfo auditInfo) {
+            meanwhile.run();
             if (failure != null) {
                 throw failure;
             }

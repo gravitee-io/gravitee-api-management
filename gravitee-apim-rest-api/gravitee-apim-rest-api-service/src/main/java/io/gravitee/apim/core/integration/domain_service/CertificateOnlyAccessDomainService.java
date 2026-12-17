@@ -68,6 +68,11 @@ public class CertificateOnlyAccessDomainService implements FederatedMtlsApproval
         return Optional.of(CertificateOnlyAccess.of(product, agentState.brokersOf(productId.orElse(null))));
     }
 
+    /** As {@link #of(Plan)}; empty when the plan does not exist. */
+    public Optional<CertificateOnlyAccess> of(String planId) {
+        return planCrudService.findById(planId).flatMap(this::of);
+    }
+
     /** Why new subscriptions, approvals and recreations are held on this plan, empty when they are not. */
     public Optional<String> holdReason(Plan plan) {
         return of(plan)

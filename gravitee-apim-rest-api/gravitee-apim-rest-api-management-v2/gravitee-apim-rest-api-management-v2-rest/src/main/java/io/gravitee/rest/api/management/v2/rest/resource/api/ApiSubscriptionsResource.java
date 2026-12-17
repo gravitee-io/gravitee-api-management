@@ -24,6 +24,10 @@ import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.federated_subscription_status.use_case.GetFederatedSubscriptionAccessUseCase;
 import io.gravitee.apim.core.federated_subscription_status.use_case.RecreateFederatedAccessUseCase;
 import io.gravitee.apim.core.federated_subscription_status.use_case.ReleaseFederatedAccessUseCase;
+import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessDomainService;
+import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
+import io.gravitee.apim.core.subscription.exception.FederatedMtlsApprovalHeldException;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.apim.core.subscription.model.crd.SubscriptionCRDSpec;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
@@ -88,6 +92,7 @@ import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.SecurityContext;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.Date;
@@ -176,6 +181,12 @@ public class ApiSubscriptionsResource extends AbstractResource {
     @Inject
     private FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
 
+    @Inject
+    private CertificateOnlyAccessDomainService certificateOnlyAccessDomainService;
+
+    @Inject
+    private SubscriptionCrudService subscriptionCrudService;
+
     @PathParam("apiId")
     private String apiId;
 
@@ -202,6 +213,7 @@ public class ApiSubscriptionsResource extends AbstractResource {
 
         final List<Subscription> subscriptions = subscriptionMapper.mapToList(subscriptionPage.getContent());
         showFederatedAccess(subscriptions, subscriptionPage.getContent());
+        subscriptions.forEach(this::showApprovalHold);
         expandData(subscriptions, expands);
 
         long totalCount = subscriptionPage.getTotalElements();
@@ -391,6 +403,7 @@ public class ApiSubscriptionsResource extends AbstractResource {
         final Subscription subscription = subscriptionMapper.map(subscriptionEntity);
         subscription.setCertificateFlag(certificateFlag(subscriptionEntity));
         showFederatedAccess(List.of(subscription), List.of(subscriptionEntity));
+        showApprovalHold(subscription);
         expandData(subscription, expands);
 
         return Response.ok(subscription).build();
@@ -431,6 +444,47 @@ public class ApiSubscriptionsResource extends AbstractResource {
             return;
         }
         subscriptions.forEach(subscription -> FederatedSubscriptionAccessMapper.fill(subscription, output));
+    }
+
+    /** A held approval or recreation: the subscription as stored, with why it is held. */
+    private Subscription heldSubscription(String subscriptionId) {
+        var entity = subscriptionCrudService.get(subscriptionId);
+        var subscription = subscriptionMapper.map(entity);
+        showFederatedAccess(
+            List.of(subscription),
+            List.of(
+                new GetFederatedSubscriptionAccessUseCase.Subscription(
+                    entity.getId(),
+                    entity.getApplicationId(),
+                    entity.getFederatedMtlsCommonName()
+                )
+            )
+        );
+        showApprovalHold(subscription);
+        return subscription;
+    }
+
+    private void showApprovalHold(Subscription subscription) {
+        var metadata = subscription.getMetadata();
+        var held =
+            (subscription.getStatus() == SubscriptionStatus.PENDING || subscription.getStatus() == SubscriptionStatus.ACCEPTED) &&
+            metadata != null &&
+            metadata.get(FederatedSubscriptionMetadata.HELD_REASON) != null;
+        if (!held) {
+            return;
+        }
+        var heldSince = metadata.get(FederatedSubscriptionMetadata.HELD_SINCE);
+        subscription.setApprovalHold(
+            new SubscriptionApprovalHold()
+                .reason(metadata.get(FederatedSubscriptionMetadata.HELD_REASON))
+                .since(heldSince != null ? Instant.ofEpochMilli(Long.parseLong(heldSince)).atOffset(ZoneOffset.UTC) : null)
+                .brokers(
+                    certificateOnlyAccessDomainService
+                        .of(subscription.getPlan().getId())
+                        .map(IntegrationMapper::mapBrokerIssues)
+                        .orElse(List.of())
+                )
+        );
     }
 
     private SubscriptionCertificateFlag certificateFlag(SubscriptionEntity subscriptionEntity) {
@@ -528,7 +582,11 @@ public class ApiSubscriptionsResource extends AbstractResource {
             .auditInfo(getAuditInfo())
             .build();
 
-        return Response.ok().entity(subscriptionMapper.mapToAccepted(acceptSubscriptionUsecase.execute(input))).build();
+        try {
+            return Response.ok().entity(subscriptionMapper.mapToAccepted(acceptSubscriptionUsecase.execute(input))).build();
+        } catch (FederatedMtlsApprovalHeldException held) {
+            return Response.accepted(subscriptionMapper.mapToAccepted(heldSubscription(subscriptionId))).build();
+        }
     }
 
     @POST
@@ -616,9 +674,14 @@ public class ApiSubscriptionsResource extends AbstractResource {
     @Permissions({ @Permission(value = RolePermission.API_SUBSCRIPTION, acls = { RolePermissionAction.UPDATE }) })
     public Response recreateApiSubscriptionAccess(@PathParam("subscriptionId") String subscriptionId) {
         requireCanManageApi(apiId);
-        var result = recreateFederatedAccessUseCase.execute(
-            new RecreateFederatedAccessUseCase.Input(apiId, subscriptionId, getAuditInfo())
-        );
+        RecreateFederatedAccessUseCase.Output result;
+        try {
+            result = recreateFederatedAccessUseCase.execute(
+                new RecreateFederatedAccessUseCase.Input(apiId, subscriptionId, getAuditInfo())
+            );
+        } catch (FederatedMtlsApprovalHeldException held) {
+            return Response.accepted(heldSubscription(subscriptionId)).build();
+        }
         var recreated = result.subscription();
         return withFederatedAccess(subscriptionMapper.map(recreated), recreated.getApplicationId(), recreated.getFederatedMtlsCommonName());
     }

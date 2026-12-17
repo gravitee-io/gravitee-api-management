@@ -2487,6 +2487,14 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/Subscription"
+                "202":
+                    description: |-
+                        mTLS recreation held: certificate-only access is not confirmed on the product. Nothing is sent;
+                        Gravitee recreates it at each status sync. approvalHold says why.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Subscription"
                 default:
                     $ref: "#/components/responses/Error"
     /environments/{envId}/apis/{apiId}/subscriptions/{subscriptionId}/_close-in-gravitee-only:
@@ -2591,6 +2599,15 @@ paths:
                 "200":
                     description: |-
                         API's subscription processed: accepted, or rejected when the federation agent failed it.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/AcceptedSubscription"
+                "202":
+                    description: |-
+                        Federated mTLS approval held: certificate-only access is not confirmed on the product. The
+                        subscription stays pending and nothing is sent; Gravitee approves it again at each status sync.
+                        approvalHold says why.
                     content:
                         application/json:
                             schema:
@@ -7356,6 +7373,26 @@ components:
                               scheduled in Gravitee. Read-only.
                           items:
                               $ref: "#/components/schemas/SubscriptionFederatedCertificate"
+                      approvalHold:
+                          $ref: "#/components/schemas/SubscriptionApprovalHold"
+        SubscriptionApprovalHold:
+            type: object
+            description: |-
+                Set while the approval of a federated mTLS subscription, or the recreation of its access, is held: nothing is
+                sent to Solace, and Gravitee makes it again at each status sync. Read-only.
+            properties:
+                reason:
+                    type: string
+                    description: Why it is held, as of its last attempt.
+                since:
+                    type: string
+                    format: date-time
+                    description: When it was first held.
+                brokers:
+                    type: array
+                    description: Each broker of the plan's product that is not confirmed now, with its Message VPN.
+                    items:
+                        $ref: "#/components/schemas/IntegrationBrokerCertificateOnlyIssue"
         FederatedAccessStatus:
             type: string
             description: |-

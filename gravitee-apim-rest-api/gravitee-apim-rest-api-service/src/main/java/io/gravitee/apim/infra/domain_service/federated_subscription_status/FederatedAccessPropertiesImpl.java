@@ -25,13 +25,16 @@ public class FederatedAccessPropertiesImpl implements FederatedAccessProperties 
 
     private final Duration approvalWaitBound;
     private final Duration closeRequestWindow;
+    private final Duration heldApprovalNotice;
 
     public FederatedAccessPropertiesImpl(
         @Value("${integration.providerAccess.approvalWaitBoundMinutes:15}") long approvalWaitBoundMinutes,
-        @Value("${integration.providerAccess.closeRequestWindowMinutes:5}") long closeRequestWindowMinutes
+        @Value("${integration.providerAccess.closeRequestWindowMinutes:5}") long closeRequestWindowMinutes,
+        @Value("${integration.providerAccess.heldApprovalNoticeHours:24}") long heldApprovalNoticeHours
     ) {
         this.approvalWaitBound = Duration.ofMinutes(approvalWaitBoundMinutes);
         this.closeRequestWindow = Duration.ofMinutes(closeRequestWindowMinutes);
+        this.heldApprovalNotice = Duration.ofHours(heldApprovalNoticeHours);
     }
 
     @Override
@@ -42,5 +45,10 @@ public class FederatedAccessPropertiesImpl implements FederatedAccessProperties 
     @Override
     public Duration closeRequestWindow() {
         return closeRequestWindow;
+    }
+
+    @Override
+    public Duration heldApprovalNotice() {
+        return heldApprovalNotice;
     }
 }

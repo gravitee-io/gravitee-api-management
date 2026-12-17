@@ -25,7 +25,11 @@ import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 @SpringJUnitConfig(FederatedAccessPropertiesImpl.class)
 @TestPropertySource(
-    properties = { "integration.providerAccess.approvalWaitBoundMinutes=7", "integration.providerAccess.closeRequestWindowMinutes=3" }
+    properties = {
+        "integration.providerAccess.approvalWaitBoundMinutes=7",
+        "integration.providerAccess.closeRequestWindowMinutes=3",
+        "integration.providerAccess.heldApprovalNoticeHours=6",
+    }
 )
 class FederatedAccessPropertiesImplTest {
 
@@ -36,5 +40,6 @@ class FederatedAccessPropertiesImplTest {
     void should_read_the_provider_access_durations_from_the_configuration() {
         assertThat(properties.approvalWaitBound()).isEqualTo(Duration.ofMinutes(7));
         assertThat(properties.closeRequestWindow()).isEqualTo(Duration.ofMinutes(3));
+        assertThat(properties.heldApprovalNotice()).isEqualTo(Duration.ofHours(6));
     }
 }

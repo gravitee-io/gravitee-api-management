@@ -16,6 +16,7 @@
 package io.gravitee.rest.api.management.v2.rest.resource.api;
 
 import static assertions.MAPIAssertions.assertThat;
+import static io.gravitee.common.http.HttpStatusCode.ACCEPTED_202;
 import static io.gravitee.common.http.HttpStatusCode.BAD_REQUEST_400;
 import static io.gravitee.common.http.HttpStatusCode.FORBIDDEN_403;
 import static io.gravitee.common.http.HttpStatusCode.NOT_FOUND_404;
@@ -35,6 +36,7 @@ import inmemory.IntegrationCrudServiceInMemory;
 import inmemory.PlanCrudServiceInMemory;
 import inmemory.SubscriptionCrudServiceInMemory;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
@@ -49,6 +51,7 @@ import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.ws.rs.client.Entity;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -140,6 +143,43 @@ class ApiSubscriptionsResource_RecreateTest extends ApiResourceTest {
         assertThat(auditCrudServiceInMemory.storage())
             .extracting(audit -> audit.getEvent())
             .containsExactly("SUBSCRIPTION_ACCESS_RECREATED");
+    }
+
+    @Test
+    void should_answer_accepted_with_why_an_mtls_recreate_is_held() {
+        planCrudServiceInMemory.reset();
+        planCrudServiceInMemory.initWith(
+            List.of(
+                PlanFixtures.HttpV4.anApiKey()
+                    .toBuilder()
+                    .id("my-plan")
+                    .referenceId(API)
+                    .definitionVersion(DefinitionVersion.FEDERATED)
+                    .federatedPlanDefinition(FederatedPlan.builder().security(PlanSecurity.builder().type("mtls").build()).build())
+                    .build()
+            )
+        );
+        integrationCrudServiceInMemory.initWith(
+            List.of(
+                IntegrationFixture.anApiIntegration().withAgentState(
+                    IntegrationAgentState.initial().connected(Set.of(IntegrationAgentState.IDENTITY, IntegrationAgentState.MTLS), "org-1")
+                )
+            )
+        );
+        var withCommonName = subscriptionCrudServiceInMemory
+            .get(SUBSCRIPTION)
+            .toBuilder()
+            .federatedMtlsCommonName("consumer-alpha")
+            .build();
+        subscriptionCrudServiceInMemory.reset();
+        subscriptionCrudServiceInMemory.initWith(List.of(withCommonName));
+
+        var response = rootTarget().request().post(Entity.json(null));
+
+        var held = assertThat(response).hasStatus(ACCEPTED_202).asEntity(Subscription.class).actual();
+        assertThat(held.getId()).isEqualTo(SUBSCRIPTION);
+        assertThat(held.getApprovalHold().getReason()).startsWith("certificate-only access is not confirmed");
+        assertThat(integrationAgentInMemory.sentSubscriptionParameters()).isEmpty();
     }
 
     @Test

@@ -36,6 +36,11 @@ public enum ApiHook implements Hook {
         "Triggered when the provider reports the access of a federated subscription in error, or no longer finds it.",
         "SUBSCRIPTION"
     ),
+    FEDERATED_MTLS_APPROVAL_HELD(
+        "Federated mTLS approval held",
+        "Triggered when the approval of a federated mTLS subscription has been held for long because certificate-only access is not confirmed.",
+        "SUBSCRIPTION"
+    ),
     FEDERATED_CERTIFICATE_ONLY_NOT_CONFIRMED(
         "Certificate-only access not confirmed",
         "Triggered when a broker of the provider product of a federated API is not confirmed to let clients in with a certificate only.",

@@ -25,13 +25,15 @@ import java.util.Date;
  */
 public interface FederatedMtlsApprovalDomainService {
     /**
-     * Runs the approval gate and the certificate and CN checks, then reserves the CN for the application and records the
+     * Runs the certificate and CN checks, then the approval gate, then reserves the CN for the application and records the
      * approval in flight on that reservation, for a bounded time.
      *
      * @return the CN to send, reserved in the provider organization of the plan; pass it to {@link #finish(Approval)}
      *     once the provider answered, whatever the answer
-     * @throws io.gravitee.apim.core.exception.ValidationDomainException when the approval is held: nothing is sent and the
-     *     subscription stays pending
+     * @throws io.gravitee.apim.core.subscription.exception.FederatedMtlsApprovalHeldException when the gate holds the
+     *     approval after every check passed: the CN stays reserved for the application, nothing is sent
+     * @throws io.gravitee.apim.core.exception.ValidationDomainException when a check refuses the approval: nothing is sent
+     *     and the subscription stays pending
      */
     Approval prepare(SubscriptionEntity subscription, Plan plan, AuditInfo auditInfo);
 

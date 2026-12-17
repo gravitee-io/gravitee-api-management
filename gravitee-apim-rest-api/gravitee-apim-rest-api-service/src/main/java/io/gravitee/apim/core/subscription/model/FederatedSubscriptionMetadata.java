@@ -16,6 +16,7 @@
 package io.gravitee.apim.core.subscription.model;
 
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
+import io.gravitee.common.utils.TimeProvider;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -39,6 +40,16 @@ public final class FederatedSubscriptionMetadata {
     /** The close went to an agent that predates recorded identities. */
     public static final String CLOSED_WITH_OLD_AGENT = "closedWithOldAgent";
     public static final String CLOSED_WITH_OLD_AGENT_CLIENT_ID = "closedWithOldAgentClientId";
+    /** Why an mTLS approval, or recreation of the access, waits in Gravitee: it is made again at each status sync. */
+    public static final String HELD_REASON = "heldReason";
+    /** When it was first held. */
+    public static final String HELD_SINCE = "heldSince";
+    /** The user whose approval or recreation is held, on whose behalf it is made again. */
+    public static final String HELD_BY = "heldBy";
+    /** When the owners were told the approval is held for long. */
+    public static final String HELD_NOTICE_SENT_AT = "heldNoticeSentAt";
+
+    public static final Set<String> HOLD_KEYS = Set.of(HELD_REASON, HELD_SINCE, HELD_BY, HELD_NOTICE_SENT_AT);
 
     /** The keys that record what APIM did: never sent to an agent, never taken from one. */
     public static final Set<String> MARK_KEYS = Set.of(
@@ -47,7 +58,11 @@ public final class FederatedSubscriptionMetadata {
         SUBSCRIBE_COMMAND_ORGANIZATION_ID,
         CLOSED_IN_GRAVITEE_ONLY,
         CLOSED_WITH_OLD_AGENT,
-        CLOSED_WITH_OLD_AGENT_CLIENT_ID
+        CLOSED_WITH_OLD_AGENT_CLIENT_ID,
+        HELD_REASON,
+        HELD_SINCE,
+        HELD_BY,
+        HELD_NOTICE_SENT_AT
     );
 
     public static final Set<String> APIM_ONLY_KEYS;
@@ -78,6 +93,32 @@ public final class FederatedSubscriptionMetadata {
         var metadata = subscription.getMetadata() != null ? new HashMap<>(subscription.getMetadata()) : new HashMap<String, String>();
         metadata.putAll(entries);
         return subscription.toBuilder().metadata(metadata).build();
+    }
+
+    /**
+     * The subscription held with this reason: the first hold's time and the notice already sent are kept, the user is the
+     * one held last.
+     */
+    public static SubscriptionEntity held(SubscriptionEntity subscription, String reason, String userId) {
+        var entries = new HashMap<String, String>();
+        entries.put(HELD_REASON, reason);
+        if (!has(subscription, HELD_SINCE)) {
+            entries.put(HELD_SINCE, String.valueOf(TimeProvider.instantNow().toEpochMilli()));
+        }
+        if (userId != null) {
+            entries.put(HELD_BY, userId);
+        }
+        return with(subscription, entries);
+    }
+
+    /** The metadata without the hold, or null when there is none. */
+    public static Map<String, String> withoutHold(Map<String, String> metadata) {
+        if (metadata == null) {
+            return null;
+        }
+        var result = new HashMap<>(metadata);
+        result.keySet().removeAll(HOLD_KEYS);
+        return result;
     }
 
     public static SubscriptionEntity without(SubscriptionEntity subscription, String key) {
