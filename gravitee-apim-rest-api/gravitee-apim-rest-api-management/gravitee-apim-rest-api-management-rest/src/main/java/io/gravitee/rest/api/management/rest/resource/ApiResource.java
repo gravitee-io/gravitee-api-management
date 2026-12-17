@@ -636,6 +636,7 @@ public class ApiResource extends AbstractResource {
         @QueryParam("version") @DefaultValue("default") String version,
         @QueryParam("exclude") @DefaultValue("") String exclude
     ) {
+        requireCanManageApi(api);
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         final ApiEntity apiEntity = apiService.findById(executionContext, api);
         final String[] excluded = exclude.split(",");

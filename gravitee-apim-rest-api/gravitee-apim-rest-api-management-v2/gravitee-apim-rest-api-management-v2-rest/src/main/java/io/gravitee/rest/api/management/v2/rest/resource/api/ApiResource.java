@@ -776,6 +776,7 @@ public class ApiResource extends AbstractResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Permissions({ @Permission(value = RolePermission.API_DEFINITION, acls = RolePermissionAction.READ) })
     public Response getApiDeployments(@PathParam("apiId") String apiId) {
+        requireCanManageApi(apiId);
         ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         apiLicenseService.checkLicense(executionContext, apiId);
 
@@ -828,6 +829,7 @@ public class ApiResource extends AbstractResource {
         @PathParam("apiId") String apiId,
         @QueryParam("excludeAdditionalData") Set<String> excludeAdditionalData
     ) {
+        requireCanManageApi(apiId);
         var auditInfo = getAuditInfo();
         var excluded = stream(excludeAdditionalData).flatMap(ApiResource::mapExcludedExportParams).toList();
         var input = canUpdateApiDefinition(GraviteeContext.getExecutionContext(), apiId)

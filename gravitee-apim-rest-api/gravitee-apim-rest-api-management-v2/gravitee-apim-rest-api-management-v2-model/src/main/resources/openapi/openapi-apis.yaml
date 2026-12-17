@@ -529,7 +529,7 @@ paths:
             description: |-
                 Get the current deployment of an API.
 
-                User must have the API_DEFINITION[READ] permission.
+                User must have the API_DEFINITION[READ] permission and at least one management (create, update, or delete) permission on the API.
 
                 Without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the plans of the deployment leave out their security configuration, flows, paths, selection rule, tags and excluded groups.
             operationId: getCurrentApiDeployment
@@ -674,7 +674,7 @@ paths:
                 Exported `api.groups` are **group names**, so the definition can be imported or
                 promoted across environments without relying on matching group IDs.
 
-                User must have at least the API_DEFINITION[READ] permission.<br>
+                User must have at least the API_DEFINITION[READ] permission and at least one management (create, update, or delete) permission on the API.<br>
                 User should also have these permissions for specific data:
                  - API_DEFINITION[READ] for the API
                  - API_MEMBER[READ] for the API's members
@@ -3246,7 +3246,7 @@ paths:
             description: |-
                 Get API Events.
 
-                User must have the API_EVENT[READ] permission.
+                User must have the API_EVENT[READ] permission and at least one management (create, update, or delete) permission on the API.
 
                 Without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the plans in the event payload leave out their security configuration, flows, paths, selection rule, tags and excluded groups.
             operationId: getApiEvents
@@ -3267,7 +3267,7 @@ paths:
             description: |-
                 Get specific single API Event.
 
-                User must have the API_EVENT[READ] permission.
+                User must have the API_EVENT[READ] permission and at least one management (create, update, or delete) permission on the API.
 
                 Without both API_PLAN[READ] and API_GATEWAY_DEFINITION[READ], the plans in the event payload leave out their security configuration, flows, paths, selection rule, tags and excluded groups.
             operationId: getApiEventById

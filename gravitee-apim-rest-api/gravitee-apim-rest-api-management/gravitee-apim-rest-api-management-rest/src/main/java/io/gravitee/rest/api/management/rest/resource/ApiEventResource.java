@@ -60,7 +60,8 @@ public class ApiEventResource extends AbstractResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(
         summary = "Get an API event with its id",
-        description = "User must have the READ API_EVENT permission to use this service." + PLANS_NOTE
+        description = "User must have the READ API_EVENT permission and at least one management (create, update, or delete) permission on the API to use this service." +
+            PLANS_NOTE
     )
     @ApiResponse(
         responseCode = "200",
@@ -70,6 +71,7 @@ public class ApiEventResource extends AbstractResource {
     @ApiResponse(responseCode = "500", description = "Internal server error")
     @Permissions({ @Permission(value = RolePermission.API_EVENT, acls = RolePermissionAction.READ) })
     public Response getEvent() {
+        requireCanManageApi(api);
         ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         EventEntity eventById = eventService.findById(executionContext, eventId);
         if (

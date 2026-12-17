@@ -69,7 +69,8 @@ public class ApiDefinitionResource extends AbstractResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(
         summary = "Export the API definition in JSON format",
-        description = "User must have the API_DEFINITION[READ] permission to use this service." + ApiResource.EXPORTED_PLANS_NOTE
+        description = "User must have the API_DEFINITION[READ] permission and at least one management (create, update, or delete) permission on the API to use this service." +
+            ApiResource.EXPORTED_PLANS_NOTE
     )
     @ApiResponse(
         responseCode = "200",
@@ -79,6 +80,7 @@ public class ApiDefinitionResource extends AbstractResource {
     @ApiResponse(responseCode = "500", description = "Internal server error")
     @Permissions({ @Permission(value = RolePermission.API_DEFINITION, acls = RolePermissionAction.READ) })
     public Response getApiDefinition() {
+        requireCanManageApi(api);
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         final String apiDefinition = canUpdateApiDefinition(executionContext, api)
             ? apiExportService.exportAsJson(executionContext, api, EXPORT_VERSION)

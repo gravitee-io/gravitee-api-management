@@ -94,6 +94,7 @@ public class ApiEventsResource extends AbstractResource {
     public List<EventEntity> getApiEventsEvents(
         @Parameter(explode = Explode.FALSE, schema = @Schema(type = "array")) @QueryParam("type") EventTypeListParam eventTypeListParam
     ) {
+        requireCanManageApi(api);
         final EventQuery query = new EventQuery();
         query.setApi(api);
 
@@ -129,7 +130,8 @@ public class ApiEventsResource extends AbstractResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(
         summary = "Get API's events",
-        description = "User must have the API_EVENT[READ] permission to use this service." + ApiEventResource.PLANS_NOTE
+        description = "User must have the API_EVENT[READ] permission and at least one management (create, update, or delete) permission on the API to use this service." +
+            ApiEventResource.PLANS_NOTE
     )
     @ApiResponse(
         responseCode = "200",
@@ -139,6 +141,7 @@ public class ApiEventsResource extends AbstractResource {
     @ApiResponse(responseCode = "500", description = "Internal server error")
     @Permissions({ @Permission(value = RolePermission.API_EVENT, acls = RolePermissionAction.READ) })
     public EventEntityPage searchApiEvents(@Parameter @BeanParam EventSearchParam eventSearchParam) {
+        requireCanManageApi(api);
         ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         GenericApiEntity genericApi = apiSearchService.findGenericById(executionContext, api, false, false, false);
         boolean maskEncryptedValues = !canUpdateApiDefinition(executionContext, api);

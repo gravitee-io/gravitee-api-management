@@ -58,6 +58,7 @@ public class ApiEventsResource extends AbstractResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Permissions({ @Permission(value = RolePermission.API_EVENT, acls = { RolePermissionAction.READ }) })
     public EventsResponse getApiEvents(@BeanParam @Valid PaginationParam paginationParam, @BeanParam @Valid SearchApiEventsParam params) {
+        requireCanManageApi(apiId);
         var input = buildInput(paginationParam, params);
 
         var output = searchEventsUseCase.execute(input);
@@ -99,6 +100,7 @@ public class ApiEventsResource extends AbstractResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Permissions({ @Permission(value = RolePermission.API_EVENT, acls = { RolePermissionAction.READ }) })
     public Event getApiEvent(@PathParam("eventId") @NotBlank String eventId) {
+        requireCanManageApi(apiId);
         var input = new SearchApiEventUseCase.Input(eventId, GraviteeContext.getCurrentEnvironment(), apiId);
 
         return searchApiEventUseCase
