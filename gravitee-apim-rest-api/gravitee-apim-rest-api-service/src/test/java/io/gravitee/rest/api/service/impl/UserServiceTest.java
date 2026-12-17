@@ -23,6 +23,7 @@ import static io.gravitee.rest.api.service.common.JWTHelper.DefaultValues.DEFAUL
 import static io.gravitee.rest.api.service.common.JWTHelper.DefaultValues.DEFAULT_JWT_ISSUER;
 import static java.util.Optional.empty;
 import static java.util.Optional.of;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.Mockito.*;
@@ -32,8 +33,8 @@ import static org.springframework.test.util.ReflectionTestUtils.setField;
 import com.auth0.jwt.JWT;
 import com.auth0.jwt.algorithms.Algorithm;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
-import io.gravitee.apim.core.user.domain_service.AssignUserDefaultRolesDomainService;
 import io.gravitee.apim.core.invitation.exception.InvitationCanceledException;
+import io.gravitee.apim.core.user.domain_service.AssignUserDefaultRolesDomainService;
 import io.gravitee.common.data.domain.MetadataPage;
 import io.gravitee.common.util.Maps;
 import io.gravitee.repository.exceptions.TechnicalException;
@@ -1166,6 +1167,71 @@ public class UserServiceTest {
         assertThrows(InvitationCanceledException.class, () -> userService.finalizeRegistration(EXECUTION_CONTEXT, userEntity));
         verify(userRepository, never()).create(any());
         verify(userRepository, never()).update(any());
+    }
+
+    @Test
+    public void should_create_the_user_of_a_group_invitation_and_add_the_group_membership() throws TechnicalException {
+        InvitationEntity invitation = pendingInvitation(InvitationReferenceType.GROUP, "group-id");
+        invitation.setApiRole("API_ROLE");
+        invitation.setApplicationRole("APP_ROLE");
+
+        var created = finalizeInvitationWithoutSubject("GROUP_INVITATION", invitation);
+
+        verify(invitationService).addMember(EXECUTION_CONTEXT, "GROUP", "group-id", created.getId(), "API_ROLE", "APP_ROLE");
+        verify(invitationService).delete("invitation-id", "group-id");
+    }
+
+    @Test
+    public void should_create_the_user_of_an_application_invitation_and_add_the_application_membership() throws TechnicalException {
+        InvitationEntity invitation = pendingInvitation(InvitationReferenceType.APPLICATION, "application-id");
+        invitation.setApplicationRole("APP_ROLE");
+
+        var created = finalizeInvitationWithoutSubject("APPLICATION_INVITATION", invitation);
+
+        verify(membershipService).createNewMembership(
+            EXECUTION_CONTEXT,
+            MembershipReferenceType.APPLICATION,
+            "application-id",
+            created.getId(),
+            null,
+            "APP_ROLE"
+        );
+        verify(invitationService, never()).addMember(any(), any(), any(), any(), any(), any());
+        verify(invitationService).delete("invitation-id", "application-id");
+    }
+
+    private InvitationEntity pendingInvitation(InvitationReferenceType referenceType, String referenceId) {
+        InvitationEntity invitation = new InvitationEntity();
+        invitation.setId("invitation-id");
+        invitation.setEmail(EMAIL);
+        invitation.setReferenceType(referenceType);
+        invitation.setReferenceId(referenceId);
+        return invitation;
+    }
+
+    private User finalizeInvitationWithoutSubject(String action, InvitationEntity invitation) throws TechnicalException {
+        stubJwtSettings();
+        when(passwordValidator.validate(anyString())).thenReturn(true);
+        when(invitationService.findAll()).thenReturn(List.of(invitation));
+        when(organizationService.findById(ORGANIZATION)).thenReturn(new OrganizationEntity());
+        when(userRepository.findBySource("gravitee", EMAIL, ORGANIZATION)).thenReturn(empty());
+        when(userRepository.create(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(userConverter.toUser(any(UserEntity.class))).thenCallRealMethod();
+        when(userRepository.update(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        RegisterUserEntity userEntity = new RegisterUserEntity();
+        userEntity.setToken(createUserActionJWTWithoutSubject(action, EMAIL));
+        userEntity.setPassword(PASSWORD);
+        userEntity.setFirstname(FIRST_NAME);
+        userEntity.setLastname(LAST_NAME);
+
+        userService.finalizeRegistration(EXECUTION_CONTEXT, userEntity);
+
+        ArgumentCaptor<User> created = ArgumentCaptor.forClass(User.class);
+        verify(userRepository).create(created.capture());
+        assertThat(created.getValue().getEmail()).isEqualTo(EMAIL);
+        verify(userRepository).update(argThat(updated -> created.getValue().getId().equals(updated.getId())));
+        return created.getValue();
     }
 
     @Test
