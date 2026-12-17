@@ -114,7 +114,13 @@ public class IntegrationResource extends AbstractResource {
                 new GetIntegrationUseCase.Input(
                     integrationId,
                     GraviteeContext.getCurrentOrganization(),
-                    GraviteeContext.getCurrentEnvironment()
+                    GraviteeContext.getCurrentEnvironment(),
+                    hasPermission(
+                        GraviteeContext.getExecutionContext(),
+                        RolePermission.ENVIRONMENT_APPLICATION,
+                        GraviteeContext.getCurrentEnvironment(),
+                        RolePermissionAction.READ
+                    )
                 )
             )
             .integration();

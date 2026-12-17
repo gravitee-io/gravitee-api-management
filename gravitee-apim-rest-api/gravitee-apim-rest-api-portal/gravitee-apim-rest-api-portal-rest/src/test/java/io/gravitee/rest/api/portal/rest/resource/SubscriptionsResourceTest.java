@@ -30,12 +30,15 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.mockito.internal.util.collections.Sets.newSet;
 
 import inmemory.ApiProductQueryServiceInMemory;
 import inmemory.PortalNavigationItemsQueryServiceInMemory;
 import io.gravitee.apim.core.api_product.model.ApiProduct;
+import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
+import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateFlag;
 import io.gravitee.apim.core.portal.model.PortalArea;
 import io.gravitee.apim.core.portal.model.PortalVisibility;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationApiProduct;
@@ -71,6 +74,7 @@ import jakarta.ws.rs.core.Response;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -101,6 +105,9 @@ public class SubscriptionsResourceTest extends AbstractResourceTest {
     @Autowired
     private PortalNavigationItemsQueryServiceInMemory portalNavigationItemsQueryService;
 
+    @Autowired
+    private FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
+
     @Override
     protected String contextPath() {
         return "subscriptions";
@@ -111,6 +118,7 @@ public class SubscriptionsResourceTest extends AbstractResourceTest {
         apiProductQueryService.reset();
         portalNavigationItemsQueryService.reset();
         resetAllMocks();
+        reset(federatedMtlsCertificateRulesDomainService);
 
         io.gravitee.rest.api.model.SubscriptionEntity subscriptionEntity1 = new io.gravitee.rest.api.model.SubscriptionEntity();
         subscriptionEntity1.setId(SUBSCRIPTION);
@@ -175,6 +183,25 @@ public class SubscriptionsResourceTest extends AbstractResourceTest {
 
         SubscriptionsResponse subscriptionResponse = response.readEntity(SubscriptionsResponse.class);
         assertEquals(2, subscriptionResponse.getData().size());
+    }
+
+    @Test
+    void should_not_return_the_certificate_flag_on_the_subscription_list() {
+        final ApplicationListItem application = new ApplicationListItem();
+        application.setId(APPLICATION);
+        doReturn(newSet(application)).when(applicationService).findByUser(eq(GraviteeContext.getExecutionContext()), any());
+        doReturn(new Metadata()).when(subscriptionService).getMetadata(eq(GraviteeContext.getExecutionContext()), any());
+        doReturn(Optional.of(new FederatedMtlsCertificateFlag(FederatedMtlsCertificateFlag.Type.NO_VALID_CERTIFICATE, null)))
+            .when(federatedMtlsCertificateRulesDomainService)
+            .subscriptionCertificateFlag(any(), any(), any(), any());
+
+        final Response response = target().request().get();
+        assertEquals(HttpStatusCode.OK_200, response.getStatus());
+
+        var subscriptions = response.readEntity(SubscriptionsResponse.class).getData();
+        assertEquals(2, subscriptions.size());
+        subscriptions.forEach(subscription -> assertNull(subscription.getCertificateFlag()));
+        verifyNoInteractions(federatedMtlsCertificateRulesDomainService);
     }
 
     @Test

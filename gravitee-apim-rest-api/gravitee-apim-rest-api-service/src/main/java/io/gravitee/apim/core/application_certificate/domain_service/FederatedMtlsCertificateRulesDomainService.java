@@ -16,6 +16,7 @@
 package io.gravitee.apim.core.application_certificate.domain_service;
 
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
+import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateFlag;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -33,6 +34,33 @@ public interface FederatedMtlsCertificateRulesDomainService {
      * @throws io.gravitee.apim.core.exception.ValidationDomainException naming the broken rules and the CNs found
      */
     Optional<String> checkSubscribe(String planId, String applicationId);
+
+    /**
+     * The certificate flag of a subscription of the application to the plan, empty for any plan but a federated mTLS
+     * one. Once the application's federated mTLS subscriptions record a CN, only certificates with that CN count.
+     */
+    Optional<FederatedMtlsCertificateFlag> certificateFlag(String planId, String applicationId);
+
+    /**
+     * The certificate flag shown on a single subscription read, to the API owner and the application owner alike;
+     * subscription lists do not carry it. Empty unless the subscription is pending, accepted or paused. The flag is advisory, so a failure computing it leaves
+     * the subscription readable and returns empty.
+     *
+     * @param status the subscription status name
+     */
+    Optional<FederatedMtlsCertificateFlag> subscriptionCertificateFlag(
+        String subscriptionId,
+        String status,
+        String planId,
+        String applicationId
+    );
+
+    /**
+     * Whether one of the application's certificates is within its X.509 validity, counting only certificates with the
+     * recorded CN once one is recorded. When none is, the broker refuses the application, so nothing is sent to
+     * Solace for it at approval.
+     */
+    boolean hasValidCertificate(String applicationId);
 
     /**
      * Rules broken by a certificate write, empty when the application has no pending, accepted or paused

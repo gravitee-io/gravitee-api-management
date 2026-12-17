@@ -33,6 +33,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
+import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateFlag;
 import io.gravitee.apim.core.subscription.model.PortalApiProductSubscriptionDetails;
 import io.gravitee.apim.core.subscription.use_case.CloseSubscriptionUseCase;
 import io.gravitee.apim.core.subscription.use_case.GetPortalApiProductSubscriptionDetailsUseCase;
@@ -94,12 +96,15 @@ class SubscriptionResourceTest extends AbstractResourceTest {
     @Autowired
     private CloseSubscriptionUseCase closeSubscriptionUseCase;
 
+    @Autowired
+    private FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
+
     private SubscriptionEntity subscriptionEntity;
 
     @BeforeEach
     void init() {
         resetAllMocks();
-        reset(getPortalApiProductSubscriptionDetailsUseCase, closeSubscriptionUseCase);
+        reset(getPortalApiProductSubscriptionDetailsUseCase, closeSubscriptionUseCase, federatedMtlsCertificateRulesDomainService);
 
         subscriptionEntity = new SubscriptionEntity();
         subscriptionEntity.setId(SUBSCRIPTION);
@@ -126,6 +131,28 @@ class SubscriptionResourceTest extends AbstractResourceTest {
 
     @Nested
     class GetSubscription {
+
+        @Test
+        void should_return_the_certificate_flag_to_the_application_owner() {
+            var brokerAcceptsUntil = java.time.Instant.parse("2026-07-15T12:00:00Z");
+            when(
+                federatedMtlsCertificateRulesDomainService.subscriptionCertificateFlag(SUBSCRIPTION, "ACCEPTED", PLAN, APPLICATION)
+            ).thenReturn(
+                java.util.Optional.of(
+                    new FederatedMtlsCertificateFlag(
+                        FederatedMtlsCertificateFlag.Type.NO_ACTIVE_CERTIFICATE_IN_GRAVITEE,
+                        java.util.Date.from(brokerAcceptsUntil)
+                    )
+                )
+            );
+
+            Response response = target(SUBSCRIPTION).request().get();
+            assertEquals(HttpStatusCode.OK_200, response.getStatus());
+
+            var flag = response.readEntity(Subscription.class).getCertificateFlag();
+            assertEquals("NO_ACTIVE_CERTIFICATE_IN_GRAVITEE", flag.getType().getValue());
+            assertEquals(brokerAcceptsUntil, flag.getBrokerAcceptsUntil().toInstant());
+        }
 
         @Test
         void shouldGetSubscription() {
