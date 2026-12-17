@@ -641,6 +641,12 @@ email:
   subject: "[Gravitee.io] %s"
   port: 587
   from: noreply@my.domain
+  # Fallback From (optional), used when no From is set above or in the Organization or Environment settings.
+  # Application alert emails don't read those settings: they use it whenever "from" is unset.
+  # Unlike "from", it does not lock the field in the console, so organizations can set their own address. When both
+  # are set, "from" wins. To let organizations choose their address, comment "from" out: an empty "from" still counts
+  # as set, locks the field and leaves emails without a From.
+#  default_from: noreply@my.domain
   # Branded senders (optional): override the "from" address and subject for notification emails sent to
   # specific recipient domains. Each entry applies its "from"/"subject" when the recipient's domain matches
   # one of "domains"; recipients on any other domain keep the default "from"/"subject" above. "subject"
@@ -654,13 +660,14 @@ email:
 #      from: noreply@example.com
 #      subject: "[Example] %s"
   # Amazon SES tenants (optional, SES only): when "tenant" is set, emails carry an X-SES-TENANT header.
-  # - An email sent from email.from (set in this file) gets "default_tenant", or no header when that is unset.
+  # - An email sent from email.from (set in this file), or from email.default_from when email.from is unset, gets
+  #   "default_tenant", or no header when that is unset.
   # - Any other sender gets "tenant", where "{organizationId}" is replaced by the sending organization's ID. An
   #   email with such a sender and no organization to take the ID from is not sent.
-  # Requirements: email.host must be set in this file too, or no header is added; without email.from, every
-  # sender counts as "any other sender". Quote the value: unquoted, YAML reads {organizationId} as a map and the
-  # setting is ignored. These are installation settings: they can't be set from the console. Leave them unset
-  # for any other mail server.
+  # Requirements: email.host must be set in this file too, or no header is added; without email.from or
+  # email.default_from, every sender counts as "any other sender". Quote the value: unquoted, YAML reads
+  # {organizationId} as a map and the setting is ignored. These are installation settings: they can't be set from
+  # the console. Leave them unset for any other mail server.
 #  ses:
 #    tenant: "{organizationId}"
 #    default_tenant: my-default-tenant

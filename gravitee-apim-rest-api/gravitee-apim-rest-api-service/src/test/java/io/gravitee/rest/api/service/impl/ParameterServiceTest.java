@@ -52,6 +52,7 @@ import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import java.util.*;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -1563,5 +1564,208 @@ public class ParameterServiceTest {
                     auditLogData.getNewValue().equals(parameter)
             )
         );
+    }
+
+    @Nested
+    class DefaultFrom {
+
+        private static final String DEFAULT_FROM_KEY = "email.default_from";
+        private static final String PLATFORM_DEFAULT_FROM = "noreply@platform.example";
+
+        @BeforeEach
+        void stub_default_environment() {
+            EnvironmentEntity defaultEnvironment = new EnvironmentEntity();
+            defaultEnvironment.setOrganizationId("DEFAULT");
+            lenient().when(environmentService.findById("DEFAULT")).thenReturn(defaultEnvironment);
+        }
+
+        @ParameterizedTest
+        @EnumSource(io.gravitee.rest.api.model.parameters.ParameterReferenceType.class)
+        void should_serve_the_default_from_when_no_from_is_set(io.gravitee.rest.api.model.parameters.ParameterReferenceType referenceType) {
+            when(environment.getProperty(DEFAULT_FROM_KEY)).thenReturn(PLATFORM_DEFAULT_FROM);
+
+            List<String> values = parameterService.findAll(GraviteeContext.getExecutionContext(), EMAIL_FROM, referenceType);
+
+            assertEquals(List.of(PLATFORM_DEFAULT_FROM), values);
+        }
+
+        @ParameterizedTest
+        @EnumSource(io.gravitee.rest.api.model.parameters.ParameterReferenceType.class)
+        void should_serve_the_default_from_when_no_from_is_set_and_several_keys_are_read(
+            io.gravitee.rest.api.model.parameters.ParameterReferenceType referenceType
+        ) {
+            when(environment.getProperty(DEFAULT_FROM_KEY)).thenReturn(PLATFORM_DEFAULT_FROM);
+
+            Map<String, List<String>> values = parameterService.findAll(
+                GraviteeContext.getExecutionContext(),
+                List.of(EMAIL_FROM, EMAIL_SUBJECT),
+                referenceType
+            );
+
+            assertEquals(List.of(PLATFORM_DEFAULT_FROM), values.get(EMAIL_FROM.key()));
+        }
+
+        @Test
+        void should_serve_the_default_from_through_find_when_the_stored_from_has_no_value() throws TechnicalException {
+            when(environment.getProperty(DEFAULT_FROM_KEY)).thenReturn(PLATFORM_DEFAULT_FROM);
+            when(parameterRepository.findById(EMAIL_FROM.key(), "DEFAULT", ParameterReferenceType.ORGANIZATION)).thenReturn(
+                of(storedFrom(ParameterReferenceType.ORGANIZATION, null))
+            );
+
+            String value = parameterService.find(
+                GraviteeContext.getExecutionContext(),
+                EMAIL_FROM,
+                io.gravitee.rest.api.model.parameters.ParameterReferenceType.ORGANIZATION
+            );
+
+            assertEquals(PLATFORM_DEFAULT_FROM, value);
+        }
+
+        @Test
+        void should_prefer_the_organization_from_over_the_default_from() throws TechnicalException {
+            lenient().when(environment.getProperty(DEFAULT_FROM_KEY)).thenReturn(PLATFORM_DEFAULT_FROM);
+            when(parameterRepository.findById(EMAIL_FROM.key(), "DEFAULT", ParameterReferenceType.ORGANIZATION)).thenReturn(
+                of(storedFrom(ParameterReferenceType.ORGANIZATION, "noreply@organization.example"))
+            );
+
+            List<String> values = parameterService.findAll(
+                GraviteeContext.getExecutionContext(),
+                EMAIL_FROM,
+                io.gravitee.rest.api.model.parameters.ParameterReferenceType.ENVIRONMENT
+            );
+
+            assertEquals(List.of("noreply@organization.example"), values);
+        }
+
+        @Test
+        void should_prefer_the_environment_from_over_the_default_from() throws TechnicalException {
+            lenient().when(environment.getProperty(DEFAULT_FROM_KEY)).thenReturn(PLATFORM_DEFAULT_FROM);
+            when(parameterRepository.findById(EMAIL_FROM.key(), "DEFAULT", ParameterReferenceType.ENVIRONMENT)).thenReturn(
+                of(storedFrom(ParameterReferenceType.ENVIRONMENT, "noreply@environment.example"))
+            );
+
+            List<String> values = parameterService.findAll(
+                GraviteeContext.getExecutionContext(),
+                EMAIL_FROM,
+                io.gravitee.rest.api.model.parameters.ParameterReferenceType.ENVIRONMENT
+            );
+
+            assertEquals(List.of("noreply@environment.example"), values);
+        }
+
+        @Test
+        void should_prefer_the_system_from_over_the_default_from_and_keep_the_field_locked() {
+            lenient().when(environment.getProperty(DEFAULT_FROM_KEY)).thenReturn(PLATFORM_DEFAULT_FROM);
+            when(environment.containsProperty(EMAIL_FROM.key())).thenReturn(true);
+            when(environment.getProperty(EMAIL_FROM.key())).thenReturn("noreply@installation.example");
+
+            List<String> values = parameterService.findAll(
+                GraviteeContext.getExecutionContext(),
+                EMAIL_FROM,
+                io.gravitee.rest.api.model.parameters.ParameterReferenceType.ORGANIZATION
+            );
+
+            assertEquals(List.of("noreply@installation.example"), values);
+            assertTrue(parameterService.isSystemConfigured(EMAIL_FROM));
+        }
+
+        @Test
+        void should_not_lock_the_from_when_only_the_default_from_is_set() {
+            lenient().when(environment.getProperty(DEFAULT_FROM_KEY)).thenReturn(PLATFORM_DEFAULT_FROM);
+            lenient().when(environment.containsProperty(DEFAULT_FROM_KEY)).thenReturn(true);
+
+            assertFalse(parameterService.isSystemConfigured(EMAIL_FROM));
+            verify(environment, never()).containsProperty(DEFAULT_FROM_KEY);
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = io.gravitee.rest.api.model.parameters.ParameterReferenceType.class, names = { "ORGANIZATION", "ENVIRONMENT" })
+        void should_store_the_from_when_only_the_default_from_is_set(
+            io.gravitee.rest.api.model.parameters.ParameterReferenceType referenceType
+        ) throws TechnicalException {
+            ParameterReferenceType storedReferenceType = ParameterReferenceType.valueOf(referenceType.name());
+            lenient().when(environment.getProperty(DEFAULT_FROM_KEY)).thenReturn(PLATFORM_DEFAULT_FROM);
+            lenient().when(environment.containsProperty(DEFAULT_FROM_KEY)).thenReturn(true);
+            when(parameterRepository.findById(EMAIL_FROM.key(), "DEFAULT", storedReferenceType)).thenReturn(empty());
+            when(parameterRepository.create(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+            Parameter saved = parameterService.save(
+                GraviteeContext.getExecutionContext(),
+                EMAIL_FROM,
+                "noreply@tenant.example",
+                referenceType
+            );
+
+            assertEquals("noreply@tenant.example", saved.getValue());
+            verify(parameterRepository).create(
+                argThat(
+                    parameter ->
+                        "noreply@tenant.example".equals(parameter.getValue()) && parameter.getReferenceType() == storedReferenceType
+                )
+            );
+        }
+
+        @Test
+        void should_prefer_the_organization_from_over_the_default_from_when_several_keys_are_read() throws TechnicalException {
+            lenient().when(environment.getProperty(DEFAULT_FROM_KEY)).thenReturn(PLATFORM_DEFAULT_FROM);
+            when(parameterRepository.findByKeys(any(), eq("DEFAULT"), eq(ParameterReferenceType.ORGANIZATION))).thenReturn(
+                List.of(storedFrom(ParameterReferenceType.ORGANIZATION, "noreply@organization.example"))
+            );
+
+            Map<String, List<String>> values = parameterService.findAll(
+                GraviteeContext.getExecutionContext(),
+                List.of(EMAIL_FROM, EMAIL_SUBJECT),
+                io.gravitee.rest.api.model.parameters.ParameterReferenceType.ORGANIZATION
+            );
+
+            assertEquals(List.of("noreply@organization.example"), values.get(EMAIL_FROM.key()));
+        }
+
+        @Test
+        void should_serve_the_built_in_default_when_no_default_from_is_set() {
+            List<String> values = parameterService.findAll(
+                GraviteeContext.getExecutionContext(),
+                EMAIL_FROM,
+                io.gravitee.rest.api.model.parameters.ParameterReferenceType.ORGANIZATION
+            );
+
+            assertEquals(List.of(EMAIL_FROM.defaultValue()), values);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "", "  " })
+        void should_ignore_a_blank_default_from(String blankDefaultFrom) {
+            when(environment.getProperty(DEFAULT_FROM_KEY)).thenReturn(blankDefaultFrom);
+
+            List<String> values = parameterService.findAll(
+                GraviteeContext.getExecutionContext(),
+                EMAIL_FROM,
+                io.gravitee.rest.api.model.parameters.ParameterReferenceType.ORGANIZATION
+            );
+
+            assertEquals(List.of(EMAIL_FROM.defaultValue()), values);
+        }
+
+        @Test
+        void should_not_apply_the_default_from_to_another_key() {
+            lenient().when(environment.getProperty(DEFAULT_FROM_KEY)).thenReturn(PLATFORM_DEFAULT_FROM);
+
+            Map<String, List<String>> values = parameterService.findAll(
+                GraviteeContext.getExecutionContext(),
+                List.of(EMAIL_FROM, EMAIL_SUBJECT),
+                io.gravitee.rest.api.model.parameters.ParameterReferenceType.ORGANIZATION
+            );
+
+            assertEquals(List.of(EMAIL_SUBJECT.defaultValue()), values.get(EMAIL_SUBJECT.key()));
+        }
+
+        private Parameter storedFrom(ParameterReferenceType referenceType, String value) {
+            Parameter parameter = new Parameter();
+            parameter.setKey(EMAIL_FROM.key());
+            parameter.setReferenceId("DEFAULT");
+            parameter.setReferenceType(referenceType);
+            parameter.setValue(value);
+            return parameter;
+        }
     }
 }

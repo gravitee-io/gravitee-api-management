@@ -228,6 +228,12 @@ smtp:
 #  host: smtp.example.com
 #  port: 25
 #  from: info@example.com
+#  # Fallback From, used when no From is set here (from) or in the Organization or Environment settings.
+#  # Application alert emails don't read those settings: they use it whenever from is unset.
+#  # Unlike from, it does not lock the From field in the console. When both are set, from wins.
+#  # Leave from unset, not empty: an empty from still counts as set, locks the field and sends
+#  # emails without a From.
+#  default_from: noreply@example.com
 #  username: info@example.com
 #  password: example.com
 #  subject: "[gravitee] %s"
@@ -236,9 +242,9 @@ smtp:
 #    starttls.enable: false
 #    localhost: apim.example.com
 #  Amazon SES tenants (SES only): adds an X-SES-TENANT header to emails; see the email.ses section of the
-#  Management API gravitee.yml. Needs "host" above, and "from" for "default_tenant" to apply. Keep
-#  "{organizationId}" quoted. With --set, use --set-literal or escape the braces (\{organizationId\}): plain
-#  --set renders it as a list.
+#  Management API gravitee.yml. Needs "host" above, and "from" or "default_from" for "default_tenant" to
+#  apply. Keep "{organizationId}" quoted. With --set, use --set-literal or escape the braces
+#  (\{organizationId\}): plain --set renders it as a list.
 #  ses:
 #    tenant: "{organizationId}"
 #    default_tenant: my-default-tenant
@@ -249,7 +255,7 @@ notifiers:
     host: ${email.host}
     subject: ${email.subject}
     port: ${email.port}
-    from: ${email.from}
+    from: ${email.from:${email.default_from:}}
     username: ${email.username}
     password: ${email.password}
     # starttlsEnabled: false
