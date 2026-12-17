@@ -53,6 +53,7 @@ import com.jayway.jsonpath.JsonPath;
 import com.jayway.jsonpath.ReadContext;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
+import io.gravitee.apim.core.invitation.exception.InvitationCanceledException;
 import io.gravitee.apim.core.user.domain_service.AssignUserDefaultRolesDomainService;
 import io.gravitee.common.data.domain.MetadataPage;
 import io.gravitee.common.data.domain.Page;
@@ -614,7 +615,7 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
                     .filter(invitation -> invitation.getEmail().equals(email))
                     .collect(toList());
                 if (userInvitations.isEmpty()) {
-                    throw new IllegalStateException("Invitation has been canceled");
+                    throw new InvitationCanceledException(email);
                 }
             }
 
@@ -698,7 +699,7 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
             searchEngineService.index(executionContext, userEntity, false);
             notifierService.trigger(executionContext, PortalHook.USER_REGISTERED, Map.of("user", userEntity));
             return userEntity;
-        } catch (AbstractManagementException ex) {
+        } catch (AbstractManagementException | ValidationDomainException ex) {
             throw ex;
         } catch (Exception ex) {
             throw new TechnicalManagementException(ex.getMessage(), ex);
