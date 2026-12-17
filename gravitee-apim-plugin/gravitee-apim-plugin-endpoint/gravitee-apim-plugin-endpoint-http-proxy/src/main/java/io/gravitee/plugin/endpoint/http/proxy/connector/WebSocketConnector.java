@@ -33,6 +33,7 @@ import io.gravitee.node.api.opentelemetry.http.ObservableHttpClientRequest;
 import io.gravitee.plugin.endpoint.http.proxy.client.HttpClientFactory;
 import io.gravitee.plugin.endpoint.http.proxy.configuration.HttpProxyEndpointConnectorConfiguration;
 import io.gravitee.plugin.endpoint.http.proxy.configuration.HttpProxyEndpointConnectorSharedConfiguration;
+import io.netty.handler.codec.http.DefaultHttpHeaders;
 import io.netty.handler.codec.http.HttpHeaderNames;
 import io.netty.handler.codec.http.websocketx.WebSocketClientHandshakeException;
 import io.reactivex.rxjava3.core.Completable;
@@ -41,6 +42,8 @@ import io.vertx.core.http.RequestOptions;
 import io.vertx.core.http.UpgradeRejectedException;
 import io.vertx.core.http.WebSocketConnectOptions;
 import io.vertx.rxjava3.core.http.ServerWebSocket;
+import io.vertx.rxjava3.core.http.WebSocket;
+import io.vertx.rxjava3.core.http.WebSocketClient;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Arrays;
@@ -60,9 +63,19 @@ public class WebSocketConnector extends HttpConnector {
     private static final String HTTP_PROXY_WEBSOCKET_UPGRADE_FAILURE = "HTTP_PROXY_WEBSOCKET_UPGRADE_FAILURE";
     private static final String HTTP_PROXY_WEBSOCKET_FAILURE = "HTTP_PROXY_WEBSOCKET_FAILURE";
     private static final String HTTP_PROXY_WEBSOCKET_INVALID_URI = "HTTP_PROXY_WEBSOCKET_INVALID_URI";
+    private static final String HTTP_PROXY_WEBSOCKET_INVALID_HEADERS = "HTTP_PROXY_WEBSOCKET_INVALID_HEADERS";
     // Fragment of the Netty client handshake error raised when the backend selects no sub protocol.
     private static final String NO_SUB_PROTOCOL_SELECTED_MESSAGE = "Actual: null";
 
+<<<<<<< HEAD
+=======
+    private static final String PLACEHOLDER_ORIGIN = "http://localhost:80";
+
+    protected final HttpProxyEndpointConnectorConfiguration configuration;
+    protected final HttpProxyEndpointConnectorSharedConfiguration sharedConfiguration;
+    protected final WebSocketClientFactory webSocketClientFactory;
+
+>>>>>>> 2d2d88e (fix(http-proxy): tie the backend WebSocket to the caller upgrade)
     public WebSocketConnector(
         final HttpProxyEndpointConnectorConfiguration configuration,
         final HttpProxyEndpointConnectorSharedConfiguration sharedConfiguration,
@@ -106,6 +119,15 @@ public class WebSocketConnector extends HttpConnector {
                 );
             }
 
+            if (!hasValidHeaders(options)) {
+                ctx.withLogger(log).debug("Rejecting WebSocket upgrade to {}: a request header is not valid", LoggableUri.of(endpointUri));
+                return ctx.interruptWith(
+                    new ExecutionFailure(HttpStatusCode.BAD_REQUEST_400)
+                        .key(HTTP_PROXY_WEBSOCKET_INVALID_HEADERS)
+                        .message("Invalid WebSocket request headers")
+                );
+            }
+
             ObservableHttpClientRequest observableHttpClientRequest = new ObservableHttpClientRequest(options);
             Span httpRequestSpan = ctx.getTracer().startSpanFrom(observableHttpClientRequest);
             WebSocketConnectOptions webSocketConnectOptions = new WebSocketConnectOptions(options.toJson());
@@ -123,7 +145,8 @@ public class WebSocketConnector extends HttpConnector {
                 webSocketConnectOptions.setSubProtocols(subProtocols);
             }
 
-            return connectToBackend(ctx, webSocketConnectOptions)
+            final BackendWebSocket backend = new BackendWebSocket();
+            return connectToBackend(ctx, webSocketConnectOptions, backend)
                 .flatMap(endpointWebSocket -> {
                     endpointWebSocket.pause();
 
@@ -159,8 +182,11 @@ public class WebSocketConnector extends HttpConnector {
                             );
                             endpointWebSocket.exceptionHandler(throwable -> serverWebSocket.close((short) HttpStatusCode.BAD_REQUEST_400));
                             endpointWebSocket.resume();
+                            backend.handOver();
                         });
                 })
+                .doOnError(throwable -> backend.release())
+                .doOnDispose(backend::release)
                 .ignoreElement()
                 .onErrorResumeNext(throwable -> {
                     if (throwable instanceof UpgradeRejectedException) {
@@ -196,23 +222,43 @@ public class WebSocketConnector extends HttpConnector {
     }
 
     /**
-     * {@code Http1xClientConnection.toWebSocket} parses the request target with {@code java.net.URI} only after the
-     * pool has handed out a connection. The absolute URI Vert.x builds afterwards is not checked here: it is assembled
-     * from the connection address, which this connector does not have yet, and a target that parses does not fail it.
+     * Checks the request target on its own, then behind a scheme and an authority: the handshake uses both forms.
+     * The authority is a placeholder, so the outcome depends on the request target only, never on the configured host.
      */
     private URISyntaxException invalidWebSocketUri(RequestOptions options) {
         try {
             new URI(options.getURI());
+            new URI(PLACEHOLDER_ORIGIN + options.getURI());
             return null;
         } catch (URISyntaxException e) {
             return e;
         }
     }
 
-    private Single<io.vertx.rxjava3.core.http.WebSocket> connectToBackend(
+    /** Applies the checks that the handshake makes on the name and value of each forwarded header. */
+    private boolean hasValidHeaders(RequestOptions options) {
+        final DefaultHttpHeaders handshakeHeaders = new DefaultHttpHeaders();
+        try {
+            options
+                .getHeaders()
+                .forEach((name, value) -> {
+                    // The caller's extensions are not forwarded.
+                    if (!HttpHeaderNames.SEC_WEBSOCKET_EXTENSIONS.contentEqualsIgnoreCase(name)) {
+                        handshakeHeaders.add(name, value);
+                    }
+                });
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    private Single<WebSocket> connectToBackend(
         final HttpExecutionContext ctx,
-        final WebSocketConnectOptions webSocketConnectOptions
+        final WebSocketConnectOptions webSocketConnectOptions,
+        final BackendWebSocket backend
     ) {
+<<<<<<< HEAD
         final var client = httpClientFactory.getOrBuildHttpClient(ctx, configuration, sharedConfiguration);
         return client
             .rxWebSocket(webSocketConnectOptions)
@@ -229,6 +275,29 @@ public class WebSocketConnector extends HttpConnector {
                 }
                 return Single.error(throwable);
             });
+=======
+        final WebSocketClient client = webSocketClientFactory.getOrBuildWebSocketClient(ctx, configuration, sharedConfiguration);
+        return openWebSocket(client, webSocketConnectOptions, backend).onErrorResumeNext(throwable -> {
+            final boolean subProtocolsDeclared =
+                webSocketConnectOptions.getSubProtocols() != null && !webSocketConnectOptions.getSubProtocols().isEmpty();
+            if (subProtocolsDeclared && isNoSubProtocolSelected(throwable)) {
+                // Same options minus the declared sub protocols: the caller's header is still relayed as a plain header
+                // and the extension offer stays stripped.
+                ctx.withLogger(log).debug("Backend selected no sub protocol, retrying the WebSocket handshake without declaring them");
+                final WebSocketConnectOptions withoutSubProtocols = new WebSocketConnectOptions(webSocketConnectOptions);
+                withoutSubProtocols.setSubProtocols(null);
+                return openWebSocket(client, withoutSubProtocols, backend);
+            }
+            return Single.error(throwable);
+        });
+    }
+
+    /**
+     * The cached connection outlives a cancelled subscription, so {@code backend} always receives the WebSocket.
+     */
+    private static Single<WebSocket> openWebSocket(WebSocketClient client, WebSocketConnectOptions options, BackendWebSocket backend) {
+        return client.rxConnect(options).doOnSuccess(backend::opened).cache();
+>>>>>>> 2d2d88e (fix(http-proxy): tie the backend WebSocket to the caller upgrade)
     }
 
     private static boolean isNoSubProtocolSelected(Throwable throwable) {
@@ -260,5 +329,36 @@ public class WebSocketConnector extends HttpConnector {
             .map(String::trim)
             .filter(s -> !s.isEmpty())
             .collect(Collectors.toList());
+    }
+
+    /**
+     * Holds the backend WebSocket until it is wired to the caller's one: from then on, each side closes the other.
+     */
+    private static final class BackendWebSocket {
+
+        private WebSocket webSocket;
+        private boolean handedOver;
+        private boolean released;
+
+        synchronized void opened(WebSocket opened) {
+            webSocket = opened;
+            if (released) {
+                webSocket.close();
+            }
+        }
+
+        synchronized void handOver() {
+            handedOver = true;
+        }
+
+        synchronized void release() {
+            if (handedOver) {
+                return;
+            }
+            released = true;
+            if (webSocket != null) {
+                webSocket.close();
+            }
+        }
     }
 }
