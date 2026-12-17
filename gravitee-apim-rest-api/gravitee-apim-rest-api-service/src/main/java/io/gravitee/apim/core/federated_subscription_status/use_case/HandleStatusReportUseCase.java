@@ -28,6 +28,7 @@ import io.gravitee.apim.core.federated_subscription_status.domain_service.Federa
 import io.gravitee.apim.core.federated_subscription_status.domain_service.WatchedAccessDomainService;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
+import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessNotificationDomainService;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.ProductPlanSetting;
@@ -50,6 +51,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
@@ -88,6 +90,7 @@ public class HandleStatusReportUseCase {
     private final TriggerNotificationDomainService triggerNotificationDomainService;
     private final ClosedByProviderAccessDomainService closedByProviderAccessDomainService;
     private final FederatedAccessProperties federatedAccessProperties;
+    private final CertificateOnlyAccessNotificationDomainService certificateOnlyAccessNotificationDomainService;
 
     public Output execute(Input input) {
         if (input.integrationId() == null) {
@@ -100,7 +103,13 @@ public class HandleStatusReportUseCase {
         if (integration.isEmpty()) {
             return Output.refused(NO_INTEGRATION_MESSAGE);
         }
-        var state = integrationCrudService.updateAgentState(input.integrationId(), stored -> applyToState(stored, input)).orElse(null);
+        var before = new AtomicReference<IntegrationAgentState>();
+        var state = integrationCrudService
+            .updateAgentState(input.integrationId(), stored -> {
+                before.set(stored);
+                return applyToState(stored, input);
+            })
+            .orElse(null);
         if (state == null) {
             return Output.refused(NO_INTEGRATION_MESSAGE);
         }
@@ -113,6 +122,7 @@ public class HandleStatusReportUseCase {
             integration.get().environmentId(),
             new AuditActor(input.agentUser() != null ? input.agentUser().userId() : null, null, null)
         );
+        certificateOnlyAccessNotificationDomainService.notifyNewHolds(integration.get(), before.get(), state, auditInfo.organizationId());
         applyItems(integration.get(), state.recordedOrganizationId(), input.items(), auditInfo);
         applyOutcomes(integration.get(), input.deletionOutcomes(), auditInfo);
         return Output.applied(deletionsDue(integration.get()));

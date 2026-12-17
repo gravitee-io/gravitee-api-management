@@ -55,6 +55,28 @@ class CertificateOnlyAccessTest {
     }
 
     @Test
+    void should_list_each_kind_of_issue_once_in_declaration_order() {
+        var access = CertificateOnlyAccess.of(
+            "Orders",
+            List.of(
+                broker("ms-1", null, null, null),
+                broker("ms-2", "cloud-2", "EXISTS", "ENABLED"),
+                broker("ms-3", "cloud-3", "EXISTS", "ENABLED"),
+                broker("ms-4", "cloud-4", "EXISTS", null)
+            )
+        );
+
+        assertThat(access.issueKinds()).isEqualTo("BASIC_AUTH_ENABLED,NOT_READ,NOT_RESOLVED");
+    }
+
+    @Test
+    void should_list_no_kind_of_issue_for_a_confirmed_product() {
+        var access = CertificateOnlyAccess.of("Orders", List.of(broker("ms-1", "cloud-1", "EXISTS", "DISABLED")));
+
+        assertThat(access.issueKinds()).isEmpty();
+    }
+
+    @Test
     void should_not_confirm_a_product_without_any_broker_read() {
         var access = CertificateOnlyAccess.of("Orders", List.of());
 

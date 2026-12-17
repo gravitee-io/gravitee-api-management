@@ -36,6 +36,11 @@ public enum ApiHook implements Hook {
         "Triggered when the provider reports the access of a federated subscription in error, or no longer finds it.",
         "SUBSCRIPTION"
     ),
+    FEDERATED_CERTIFICATE_ONLY_NOT_CONFIRMED(
+        "Certificate-only access not confirmed",
+        "Triggered when a broker of the provider product of a federated API is not confirmed to let clients in with a certificate only.",
+        "SUBSCRIPTION"
+    ),
     NEW_SUPPORT_TICKET("New Support Ticket", "Triggered when a new support ticket is created", "SUPPORT"),
     API_STARTED("API Started", "Triggered when an API is started", "LIFECYCLE"),
     API_STOPPED("API Stopped", "Triggered when an API is stopped", "LIFECYCLE"),

@@ -164,6 +164,8 @@ public class TemplateDataFetcher {
             case PROVIDER_ACCESS_MESSAGE -> Optional.of(Map.entry("providerAccessMessage", (Object) entry.getValue()));
             case PROVIDER_REGISTRATION_ID -> Optional.of(Map.entry("registrationId", (Object) entry.getValue()));
             case PROVIDER_ACCESS_REQUEST_ID -> Optional.of(Map.entry("accessRequestId", (Object) entry.getValue()));
+            case CERTIFICATE_ONLY_HOLD_REASON -> Optional.of(Map.entry("certificateOnlyHoldReason", (Object) entry.getValue()));
+            case CERTIFICATE_ONLY_HOLD_ISSUES -> Optional.of(Map.entry("certificateOnlyHoldIssues", (Object) entry.getValue()));
         };
     }
 
