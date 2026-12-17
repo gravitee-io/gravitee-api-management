@@ -1,0 +1,18 @@
+databaseChangeLog:
+  - changeSet:
+      id: 4.15.0_05_add_agent_state_to_integrations_table
+      author: GraviteeSource Team
+      changes:
+        - addColumn:
+            tableName: ${gravitee_prefix}integrations
+            columns:
+              - column:
+                  name: agent_state
+                  type: nclob
+                  constraints:
+                    nullable: true
+              - column:
+                  name: agent_recorded_organization_id
+                  type: nvarchar(256)
+                  constraints:
+                    nullable: true

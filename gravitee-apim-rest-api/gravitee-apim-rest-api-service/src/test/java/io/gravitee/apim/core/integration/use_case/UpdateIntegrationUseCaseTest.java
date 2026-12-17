@@ -35,6 +35,7 @@ import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.exception.IntegrationGroupValidationException;
 import io.gravitee.apim.core.integration.exception.IntegrationNotFoundException;
 import io.gravitee.apim.core.integration.model.Integration;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.use_case.UpdateIntegrationUseCase.Input;
 import io.gravitee.apim.core.license.domain_service.LicenseDomainService;
 import io.gravitee.common.utils.TimeProvider;
@@ -127,6 +128,20 @@ class UpdateIntegrationUseCaseTest {
                     null
                 )
             );
+    }
+
+    @Test
+    void should_keep_the_agent_state_when_the_integration_is_renamed() {
+        //Given
+        var state = IntegrationAgentState.initial().connected(Set.of(IntegrationAgentState.IDENTITY), "org-1");
+        integrationCrudServiceInMemory.initWith(List.of(IntegrationFixture.anApiIntegration().withAgentState(state)));
+        var updateIntegration = new Input.UpdateFields("updated-integration", "updated-description", null, null);
+
+        //When
+        usecase.execute(new Input(INTEGRATION_ID, updateIntegration, AUDIT_INFO));
+
+        //Then
+        assertThat(integrationCrudServiceInMemory.findApiIntegrationById(INTEGRATION_ID).orElseThrow().agentState()).isEqualTo(state);
     }
 
     @Nested

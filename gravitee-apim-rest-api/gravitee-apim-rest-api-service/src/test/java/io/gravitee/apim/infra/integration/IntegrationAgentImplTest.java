@@ -30,12 +30,14 @@ import fixtures.definition.PlanFixtures;
 import inmemory.IntegrationCrudServiceInMemory;
 import io.gravitee.apim.core.exception.TechnicalDomainException;
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
+import io.gravitee.apim.core.integration.exception.IntegrationAgentRefusedException;
 import io.gravitee.apim.core.integration.exception.IntegrationDiscoveryException;
 import io.gravitee.apim.core.integration.exception.IntegrationIngestionException;
 import io.gravitee.apim.core.integration.exception.IntegrationSubscriptionException;
 import io.gravitee.apim.core.integration.model.DiscoveredApis;
 import io.gravitee.apim.core.integration.model.IngestStarted;
 import io.gravitee.apim.core.integration.model.Integration;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
@@ -59,6 +61,7 @@ import io.gravitee.node.api.cache.CacheConfiguration;
 import io.gravitee.node.api.cache.CacheManager;
 import io.gravitee.node.plugin.cache.common.InMemoryCache;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
+import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;
 import java.util.HashMap;
@@ -734,6 +737,56 @@ class IntegrationAgentImplTest {
         }
 
         @Test
+        void should_refuse_without_sending_while_the_integration_is_held() {
+            givenSolaceIntegration(
+                IntegrationAgentState.initial().connected(Set.of("identity"), "org-1").connected(Set.of("identity"), "org-2")
+            );
+
+            unsubscribe()
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertError(error -> {
+                    assertThat(error)
+                        .isInstanceOf(IntegrationAgentRefusedException.class)
+                        .hasMessage("Organization mismatch: reconnect the agent to org-1");
+                    return true;
+                });
+            Mockito.verify(controller, Mockito.never()).sendCommand(any(), any());
+        }
+
+        @Test
+        void should_refuse_without_sending_when_the_agent_was_downgraded() {
+            givenSolaceIntegration(IntegrationAgentState.initial().connected(Set.of("identity"), "org-1").connected(null, null));
+
+            unsubscribe()
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertError(error -> {
+                    assertThat(error)
+                        .isInstanceOf(IntegrationAgentRefusedException.class)
+                        .hasMessage("Agent downgraded: upgrade the agent");
+                    return true;
+                });
+            Mockito.verify(controller, Mockito.never()).sendCommand(any(), any());
+        }
+
+        @Test
+        void should_send_the_command_with_an_old_agent() {
+            givenSolaceIntegration(IntegrationAgentState.initial().connected(null, null));
+
+            unsubscribe().test().awaitDone(10, TimeUnit.SECONDS).assertComplete();
+            Mockito.verify(controller).sendCommand(any(), eq(INTEGRATION_ID));
+        }
+
+        private Completable unsubscribe() {
+            return agent.unsubscribe(
+                INTEGRATION_ID,
+                ApiDefinitionFixtures.aFederatedApi().toBuilder().id("gravitee-api-id").providerId("api-provider-id").build(),
+                SubscriptionEntity.builder().id("subscription-id").build()
+            );
+        }
+
+        @Test
         void should_throw_when_command_fails() {
             when(controller.sendCommand(any(), any())).thenReturn(Single.just(new UnsubscribeReply("command-id", "Fail to unsubscribe")));
 
@@ -812,6 +865,50 @@ class IntegrationAgentImplTest {
             )
             .pages(List.of(new Page(PageType.SWAGGER, "swaggerDoc", "MyPage.yml")))
             .build();
+    }
+
+    @Nested
+    class ClosesWithOldAgent {
+
+        @Test
+        void should_be_true_for_a_solace_agent_that_never_reported_identity() {
+            givenSolaceIntegration(IntegrationAgentState.initial().connected(null, null));
+
+            assertThat(agent.closesWithOldAgent(INTEGRATION_ID)).isTrue();
+        }
+
+        @Test
+        void should_be_false_once_the_agent_reported_identity() {
+            givenSolaceIntegration(IntegrationAgentState.initial().connected(Set.of("identity"), "org-1"));
+
+            assertThat(agent.closesWithOldAgent(INTEGRATION_ID)).isFalse();
+        }
+
+        @Test
+        void should_be_false_for_another_provider() {
+            integrationCrudService.initWith(List.of(IntegrationFixture.anApiIntegration().withId(INTEGRATION_ID)));
+
+            assertThat(agent.closesWithOldAgent(INTEGRATION_ID)).isFalse();
+        }
+    }
+
+    private void givenSolaceIntegration(IntegrationAgentState state) {
+        var base = IntegrationFixture.anApiIntegration();
+        integrationCrudService.initWith(
+            List.of(
+                new Integration.ApiIntegration(
+                    INTEGRATION_ID,
+                    base.name(),
+                    base.description(),
+                    "solace",
+                    base.environmentId(),
+                    base.createdAt(),
+                    base.updatedAt(),
+                    base.groups(),
+                    state
+                )
+            )
+        );
     }
 
     @Nested

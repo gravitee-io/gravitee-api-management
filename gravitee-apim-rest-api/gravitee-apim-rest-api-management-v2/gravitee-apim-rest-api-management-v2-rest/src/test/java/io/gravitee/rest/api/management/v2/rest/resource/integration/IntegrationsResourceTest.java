@@ -35,6 +35,7 @@ import io.gravitee.rest.api.management.v2.rest.model.CreateIntegration;
 import io.gravitee.rest.api.management.v2.rest.model.Error;
 import io.gravitee.rest.api.management.v2.rest.model.ErrorDetailsInner;
 import io.gravitee.rest.api.management.v2.rest.model.Integration;
+import io.gravitee.rest.api.management.v2.rest.model.IntegrationAgentState;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationsResponse;
 import io.gravitee.rest.api.management.v2.rest.model.Links;
 import io.gravitee.rest.api.management.v2.rest.model.Pagination;
@@ -319,6 +320,44 @@ public class IntegrationsResourceTest extends AbstractResourceTest {
                         .agentStatus(Integration.AgentStatusEnum.CONNECTED)
                         .primaryOwner(new PrimaryOwner().id("UnitTests").email("jane.doe@gravitee.io").displayName("Jane Doe"))
                         .groups(List.of())
+                );
+        }
+
+        @Test
+        void should_list_an_integration_with_its_agent_state() {
+            //Given
+            var recentDate = ZonedDateTime.parse("2024-02-03T20:22:02.00Z");
+            var integration = new io.gravitee.apim.core.integration.model.Integration.ApiIntegration(
+                INTEGRATION_ID,
+                "solace-integration",
+                "description",
+                "solace",
+                "my-env",
+                recentDate,
+                recentDate,
+                Set.of(),
+                io.gravitee.apim.core.integration.model.IntegrationAgentState.initial().connected(Set.of("mtls", "identity"), "org-1")
+            );
+            integrationCrudServiceInMemory.create(integration);
+
+            //When
+            Response response = target.request().get();
+
+            //Then
+            assertThat(response)
+                .hasStatus(HttpStatusCode.OK_200)
+                .asEntity(IntegrationsResponse.class)
+                .extracting(IntegrationsResponse::getData)
+                .extracting(List::getFirst)
+                .extracting(Integration::getAgentState)
+                .isEqualTo(
+                    new IntegrationAgentState()
+                        .capabilities(List.of("identity", "mtls"))
+                        .mtlsSupported(true)
+                        .recordedOrganizationId("org-1")
+                        .held(false)
+                        .agentUpgradeRequired(false)
+                        .agentDowngraded(false)
                 );
         }
 

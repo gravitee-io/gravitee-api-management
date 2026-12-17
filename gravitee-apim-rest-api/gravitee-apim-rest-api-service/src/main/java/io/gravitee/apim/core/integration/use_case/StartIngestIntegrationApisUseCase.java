@@ -28,6 +28,7 @@ import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.NotAllowedDomainException;
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.exception.FederatedAgentIngestionException;
+import io.gravitee.apim.core.integration.exception.IntegrationAgentRefusedException;
 import io.gravitee.apim.core.integration.exception.IntegrationNotFoundException;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.service_provider.A2aAgentFetcher;
@@ -92,8 +93,14 @@ public class StartIngestIntegrationApisUseCase {
         }
         return switch (integ.get()) {
             case Integration.ApiIntegration apiIntegration -> Single.just(apiIntegration)
+                .doOnSuccess(Integration.ApiIntegration::checkCommandsAllowed)
                 .flatMap(integration -> startApiIngestion(input, integration, auditInfo))
-                .doOnError(throwable -> log.error("Error to start ingest {}", integrationId, throwable));
+                .doOnError(throwable -> {
+                    // A held integration is a client error answered with a 400, not a failed ingest
+                    if (!(throwable instanceof IntegrationAgentRefusedException)) {
+                        log.error("Error to start ingest {}", integrationId, throwable);
+                    }
+                });
             case Integration.A2aIntegration a2aIntegration -> a2aIngestions(a2aIntegration, auditInfo);
         };
     }
