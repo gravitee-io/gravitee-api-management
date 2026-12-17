@@ -33,9 +33,8 @@ import io.gravitee.plugin.core.api.PluginManager;
 import io.gravitee.plugin.fetcher.FetcherPlugin;
 import io.gravitee.rest.api.fetcher.FetcherConfigurationAddress;
 import io.gravitee.rest.api.fetcher.FetcherConfigurationFactory;
-import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import io.gravitee.rest.api.service.exceptions.UrlForbiddenException;
-import io.gravitee.rest.api.service.sanitizer.UrlSanitizerUtils;
+import io.gravitee.rest.api.service.sanitizer.FetcherDestinationPolicy;
 import io.gravitee.rest.api.service.spring.ImportConfiguration;
 import java.io.IOException;
 import java.lang.reflect.Field;
@@ -49,7 +48,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.AllArgsConstructor;
 import lombok.CustomLog;
@@ -66,16 +64,6 @@ public class PortalNavigationItemSourceDomainServiceImpl implements PortalNaviga
     public static final String BLANKED_CONFIGURATION = "{}";
 
     private static final ObjectMapper JSON_MAPPER = new ObjectMapper();
-
-    /** The fields in which the fetcher plugins carry the address they fetch from. */
-    private static final Pattern ADDRESS_FIELD = Pattern.compile("repository|.*[uU]rl");
-
-    /**
-     * The GitHub and Bitbucket fetchers put a repository name where the git fetcher puts an address. A value
-     * with no separator cannot designate a host, whereas anything holding one, scp-style git addresses included,
-     * is treated as an address.
-     */
-    private static final Pattern PLAIN_NAME = Pattern.compile("[A-Za-z0-9._-]+");
 
     private final FetcherConfigurationFactory fetcherConfigurationFactory;
     private final PluginManager<FetcherPlugin<?>> pluginManager;
@@ -272,12 +260,11 @@ public class PortalNavigationItemSourceDomainServiceImpl implements PortalNaviga
 
     /**
      * The server fetches whatever address a source names, so the address is held to the same import rules
-     * as classic documentation pages: private addresses are refused unless the administrator allows them,
-     * and a whitelist, when set, is the only thing accepted. Checked when a source is written and again
-     * each time it is fetched, since a stored source may predate the rules now in force.
+     * as classic documentation pages. Checked when a source is written and again each time it is fetched,
+     * since a stored source may predate the rules now in force.
      */
     private void rejectForbiddenAddress(PortalNavigationItemSource source) {
-        if (importConfiguration.isAllowImportFromPrivate() || source.getSourceConfiguration() == null) {
+        if (source.getSourceConfiguration() == null) {
             return;
         }
         JsonNode configuration;
@@ -286,19 +273,10 @@ public class PortalNavigationItemSourceDomainServiceImpl implements PortalNaviga
         } catch (IOException e) {
             throw InvalidPortalNavigationItemSourceException.invalidSourceConfiguration(source.getSourceType(), e);
         }
-        for (var field : configuration.properties()) {
-            if (!ADDRESS_FIELD.matcher(field.getKey()).matches() || !field.getValue().isTextual()) {
-                continue;
-            }
-            var address = field.getValue().textValue();
-            if (PLAIN_NAME.matcher(address).matches()) {
-                continue;
-            }
-            try {
-                UrlSanitizerUtils.checkAllowed(address, importConfiguration.getImportWhitelist(), false);
-            } catch (UrlForbiddenException | InvalidDataException e) {
-                throw InvalidPortalNavigationItemSourceException.sourceAddressNotAllowed(source.getSourceType());
-            }
+        try {
+            FetcherDestinationPolicy.of(importConfiguration).checkAllowed(configuration);
+        } catch (UrlForbiddenException e) {
+            throw InvalidPortalNavigationItemSourceException.sourceAddressNotAllowed(source.getSourceType());
         }
     }
 

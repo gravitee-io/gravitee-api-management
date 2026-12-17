@@ -48,15 +48,7 @@ public class UrlSanitizerUtils {
         checkUrlForbiddenCharacters(url);
         checkUriSyntax(url);
         if (whitelist != null && !whitelist.isEmpty()) {
-            if (
-                whitelist
-                    .stream()
-                    .noneMatch(whitelistUrl ->
-                        whitelistUrl.endsWith("/")
-                            ? url.startsWith(whitelistUrl)
-                            : (url.equals(whitelistUrl) || url.startsWith(whitelistUrl + '/'))
-                    )
-            ) {
+            if (!isWhitelisted(url, whitelist)) {
                 throw new UrlForbiddenException();
             }
         } else if (!allowPrivate && UrlSanitizerUtils.isPrivate(url)) {
@@ -64,21 +56,31 @@ public class UrlSanitizerUtils {
         }
     }
 
+    public static boolean isWhitelisted(String url, List<String> whitelist) {
+        return whitelist
+            .stream()
+            .anyMatch(whitelistUrl ->
+                whitelistUrl.endsWith("/") ? url.startsWith(whitelistUrl) : (url.equals(whitelistUrl) || url.startsWith(whitelistUrl + '/'))
+            );
+    }
+
     public static boolean isPrivate(String url) {
         try {
-            InetAddress inetAddress = Inet6Address.getByName(URI.create(url).toURL().getHost());
-
-            return (
-                inetAddress.isSiteLocalAddress() ||
-                inetAddress.isAnyLocalAddress() ||
-                inetAddress.isLoopbackAddress() ||
-                inetAddress.isLinkLocalAddress() ||
-                inetAddress.isMulticastAddress() ||
-                isPrivateOwasp(inetAddress.getHostAddress())
-            );
+            return isPrivate(Inet6Address.getByName(URI.create(url).toURL().getHost()));
         } catch (Exception e) {
             throw new InvalidDataException("Url [" + url + "] is invalid");
         }
+    }
+
+    static boolean isPrivate(InetAddress inetAddress) {
+        return (
+            inetAddress.isSiteLocalAddress() ||
+            inetAddress.isAnyLocalAddress() ||
+            inetAddress.isLoopbackAddress() ||
+            inetAddress.isLinkLocalAddress() ||
+            inetAddress.isMulticastAddress() ||
+            isPrivateOwasp(inetAddress.getHostAddress())
+        );
     }
 
     public static void checkUriSyntax(String url) {
