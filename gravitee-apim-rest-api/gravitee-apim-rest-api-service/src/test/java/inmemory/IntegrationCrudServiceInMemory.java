@@ -19,6 +19,7 @@ import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import java.util.*;
+import java.util.function.UnaryOperator;
 
 public class IntegrationCrudServiceInMemory implements IntegrationCrudService, InMemoryAlternative<Integration> {
 
@@ -57,16 +58,22 @@ public class IntegrationCrudServiceInMemory implements IntegrationCrudService, I
         var index = findIndex(storage, i -> i.id().equals(integration.id())).orElseThrow(() ->
             new IllegalStateException("Integration not found")
         );
-        storage.set(index, integration);
-        return integration;
+        // Like the repositories, a generic update never writes the agent state: only updateAgentState does
+        var updated = storage.get(index) instanceof Integration.ApiIntegration stored &&
+            integration instanceof Integration.ApiIntegration apiIntegration
+            ? apiIntegration.withAgentState(stored.agentState())
+            : integration;
+        storage.set(index, updated);
+        return updated;
     }
 
     @Override
-    public boolean updateAgentState(String integrationId, String recordedOrganizationId, IntegrationAgentState agentState) {
-        return findApiIntegrationById(integrationId)
-            .filter(integration -> Objects.equals(integration.agentStateOrInitial().recordedOrganizationId(), recordedOrganizationId))
-            .map(integration -> update(integration.withAgentState(agentState)))
-            .isPresent();
+    public Optional<IntegrationAgentState> updateAgentState(String integrationId, UnaryOperator<IntegrationAgentState> change) {
+        return findApiIntegrationById(integrationId).map(integration -> {
+            var changed = change.apply(integration.agentStateOrInitial());
+            storage.set(storage.indexOf(integration), integration.withAgentState(changed));
+            return changed;
+        });
     }
 
     @Override

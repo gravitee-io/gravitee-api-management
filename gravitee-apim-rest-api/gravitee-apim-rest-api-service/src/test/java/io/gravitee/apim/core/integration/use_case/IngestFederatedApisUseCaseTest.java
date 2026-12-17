@@ -214,6 +214,7 @@ class IngestFederatedApisUseCaseTest {
     PlanQueryServiceInMemory planQueryService = new PlanQueryServiceInMemory(planCrudService);
     FlowCrudServiceInMemory flowCrudService = new FlowCrudServiceInMemory();
     SubscriptionCrudServiceInMemory subscriptionCrudService = new SubscriptionCrudServiceInMemory();
+    IntegrationAgentInMemory integrationAgent = new IntegrationAgentInMemory();
     SubscriptionQueryServiceInMemory subscriptionQueryService = new SubscriptionQueryServiceInMemory(subscriptionCrudService);
     ApplicationCrudServiceInMemory applicationCrudService = new ApplicationCrudServiceInMemory();
 
@@ -397,7 +398,7 @@ class IngestFederatedApisUseCaseTest {
                 triggerNotificationDomainService
             ),
             apiCrudService,
-            new IntegrationAgentInMemory()
+            integrationAgent
         );
         var deleteSubscriptionDomainService = new DeleteSubscriptionDomainService(subscriptionCrudService, auditDomainService);
 
@@ -569,11 +570,8 @@ class IngestFederatedApisUseCaseTest {
         void should_not_apply_an_ingest_report_while_the_integration_is_held() {
             // Given
             givenAnIngestJob(INGEST_JOB);
-            integrationCrudService.update(
-                integrationCrudService
-                    .findApiIntegrationById(INTEGRATION_ID)
-                    .orElseThrow()
-                    .withAgentState(IntegrationAgentState.initial().connected(Set.of(IntegrationAgentState.IDENTITY), null))
+            integrationCrudService.updateAgentState(INTEGRATION_ID, current ->
+                IntegrationAgentState.initial().connected(Set.of(IntegrationAgentState.IDENTITY), null)
             );
             var apiToIngest = IntegrationApiFixtures.anIntegrationApiForIntegration(INTEGRATION_ID);
 
@@ -1523,6 +1521,47 @@ class IngestFederatedApisUseCaseTest {
         }
 
         @Test
+        void should_keep_a_removed_plan_whose_subscriptions_the_agent_refuses_to_close_and_update_the_rest_of_the_api() {
+            givenAnIngestJob(INGEST_JOB);
+            givenExistingApi(ApiFixtures.aFederatedApi().toBuilder().id(ENVIRONMENT_ID + INTEGRATION_ID + "asset-uid").build());
+            givenExistingPlans(anExistingFederatedPlan("plan1"), anExistingFederatedPlan("plan2"));
+            subscriptionCrudService.initWith(
+                List.of(
+                    SubscriptionFixtures.aSubscription()
+                        .toBuilder()
+                        .id("sub-1")
+                        .planId("environment-idintegration-idasset-uidplan1")
+                        .status(SubscriptionEntity.Status.ACCEPTED)
+                        .build()
+                )
+            );
+            integrationAgent.configureUnsubscribeFailureFor(
+                INTEGRATION_ID,
+                new IntegrationAgentRefusedException(INTEGRATION_ID, IntegrationAgentState.AGENT_DOWNGRADED_MESSAGE)
+            );
+            var apiToIngest = IntegrationApiFixtures.anIntegrationApiForIntegration(INTEGRATION_ID)
+                .toBuilder()
+                .plans(List.of(new IntegrationApi.Plan("plan2", "Renamed plan 2", null, IntegrationApi.PlanType.API_KEY, List.of())))
+                .pages(List.of())
+                .build();
+
+            useCase
+                .execute(new IngestFederatedApisUseCase.Input(ORGANIZATION_ID, INGEST_JOB_ID, List.of(apiToIngest), false))
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS);
+
+            assertThat(planCrudService.storage())
+                .extracting(Plan::getId, Plan::getName)
+                .containsExactlyInAnyOrder(
+                    tuple("environment-idintegration-idasset-uidplan1", "My Plan 1"),
+                    tuple("environment-idintegration-idasset-uidplan2", "Renamed plan 2")
+                );
+            assertThat(subscriptionCrudService.storage())
+                .extracting(SubscriptionEntity::getId, SubscriptionEntity::getStatus)
+                .containsExactly(tuple("sub-1", SubscriptionEntity.Status.ACCEPTED));
+        }
+
+        @Test
         void should_create_update_plan_audit_log() {
             //Given
             givenAnIngestJob(INGEST_JOB);
@@ -1622,6 +1661,242 @@ class IngestFederatedApisUseCaseTest {
                 .validation(Plan.PlanValidationType.MANUAL)
                 .referenceType(GenericPlanEntity.ReferenceType.API)
                 .referenceId("environment-idintegration-idasset-uid")
+                .build();
+        }
+    }
+
+    @Nested
+    class MtlsPlan {
+
+        private static final String API_ID = ENVIRONMENT_ID + INTEGRATION_ID + "asset-uid";
+        // Plan ids pinned as literals: an OAuth2 plan ingested before mTLS existed must keep its Gravitee id.
+        private static final String OAUTH2_PLAN_ID = "environment-idintegration-idasset-uidplan1";
+        private static final String MTLS_PLAN_ID = "environment-idintegration-idasset-uidplan1-mtls";
+
+        @BeforeEach
+        void setUp() {
+            givenAnIngestJob(INGEST_JOB);
+        }
+
+        @Test
+        void should_keep_the_oauth2_plan_id_and_its_subscriptions_when_the_mtls_plan_is_added() {
+            // Given
+            givenAgentCapabilities(IntegrationAgentState.MTLS, IntegrationAgentState.IDENTITY);
+            givenExistingApi(ApiFixtures.aFederatedApi().toBuilder().id(API_ID).build());
+            givenExistingPlans(aStoredPlan(OAUTH2_PLAN_ID, "plan1", PlanSecurityType.OAUTH2, Plan.PlanValidationType.MANUAL));
+            givenAcceptedSubscription("subscription-1", OAUTH2_PLAN_ID);
+
+            // When
+            reIngest(oauth2AndMtlsPlans());
+
+            // Then
+            assertThat(planCrudService.storage())
+                .extracting(Plan::getId, plan -> plan.getFederatedPlanDefinition().getSecurity().getType())
+                .containsExactlyInAnyOrder(tuple(OAUTH2_PLAN_ID, "oauth2"), tuple(MTLS_PLAN_ID, "mtls"));
+            assertThat(subscriptionCrudService.storage())
+                .extracting(SubscriptionEntity::getId, SubscriptionEntity::getPlanId, SubscriptionEntity::getStatus)
+                .containsExactly(tuple("subscription-1", OAUTH2_PLAN_ID, SubscriptionEntity.Status.ACCEPTED));
+        }
+
+        @Test
+        void should_create_the_mtls_plan_with_manual_validation_then_keep_the_validation_set_by_the_api_owner() {
+            // Given
+            givenAgentCapabilities(IntegrationAgentState.MTLS, IntegrationAgentState.IDENTITY);
+            reIngest(oauth2AndMtlsPlans());
+            assertThat(planCrudService.getById(MTLS_PLAN_ID).getValidation()).isEqualTo(Plan.PlanValidationType.MANUAL);
+            planCrudService.update(planCrudService.getById(MTLS_PLAN_ID).toBuilder().validation(Plan.PlanValidationType.AUTO).build());
+
+            // When
+            reIngest(oauth2AndMtlsPlans());
+
+            // Then
+            assertThat(planCrudService.getById(MTLS_PLAN_ID).getValidation()).isEqualTo(Plan.PlanValidationType.AUTO);
+            assertThat(planCrudService.getById(OAUTH2_PLAN_ID).getValidation()).isEqualTo(Plan.PlanValidationType.MANUAL);
+        }
+
+        @Test
+        void should_keep_the_validation_set_by_the_api_owner_on_an_existing_oauth2_plan() {
+            // Given
+            givenAgentCapabilities(IntegrationAgentState.MTLS, IntegrationAgentState.IDENTITY);
+            givenExistingApi(ApiFixtures.aFederatedApi().toBuilder().id(API_ID).build());
+            givenExistingPlans(aStoredPlan(OAUTH2_PLAN_ID, "plan1", PlanSecurityType.OAUTH2, Plan.PlanValidationType.AUTO));
+
+            // When
+            reIngest(oauth2AndMtlsPlans());
+
+            // Then
+            assertThat(planCrudService.getById(OAUTH2_PLAN_ID).getValidation()).isEqualTo(Plan.PlanValidationType.AUTO);
+        }
+
+        @Test
+        void should_keep_automatic_validation_on_oauth2_and_mtls_plans_across_two_reingests() {
+            // Given
+            givenAgentCapabilities(IntegrationAgentState.MTLS, IntegrationAgentState.IDENTITY);
+            reIngest(oauth2AndMtlsPlans());
+            planCrudService.update(planCrudService.getById(OAUTH2_PLAN_ID).toBuilder().validation(Plan.PlanValidationType.AUTO).build());
+            planCrudService.update(planCrudService.getById(MTLS_PLAN_ID).toBuilder().validation(Plan.PlanValidationType.AUTO).build());
+
+            // When
+            reIngest(oauth2AndMtlsPlans());
+            reIngest(oauth2AndMtlsPlans());
+
+            // Then
+            assertThat(planCrudService.storage())
+                .extracting(Plan::getId, Plan::getValidation)
+                .containsExactlyInAnyOrder(
+                    tuple(OAUTH2_PLAN_ID, Plan.PlanValidationType.AUTO),
+                    tuple(MTLS_PLAN_ID, Plan.PlanValidationType.AUTO)
+                );
+        }
+
+        @Test
+        void should_leave_an_existing_plan_as_stored_when_its_incoming_type_differs() {
+            // Given
+            givenAgentCapabilities(IntegrationAgentState.MTLS, IntegrationAgentState.IDENTITY);
+            givenExistingApi(ApiFixtures.aFederatedApi().toBuilder().id(API_ID).build());
+            var stored = aStoredPlan(OAUTH2_PLAN_ID, "plan1", PlanSecurityType.OAUTH2, Plan.PlanValidationType.MANUAL);
+            givenExistingPlans(stored);
+
+            // When
+            reIngest(
+                IntegrationApiFixtures.anIntegrationApiForIntegration(INTEGRATION_ID)
+                    .toBuilder()
+                    .plans(List.of(new IntegrationApi.Plan("plan1", "Renamed", "Renamed plan", IntegrationApi.PlanType.MTLS, List.of())))
+                    .build()
+            );
+
+            // Then
+            assertThat(planCrudService.storage()).containsExactly(stored);
+        }
+
+        @Test
+        void should_update_an_existing_plan_whose_type_is_stored_as_the_enum_name() {
+            // Given
+            givenAgentCapabilities(IntegrationAgentState.MTLS, IntegrationAgentState.IDENTITY);
+            givenExistingApi(ApiFixtures.aFederatedApi().toBuilder().id(API_ID).build());
+            var stored = aStoredPlan(OAUTH2_PLAN_ID, "plan1", PlanSecurityType.OAUTH2, Plan.PlanValidationType.MANUAL);
+            stored.getFederatedPlanDefinition().setSecurity(PlanSecurity.builder().type(PlanSecurityType.OAUTH2.name()).build());
+            givenExistingPlans(stored);
+
+            // When
+            reIngest(
+                IntegrationApiFixtures.anIntegrationApiForIntegration(INTEGRATION_ID)
+                    .toBuilder()
+                    .plans(List.of(new IntegrationApi.Plan("plan1", "Renamed", "Renamed plan", IntegrationApi.PlanType.OAUTH2, List.of())))
+                    .build()
+            );
+
+            // Then
+            assertThat(planCrudService.storage()).extracting(Plan::getId, Plan::getName).containsExactly(tuple(OAUTH2_PLAN_ID, "Renamed"));
+        }
+
+        @Test
+        void should_not_create_the_mtls_plan_when_the_agent_does_not_report_mtls() {
+            // Given
+            givenAgentCapabilities(IntegrationAgentState.IDENTITY);
+
+            // When
+            reIngest(oauth2AndMtlsPlans());
+
+            // Then
+            assertThat(planCrudService.storage()).extracting(Plan::getId).containsExactly(OAUTH2_PLAN_ID);
+        }
+
+        @Test
+        void should_not_add_the_mtls_plan_to_an_ingested_api_when_the_agent_never_reported_its_state() {
+            // Given
+            givenExistingApi(ApiFixtures.aFederatedApi().toBuilder().id(API_ID).build());
+            givenExistingPlans(aStoredPlan(OAUTH2_PLAN_ID, "plan1", PlanSecurityType.OAUTH2, Plan.PlanValidationType.MANUAL));
+
+            // When
+            reIngest(oauth2AndMtlsPlans());
+
+            // Then
+            assertThat(planCrudService.storage()).extracting(Plan::getId).containsExactly(OAUTH2_PLAN_ID);
+        }
+
+        @Test
+        void should_keep_an_ingested_mtls_plan_and_its_subscriptions_when_the_agent_no_longer_reports_mtls() {
+            // Given
+            givenAgentCapabilities(IntegrationAgentState.IDENTITY);
+            givenExistingApi(ApiFixtures.aFederatedApi().toBuilder().id(API_ID).build());
+            givenExistingPlans(
+                aStoredPlan(OAUTH2_PLAN_ID, "plan1", PlanSecurityType.OAUTH2, Plan.PlanValidationType.MANUAL),
+                aStoredPlan(MTLS_PLAN_ID, "plan1-mtls", PlanSecurityType.MTLS, Plan.PlanValidationType.MANUAL)
+            );
+            givenAcceptedSubscription("subscription-1", MTLS_PLAN_ID);
+
+            // When
+            reIngest(oauth2AndMtlsPlans());
+
+            // Then
+            assertThat(planCrudService.storage()).extracting(Plan::getId).containsExactlyInAnyOrder(OAUTH2_PLAN_ID, MTLS_PLAN_ID);
+            assertThat(subscriptionCrudService.storage())
+                .extracting(SubscriptionEntity::getId, SubscriptionEntity::getStatus)
+                .containsExactly(tuple("subscription-1", SubscriptionEntity.Status.ACCEPTED));
+        }
+
+        private void givenAgentCapabilities(String... capabilities) {
+            integrationCrudService.updateAgentState(INTEGRATION_ID, current ->
+                IntegrationAgentState.initial().connected(Set.of(capabilities), "organization-1")
+            );
+        }
+
+        private void givenAcceptedSubscription(String id, String planId) {
+            subscriptionCrudService.initWith(
+                List.of(
+                    SubscriptionFixtures.aSubscription()
+                        .toBuilder()
+                        .id(id)
+                        .apiId(API_ID)
+                        .referenceId(API_ID)
+                        .planId(planId)
+                        .status(SubscriptionEntity.Status.ACCEPTED)
+                        .build()
+                )
+            );
+        }
+
+        private void reIngest(IntegrationApi api) {
+            useCase
+                .execute(new IngestFederatedApisUseCase.Input(ORGANIZATION_ID, INGEST_JOB_ID, List.of(api), false))
+                .test()
+                .awaitDone(10, TimeUnit.SECONDS)
+                .assertNoErrors();
+        }
+
+        private IntegrationApi oauth2AndMtlsPlans() {
+            return IntegrationApiFixtures.anIntegrationApiForIntegration(INTEGRATION_ID)
+                .toBuilder()
+                .plans(
+                    List.of(
+                        new IntegrationApi.Plan("plan1", "Gold", "Gold plan", IntegrationApi.PlanType.OAUTH2, List.of()),
+                        new IntegrationApi.Plan("plan1-mtls", "Gold (mTLS)", "Gold plan", IntegrationApi.PlanType.MTLS, List.of())
+                    )
+                )
+                .build();
+        }
+
+        private Plan aStoredPlan(String id, String providerId, PlanSecurityType type, Plan.PlanValidationType validation) {
+            return Plan.builder()
+                .id(id)
+                .name("Gold")
+                .description("Gold plan")
+                .environmentId(ENVIRONMENT_ID)
+                .createdAt(INSTANT_NOW.atZone(ZoneId.systemDefault()))
+                .definitionVersion(DefinitionVersion.FEDERATED)
+                .federatedPlanDefinition(
+                    FederatedPlan.builder()
+                        .id(id)
+                        .providerId(providerId)
+                        .security(PlanSecurity.builder().type(type.getLabel()).build())
+                        .status(PlanStatus.PUBLISHED)
+                        .mode(PlanMode.STANDARD)
+                        .build()
+                )
+                .validation(validation)
+                .referenceType(GenericPlanEntity.ReferenceType.API)
+                .referenceId(API_ID)
                 .build();
         }
     }

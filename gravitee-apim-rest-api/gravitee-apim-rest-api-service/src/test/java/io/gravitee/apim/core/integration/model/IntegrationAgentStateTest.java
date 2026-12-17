@@ -16,9 +16,16 @@
 package io.gravitee.apim.core.integration.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.entry;
 
 import fixtures.core.model.IntegrationFixture;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 class IntegrationAgentStateTest {
@@ -44,6 +51,15 @@ class IntegrationAgentStateTest {
         assertThat(state.holdMessage()).isEqualTo(
             "Organization unreadable: give the agent's token read access to the Solace Cloud organization"
         );
+    }
+
+    @Test
+    void should_treat_a_blank_organization_as_a_failed_read() {
+        var state = IntegrationAgentState.initial().connected(UPGRADED, " ").connected(UPGRADED, "org-1");
+
+        assertThat(state.recordedOrganizationId()).isEqualTo("org-1");
+        assertThat(state.held()).isFalse();
+        assertThat(IntegrationAgentState.initial().connected(UPGRADED, "").organizationUnreadable()).isTrue();
     }
 
     @Test
@@ -157,5 +173,87 @@ class IntegrationAgentStateTest {
             base.groups(),
             state
         );
+    }
+
+    @Nested
+    class ProductPlanSettings {
+
+        // Provider product ids, as the agent sends them in the API metadata at ingest: never the APIM API id
+        private static final String PRODUCT_P = "evtapiprod-7qx2l";
+        private static final String PRODUCT_Q = "evtapiprod-9mwk4";
+
+        private static final ProductPlanSetting OAUTH2_AND_MTLS = new ProductPlanSetting(
+            List.of(IntegrationApi.PlanType.OAUTH2, IntegrationApi.PlanType.MTLS),
+            ProductPlanSetting.Source.ATTRIBUTE
+        );
+        private static final ProductPlanSetting OAUTH2_ONLY = new ProductPlanSetting(
+            List.of(IntegrationApi.PlanType.OAUTH2),
+            ProductPlanSetting.Source.BUILT_IN
+        );
+        private static final ProductPlanSetting UNREADABLE = new ProductPlanSetting(List.of(), ProductPlanSetting.Source.UNREADABLE);
+
+        @Test
+        void should_change_nothing_when_a_report_carries_no_settings() {
+            var state = IntegrationAgentState.initial().withProductPlanSettings(Map.of(PRODUCT_P, OAUTH2_AND_MTLS, PRODUCT_Q, OAUTH2_ONLY));
+
+            assertThat(state.withProductPlanSettings(null)).isEqualTo(state);
+        }
+
+        @Test
+        void should_store_the_reported_setting_per_product() {
+            var state = IntegrationAgentState.initial().withProductPlanSettings(Map.of(PRODUCT_P, OAUTH2_AND_MTLS));
+
+            assertThat(state.productPlanSettings()).containsExactly(entry(PRODUCT_P, OAUTH2_AND_MTLS));
+        }
+
+        @Test
+        void should_keep_the_last_plan_types_of_an_unreadable_product_and_drop_the_products_a_report_does_not_name() {
+            var state = IntegrationAgentState.initial()
+                .withProductPlanSettings(Map.of(PRODUCT_P, OAUTH2_AND_MTLS, PRODUCT_Q, OAUTH2_ONLY))
+                .withProductPlanSettings(Map.of(PRODUCT_P, UNREADABLE));
+
+            assertThat(state.productPlanSettings()).containsOnly(
+                entry(PRODUCT_P, new ProductPlanSetting(OAUTH2_AND_MTLS.planTypes(), ProductPlanSetting.Source.UNREADABLE))
+            );
+        }
+
+        @Test
+        void should_store_an_unreadable_setting_as_reported_for_a_product_without_a_stored_one() {
+            var state = IntegrationAgentState.initial().withProductPlanSettings(Map.of(PRODUCT_P, UNREADABLE));
+
+            assertThat(state.productPlanSettings()).containsExactly(entry(PRODUCT_P, UNREADABLE));
+        }
+
+        @Test
+        void should_replace_the_plan_types_when_a_readable_setting_follows() {
+            var state = IntegrationAgentState.initial()
+                .withProductPlanSettings(Map.of(PRODUCT_P, OAUTH2_AND_MTLS))
+                .withProductPlanSettings(Map.of(PRODUCT_P, OAUTH2_ONLY));
+
+            assertThat(state.productPlanSettings()).containsExactly(entry(PRODUCT_P, OAUTH2_ONLY));
+        }
+
+        @Test
+        void should_skip_an_entry_without_product_id_or_setting() {
+            var reported = new HashMap<String, ProductPlanSetting>();
+            reported.put(null, OAUTH2_ONLY);
+            reported.put(PRODUCT_P, null);
+            reported.put(PRODUCT_Q, OAUTH2_AND_MTLS);
+
+            var state = new AtomicReference<IntegrationAgentState>();
+
+            assertThatCode(() -> state.set(IntegrationAgentState.initial().withProductPlanSettings(reported))).doesNotThrowAnyException();
+            assertThat(state.get().productPlanSettings()).containsOnly(entry(PRODUCT_Q, OAUTH2_AND_MTLS));
+        }
+
+        @Test
+        void should_keep_the_settings_across_connections() {
+            var state = IntegrationAgentState.initial()
+                .withProductPlanSettings(Map.of(PRODUCT_P, OAUTH2_AND_MTLS))
+                .connected(UPGRADED, "org-1")
+                .connected(Set.of(), null);
+
+            assertThat(state.productPlanSettings()).containsExactly(entry(PRODUCT_P, OAUTH2_AND_MTLS));
+        }
     }
 }

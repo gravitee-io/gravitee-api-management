@@ -70,12 +70,20 @@ public class IntegrationMongoRepositoryImpl implements IntegrationMongoRepositor
     }
 
     @Override
-    public boolean updateAgentState(String integrationId, String recordedOrganizationId, IntegrationMongo.AgentState agentState) {
-        var result = mongoTemplate.updateFirst(
-            Query.query(Criteria.where("_id").is(integrationId).and(AGENT_STATE + ".recordedOrganizationId").is(recordedOrganizationId)),
-            new Update().set(AGENT_STATE, agentState),
-            IntegrationMongo.class
-        );
+    public boolean updateAgentState(
+        String integrationId,
+        long revision,
+        String recordedOrganizationId,
+        IntegrationMongo.AgentState agentState
+    ) {
+        var storedRevision = Criteria.where(AGENT_STATE + ".revision");
+        // An integration without agent state has no revision field: it reads as revision 0
+        var query = Criteria.where("_id")
+            .is(integrationId)
+            .and(AGENT_STATE + ".recordedOrganizationId")
+            .is(recordedOrganizationId)
+            .andOperator(revision == 0 ? storedRevision.in(0L, null) : storedRevision.is(revision));
+        var result = mongoTemplate.updateFirst(Query.query(query), new Update().set(AGENT_STATE, agentState), IntegrationMongo.class);
         return result.getMatchedCount() > 0;
     }
 
