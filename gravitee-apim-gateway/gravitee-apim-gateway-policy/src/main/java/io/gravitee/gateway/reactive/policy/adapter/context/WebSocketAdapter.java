@@ -43,7 +43,10 @@ public class WebSocketAdapter implements io.gravitee.gateway.api.ws.WebSocket {
     public CompletableFuture<io.gravitee.gateway.api.ws.WebSocket> upgrade() {
         final CompletableFuture<io.gravitee.gateway.api.ws.WebSocket> future = new CompletableFuture<>();
 
-        webSocket.upgrade().subscribe(ws -> future.complete(this), future::completeExceptionally);
+        webSocket
+            .upgrade()
+            .takeUntil(((VertxWebSocket) webSocket).connectionClosed())
+            .subscribe(ws -> future.complete(this), future::completeExceptionally);
 
         return future;
     }
