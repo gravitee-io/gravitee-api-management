@@ -19,7 +19,17 @@ import static java.util.Collections.singletonList;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+<<<<<<< HEAD
 import io.gravitee.alert.api.condition.*;
+=======
+import com.fasterxml.jackson.databind.ObjectWriter;
+import io.gravitee.alert.api.condition.AggregationCondition;
+import io.gravitee.alert.api.condition.Condition;
+import io.gravitee.alert.api.condition.Filter;
+import io.gravitee.alert.api.condition.RateCondition;
+import io.gravitee.alert.api.condition.StringCondition;
+import io.gravitee.alert.api.condition.ThresholdRangeCondition;
+>>>>>>> 512a008 (fix(rest-api): align alert notification properties with the documentation)
 import io.gravitee.common.http.HttpHeader;
 import io.gravitee.common.http.HttpHeaders;
 import io.gravitee.common.http.MediaType;
@@ -55,9 +65,11 @@ public class AlertMapper {
     public static final String DEFAULT_WEBHOOK_NOTIFIER = "webhook-notifier";
 
     private final ObjectMapper objectMapper;
+    private final ObjectWriter webhookBodyWriter;
 
     public AlertMapper(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
+        this.webhookBodyWriter = objectMapper.writer(new TemplateSafeCharacterEscapes());
     }
 
     public NewAlertTriggerEntity convert(AlertInput alertInput) {
@@ -197,7 +209,7 @@ public class AlertMapper {
                     alertInput.getWebhook().getHttpMethod() == HttpMethod.PATCH
                 ) {
                     webhookConfig.getHeaders().add(new HttpHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON));
-                    webhookConfig.setBody(objectMapper.writeValueAsString(alertInput));
+                    webhookConfig.setBody(webhookBodyWriter.writeValueAsString(alertInput));
                 }
                 Notification webhookNotification = new Notification();
                 webhookNotification.setType(DEFAULT_WEBHOOK_NOTIFIER);
