@@ -71,7 +71,9 @@ import io.gravitee.rest.api.management.v2.rest.model.IngestionPreviewResponse;
 import io.gravitee.rest.api.management.v2.rest.model.IngestionPreviewResponseApisInner;
 import io.gravitee.rest.api.management.v2.rest.model.Integration;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationAgentState;
+import io.gravitee.rest.api.management.v2.rest.model.IntegrationBrokerCertificateOnlyIssue;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationIngestionResponse;
+import io.gravitee.rest.api.management.v2.rest.model.IntegrationProductCertificateOnlyAccess;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationReservedPrefixClientId;
 import io.gravitee.rest.api.management.v2.rest.model.Links;
 import io.gravitee.rest.api.management.v2.rest.model.Pagination;
@@ -96,7 +98,9 @@ import jakarta.ws.rs.client.WebTarget;
 import jakarta.ws.rs.core.GenericType;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.Date;
 import java.util.List;
@@ -325,6 +329,95 @@ public class IntegrationResourceTest extends AbstractResourceTest {
                 .extracting(Integration::getAgentState)
                 .extracting(IntegrationAgentState::getStatusSyncError, IntegrationAgentState::getStatusSyncFailure)
                 .containsExactly(true, "Status sync not started: not supported by this agent");
+        }
+
+        @Test
+        void should_get_integration_with_the_certificate_only_access_of_each_product() {
+            var since = Instant.parse("2026-12-01T10:00:00Z");
+            var state = new io.gravitee.apim.core.integration.model.IntegrationAgentState(
+                Set.of("mtls", "identity"),
+                true,
+                "org-1",
+                "org-1",
+                null,
+                Map.of(
+                    "product-2",
+                    List.of(
+                        new io.gravitee.apim.core.integration.model.IntegrationAgentState.Broker("ms-2", null, null, null, null, since)
+                    ),
+                    "product-1",
+                    List.of(
+                        new io.gravitee.apim.core.integration.model.IntegrationAgentState.Broker(
+                            "ms-1",
+                            "cs-1",
+                            "EXISTS",
+                            "ENABLED",
+                            "REACHABLE",
+                            since,
+                            "vpn-1"
+                        ),
+                        new io.gravitee.apim.core.integration.model.IntegrationAgentState.Broker("ms-3", "cs-3", "EXISTS", "DISABLED", null)
+                    ),
+                    "product-3",
+                    List.of(
+                        new io.gravitee.apim.core.integration.model.IntegrationAgentState.Broker("ms-4", "cs-4", "EXISTS", "DISABLED", null)
+                    )
+                ),
+                null
+            );
+            var base = IntegrationFixture.anApiIntegration();
+            givenAnIntegration(
+                new io.gravitee.apim.core.integration.model.Integration.ApiIntegration(
+                    INTEGRATION_ID,
+                    base.name(),
+                    base.description(),
+                    "solace",
+                    base.environmentId(),
+                    base.createdAt(),
+                    base.updatedAt(),
+                    base.groups(),
+                    state
+                )
+            );
+
+            Response response = target.request().get();
+
+            var sinceUtc = since.atOffset(ZoneOffset.UTC);
+            assertThat(response)
+                .hasStatus(HttpStatusCode.OK_200)
+                .asEntity(Integration.class)
+                .extracting(integration -> integration.getAgentState().getCertificateOnlyAccess())
+                .isEqualTo(
+                    List.of(
+                        new IntegrationProductCertificateOnlyAccess()
+                            .productId("product-1")
+                            .confirmed(false)
+                            .brokers(
+                                List.of(
+                                    new IntegrationBrokerCertificateOnlyIssue()
+                                        .messagingServiceId("ms-1")
+                                        .msgVpnName("vpn-1")
+                                        .issue(IntegrationBrokerCertificateOnlyIssue.IssueEnum.BASIC_AUTH_ENABLED)
+                                        .message("Certificate-only not enforced: basic authentication enabled on Message VPN vpn-1")
+                                        .since(sinceUtc)
+                                )
+                            ),
+                        new IntegrationProductCertificateOnlyAccess()
+                            .productId("product-2")
+                            .confirmed(false)
+                            .notCheckedOnAllBrokers("Gravitee does not check certificate-only access on all brokers")
+                            .brokers(
+                                List.of(
+                                    new IntegrationBrokerCertificateOnlyIssue()
+                                        .messagingServiceId("ms-2")
+                                        .issue(IntegrationBrokerCertificateOnlyIssue.IssueEnum.NOT_RESOLVED)
+                                        .message("Broker of product-2 could not be resolved")
+                                        .since(sinceUtc)
+                                )
+                            ),
+                        new IntegrationProductCertificateOnlyAccess().productId("product-3").confirmed(true).brokers(List.of())
+                    )
+                );
         }
 
         @Test

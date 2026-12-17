@@ -19,6 +19,7 @@ import static io.gravitee.apim.core.integration.use_case.DiscoveryUseCase.Output
 import static io.gravitee.apim.core.integration.use_case.DiscoveryUseCase.Output.State.UPDATE;
 
 import io.gravitee.apim.core.async_job.model.AsyncJob;
+import io.gravitee.apim.core.integration.model.CertificateOnlyAccess;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationView;
 import io.gravitee.apim.core.integration.use_case.DiscoveryUseCase;
@@ -30,6 +31,9 @@ import io.gravitee.rest.api.management.v2.rest.model.IngestionJob;
 import io.gravitee.rest.api.management.v2.rest.model.IngestionPreviewResponse;
 import io.gravitee.rest.api.management.v2.rest.model.IngestionPreviewResponseApisInner;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationAgentState;
+import io.gravitee.rest.api.management.v2.rest.model.IntegrationBrokerCertificateOnlyIssue;
+import io.gravitee.rest.api.management.v2.rest.model.IntegrationProductCertificateOnlyAccess;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
 import org.mapstruct.Mapper;
@@ -117,7 +121,43 @@ public interface IntegrationMapper {
             .holdMessage(state.holdMessage())
             .agentUpgradeRequired(apiIntegration.agentUpgradeRequired())
             .agentDowngraded(state.downgraded())
-            .statusSyncFailure(state.statusSyncFailure());
+            .statusSyncFailure(state.statusSyncFailure())
+            .certificateOnlyAccess(mapCertificateOnlyAccess(state));
+    }
+
+    private static List<IntegrationProductCertificateOnlyAccess> mapCertificateOnlyAccess(
+        io.gravitee.apim.core.integration.model.IntegrationAgentState state
+    ) {
+        if (state.brokers() == null) {
+            return null;
+        }
+        return state
+            .brokers()
+            .keySet()
+            .stream()
+            .sorted()
+            .map(productId -> {
+                var access = CertificateOnlyAccess.of(productId, state.brokersOf(productId));
+                return new IntegrationProductCertificateOnlyAccess()
+                    .productId(productId)
+                    .confirmed(access.confirmed())
+                    .notCheckedOnAllBrokers(access.allBrokersChecked() ? null : CertificateOnlyAccess.NOT_CHECKED_ON_ALL_BROKERS_MESSAGE)
+                    .brokers(
+                        access
+                            .issues()
+                            .stream()
+                            .map(issue ->
+                                new IntegrationBrokerCertificateOnlyIssue()
+                                    .messagingServiceId(issue.broker())
+                                    .msgVpnName(issue.msgVpnName())
+                                    .issue(IntegrationBrokerCertificateOnlyIssue.IssueEnum.fromValue(issue.issue().name()))
+                                    .message(access.message(issue))
+                                    .since(issue.since() != null ? issue.since().atOffset(ZoneOffset.UTC) : null)
+                            )
+                            .toList()
+                    );
+            })
+            .toList();
     }
 
     default IntegrationAgentState mapAgentState(IntegrationView view, Integration integration) {

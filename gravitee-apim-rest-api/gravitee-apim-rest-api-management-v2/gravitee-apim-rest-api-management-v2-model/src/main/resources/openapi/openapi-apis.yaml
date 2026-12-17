@@ -6297,6 +6297,51 @@ components:
                 statusSyncFailure:
                     type: string
                     description: Why the status sync of the current agent connection could not start, absent when it started
+                certificateOnlyAccess:
+                    type: array
+                    description: Per provider product the agent read brokers for, whether only certificates let clients in
+                    items:
+                        $ref: "#/components/schemas/IntegrationProductCertificateOnlyAccess"
+        IntegrationProductCertificateOnlyAccess:
+            type: object
+            properties:
+                productId:
+                    type: string
+                    description: The provider's product id
+                confirmed:
+                    type: boolean
+                    description: Whether every broker of the product is read with basic authentication disabled. mTLS is held on the product otherwise.
+                notCheckedOnAllBrokers:
+                    type: string
+                    description: Present when Gravitee does not check certificate-only access on every broker of the product
+                    example: Gravitee does not check certificate-only access on all brokers
+                brokers:
+                    type: array
+                    description: The brokers of the product that are not confirmed
+                    items:
+                        $ref: "#/components/schemas/IntegrationBrokerCertificateOnlyIssue"
+        IntegrationBrokerCertificateOnlyIssue:
+            type: object
+            properties:
+                messagingServiceId:
+                    type: string
+                    description: The broker's messaging service, absent when the product has no broker
+                msgVpnName:
+                    type: string
+                    description: The broker's Message VPN, absent when no read of the broker returned it
+                issue:
+                    type: string
+                    enum:
+                        - BASIC_AUTH_ENABLED
+                        - NOT_READ
+                        - NOT_RESOLVED
+                message:
+                    type: string
+                    example: "Certificate-only not enforced: basic authentication enabled on Message VPN ms-1"
+                since:
+                    type: string
+                    format: date-time
+                    description: When the broker entered this state, absent when not recorded
 
         IntegrationWellKnownUrl:
             type: object
@@ -6769,6 +6814,11 @@ components:
             title: "PlanFederated"
             allOf:
                 - $ref: "#/components/schemas/GenericPlan"
+                - properties:
+                      certificateOnlyAccess:
+                          type: string
+                          description: On an mTLS plan, present when Gravitee does not check certificate-only access on every broker of its product
+                          example: Gravitee does not check certificate-only access on all brokers
         Plan:
             oneOf:
                 - $ref: "#/components/schemas/PlanV2"

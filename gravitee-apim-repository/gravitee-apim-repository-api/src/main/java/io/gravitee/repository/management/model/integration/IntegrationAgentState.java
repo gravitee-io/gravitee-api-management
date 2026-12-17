@@ -15,6 +15,7 @@
  */
 package io.gravitee.repository.management.model.integration;
 
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -38,7 +39,7 @@ public class IntegrationAgentState {
     private String lastOrganizationId;
 
     private Map<String, ProductPlanSetting> productPlanSettings;
-    private Map<String, Broker> brokers;
+    private Map<String, List<Broker>> brokers;
     private String statusSyncFailure;
 
     /**
@@ -68,5 +69,7 @@ public class IntegrationAgentState {
         private String serviceState;
         private String basicAuth;
         private String managementPort;
+        private Date issueSince;
+        private String msgVpnName;
     }
 }

@@ -87,8 +87,19 @@ class StatusReportCommandHandlerTest {
                         BrokerStatus.ServiceState.EXISTS,
                         BrokerStatus.BasicAuth.ENABLED,
                         BrokerStatus.ManagementPort.REACHABLE,
-                        List.of("user")
-                    )
+                        List.of("user"),
+                        "vpn-1"
+                    ),
+                    new BrokerStatus(
+                        "product-1",
+                        "ms-2",
+                        "cs-2",
+                        BrokerStatus.ServiceState.EXISTS,
+                        BrokerStatus.BasicAuth.DISABLED,
+                        null,
+                        List.of()
+                    ),
+                    new BrokerStatus("product-1", "ms-3", null, null, null, null, null)
                 ),
                 List.of(
                     new io.gravitee.integration.api.model.ProductPlanSetting(
@@ -117,7 +128,14 @@ class StatusReportCommandHandlerTest {
                     new HandleStatusReportUseCase.Item("s-1", "r-1", "a-1", HandleStatusReportUseCase.ProviderState.LIVE, "ok"),
                     new HandleStatusReportUseCase.Item("s-2", "r-2", "a-2", HandleStatusReportUseCase.ProviderState.UNKNOWN, null)
                 ),
-                Map.of("product-1", new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", "REACHABLE")),
+                Map.of(
+                    "product-1",
+                    List.of(
+                        new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", "REACHABLE", null, "vpn-1"),
+                        new IntegrationAgentState.Broker("ms-2", "cs-2", "EXISTS", "DISABLED", null),
+                        new IntegrationAgentState.Broker("ms-3", null, null, null, null)
+                    )
+                ),
                 Map.of("product-1", new ProductPlanSetting(List.of(IntegrationApi.PlanType.MTLS), ProductPlanSetting.Source.ATTRIBUTE)),
                 List.of(),
                 1,

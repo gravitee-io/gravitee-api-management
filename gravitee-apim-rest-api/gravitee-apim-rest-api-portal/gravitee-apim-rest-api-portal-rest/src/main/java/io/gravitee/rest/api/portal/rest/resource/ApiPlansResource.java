@@ -80,6 +80,7 @@ public class ApiPlansResource extends AbstractResource {
             .stream()
             .filter(plan -> PlanStatus.PUBLISHED.equals(plan.getPlanStatus()))
             .filter(plan -> groupService.isUserAuthorizedToAccessApiData(genericApiEntity, plan.getExcludedGroups(), username))
+            .filter(plan -> !heldFromNewSubscriptions(genericApiEntity, plan))
             .sorted(Comparator.comparingInt(GenericPlanEntity::getOrder))
             .map(planMapper::convert)
             .collect(Collectors.toList());

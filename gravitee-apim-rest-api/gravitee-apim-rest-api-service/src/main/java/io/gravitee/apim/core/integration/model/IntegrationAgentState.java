@@ -15,10 +15,14 @@
  */
 package io.gravitee.apim.core.integration.model;
 
+import io.gravitee.common.utils.TimeProvider;
+import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 
 /**
  * What APIM knows about the agent of an API integration, from its last connection.
@@ -28,7 +32,8 @@ import java.util.Set;
  * @param recordedOrganizationId the first provider organization an {@link #IDENTITY} agent read for this integration
  * @param lastOrganizationId the organization of the latest read by an {@link #IDENTITY} agent, null when that read failed
  * @param productPlanSettings the plan setting the agent applied per provider product id, null when it reported none
- * @param brokers the broker the agent read per provider product id, null when it reported none
+ * @param brokers the brokers the agent read per provider product id, one per messaging service sorted by its id, null when
+ *     it reported none
  * @param statusSyncFailure why the status sync of the current connection could not start, null when it started
  */
 public record IntegrationAgentState(
@@ -37,7 +42,7 @@ public record IntegrationAgentState(
     String recordedOrganizationId,
     String lastOrganizationId,
     Map<String, ProductPlanSetting> productPlanSettings,
-    Map<String, Broker> brokers,
+    Map<String, List<Broker>> brokers,
     String statusSyncFailure
 ) {
     public static final String MTLS = "mtls";
@@ -67,10 +72,35 @@ public record IntegrationAgentState(
     }
 
     /**
-     * The broker behind one provider product, as the agent last read it. The states are the agent's names, kept as
-     * read so that a value added by a newer agent is not lost.
+     * One messaging service of a provider product, as the agent last read it. The states are the agent's names, kept as
+     * read so that a value added by a newer agent is not lost; both are null when the service has no cloud service id.
+     * {@code issueSince} is when the broker entered its certificate-only issue, null while it has none. {@code msgVpnName}
+     * is the Message VPN of the service from the agent's last read that returned it, null until one did.
      */
-    public record Broker(String messagingServiceId, String cloudServiceId, String serviceState, String basicAuth, String managementPort) {}
+    public record Broker(
+        String messagingServiceId,
+        String cloudServiceId,
+        String serviceState,
+        String basicAuth,
+        String managementPort,
+        Instant issueSince,
+        String msgVpnName
+    ) {
+        public Broker(String messagingServiceId, String cloudServiceId, String serviceState, String basicAuth, String managementPort) {
+            this(messagingServiceId, cloudServiceId, serviceState, basicAuth, managementPort, null, null);
+        }
+
+        public Broker(
+            String messagingServiceId,
+            String cloudServiceId,
+            String serviceState,
+            String basicAuth,
+            String managementPort,
+            Instant issueSince
+        ) {
+            this(messagingServiceId, cloudServiceId, serviceState, basicAuth, managementPort, issueSince, null);
+        }
+    }
 
     /**
      * The agent connected with these capabilities and this organization read (null when the read failed).
@@ -122,22 +152,44 @@ public record IntegrationAgentState(
     }
 
     /**
-     * Records the brokers of a report, keyed by the provider's product id. A report without brokers (null) changes nothing, an
-     * empty one clears them. A product whose broker has no messaging service keeps its last value. An entry without product id
-     * is skipped.
+     * Records the brokers of a report, keyed by the provider's product id, one per messaging service. A report without brokers
+     * (null) changes nothing, an empty one clears them. The brokers of a product are kept one per messaging service, sorted by
+     * its id, so that the same read in another order changes nothing. A product reported with no messaging service keeps its
+     * last brokers. An entry without product id is skipped. A broker keeps the time it entered its certificate-only issue
+     * while the issue stays the same; a new issue starts now, and no issue clears it. A broker reported without Message VPN
+     * name, as after a failed read, keeps the last one.
      */
-    public IntegrationAgentState withBrokers(Map<String, Broker> reported) {
+    public IntegrationAgentState withBrokers(Map<String, List<Broker>> reported) {
         if (reported == null) {
             return this;
         }
-        var stored = brokers != null ? brokers : Map.<String, Broker>of();
-        var result = new HashMap<String, Broker>();
-        reported.forEach((productId, broker) -> {
-            if (productId == null || broker == null) {
+        var stored = brokers != null ? brokers : Map.<String, List<Broker>>of();
+        var now = TimeProvider.instantNow();
+        var result = new HashMap<String, List<Broker>>();
+        reported.forEach((productId, productBrokers) -> {
+            if (productId == null || productBrokers == null) {
                 return;
             }
+            var byService = new TreeMap<String, Broker>();
+            productBrokers
+                .stream()
+                .filter(broker -> broker != null && broker.messagingServiceId() != null)
+                .forEach(broker -> byService.put(broker.messagingServiceId(), broker));
             var last = stored.get(productId);
-            result.put(productId, broker.messagingServiceId() == null && last != null ? last : broker);
+            if (byService.isEmpty() && last != null) {
+                result.put(productId, last);
+            } else if (byService.isEmpty()) {
+                result.put(productId, productBrokers.stream().filter(Objects::nonNull).toList());
+            } else {
+                result.put(
+                    productId,
+                    byService
+                        .values()
+                        .stream()
+                        .map(broker -> merge(broker, previousOf(broker, last), now))
+                        .toList()
+                );
+            }
         });
         return new IntegrationAgentState(
             capabilities,
@@ -148,6 +200,39 @@ public record IntegrationAgentState(
             result,
             statusSyncFailure
         );
+    }
+
+    private static Broker previousOf(Broker broker, List<Broker> last) {
+        if (last == null) {
+            return null;
+        }
+        return last
+            .stream()
+            .filter(b -> b != null && broker.messagingServiceId().equals(b.messagingServiceId()))
+            .findFirst()
+            .orElse(null);
+    }
+
+    private static Broker merge(Broker broker, Broker previous, Instant now) {
+        var msgVpnName = broker.msgVpnName() == null && previous != null ? previous.msgVpnName() : broker.msgVpnName();
+        return new Broker(
+            broker.messagingServiceId(),
+            broker.cloudServiceId(),
+            broker.serviceState(),
+            broker.basicAuth(),
+            broker.managementPort(),
+            issueSince(broker, previous, now),
+            msgVpnName
+        );
+    }
+
+    private static Instant issueSince(Broker broker, Broker previous, Instant now) {
+        var issue = CertificateOnlyAccess.issueOf(broker);
+        if (issue == null) {
+            return null;
+        }
+        var keep = previous != null && previous.issueSince() != null && CertificateOnlyAccess.issueOf(previous) == issue;
+        return keep ? previous.issueSince() : now;
     }
 
     public IntegrationAgentState withStatusSyncFailure(String failure) {
@@ -197,6 +282,15 @@ public record IntegrationAgentState(
     /** mTLS subscriptions rely on recorded identities, so an agent without {@link #IDENTITY} gets none. */
     public boolean mtlsSupported() {
         return reportsIdentity() && capabilities.contains(MTLS);
+    }
+
+    /** The brokers the agent last read behind one provider product, empty when it reported none for that product. */
+    public List<Broker> brokersOf(String productId) {
+        if (brokers == null || productId == null) {
+            return List.of();
+        }
+        var productBrokers = brokers.get(productId);
+        return productBrokers != null ? productBrokers : List.of();
     }
 
     public boolean downgraded() {

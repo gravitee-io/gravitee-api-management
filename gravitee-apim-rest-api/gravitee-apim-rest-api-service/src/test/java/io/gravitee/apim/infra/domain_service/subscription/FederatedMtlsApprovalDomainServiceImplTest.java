@@ -35,7 +35,9 @@ import inmemory.ApiCrudServiceInMemory;
 import inmemory.ClientCertificateCrudServiceInMemory;
 import inmemory.CnReservationCrudServiceInMemory;
 import inmemory.IntegrationCrudServiceInMemory;
+import inmemory.MetadataCrudServiceInMemory;
 import inmemory.PlanCrudServiceInMemory;
+import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.cn_reservation.crud_service.CnReservationCrudService;
@@ -45,7 +47,9 @@ import io.gravitee.apim.core.cn_reservation.exception.CnReservedException;
 import io.gravitee.apim.core.cn_reservation.model.CnReservation;
 import io.gravitee.apim.core.exception.TechnicalDomainException;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessDomainService;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
+import io.gravitee.apim.core.metadata.model.Metadata;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.subscription.domain_service.FederatedMtlsApprovalDomainService.Approval;
 import io.gravitee.apim.core.subscription.domain_service.FederatedMtlsApprovalRule;
@@ -56,6 +60,7 @@ import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.integration.api.command.subscribe.SubscribeCommand;
 import io.gravitee.integration.api.model.Subscription;
+import io.gravitee.rest.api.model.context.OriginContext;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -229,6 +234,62 @@ class FederatedMtlsApprovalDomainServiceImplTest {
             .isInstanceOf(ValidationDomainException.class)
             .hasMessage("Approving the federated mTLS subscription is refused: held by the gate");
         verifyNoInteractions(certificateRulesDomainService, cnReservationDomainService);
+    }
+
+    @Test
+    void should_hold_the_approval_when_a_broker_of_the_plan_product_has_basic_auth_enabled() {
+        approvalRules.add(certificateOnlyAccessWith("ENABLED"));
+
+        assertThatThrownBy(() -> service.prepare(subscription, plan, CALLER))
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessage(
+                "Approving the federated mTLS subscription is refused: certificate-only access is not confirmed: Certificate-only not enforced: basic authentication enabled on Message VPN ms-1"
+            );
+        verifyNoInteractions(certificateRulesDomainService, cnReservationDomainService);
+        assertThat(cnReservationCrudService.storage())
+            .singleElement()
+            .satisfies(reservation -> assertThat(reservation.approvalInFlightUntil()).isNull());
+    }
+
+    @Test
+    void should_let_the_approval_through_when_every_broker_of_the_plan_product_has_basic_auth_disabled() {
+        approvalRules.add(certificateOnlyAccessWith("DISABLED"));
+
+        assertThat(service.prepare(subscription, plan, CALLER).commonName()).isEqualTo(CN);
+    }
+
+    private CertificateOnlyAccessDomainService certificateOnlyAccessWith(String basicAuth) {
+        var apis = new ApiCrudServiceInMemory();
+        apis.initWith(
+            List.of(
+                Api.builder()
+                    .id(plan.getReferenceId())
+                    .name("Orders")
+                    .originContext(new OriginContext.Integration("integration-id"))
+                    .build()
+            )
+        );
+        var metadata = new MetadataCrudServiceInMemory();
+        metadata.initWith(
+            List.of(
+                Metadata.builder()
+                    .key(CertificateOnlyAccessDomainService.EVENT_PRODUCT_METADATA_KEY)
+                    .referenceType(Metadata.ReferenceType.API)
+                    .referenceId(plan.getReferenceId())
+                    .value("product-1")
+                    .build()
+            )
+        );
+        var integrations = new IntegrationCrudServiceInMemory();
+        var broker = new IntegrationAgentState.Broker("ms-1", "cloud-1", "EXISTS", basicAuth, "REACHABLE");
+        integrations.initWith(
+            List.of(
+                IntegrationFixture.anApiIntegration()
+                    .withId("integration-id")
+                    .withAgentState(IntegrationAgentState.initial().withBrokers(Map.of("product-1", List.of(broker))))
+            )
+        );
+        return new CertificateOnlyAccessDomainService(planCrudService, apis, metadata, integrations);
     }
 
     @Test

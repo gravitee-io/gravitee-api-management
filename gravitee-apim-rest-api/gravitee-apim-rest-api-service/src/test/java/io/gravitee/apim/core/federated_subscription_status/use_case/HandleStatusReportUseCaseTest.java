@@ -18,6 +18,7 @@ package io.gravitee.apim.core.federated_subscription_status.use_case;
 import static io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.entry;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.mock;
 
@@ -83,6 +84,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class HandleStatusReportUseCaseTest {
 
@@ -491,11 +493,12 @@ class HandleStatusReportUseCaseTest {
         }
 
         @Test
-        void should_refuse_too_many_brokers() {
-            var brokers = new HashMap<String, IntegrationAgentState.Broker>();
+        void should_refuse_too_many_brokers_even_on_one_product() {
+            var productBrokers = new ArrayList<IntegrationAgentState.Broker>();
             for (int i = 0; i <= 10_000; i++) {
-                brokers.put("product-" + i, BROKER);
+                productBrokers.add(new IntegrationAgentState.Broker("ms-" + i, null, null, null, null));
             }
+            var brokers = Map.<String, List<IntegrationAgentState.Broker>>of("product-1", productBrokers);
 
             var output = useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_1, List.of(), brokers, null, null, 0, AGENT_USER));
 
@@ -537,7 +540,7 @@ class HandleStatusReportUseCaseTest {
                     INTEGRATION_ID,
                     new Organization("org-2", null),
                     List.of(item(SUBSCRIPTION_ID, ProviderState.LIVE, null)),
-                    Map.of("product-1", BROKER),
+                    Map.of("product-1", List.of(BROKER)),
                     Map.of("product-1", new ProductPlanSetting(List.of(IntegrationApi.PlanType.MTLS), ProductPlanSetting.Source.ATTRIBUTE)),
                     null,
                     0,
@@ -1170,7 +1173,7 @@ class HandleStatusReportUseCaseTest {
                     INTEGRATION_ID,
                     ORGANIZATION_1,
                     List.of(),
-                    Map.of("product-1", BROKER),
+                    Map.of("product-1", List.of(BROKER)),
                     Map.of("product-1", setting),
                     null,
                     0,
@@ -1186,15 +1189,16 @@ class HandleStatusReportUseCaseTest {
         void should_not_store_a_broker_or_setting_with_a_too_long_id() {
             var tooLong = "p".repeat(129);
             var setting = new ProductPlanSetting(List.of(IntegrationApi.PlanType.MTLS), ProductPlanSetting.Source.ATTRIBUTE);
+            var valid = new IntegrationAgentState.Broker("m".repeat(128), null, "EXISTS", null, null);
             var brokers = Map.of(
                 tooLong,
-                BROKER,
+                List.of(BROKER),
                 "product-1",
-                new IntegrationAgentState.Broker(tooLong, "cs-1", "EXISTS", null, null),
+                List.of(new IntegrationAgentState.Broker(tooLong, "cs-1", "EXISTS", null, null)),
                 "product-2",
-                new IntegrationAgentState.Broker("ms-2", tooLong, "EXISTS", null, null),
+                List.of(new IntegrationAgentState.Broker("ms-2", tooLong, "EXISTS", null, null)),
                 "product-3",
-                new IntegrationAgentState.Broker("m".repeat(128), null, "EXISTS", null, null)
+                List.of(valid, new IntegrationAgentState.Broker("ms-3", tooLong, "EXISTS", null, null))
             );
 
             useCase.execute(
@@ -1210,8 +1214,46 @@ class HandleStatusReportUseCaseTest {
                 )
             );
 
-            assertThat(agentState().brokers()).containsOnlyKeys("product-3");
+            // An unresolved broker starts its certificate-only issue at this report
+            assertThat(agentState().brokers()).containsOnly(
+                entry("product-3", List.of(new IntegrationAgentState.Broker("m".repeat(128), null, "EXISTS", null, null, NOW)))
+            );
             assertThat(agentState().productPlanSettings()).containsOnlyKeys("product-1");
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "vpn-\u0007a", "vpn-a\nnext line" })
+        void should_drop_a_message_vpn_name_with_control_characters_and_keep_the_broker(String msgVpnName) {
+            useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_1, List.of(), brokerNamed(msgVpnName), null, null, 0, AGENT_USER));
+
+            assertThat(agentState().brokersOf("product-1"))
+                .extracting(IntegrationAgentState.Broker::messagingServiceId, IntegrationAgentState.Broker::msgVpnName)
+                .containsExactly(tuple("ms-1", null));
+        }
+
+        @Test
+        void should_drop_a_too_long_message_vpn_name_and_keep_the_broker() {
+            useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_1, List.of(), brokerNamed("v".repeat(129)), null, null, 0, AGENT_USER));
+
+            assertThat(agentState().brokersOf("product-1"))
+                .extracting(IntegrationAgentState.Broker::messagingServiceId, IntegrationAgentState.Broker::msgVpnName)
+                .containsExactly(tuple("ms-1", null));
+        }
+
+        @Test
+        void should_store_a_valid_message_vpn_name() {
+            var longest = "v".repeat(128);
+
+            useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_1, List.of(), brokerNamed(longest), null, null, 0, AGENT_USER));
+
+            assertThat(agentState().brokersOf("product-1")).extracting(IntegrationAgentState.Broker::msgVpnName).containsExactly(longest);
+        }
+
+        private static Map<String, List<IntegrationAgentState.Broker>> brokerNamed(String msgVpnName) {
+            return Map.of(
+                "product-1",
+                List.of(new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", null, null, msgVpnName))
+            );
         }
 
         @Test

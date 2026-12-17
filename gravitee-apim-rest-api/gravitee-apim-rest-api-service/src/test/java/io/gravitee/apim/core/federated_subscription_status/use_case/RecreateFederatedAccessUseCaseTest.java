@@ -40,10 +40,12 @@ import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.federated_subscription_status.domain_service.ClosedByProviderAccessDomainService;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
+import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessDomainService;
 import io.gravitee.apim.core.integration.exception.IntegrationAgentRefusedException;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
+import io.gravitee.apim.core.metadata.model.Metadata;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
@@ -75,6 +77,7 @@ class RecreateFederatedAccessUseCaseTest {
         Set.of(IntegrationAgentState.IDENTITY, IntegrationAgentState.MTLS),
         "solace-org"
     );
+    private static final String PRODUCT_ID = "product-1";
 
     private final SubscriptionCrudServiceInMemory subscriptionCrudService = new SubscriptionCrudServiceInMemory();
     private final FederatedSubscriptionStatusCrudServiceInMemory statusCrudService = new FederatedSubscriptionStatusCrudServiceInMemory();
@@ -84,6 +87,7 @@ class RecreateFederatedAccessUseCaseTest {
     private final IntegrationCrudServiceInMemory integrationCrudService = new IntegrationCrudServiceInMemory();
     private final IntegrationAgentInMemory integrationAgent = new IntegrationAgentInMemory();
     private final AuditCrudServiceInMemory auditCrudService = new AuditCrudServiceInMemory();
+    private final MetadataCrudServiceInMemory metadataCrudService = new MetadataCrudServiceInMemory();
     private RecreateFederatedAccessUseCase useCase;
 
     @BeforeEach
@@ -95,15 +99,26 @@ class RecreateFederatedAccessUseCaseTest {
             apiCrudService,
             planCrudService,
             applicationCrudService,
-            new MetadataCrudServiceInMemory(),
+            metadataCrudService,
             integrationCrudService,
             integrationAgent,
-            new ClosedByProviderAccessDomainService(statusCrudService, auditDomainService)
+            new ClosedByProviderAccessDomainService(statusCrudService, auditDomainService),
+            new CertificateOnlyAccessDomainService(planCrudService, apiCrudService, metadataCrudService, integrationCrudService)
+        );
+        metadataCrudService.initWith(
+            List.of(
+                Metadata.builder()
+                    .key(CertificateOnlyAccessDomainService.EVENT_PRODUCT_METADATA_KEY)
+                    .referenceType(Metadata.ReferenceType.API)
+                    .referenceId(API_ID)
+                    .value(PRODUCT_ID)
+                    .build()
+            )
         );
         apiCrudService.initWith(List.of(api("environment-id")));
         planCrudService.initWith(List.of(plan("mtls")));
         applicationCrudService.initWith(List.of(ApplicationModelFixtures.anApplicationEntity().toBuilder().id("application-id").build()));
-        integrationCrudService.initWith(List.of(IntegrationFixture.anApiIntegration().withAgentState(CONNECTED)));
+        givenBasicAuth("DISABLED");
         integrationAgent.configureSubscriptionIdentityFor(
             INTEGRATION_ID,
             new IntegrationSubscription.Identity("registration-2", "access-request-2", "solace-org")
@@ -115,6 +130,7 @@ class RecreateFederatedAccessUseCaseTest {
     @AfterEach
     void tearDown() {
         integrationAgent.reset();
+        metadataCrudService.reset();
     }
 
     @Test
@@ -295,6 +311,37 @@ class RecreateFederatedAccessUseCaseTest {
     }
 
     @Test
+    void should_hold_an_mtls_recreate_while_a_broker_of_the_product_has_basic_auth_enabled() {
+        givenBasicAuth("ENABLED");
+
+        assertRefused(
+            RecreateFederatedAccessUseCase.HELD_MESSAGE +
+                "certificate-only access is not confirmed: Certificate-only not enforced: basic authentication enabled on Message VPN ms-1"
+        );
+    }
+
+    @Test
+    void should_recreate_an_oauth2_access_whatever_the_brokers_of_the_product() {
+        givenBasicAuth("ENABLED");
+        givenPlan("oauth2");
+        subscriptionCrudService.initWith(List.of(subscription(null, "client-id")));
+
+        useCase.execute(input());
+
+        assertThat(integrationAgent.sentSubscriptionParameters()).containsExactly(
+            SubscriptionParameter.oAuth("client-id", plan("oauth2").getFederatedPlanDefinition())
+        );
+    }
+
+    private void givenBasicAuth(String basicAuth) {
+        var broker = new IntegrationAgentState.Broker("ms-1", "cloud-1", "EXISTS", basicAuth, "REACHABLE");
+        integrationCrudService.reset();
+        integrationCrudService.initWith(
+            List.of(IntegrationFixture.anApiIntegration().withAgentState(CONNECTED.withBrokers(Map.of(PRODUCT_ID, List.of(broker)))))
+        );
+    }
+
+    @Test
     void should_refuse_while_the_agent_is_downgraded() {
         givenPlan("oauth2");
         subscriptionCrudService.initWith(List.of(subscription(null, "client-id")));
@@ -344,6 +391,8 @@ class RecreateFederatedAccessUseCaseTest {
         return PlanFixtures.HttpV4.anApiKey()
             .toBuilder()
             .id("plan-id")
+            .apiId(API_ID)
+            .referenceId(API_ID)
             .definitionVersion(DefinitionVersion.FEDERATED)
             .federatedPlanDefinition(FederatedPlan.builder().security(PlanSecurity.builder().type(securityType).build()).build())
             .build();

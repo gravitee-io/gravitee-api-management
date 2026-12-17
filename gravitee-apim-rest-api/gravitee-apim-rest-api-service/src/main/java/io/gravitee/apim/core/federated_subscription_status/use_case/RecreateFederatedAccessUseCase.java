@@ -29,6 +29,7 @@ import io.gravitee.apim.core.federated_subscription_status.domain_service.Closed
 import io.gravitee.apim.core.federated_subscription_status.domain_service.WatchedAccessDomainService;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
+import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessDomainService;
 import io.gravitee.apim.core.integration.exception.IntegrationNotFoundException;
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
@@ -68,6 +69,7 @@ public class RecreateFederatedAccessUseCase {
     static final String CLOSE_REQUESTED_MESSAGE = "The subscription is being closed: its access cannot be recreated";
     static final String AGENT_NOT_CONNECTED_MESSAGE = "The agent is not connected: Solace cannot recreate the access now";
     static final String FAILED_MESSAGE = "Solace could not recreate the access: ";
+    static final String HELD_MESSAGE = "Recreating the access is held: ";
     private static final String SUBSCRIPTION = "subscription";
 
     private final SubscriptionCrudService subscriptionCrudService;
@@ -79,6 +81,7 @@ public class RecreateFederatedAccessUseCase {
     private final IntegrationCrudService integrationCrudService;
     private final IntegrationAgent integrationAgent;
     private final ClosedByProviderAccessDomainService closedByProviderAccessDomainService;
+    private final CertificateOnlyAccessDomainService certificateOnlyAccessDomainService;
 
     public Output execute(Input input) {
         var subscription = subscriptionCrudService.get(input.subscriptionId());
@@ -102,6 +105,11 @@ public class RecreateFederatedAccessUseCase {
             .orElseThrow(() -> new IntegrationNotFoundException(integrationId));
         if (federatedPlan.isMtls()) {
             integration.checkFederatedMtlsCloseAllowed();
+            certificateOnlyAccessDomainService
+                .holdReason(plan)
+                .ifPresent(reason -> {
+                    throw refused(HELD_MESSAGE + reason, subscription);
+                });
         } else {
             integration.checkFederatedCloseAllowed();
         }

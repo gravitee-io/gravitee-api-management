@@ -16,6 +16,7 @@
 package io.gravitee.repository.mongodb.management.internal.model;
 
 import java.util.Collection;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -98,5 +99,7 @@ public class IntegrationMongo extends DeprecatedAuditable {
         private String serviceState;
         private String basicAuth;
         private String managementPort;
+        private Date issueSince;
+        private String msgVpnName;
     }
 }
