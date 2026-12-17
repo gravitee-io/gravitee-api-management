@@ -44,6 +44,8 @@ import jakarta.inject.Inject;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.ws.rs.*;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 
@@ -145,7 +147,7 @@ public class ApplicationAlertsResource extends AbstractResource {
         alertEntity.setId(alert);
         alertEntity.setReferenceType(APPLICATION);
         alertEntity.setReferenceId(application);
-        checkNotifications(alertEntity.getNotifications(), findStoredNotifications(alert));
+        checkNotifications(alertEntity.getNotifications(), findNotificationsOfApplicationAlert(alert));
         return alertService.update(GraviteeContext.getExecutionContext(), alertEntity);
     }
 
@@ -167,30 +169,47 @@ public class ApplicationAlertsResource extends AbstractResource {
         alertService.delete(alert, application);
     }
 
-    private List<Notification> findStoredNotifications(String alertId) {
+    private List<Notification> findNotificationsOfApplicationAlert(String alertId) {
         AlertTriggerEntity stored = alertService.findById(alertId);
-        if (stored == null || !application.equals(stored.getReferenceId())) {
+        if (stored == null || stored.getReferenceType() != APPLICATION || !application.equals(stored.getReferenceId())) {
             throw new AlertNotFoundException(alertId);
         }
         return stored.getNotifications() == null ? List.of() : stored.getNotifications();
     }
 
     private void checkNotifications(List<Notification> requested, List<Notification> stored) {
-        if (requested != null && !requested.stream().allMatch(notification -> isStored(notification, stored))) {
-            throw new ApplicationAlertNotificationNotAllowedException(application);
+        if (requested == null) {
+            return;
+        }
+        // Each stored notification can be kept once
+        List<Notification> remaining = new ArrayList<>(stored);
+        for (Notification notification : requested) {
+            Notification kept = remaining
+                .stream()
+                .filter(candidate -> isSame(candidate, notification))
+                .findFirst()
+                .orElseThrow(() -> new ApplicationAlertNotificationNotAllowedException(application));
+            remaining.remove(kept);
         }
     }
 
-    private static boolean isStored(Notification notification, List<Notification> stored) {
+    private static boolean isSame(Notification stored, Notification requested) {
         return (
-            notification != null &&
-            stored
-                .stream()
-                .anyMatch(
-                    other ->
-                        Objects.equals(other.getType(), notification.getType()) &&
-                        Objects.equals(other.getConfiguration(), notification.getConfiguration())
-                )
+            requested != null &&
+            Objects.equals(stored.getType(), requested.getType()) &&
+            Objects.equals(stored.getConfiguration(), requested.getConfiguration()) &&
+            describePeriods(stored).equals(describePeriods(requested))
         );
+    }
+
+    // Period does not implement equals
+    private static List<List<Object>> describePeriods(Notification notification) {
+        return notification.getPeriods() == null
+            ? List.of()
+            : notification
+                .getPeriods()
+                .stream()
+                .map(period -> Arrays.<Object>asList(period.getDays(), period.getZoneId(), period.getBeginHour(), period.getEndHour()))
+                .toList();
     }
 }
