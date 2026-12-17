@@ -137,7 +137,9 @@ describe('SubscribeToApiComponent', () => {
 
   describe('User subscribes to Push plan', () => {
     describe('selects push plan', () => {
-      it('should be able to go to consumer configuration form', async () => {
+      const APP_ID_1 = 'app-id-1';
+
+      async function goToConsumerConfigurationStep(): Promise<ConsumerConfigurationComponentHarness> {
         await init(true);
         const step1 = await harnessLoader.getHarness(SubscribeToApiChoosePlanHarness);
         await step1.selectPlanByPlanId(PUSH_PLAN_ID);
@@ -154,7 +156,6 @@ describe('SubscribeToApiComponent', () => {
             },
           }),
         );
-        const APP_ID_1 = 'app-id-1';
         expectGetApplications(
           1,
           fakeApplicationsResponse({
@@ -170,7 +171,11 @@ describe('SubscribeToApiComponent', () => {
         fixture.detectChanges();
 
         expect(getTitle()).toEqual('Configure Consumer');
-        const consumerConfigurationStep = await harnessLoader.getHarness(ConsumerConfigurationComponentHarness);
+        return harnessLoader.getHarness(ConsumerConfigurationComponentHarness);
+      }
+
+      it('should be able to go to consumer configuration form', async () => {
+        const consumerConfigurationStep = await goToConsumerConfigurationStep();
         expect(await canGoToNextStep()).toEqual(false);
         await consumerConfigurationStep.setInputTextValueFromControlName('callbackUrl', 'https://pawels.example.com');
         expect(await canGoToNextStep()).toEqual(true);
@@ -195,6 +200,37 @@ describe('SubscribeToApiComponent', () => {
               headers: [],
               retry: {
                 retryOption: 'No Retry',
+              },
+              ssl: { hostnameVerifier: false, trustAll: false },
+              auth: { type: 'none' },
+            },
+          },
+        });
+      });
+
+      it('should send both retry conditions, trimmed, when subscribing', async () => {
+        const consumerConfigurationStep = await goToConsumerConfigurationStep();
+        await consumerConfigurationStep.setInputTextValueFromControlName('callbackUrl', 'https://pawels.example.com');
+        await consumerConfigurationStep.setInputTextValueFromControlName('validityCondition', ' {#validity}\n');
+        await consumerConfigurationStep.setInputTextValueFromControlName('retryCondition', '{#retry}');
+        await goToNextStep();
+        fixture.detectChanges();
+
+        await (await getSubscribeButton())?.click();
+
+        expectPostCreateSubscription({
+          plan: PUSH_PLAN_ID,
+          application: APP_ID_1,
+          configuration: {
+            channel: '',
+            entrypointId: 'webhook',
+            entrypointConfiguration: {
+              callbackUrl: 'https://pawels.example.com',
+              headers: [],
+              retry: {
+                retryOption: 'No Retry',
+                validityCondition: '{#validity}',
+                retryCondition: '{#retry}',
               },
               ssl: { hostnameVerifier: false, trustAll: false },
               auth: { type: 'none' },

@@ -34,7 +34,7 @@ import { SslTrustStoreHarness } from '../consumer-configuration-ssl/components/s
 
 const SUBSCRIPTION_ID = 'subscriptionId';
 const VALIDITY_CONDITION_HELP_TEXT =
-  "Optional. An Expression Language condition checked before the first attempt, right after each failed attempt and before each retry. When it is false, the message is discarded: it is not sent again, it is not published to the DLQ and it never stops the subscription. Leave it empty to deliver every message as before. Applies with every retry strategy, including No Retry. Only #message and the EL functions such as #jsonPath are available. Examples. Same business day in Zurich, from $.ValueDate: {#jsonPath(#message.content, '$.ValueDate') == T(java.time.LocalDate).now(T(java.time.ZonedDateTime).parse('2000-01-01T00:00+01:00[Europe/Zurich]').getZone()).toString()} Less than 24 hours old, from the ISO-8601 timestamp $.CreatedAt: {T(java.time.temporal.ChronoUnit).MINUTES.between(T(java.time.ZonedDateTime).parse(#jsonPath(#message.content, '$.CreatedAt')), T(java.time.ZonedDateTime).now()) < 1440} Less than 24 hours since it was published (Kafka record timestamp, or the time the gateway received it): {T(System).currentTimeMillis() - #message.metadata['sourceTimestamp'] < 86400000} Notes: LocalDate.now() without a zone uses the gateway's time zone, often UTC in containers. A JSON path that does not exist compares as null, so the condition is false and every message is discarded: check the gateway's INFO line 'Webhook validity condition discarded ...'. isAfter, isBefore and compareTo on ZonedDateTime are not allowed in the EL: use ChronoUnit.between.";
+  "Optional. An Expression Language condition checked before the first attempt, right after each failed attempt and before each retry. When it is false, the message is discarded: it is not sent again, it is not published to the DLQ and it never stops the subscription. Leave it empty to deliver every message as before. Applies with every retry strategy, including No Retry. Only #message and the EL functions such as #jsonPath are available. Examples. Same business day in Zurich, from $.ValueDate: {#jsonPath(#message.content, '$.ValueDate') == T(java.time.LocalDate).now(T(java.time.ZonedDateTime).parse('2000-01-01T00:00+01:00[Europe/Zurich]').getZone()).toString()} Less than 24 hours old, from the ISO-8601 timestamp $.CreatedAt: {T(java.time.temporal.ChronoUnit).MINUTES.between(T(java.time.ZonedDateTime).parse(#jsonPath(#message.content, '$.CreatedAt')), T(java.time.ZonedDateTime).now()) < 1440} Less than 24 hours since it was published (Kafka record timestamp, or the time the gateway received it): {T(System).currentTimeMillis() - #message.metadata['sourceTimestamp'] < 86400000} Notes: LocalDate.now() without a zone uses the gateway's time zone, often UTC in containers. A JSON path that does not exist yields null: compared with ==, as in the first example, the condition is false and every message is discarded (check the gateway's INFO line 'Webhook validity condition discarded ...'); passed to a method, as ZonedDateTime.parse in the second example, the condition fails and the message is treated as valid. isAfter, isBefore and compareTo on ZonedDateTime are not allowed in the EL: use ChronoUnit.between.";
 const VALIDITY_CONDITION_FIRST_EXAMPLE =
   "{#jsonPath(#message.content, '$.ValueDate') == T(java.time.LocalDate).now(T(java.time.ZonedDateTime).parse('2000-01-01T00:00+01:00[Europe/Zurich]').getZone()).toString()}";
 const RETRY_CONDITION_HELP_TEXT =
@@ -250,12 +250,12 @@ describe('ConfigureConsumerComponent', () => {
         }
       });
 
-      it('should send both conditions in the retry configuration', async () => {
+      it('should send both conditions, trimmed, in the retry configuration', async () => {
         const subscription = subscriptionWithRetry({ retryOption: 'No Retry' });
         initComponent(subscription);
         const consumerConfigurationForm = await componentHarness.getConsumerConfigurationComponentHarness();
 
-        await consumerConfigurationForm?.setInputTextValueFromControlName('validityCondition', VALIDITY_CONDITION);
+        await consumerConfigurationForm?.setInputTextValueFromControlName('validityCondition', `  ${VALIDITY_CONDITION}\n`);
         await consumerConfigurationForm?.setInputTextValueFromControlName('retryCondition', RETRY_CONDITION);
         await save();
 
@@ -309,8 +309,8 @@ describe('ConfigureConsumerComponent', () => {
         initComponent(subscription);
         const consumerConfigurationForm = await componentHarness.getConsumerConfigurationComponentHarness();
 
-        await consumerConfigurationForm?.setInputTextValueFromControlName('validityCondition', '');
-        await consumerConfigurationForm?.setInputTextValueFromControlName('retryCondition', '   ');
+        await consumerConfigurationForm?.setInputTextValueFromControlName('validityCondition', '   ');
+        await consumerConfigurationForm?.setInputTextValueFromControlName('retryCondition', '');
         await save();
 
         const retry = expectSubscriptionUpdate().configuration?.entrypointConfiguration?.retry;
