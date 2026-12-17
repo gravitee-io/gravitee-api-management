@@ -34,7 +34,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * A raw socket is required: the Vert.x WebSocket client fails on the same {@code java.net.URI} parse as the gateway's
- * backend client, so it cannot be the one sending the illegal query (APIM-17021).
+ * backend client, so it cannot be the one sending the illegal query.
  */
 @GatewayTest
 public class WebsocketIllegalQueryTest extends AbstractWebsocketV4GatewayTest {
