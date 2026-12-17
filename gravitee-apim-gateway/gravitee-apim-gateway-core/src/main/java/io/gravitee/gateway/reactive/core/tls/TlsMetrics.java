@@ -55,6 +55,10 @@ import javax.net.ssl.SSLSession;
  * <p>
  * The key prefixes ({@code keyword_}, {@code bool_}) are what the Elasticsearch mapping and the analytics engine type
  * additional metrics by; the values are low-cardinality on purpose.
+ * <p>
+ * Note: Elasticsearch's {@code FilterAdapter} detects TLS telemetry queries by the {@code keyword_tls_} and
+ * {@code bool_tls_} prefixes. If new numeric or other prefix families are added here, update
+ * {@code FilterAdapter#TLS_ADDITIONAL_METRIC_PREFIXES} alongside them.
  */
 public final class TlsMetrics {
 
@@ -146,10 +150,22 @@ public final class TlsMetrics {
      * surface plain HTTP consumers alongside TLS ones.
      */
     public static void inboundPlainHttp(Metrics metrics) {
+        inboundPlainProtocol(metrics, "HTTP");
+    }
+
+    /**
+     * Records an unencrypted plain TCP connection between a client and the gateway so cryptography inventories
+     * distinguish plaintext TCP traffic from plain HTTP and TLS.
+     */
+    public static void inboundPlainTcp(Metrics metrics) {
+        inboundPlainProtocol(metrics, "TCP");
+    }
+
+    private static void inboundPlainProtocol(Metrics metrics, String protocol) {
         if (metrics == null) {
             return;
         }
-        putKeyword(metrics, INBOUND + "protocol", "HTTP");
+        putKeyword(metrics, INBOUND + "protocol", protocol);
         putKeyword(metrics, INBOUND + "pqc-readiness", PqcReadiness.NOT_READY.value);
         metrics.putAdditionalMetric("bool_" + INBOUND + "offered-pqc", false);
     }

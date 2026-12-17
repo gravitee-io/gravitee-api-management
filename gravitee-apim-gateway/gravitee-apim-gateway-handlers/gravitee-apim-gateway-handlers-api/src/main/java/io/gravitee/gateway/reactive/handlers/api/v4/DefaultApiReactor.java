@@ -401,7 +401,7 @@ public class DefaultApiReactor extends AbstractApiReactor {
         // Published here rather than in prepareExecutionContext so the resolver is only reachable once every attribute
         // its connectors match on (the context path) is in place; the reporter uses it to attribute refused requests.
         ctx.setInternalAttribute(ATTR_INTERNAL_ENTRYPOINT_CONNECTOR_RESOLVER, entrypointConnectorResolver);
-        prepareMetrics(ctx);
+        prepareCommonMetrics(ctx);
 
         return handleRequest(ctx);
     }
@@ -448,16 +448,6 @@ public class DefaultApiReactor extends AbstractApiReactor {
      */
     public void setRuntimeOverlayContributions(final RuntimeOverlayContributions runtimeOverlayContributions) {
         this.runtimeOverlayContributions = runtimeOverlayContributions;
-    }
-
-    private void prepareMetrics(HttpExecutionContext ctx) {
-        final Metrics metrics = ctx.metrics();
-
-        metrics.setApiId(api.getId());
-        metrics.setApiName(api.getName());
-        metrics.setApiType(api.getDefinition().getType().getLabel());
-        metrics.setOrganizationId(api.getOrganizationId());
-        metrics.setEnvironmentId(api.getEnvironmentId());
     }
 
     @Override

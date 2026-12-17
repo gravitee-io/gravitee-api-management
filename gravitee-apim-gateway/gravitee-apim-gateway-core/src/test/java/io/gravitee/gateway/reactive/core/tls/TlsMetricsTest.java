@@ -211,6 +211,17 @@ class TlsMetricsTest {
         }
 
         @Test
+        void should_record_plain_tcp_protocol_and_not_ready_readiness() {
+            TlsMetrics.inboundPlainTcp(metrics);
+
+            assertThat(metrics.keywordAdditionalMetrics())
+                .containsEntry("keyword_tls_protocol", "TCP")
+                .containsEntry("keyword_tls_pqc-readiness", "not-ready")
+                .doesNotContainKeys("keyword_tls_cipher", "keyword_tls_group");
+            assertThat(metrics.boolAdditionalMetrics()).containsEntry("bool_tls_offered-pqc", false);
+        }
+
+        @Test
         void should_omit_client_certificate_metadata_when_disabled() throws Exception {
             final X509Certificate certificate = certificate("SHA256withECDSA", ecKey("secp256r1"), NOT_AFTER, new byte[] { 1, 2, 3 });
 

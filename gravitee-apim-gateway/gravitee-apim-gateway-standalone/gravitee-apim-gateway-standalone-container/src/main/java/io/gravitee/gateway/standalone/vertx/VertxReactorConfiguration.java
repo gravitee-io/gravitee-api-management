@@ -31,7 +31,6 @@ import io.gravitee.node.vertx.server.VertxServerOptions;
 import io.gravitee.node.vertx.server.http.VertxHttpServerOptions;
 import io.gravitee.node.vertx.server.tcp.VertxTcpServerOptions;
 import io.vertx.core.Vertx;
-import java.util.Objects;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.config.ConfigurableBeanFactory;
 import org.springframework.context.annotation.Bean;
@@ -63,14 +62,24 @@ public class VertxReactorConfiguration {
 
             while (getServerType(environment, prefix) != null) {
                 String property = getServerType(environment, prefix);
-                boolean isTcpServer = Objects.equals(property, TCP_PREFIX);
+                var options = switch (property) {
+                    case TCP_PREFIX -> {
+                        var tcpOptions = VertxTcpServerOptions.builder()
+                            .defaultPort(TCP_DEFAULT_PORT)
+                            .prefix(prefix)
+                            .environment(environment)
+                            .build();
+                        assertTcpOptions(tcpOptions);
+                        yield tcpOptions;
+                    }
+                    case HTTP_PREFIX -> VertxHttpServerOptions.builder()
+                        .defaultPort(HTTP_DEFAULT_PORT)
+                        .prefix(prefix)
+                        .environment(environment)
+                        .build();
+                    default -> throw new IllegalArgumentException("Unsupported server type: " + property);
+                };
 
-                var defaultPort = isTcpServer ? TCP_DEFAULT_PORT : HTTP_DEFAULT_PORT;
-                var options = VertxServerOptions.builder().defaultPort(defaultPort).prefix(prefix).environment(environment).build();
-
-                if (isTcpServer) {
-                    assertTcpOptions(options);
-                }
                 serverManager.register(serverFactory.create(options));
                 prefix = SERVERS_PREFIX + "[" + counter++ + "]";
             }

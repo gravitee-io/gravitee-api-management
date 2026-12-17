@@ -22,6 +22,7 @@ import static org.mockito.Mockito.when;
 import io.gravitee.definition.model.v4.Api;
 import io.gravitee.definition.model.v4.analytics.Analytics;
 import io.gravitee.gateway.env.GatewayConfiguration;
+import io.gravitee.gateway.reactive.api.ListenerType;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
 import io.gravitee.gateway.reactive.api.context.TlsSession;
 import io.gravitee.gateway.reactive.api.tracing.Tracer;
@@ -184,6 +185,65 @@ class MetricsProcessorTest extends AbstractProcessorTest {
             var registry = new DefaultTlsCaptureRegistry(Clock.systemUTC(), true, TlsCapturePolicy.DISABLED);
             registry.upsert("DEFAULT", new TlsCapturePolicy(true, false, true, null));
             metricsProcessor = new MetricsProcessor(gatewayConfiguration, true, registry);
+
+            metricsProcessor.execute(ctx).test().assertComplete();
+
+            assertThat(ctx.metrics().keywordAdditionalMetrics()).isNullOrEmpty();
+            assertThat(ctx.metrics().boolAdditionalMetrics()).isNullOrEmpty();
+        }
+
+        @Test
+        void should_strip_ipv6_zone_on_tcp_remote_address_and_record_inbound_tls() throws Exception {
+            Api api = new Api();
+            api.setAnalytics(new Analytics());
+            when(reactableApi.getDefinitionVersion()).thenReturn(api.getDefinitionVersion());
+            when(reactableApi.getDefinition()).thenReturn(api);
+            ctx.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_REACTABLE_API, reactableApi);
+            ctx.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_LISTENER_TYPE, ListenerType.TCP);
+            final TlsSession tlsSession = mock(TlsSession.class);
+            when(tlsSession.isSSLConnection()).thenReturn(true);
+            when(tlsSession.getProtocol()).thenReturn("TLSv1.3");
+            when(tlsSession.getPeerCertificates()).thenThrow(new SSLPeerUnverifiedException("no client certificate"));
+            when(mockRequest.tlsSession()).thenReturn(tlsSession);
+            when(mockRequest.originalHost()).thenReturn("fe80::1%eth0");
+            metricsProcessor = new MetricsProcessor(gatewayConfiguration, true, TlsCaptureRegistry.alwaysEnabled());
+
+            metricsProcessor.execute(ctx).test().assertComplete();
+
+            assertThat(ctx.metrics().getRemoteAddress()).isEqualTo("fe80::1");
+            assertThat(ctx.metrics().keywordAdditionalMetrics()).containsEntry("keyword_tls_protocol", "TLSv1.3");
+        }
+
+        @Test
+        void should_not_record_plain_http_for_tcp_listener_without_tls_session() {
+            Api api = new Api();
+            api.setAnalytics(new Analytics());
+            when(reactableApi.getDefinitionVersion()).thenReturn(api.getDefinitionVersion());
+            when(reactableApi.getDefinition()).thenReturn(api);
+            ctx.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_REACTABLE_API, reactableApi);
+            ctx.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_LISTENER_TYPE, ListenerType.TCP);
+            final TlsSession tlsSession = mock(TlsSession.class);
+            when(tlsSession.isSSLConnection()).thenReturn(false);
+            when(mockRequest.tlsSession()).thenReturn(tlsSession);
+            when(mockRequest.originalHost()).thenReturn("192.0.2.10");
+            metricsProcessor = new MetricsProcessor(gatewayConfiguration, true, TlsCaptureRegistry.alwaysEnabled());
+
+            metricsProcessor.execute(ctx).test().assertComplete();
+
+            assertThat(ctx.metrics().getRemoteAddress()).isEqualTo("192.0.2.10");
+            assertThat(ctx.metrics().keywordAdditionalMetrics()).isNullOrEmpty();
+            assertThat(ctx.metrics().boolAdditionalMetrics()).isNullOrEmpty();
+        }
+
+        @Test
+        void should_not_record_inbound_plain_http_for_subscription_listener() {
+            Api api = new Api();
+            api.setAnalytics(new Analytics());
+            when(reactableApi.getDefinitionVersion()).thenReturn(api.getDefinitionVersion());
+            when(reactableApi.getDefinition()).thenReturn(api);
+            ctx.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_REACTABLE_API, reactableApi);
+            ctx.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_LISTENER_TYPE, ListenerType.SUBSCRIPTION);
+            metricsProcessor = new MetricsProcessor(gatewayConfiguration, true, TlsCaptureRegistry.alwaysEnabled());
 
             metricsProcessor.execute(ctx).test().assertComplete();
 

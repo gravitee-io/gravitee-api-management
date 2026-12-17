@@ -21,6 +21,7 @@ import io.gravitee.definition.model.v4.analytics.Analytics;
 import io.gravitee.gateway.api.buffer.Buffer;
 import io.gravitee.gateway.api.http.HttpHeaderNames;
 import io.gravitee.gateway.env.GatewayConfiguration;
+import io.gravitee.gateway.reactive.api.ListenerType;
 import io.gravitee.gateway.reactive.api.context.ContextAttributes;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
 import io.gravitee.gateway.reactive.api.context.TlsSession;
@@ -77,8 +78,14 @@ public class MetricsProcessor implements Processor {
     private void prepareMetrics(final HttpExecutionContextInternal ctx, final boolean enabled) {
         Metrics.MetricsBuilder<?, ?> metricsBuilder = Metrics.builder();
         if (enabled) {
+            final ListenerType listenerType = ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_LISTENER_TYPE);
             HttpRequestInternal request = ctx.request();
             if (request != null) {
+                // VertxTcpRequest.remoteAddress() includes ":port", while Elasticsearch maps remote-address as type "ip".
+                // Strip any IPv6 "%zone" scope suffix consistently with VertxTcpRequest.localAddress().
+                final String remoteAddress = listenerType == ListenerType.TCP && request.originalHost() != null
+                    ? stripIpv6Zone(request.originalHost())
+                    : request.remoteAddress();
                 metricsBuilder
                     .timestamp(request.timestamp())
                     // Monotonic counterpart of the timestamp, taken when the request arrived: durations are derived
@@ -89,7 +96,7 @@ public class MetricsProcessor implements Processor {
                     .clientIdentifier(request.clientIdentifier())
                     .httpMethod(request.method())
                     .localAddress(request.localAddress())
-                    .remoteAddress(request.remoteAddress())
+                    .remoteAddress(remoteAddress)
                     .host(request.host())
                     .uri(request.uri())
                     .pathInfo(request.pathInfo());
@@ -136,11 +143,11 @@ public class MetricsProcessor implements Processor {
             }
             final TlsCapturePolicy tlsCapturePolicy = tlsCaptureRegistry.policyFor(environmentId);
             ctx.setInternalAttribute(TlsCapturePolicy.CONTEXT_ATTRIBUTE, tlsCapturePolicy);
-            if (request != null && tlsCapturePolicy.enabled()) {
+            if (request != null && tlsCapturePolicy.enabled() && listenerType != ListenerType.SUBSCRIPTION) {
                 final TlsSession tlsSession = request.tlsSession();
                 if (tlsSession != null && tlsSession.isSSLConnection()) {
                     TlsMetrics.inbound(metrics, tlsSession, tlsCapturePolicy.includeCertificateMetadata());
-                } else if (tlsCapturePolicy.includePlainHttp()) {
+                } else if (tlsCapturePolicy.includePlainHttp() && listenerType != ListenerType.TCP) {
                     TlsMetrics.inboundPlainHttp(metrics);
                 }
             }
@@ -163,6 +170,11 @@ public class MetricsProcessor implements Processor {
             }
         }
         return notFoundAnalyticsEnabled;
+    }
+
+    private static String stripIpv6Zone(final String host) {
+        final int zoneIndex = host.indexOf('%');
+        return zoneIndex != -1 ? host.substring(0, zoneIndex) : host;
     }
 
     private String resolveEnvironmentId(final HttpExecutionContextInternal ctx) {

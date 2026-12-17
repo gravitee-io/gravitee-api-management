@@ -46,6 +46,7 @@ import io.gravitee.gateway.reactive.reactor.handler.HttpAcceptorResolver;
 import io.gravitee.gateway.reactive.reactor.handler.TcpAcceptorResolver;
 import io.gravitee.gateway.reactive.reactor.processor.DefaultPlatformProcessorChainFactory;
 import io.gravitee.gateway.reactive.reactor.processor.NotFoundProcessorChainFactory;
+import io.gravitee.gateway.reactive.reactor.processor.TcpPlatformProcessorChainFactory;
 import io.gravitee.gateway.reactive.reactor.processor.transaction.TransactionPreProcessorFactory;
 import io.gravitee.gateway.reactive.reactor.v4.reactor.ReactorFactory;
 import io.gravitee.gateway.reactive.reactor.v4.reactor.ReactorFactoryManager;
@@ -201,13 +202,29 @@ public class ReactorConfiguration {
     }
 
     @Bean
+    public TcpPlatformProcessorChainFactory tcpPlatformProcessorChainFactory(
+        GatewayConfiguration gatewayConfiguration,
+        ReporterService reporterService,
+        TlsCaptureRegistry tlsCaptureRegistry
+    ) {
+        return new TcpPlatformProcessorChainFactory(gatewayConfiguration, reporterService, tlsCaptureRegistry);
+    }
+
+    @Bean
     public TcpSocketDispatcher tcpSocketDispatcher(
         TcpAcceptorResolver tcpAcceptorResolver,
         ComponentProvider globalComponentProvider,
         IdGenerator idGenerator,
-        @Value("${reporters.warnings.enabled:true}") boolean warningsEnabled
+        @Value("${reporters.warnings.enabled:true}") boolean warningsEnabled,
+        TcpPlatformProcessorChainFactory tcpPlatformProcessorChainFactory
     ) {
-        return new DefaultTcpSocketDispatcher(tcpAcceptorResolver, globalComponentProvider, idGenerator, warningsEnabled);
+        return new DefaultTcpSocketDispatcher(
+            tcpAcceptorResolver,
+            globalComponentProvider,
+            idGenerator,
+            warningsEnabled,
+            tcpPlatformProcessorChainFactory
+        );
     }
 
     @Bean

@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -205,6 +206,62 @@ class VertxReactorConfigurationTest {
         assertThatCode(() -> cut.serverManager(serverFactory, environment))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("SNI");
+    }
+
+    @Test
+    void should_create_http_and_tcp_servers_from_server_list() {
+        final VertxServer httpServer = mock(VertxServer.class);
+        when(httpServer.id()).thenReturn("http");
+        final VertxServer tcpServer = mock(VertxServer.class);
+        when(tcpServer.id()).thenReturn("tcp");
+
+        environment.setProperty("servers[0].type", "http");
+        environment.setProperty("servers[0].port", "8082");
+        environment.setProperty("servers[1].type", "tcp");
+        environment.setProperty("servers[1].port", "4082");
+        environment.setProperty("servers[1].secured", "true");
+        environment.setProperty("servers[1].ssl.sni", "true");
+
+        when(serverFactory.create(any(VertxHttpServerOptions.class))).thenReturn(httpServer);
+        when(serverFactory.create(any(VertxTcpServerOptions.class))).thenReturn(tcpServer);
+
+        final ServerManager serverManager = cut.serverManager(serverFactory, environment);
+
+        assertThat(serverManager.servers()).containsExactlyInAnyOrder(httpServer, tcpServer);
+        verify(serverFactory, times(2)).create(optionsCaptor.capture());
+        assertThat(optionsCaptor.getAllValues())
+            .hasSize(2)
+            .satisfies(options -> {
+                assertThat(options.get(0)).isInstanceOf(VertxHttpServerOptions.class);
+                assertThat(options.get(0).getPort()).isEqualTo(8082);
+                assertThat(options.get(1)).isInstanceOf(VertxTcpServerOptions.class);
+                assertThat(options.get(1).getPort()).isEqualTo(4082);
+            });
+    }
+
+    @Test
+    void should_use_tcp_default_port_when_not_specified_in_server_list() {
+        final VertxServer tcpServer = mock(VertxServer.class);
+        when(serverFactory.create(any(VertxTcpServerOptions.class))).thenReturn(tcpServer);
+
+        environment.setProperty("servers[0].type", "tcp");
+        environment.setProperty("servers[0].secured", "true");
+        environment.setProperty("servers[0].ssl.sni", "true");
+
+        cut.serverManager(serverFactory, environment);
+
+        verify(serverFactory).create(optionsCaptor.capture());
+        assertThat(optionsCaptor.getValue()).isInstanceOf(VertxTcpServerOptions.class);
+        assertThat(optionsCaptor.getValue().getPort()).isEqualTo(VertxServerOptions.TCP_DEFAULT_PORT);
+    }
+
+    @Test
+    void should_fail_creating_server_with_unsupported_type() {
+        environment.setProperty("servers[0].type", "udp");
+
+        assertThatCode(() -> cut.serverManager(serverFactory, environment))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("Unsupported server type: udp");
     }
 
     @ParameterizedTest

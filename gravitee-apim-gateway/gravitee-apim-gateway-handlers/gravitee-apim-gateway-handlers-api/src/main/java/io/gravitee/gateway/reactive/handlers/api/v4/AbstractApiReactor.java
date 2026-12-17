@@ -37,6 +37,7 @@ import io.gravitee.gateway.reactive.reactor.ApiReactor;
 import io.gravitee.gateway.reactor.handler.Acceptor;
 import io.gravitee.gateway.reactor.handler.ReactorHandler;
 import io.gravitee.node.api.configuration.Configuration;
+import io.gravitee.reporter.api.v4.metric.Metrics;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.ArrayList;
@@ -53,6 +54,7 @@ public abstract class AbstractApiReactor extends AbstractLifecycleComponent<Reac
     public static final String REQUEST_TIMEOUT_KEY = "REQUEST_TIMEOUT";
     public static final String REQUEST_TIMEOUT_MESSAGE = "Request timeout";
     public static final String NO_ENTRYPOINT_FAILURE_MESSAGE = "No entrypoint matches the incoming request";
+    protected static final String ANONYMOUS_APPLICATION_ID = "1";
 
     protected final Configuration configuration;
     protected final Api api;
@@ -94,6 +96,9 @@ public abstract class AbstractApiReactor extends AbstractLifecycleComponent<Reac
             }
             // Add the resolved entrypoint connector into the internal attributes, so it can be used later (ex: for endpoint connector resolution).
             ctx.setInternalAttribute(ATTR_INTERNAL_ENTRYPOINT_CONNECTOR, entrypointConnector);
+            if (ctx.metrics() != null && entrypointConnector.id() != null) {
+                ctx.metrics().setEntrypointId(entrypointConnector.id());
+            }
 
             return entrypointConnector.handleRequest((C) ctx);
         });
@@ -208,6 +213,19 @@ public abstract class AbstractApiReactor extends AbstractLifecycleComponent<Reac
         ctx.setAttribute(ContextAttributes.ATTR_ORGANIZATION, api.getOrganizationId());
         ctx.setAttribute(ContextAttributes.ATTR_ENVIRONMENT, api.getEnvironmentId());
         ctx.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_API_TYPE, api.getDefinition().getType().name());
+    }
+
+    protected void prepareCommonMetrics(MutableExecutionContext ctx) {
+        final Metrics metrics = ctx.metrics();
+        if (metrics != null) {
+            metrics.setApiId(api.getId());
+            metrics.setApiName(api.getName());
+            if (api.getDefinition().getType() != null) {
+                metrics.setApiType(api.getDefinition().getType().getLabel());
+            }
+            metrics.setOrganizationId(api.getOrganizationId());
+            metrics.setEnvironmentId(api.getEnvironmentId());
+        }
     }
 
     protected void dumpAcceptors() {

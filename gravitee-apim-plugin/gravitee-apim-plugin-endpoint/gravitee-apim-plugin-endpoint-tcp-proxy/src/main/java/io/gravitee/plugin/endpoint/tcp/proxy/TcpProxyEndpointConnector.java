@@ -21,18 +21,24 @@ import io.gravitee.gateway.reactive.api.ApiType;
 import io.gravitee.gateway.reactive.api.ConnectorMode;
 import io.gravitee.gateway.reactive.api.connector.Connector;
 import io.gravitee.gateway.reactive.api.connector.endpoint.TcpEndpointConnector;
+import io.gravitee.gateway.reactive.api.context.http.HttpBaseExecutionContext;
 import io.gravitee.gateway.reactive.api.context.tcp.TcpExecutionContext;
+import io.gravitee.gateway.reactive.core.tls.TlsMetrics;
 import io.gravitee.gateway.reactive.tcp.VertxReadStreamUtil;
 import io.gravitee.plugin.endpoint.tcp.proxy.client.TcpClientFactory;
 import io.gravitee.plugin.endpoint.tcp.proxy.configuration.TcpProxyEndpointConnectorConfiguration;
 import io.gravitee.plugin.endpoint.tcp.proxy.configuration.TcpProxyEndpointConnectorSharedConfiguration;
 import io.reactivex.rxjava3.core.Completable;
+import io.vertx.rxjava3.core.net.NetSocket;
 import java.util.Set;
+import javax.net.ssl.SSLSession;
+import lombok.CustomLog;
 
 /**
  * @author Benoit BORDIGONI (benoit.bordigoni at graviteesource.com)
  * @author GraviteeSource Team
  */
+@CustomLog
 public class TcpProxyEndpointConnector extends AbstractService<Connector> implements TcpEndpointConnector {
 
     private static final String ENDPOINT_ID = "tcp-proxy";
@@ -71,14 +77,48 @@ public class TcpProxyEndpointConnector extends AbstractService<Connector> implem
             .getOrBuildTcpClient(ctx, configuration, sharedConfiguration)
             .rxConnect(this.configuration.getTcpTarget().getPort(), this.configuration.getTcpTarget().getHost())
             .doOnSuccess(backendSocket -> {
-                // pause as soon as possible
+                // pause as soon as possible before inspecting telemetry or wiring streams
                 backendSocket.pause();
-                // configure response as all will happen in end() method
-                ctx.response().chunks(backendSocket.toFlowable().map(Buffer::buffer));
-                // Read request chunks and write to backendSocket
-                ctx.request().pipeUpstream(VertxReadStreamUtil.toVertxRxReadStream(ctx.request().chunks()).rxPipeTo(backendSocket));
+                recordEndpointMetrics(ctx, backendSocket);
+                try {
+                    // configure response as all will happen in end() method
+                    ctx.response().chunks(backendSocket.toFlowable().map(Buffer::buffer));
+                    // Read request chunks and write to backendSocket
+                    ctx.request().pipeUpstream(VertxReadStreamUtil.toVertxRxReadStream(ctx.request().chunks()).rxPipeTo(backendSocket));
+                } catch (RuntimeException e) {
+                    backendSocket.rxClose().onErrorComplete().subscribe();
+                    throw e;
+                }
             })
             .ignoreElement();
+    }
+
+    private void recordEndpointMetrics(final TcpExecutionContext ctx, final NetSocket backendSocket) {
+        try {
+            if (!(ctx instanceof HttpBaseExecutionContext httpCtx) || httpCtx.metrics() == null) {
+                return;
+            }
+            final var target = this.configuration.getTcpTarget();
+            if (target != null && target.getHost() != null) {
+                final String scheme = target.isSecured() ? "tcps" : "tcp";
+                httpCtx.metrics().setEndpoint(scheme + "://" + target.getHost() + ":" + target.getPort());
+            }
+            if (backendSocket == null || !backendSocket.isSsl()) {
+                return;
+            }
+            final SSLSession sslSession = backendSocket.sslSession();
+            if (sslSession == null) {
+                return;
+            }
+            final String fallbackHost = target != null && target.getHost() != null ? target.getHost() + ":" + target.getPort() : null;
+            TlsMetrics.endpoint(httpCtx, sslSession, fallbackHost);
+        } catch (RuntimeException e) {
+            try {
+                ctx.withLogger(log).warn("Failed to record TCP endpoint TLS telemetry", e);
+            } catch (RuntimeException ignored) {
+                // Telemetry logging must never abort a live backend connection.
+            }
+        }
     }
 
     @Override

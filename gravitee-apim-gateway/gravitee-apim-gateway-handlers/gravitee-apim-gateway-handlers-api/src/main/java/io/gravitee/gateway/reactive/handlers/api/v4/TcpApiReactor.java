@@ -21,6 +21,7 @@ import static io.gravitee.gateway.reactive.api.context.ContextAttributes.ATTR_CO
 import static io.gravitee.gateway.reactive.api.context.ContextAttributes.ATTR_REQUEST_METHOD;
 import static io.gravitee.gateway.reactive.api.context.ContextAttributes.ATTR_SNI;
 import static io.gravitee.gateway.reactive.api.context.InternalContextAttributes.ATTR_INTERNAL_SERVER_ID;
+import static io.gravitee.gateway.reactive.core.v4.entrypoint.DefaultEntrypointConnectorResolver.ATTR_INTERNAL_ENTRYPOINT_CONNECTOR_RESOLVER;
 
 import io.gravitee.common.component.Lifecycle;
 import io.gravitee.definition.model.v4.listener.tcp.TcpListener;
@@ -48,6 +49,7 @@ import io.gravitee.node.api.configuration.Configuration;
 import io.gravitee.node.logging.LogEntry;
 import io.gravitee.node.logging.LogEntryFactory;
 import io.gravitee.plugin.entrypoint.EntrypointConnectorPluginManager;
+import io.gravitee.reporter.api.v4.metric.Metrics;
 import io.reactivex.rxjava3.core.Completable;
 import java.util.List;
 import java.util.Optional;
@@ -119,6 +121,8 @@ public class TcpApiReactor extends AbstractApiReactor {
     @Override
     public Completable handle(MutableExecutionContext ctx) {
         prepareCommonAttributes(ctx);
+        ctx.setInternalAttribute(ATTR_INTERNAL_ENTRYPOINT_CONNECTOR_RESOLVER, entrypointConnectorResolver);
+        prepareMetrics(ctx);
         ctx.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED, analyticsContext.isTracingEnabled());
         ctx.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_TRACING_VERBOSE_ENABLED, tracingContext.isVerbose());
         ctx.logEntries(DEFAULT_EXECUTION_CONTEXT_LOG_ENTRIES);
@@ -135,6 +139,14 @@ public class TcpApiReactor extends AbstractApiReactor {
             .chainWith(ctx.response().end(ctx))
             .doOnSubscribe(disposable -> pendingRequests.incrementAndGet())
             .doFinally(pendingRequests::decrementAndGet);
+    }
+
+    private void prepareMetrics(MutableExecutionContext ctx) {
+        prepareCommonMetrics(ctx);
+        final Metrics metrics = ctx.metrics();
+        if (metrics != null && metrics.getApplicationId() == null) {
+            metrics.setApplicationId(ANONYMOUS_APPLICATION_ID);
+        }
     }
 
     @Override

@@ -51,6 +51,7 @@ import io.gravitee.gateway.reactor.handler.TcpAcceptor;
 import io.gravitee.node.api.Node;
 import io.gravitee.node.api.configuration.Configuration;
 import io.gravitee.plugin.entrypoint.EntrypointConnectorPluginManager;
+import io.gravitee.reporter.api.v4.metric.Metrics;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.CompletableObserver;
 import io.reactivex.rxjava3.plugins.RxJavaPlugins;
@@ -147,6 +148,7 @@ class TcpApiReactorTest {
 
         lenient().when(defaultInvoker.invoke(any(TcpExecutionContext.class))).thenReturn(spyInvokerChain);
         lenient().when(ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_INVOKER)).thenReturn(defaultInvoker);
+        lenient().when(entrypointConnector.id()).thenReturn("tcp-proxy");
         lenient().when(entrypointConnector.handleRequest(ctx)).thenReturn(spyEntrypointRequest);
         lenient().when(entrypointConnector.handleResponse(ctx)).thenReturn(spyEntrypointResponse);
 
@@ -196,6 +198,9 @@ class TcpApiReactorTest {
 
     @Test
     void should_prepare_common_attributes() {
+        Metrics metrics = Metrics.builder().build();
+        when(ctx.metrics()).thenReturn(metrics);
+
         cut.handle(ctx).test().assertComplete();
 
         verify(ctx).setAttribute(ContextAttributes.ATTR_API, API_ID);
@@ -203,6 +208,23 @@ class TcpApiReactorTest {
         verify(ctx).setAttribute(ContextAttributes.ATTR_API_DEPLOYED_AT, api.getDeployedAt().getTime());
         verify(ctx).setAttribute(ContextAttributes.ATTR_ORGANIZATION, ORGANIZATION_ID);
         verify(ctx).setAttribute(ContextAttributes.ATTR_ENVIRONMENT, ENVIRONMENT_ID);
+        assertThat(metrics.getApiId()).isEqualTo(API_ID);
+        assertThat(metrics.getApiName()).isEqualTo(API_ID);
+        assertThat(metrics.getApiType()).isEqualTo("proxy");
+        assertThat(metrics.getOrganizationId()).isEqualTo(ORGANIZATION_ID);
+        assertThat(metrics.getEnvironmentId()).isEqualTo(ENVIRONMENT_ID);
+        assertThat(metrics.getApplicationId()).isEqualTo("1");
+        assertThat(metrics.getEntrypointId()).isEqualTo("tcp-proxy");
+    }
+
+    @Test
+    void should_preserve_existing_application_id_on_metrics() {
+        Metrics metrics = Metrics.builder().applicationId("app-123").build();
+        when(ctx.metrics()).thenReturn(metrics);
+
+        cut.handle(ctx).test().assertComplete();
+
+        assertThat(metrics.getApplicationId()).isEqualTo("app-123");
     }
 
     @Test

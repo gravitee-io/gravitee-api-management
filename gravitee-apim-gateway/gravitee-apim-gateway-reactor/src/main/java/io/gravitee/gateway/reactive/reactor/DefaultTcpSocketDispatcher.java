@@ -20,24 +20,25 @@ import static io.gravitee.gateway.reactive.api.context.InternalContextAttributes
 
 import io.gravitee.common.http.IdGenerator;
 import io.gravitee.gateway.core.component.ComponentProvider;
+import io.gravitee.gateway.reactive.api.ExecutionPhase;
 import io.gravitee.gateway.reactive.api.ListenerType;
 import io.gravitee.gateway.reactive.api.context.ContextAttributes;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
 import io.gravitee.gateway.reactive.core.context.DefaultExecutionContext;
 import io.gravitee.gateway.reactive.reactor.handler.TcpAcceptorResolver;
+import io.gravitee.gateway.reactive.reactor.processor.TcpPlatformProcessorChainFactory;
 import io.gravitee.gateway.reactive.tcp.VertxTcpRequest;
 import io.gravitee.gateway.reactive.tcp.VertxTcpResponse;
 import io.gravitee.gateway.reactor.handler.TcpAcceptor;
 import io.reactivex.rxjava3.core.Completable;
 import io.vertx.rxjava3.core.net.NetSocket;
+import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.CustomLog;
-import lombok.RequiredArgsConstructor;
 
 /**
  * @author Benoit BORDIGONI (benoit.bordigoni at graviteesource.com)
  * @author GraviteeSource Team
  */
-@RequiredArgsConstructor
 @CustomLog
 public class DefaultTcpSocketDispatcher implements TcpSocketDispatcher {
 
@@ -45,6 +46,30 @@ public class DefaultTcpSocketDispatcher implements TcpSocketDispatcher {
     private final ComponentProvider componentProvider;
     private final IdGenerator idGenerator;
     private final boolean warningsEnabled;
+    private final TcpPlatformProcessorChainFactory tcpPlatformProcessorChainFactory;
+
+    public DefaultTcpSocketDispatcher(
+        TcpAcceptorResolver tcpAcceptorResolver,
+        ComponentProvider componentProvider,
+        IdGenerator idGenerator,
+        boolean warningsEnabled
+    ) {
+        this(tcpAcceptorResolver, componentProvider, idGenerator, warningsEnabled, null);
+    }
+
+    public DefaultTcpSocketDispatcher(
+        TcpAcceptorResolver tcpAcceptorResolver,
+        ComponentProvider componentProvider,
+        IdGenerator idGenerator,
+        boolean warningsEnabled,
+        TcpPlatformProcessorChainFactory tcpPlatformProcessorChainFactory
+    ) {
+        this.tcpAcceptorResolver = tcpAcceptorResolver;
+        this.componentProvider = componentProvider;
+        this.idGenerator = idGenerator;
+        this.warningsEnabled = warningsEnabled;
+        this.tcpPlatformProcessorChainFactory = tcpPlatformProcessorChainFactory;
+    }
 
     @Override
     public Completable dispatch(NetSocket proxySocket, String serverId) {
@@ -71,14 +96,47 @@ public class DefaultTcpSocketDispatcher implements TcpSocketDispatcher {
                 ctx.setInternalAttribute(ATTR_INTERNAL_LISTENER_TYPE, ListenerType.TCP);
                 ctx.setInternalAttribute(ATTR_INTERNAL_SERVER_ID, serverId);
                 ctx.setAttribute(ContextAttributes.ATTR_SNI, sni);
-                // TODO execute specific platform chain factory that will initialize the MetricsReporter
-                return tcpReactor.handle(ctx);
-                // TODO execute processor
+                if (tcpPlatformProcessorChainFactory == null) {
+                    return tcpReactor.handle(ctx);
+                }
+                return tcpPlatformProcessorChainFactory
+                    .preProcessorChain()
+                    .execute(ctx, ExecutionPhase.REQUEST)
+                    .andThen(Completable.defer(() -> handleWithPostProcessors(ctx, tcpReactor)));
             }
 
             return Completable.error(new IllegalArgumentException("Could not dispatch TCP socket, internal error"));
         } catch (Exception e) {
             return Completable.error(e);
         }
+    }
+
+    private Completable handleWithPostProcessors(DefaultExecutionContext ctx, ApiReactor<?> tcpReactor) {
+        final AtomicBoolean postProcessed = new AtomicBoolean(false);
+        final Completable postProcess = Completable.defer(() -> runPostProcessorsOnce(ctx, postProcessed));
+
+        return Completable.defer(() -> tcpReactor.handle(ctx))
+            .andThen(postProcess)
+            .onErrorResumeNext(error -> postProcess.andThen(Completable.error(error)))
+            .doFinally(() -> {
+                if (postProcessed.compareAndSet(false, true)) {
+                    executePostProcessors(ctx).subscribe();
+                }
+            });
+    }
+
+    private Completable runPostProcessorsOnce(DefaultExecutionContext ctx, AtomicBoolean postProcessed) {
+        if (!postProcessed.compareAndSet(false, true)) {
+            return Completable.complete();
+        }
+        return executePostProcessors(ctx);
+    }
+
+    private Completable executePostProcessors(DefaultExecutionContext ctx) {
+        return tcpPlatformProcessorChainFactory
+            .postProcessorChain()
+            .execute(ctx, ExecutionPhase.RESPONSE)
+            .doOnError(error -> log.warn("Unexpected error while executing TCP post-processor chain", error))
+            .onErrorComplete();
     }
 }
