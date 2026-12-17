@@ -36,6 +36,7 @@ import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.exceptions.UserAlreadyFinalizedException;
 import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
+import io.gravitee.rest.api.service.exceptions.UserStateConflictException;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -59,8 +60,12 @@ public class AcceptUserInvitationUseCase {
         input.password().ifPresent(userPasswordService::validate);
 
         var pendingInvitations = switch (input.action()) {
-            case UserRegistrationAction ignored -> {
+            case UserRegistrationAction a -> {
                 userRegistrationEnabledService.checkEnabled(input.executionContext());
+                // A registration always finalizes the user created at sign-up; only an invitation may create one.
+                if (a.existingUserId().isEmpty()) {
+                    throw new UserStateConflictException("Registration token does not reference any user");
+                }
                 yield List.<Invitation>of();
             }
             case InvitationBasedAction a -> {

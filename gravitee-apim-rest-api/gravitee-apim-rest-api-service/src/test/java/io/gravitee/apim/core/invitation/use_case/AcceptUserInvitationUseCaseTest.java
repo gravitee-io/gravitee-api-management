@@ -55,6 +55,7 @@ import io.gravitee.rest.api.service.exceptions.PasswordFormatInvalidException;
 import io.gravitee.rest.api.service.exceptions.UserAlreadyFinalizedException;
 import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
 import io.gravitee.rest.api.service.exceptions.UserRegistrationUnavailableException;
+import io.gravitee.rest.api.service.exceptions.UserStateConflictException;
 import io.gravitee.rest.api.service.notification.PortalHook;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -122,7 +123,7 @@ class AcceptUserInvitationUseCaseTest extends AbstractUseCaseTest {
     class UserRegistrationAction_Tests {
 
         @Test
-        void should_create_new_user_and_set_password() {
+        void should_throw_and_create_no_user_when_registration_names_no_existing_user() {
             when(passwordValidator.validate(RAW_PASSWORD.value())).thenReturn(true);
             when(
                 parameterService.findAsBoolean(
@@ -133,25 +134,26 @@ class AcceptUserInvitationUseCaseTest extends AbstractUseCaseTest {
                 )
             ).thenReturn(true);
 
-            var output = cut.execute(
-                new AcceptUserInvitationUseCase.Input(
-                    executionContext,
-                    new UserRegistrationAction(USER_EMAIL, Optional.empty()),
-                    Optional.of(RAW_PASSWORD),
-                    Optional.of("John"),
-                    Optional.of("Doe")
+            assertThatThrownBy(() ->
+                cut.execute(
+                    new AcceptUserInvitationUseCase.Input(
+                        executionContext,
+                        new UserRegistrationAction(USER_EMAIL, Optional.empty()),
+                        Optional.of(RAW_PASSWORD),
+                        Optional.of("John"),
+                        Optional.of("Doe")
+                    )
                 )
-            );
+            ).isInstanceOf(UserStateConflictException.class);
 
-            assertThat(output.user().getId()).isEqualTo(GENERATED_UUID);
-            assertThat(output.user().getUpdatedAt()).isEqualTo(Date.from(INSTANT_NOW));
-            assertThat(userCrudService.getStoredPassword(GENERATED_UUID)).isPresent();
-            assertThat(assignedDefaultRoleUserIds).containsExactly(GENERATED_UUID);
-            verify(notifierService).trigger(eq(executionContext), eq(PortalHook.USER_REGISTERED), any());
+            assertThat(userCrudService.storage()).isEmpty();
+            assertThat(assignedDefaultRoleUserIds).isEmpty();
+            assertThat(auditCrudService.storage()).isEmpty();
         }
 
         @Test
-        void should_create_new_user_without_password() {
+        void should_finalize_existing_user_without_password() {
+            userCrudService.initWith(List.of(aBaseUserEntity(EXISTING_USER_ID, USER_EMAIL)));
             when(
                 parameterService.findAsBoolean(
                     executionContext,
@@ -164,15 +166,16 @@ class AcceptUserInvitationUseCaseTest extends AbstractUseCaseTest {
             var output = cut.execute(
                 new AcceptUserInvitationUseCase.Input(
                     executionContext,
-                    new UserRegistrationAction(USER_EMAIL, Optional.empty()),
+                    new UserRegistrationAction(USER_EMAIL, Optional.of(EXISTING_USER_ID)),
                     Optional.empty(),
                     Optional.empty(),
                     Optional.empty()
                 )
             );
 
-            assertThat(output.user().getId()).isEqualTo(GENERATED_UUID);
-            assertThat(userCrudService.getStoredPassword(GENERATED_UUID)).isEmpty();
+            assertThat(output.user().getId()).isEqualTo(EXISTING_USER_ID);
+            assertThat(output.user().getUpdatedAt()).isEqualTo(Date.from(INSTANT_NOW));
+            assertThat(userCrudService.getStoredPassword(EXISTING_USER_ID)).isEmpty();
             verify(notifierService).trigger(eq(executionContext), eq(PortalHook.USER_REGISTERED), any());
         }
 
@@ -300,6 +303,7 @@ class AcceptUserInvitationUseCaseTest extends AbstractUseCaseTest {
 
         @Test
         void should_create_organization_audit_log() {
+            userCrudService.initWith(List.of(aBaseUserEntity(EXISTING_USER_ID, USER_EMAIL)));
             when(
                 parameterService.findAsBoolean(
                     executionContext,
@@ -312,7 +316,7 @@ class AcceptUserInvitationUseCaseTest extends AbstractUseCaseTest {
             cut.execute(
                 new AcceptUserInvitationUseCase.Input(
                     executionContext,
-                    new UserRegistrationAction(USER_EMAIL, Optional.empty()),
+                    new UserRegistrationAction(USER_EMAIL, Optional.of(EXISTING_USER_ID)),
                     Optional.empty(),
                     Optional.empty(),
                     Optional.empty()
@@ -327,8 +331,8 @@ class AcceptUserInvitationUseCaseTest extends AbstractUseCaseTest {
                         .organizationId(ORG_ID)
                         .referenceType(AuditEntity.AuditReferenceType.ORGANIZATION)
                         .referenceId(ORG_ID)
-                        .user(GENERATED_UUID)
-                        .properties(Map.of(AuditProperties.USER.name(), GENERATED_UUID))
+                        .user(EXISTING_USER_ID)
+                        .properties(Map.of(AuditProperties.USER.name(), EXISTING_USER_ID))
                         .event("USER_CREATED")
                         .createdAt(INSTANT_NOW.atZone(ZoneId.systemDefault()))
                         .build()
