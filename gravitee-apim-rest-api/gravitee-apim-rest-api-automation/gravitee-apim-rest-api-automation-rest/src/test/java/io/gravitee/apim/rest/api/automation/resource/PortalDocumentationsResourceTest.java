@@ -153,6 +153,8 @@ class PortalDocumentationsResourceTest extends AbstractResourceTest {
                     soft.assertThat(state.getContent()).contains("Hello");
                     soft.assertThat(state.getLocation()).isEqualTo("/projects/alpha");
                     soft.assertThat(state.getOrder()).isEqualTo(1);
+                    // The stored page is PUBLIC: a dry run answers the request, never the stored page
+                    soft.assertThat(state.getVisibility()).isNull();
                     soft.assertThat(state.getPortalHrid()).isEqualTo(PORTAL_HRID);
                     soft.assertThat(state.getApiHrid()).isNull();
                     soft.assertThat(state.getEnvironmentId()).isEqualTo(ENVIRONMENT);
