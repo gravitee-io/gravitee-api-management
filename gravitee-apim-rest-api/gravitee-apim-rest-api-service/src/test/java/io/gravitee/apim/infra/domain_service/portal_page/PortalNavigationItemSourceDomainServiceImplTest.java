@@ -525,6 +525,22 @@ class PortalNavigationItemSourceDomainServiceImplTest {
         }
 
         @Test
+        void should_apply_the_import_whitelist_even_when_private_is_allowed() {
+            when(importConfiguration.getImportWhitelist()).thenReturn(List.of("https://93.184.216.34/docs"));
+
+            assertThatThrownBy(() -> cut.validateSourceConfiguration(sourceWith("url", PRIVATE_URL))).isInstanceOf(
+                InvalidPortalNavigationItemSourceException.class
+            );
+        }
+
+        @Test
+        void should_refuse_a_local_address_even_when_private_is_allowed() {
+            assertThatThrownBy(() -> cut.validateSourceConfiguration(sourceWith("repository", "file:///var/lib/docs.git"))).isInstanceOf(
+                InvalidPortalNavigationItemSourceException.class
+            );
+        }
+
+        @Test
         void should_accept_an_address_inside_the_whitelist() {
             forbidPrivateAddresses("https://93.184.216.34/docs");
             mockDummyFetcherPlugin(new DummyFetcherConfiguration("data", "secret"));

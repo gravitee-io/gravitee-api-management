@@ -45,6 +45,7 @@ import io.gravitee.rest.api.service.PageRevisionService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import io.gravitee.rest.api.service.search.SearchEngineService;
+import io.gravitee.rest.api.service.spring.ImportConfiguration;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -94,6 +95,9 @@ class PageService_SensitiveSourceTest {
     @Mock
     private PageRevisionService pageRevisionService;
 
+    @Mock
+    private ImportConfiguration importConfiguration;
+
     @BeforeEach
     @SuppressWarnings("unchecked")
     void setUp() {
@@ -107,6 +111,7 @@ class PageService_SensitiveSourceTest {
             JSON_MAPPER.readValue(invocation.<String>getArgument(1), invocation.<Class<?>>getArgument(0))
         );
         when(applicationContext.getAutowireCapableBeanFactory()).thenReturn(mock(AutowireCapableBeanFactory.class));
+        when(importConfiguration.isAllowImportFromPrivate()).thenReturn(true);
     }
 
     @Test
