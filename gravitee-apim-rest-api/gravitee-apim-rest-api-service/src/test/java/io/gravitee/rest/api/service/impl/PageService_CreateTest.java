@@ -28,10 +28,13 @@ import com.google.common.base.Charsets;
 import com.google.common.io.Resources;
 import freemarker.template.TemplateException;
 import io.gravitee.common.http.MediaType;
+import io.gravitee.plugin.core.api.PluginManager;
+import io.gravitee.plugin.fetcher.FetcherPlugin;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.PageRepository;
 import io.gravitee.repository.management.model.Page;
 import io.gravitee.repository.management.model.PageReferenceType;
+import io.gravitee.rest.api.fetcher.FetcherConfigurationFactory;
 import io.gravitee.rest.api.model.*;
 import io.gravitee.rest.api.model.settings.OpenAPIDocViewer;
 import io.gravitee.rest.api.model.settings.PortalSettingsEntity;
@@ -60,6 +63,8 @@ import org.junit.runner.RunWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
+import org.springframework.beans.factory.config.AutowireCapableBeanFactory;
+import org.springframework.context.ApplicationContext;
 
 /**
  * @author Azize ELAMRANI (azize.elamrani at graviteesource.com)
@@ -101,6 +106,15 @@ public class PageService_CreateTest {
 
     @Mock
     private ImportConfiguration importConfiguration;
+
+    @Mock
+    private PluginManager<FetcherPlugin> fetcherPluginManager;
+
+    @Mock
+    private FetcherConfigurationFactory fetcherConfigurationFactory;
+
+    @Mock
+    private ApplicationContext applicationContext;
 
     @Mock
     private NotificationTemplateService notificationTemplateService;
@@ -558,6 +572,15 @@ public class PageService_CreateTest {
 
         when(importConfiguration.isAllowImportFromPrivate()).thenReturn(false);
         when(importConfiguration.getImportWhitelist()).thenReturn(Collections.emptyList());
+        FetcherPlugin fetcherPlugin = mock(FetcherPlugin.class);
+        when(fetcherPlugin.clazz()).thenReturn(PageService_UrlSourceMockFetcher.class.getName());
+        when(fetcherPlugin.configuration()).thenReturn(PageService_UrlSourceFetcherConfiguration.class);
+        when(fetcherPlugin.fetcher()).thenReturn(PageService_UrlSourceMockFetcher.class);
+        when(fetcherPluginManager.get("HTTP")).thenReturn(fetcherPlugin);
+        when(fetcherConfigurationFactory.create(eq(PageService_UrlSourceFetcherConfiguration.class), anyString())).thenReturn(
+            new PageService_UrlSourceFetcherConfiguration("http://localhost")
+        );
+        when(applicationContext.getAutowireCapableBeanFactory()).thenReturn(mock(AutowireCapableBeanFactory.class));
 
         pageService.createPage(GraviteeContext.getExecutionContext(), API_ID, newPage);
 
