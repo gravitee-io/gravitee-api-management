@@ -135,6 +135,7 @@ export class WebhookLogsComponent implements OnInit {
     // Build raw filters from query params
     const initialFilters: WebhookLogsQuickFilters = {
       statuses: initialStatuses.length ? initialStatuses : undefined,
+      discarded: qp?.discarded === 'true' ? true : undefined,
       applications: initialApplications?.length ? initialApplications : undefined,
       period: initialPeriod.value !== NONE_PERIOD.value ? initialPeriod : undefined,
       from: initialFrom,
@@ -160,7 +161,7 @@ export class WebhookLogsComponent implements OnInit {
     const apiId = this.activatedRoute.snapshot.params.apiId;
 
     const normalizedFilters = this.normalizeFilters(filters ?? {});
-    const { statuses, callbackUrls, applicationIds, from, to } = this.buildSearchParams(normalizedFilters);
+    const { statuses, discarded, callbackUrls, applicationIds, from, to } = this.buildSearchParams(normalizedFilters);
 
     this.apiLogsService
       .searchApiMessageLogs(apiId, {
@@ -170,6 +171,7 @@ export class WebhookLogsComponent implements OnInit {
         page,
         perPage,
         statuses,
+        discarded,
         callbackUrls,
         applicationIds,
         from,
@@ -201,6 +203,7 @@ export class WebhookLogsComponent implements OnInit {
 
   private buildSearchParams(filters: WebhookLogsQuickFilters): {
     statuses?: number[];
+    discarded?: boolean;
     callbackUrls?: string[];
     applicationIds?: string[];
     from?: number;
@@ -216,6 +219,7 @@ export class WebhookLogsComponent implements OnInit {
 
     return {
       statuses,
+      discarded: filters.discarded,
       callbackUrls,
       applicationIds,
       from: range?.from,
@@ -422,6 +426,7 @@ export class WebhookLogsComponent implements OnInit {
 
     const normalized: WebhookLogsQuickFilters = {
       statuses: uniqueStatuses,
+      discarded: filters?.discarded ? true : undefined,
       applications,
       from: normalizedFrom,
       to: normalizedTo,
@@ -462,6 +467,7 @@ export class WebhookLogsComponent implements OnInit {
   private updateUrlParams(filters: WebhookLogsQuickFilters, page: number, perPage: number): void {
     const nextParams = {
       statuses: filters.statuses?.length ? filters.statuses.join(',') : null,
+      discarded: filters.discarded ? 'true' : null,
       applicationIds: filters.applications?.length ? filters.applications.map(app => app.value).join(',') : null,
       period: filters.period?.value ?? null,
       callbackUrls: filters.callbackUrls?.length ? filters.callbackUrls.join(',') : null,
@@ -486,6 +492,7 @@ export class WebhookLogsComponent implements OnInit {
     current: Params,
     next: {
       statuses: string | null;
+      discarded: string | null;
       applicationIds: string | null;
       period: string | null;
       callbackUrls: string | null;
@@ -496,6 +503,7 @@ export class WebhookLogsComponent implements OnInit {
     },
   ): boolean {
     const currentStatuses = current?.statuses ?? null;
+    const currentDiscarded = current?.discarded ?? null;
     const currentPage = current?.page ?? null;
     const currentPerPage = current?.perPage ?? null;
     const currentApplications = current?.applicationIds ?? null;
@@ -506,6 +514,7 @@ export class WebhookLogsComponent implements OnInit {
 
     return (
       currentStatuses === next.statuses &&
+      currentDiscarded === next.discarded &&
       currentApplications === next.applicationIds &&
       currentPeriod === next.period &&
       currentCallbackUrls === next.callbackUrls &&

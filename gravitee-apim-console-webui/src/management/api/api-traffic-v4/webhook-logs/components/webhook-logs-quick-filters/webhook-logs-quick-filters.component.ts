@@ -31,6 +31,7 @@ import { WebhookLogsApplicationsFilterComponent } from './components/webhook-log
 import { MultiFilter, NONE_PERIOD, PERIODS, SimpleFilter } from '../../../runtime-logs/models';
 import {
   DEFAULT_WEBHOOK_LOGS_FILTERS,
+  DISCARDED_STATUS_FILTER_VALUE,
   WebhookLogsQuickFilters,
   WebhookLogsQuickFiltersInitialValues,
   WebhookMoreFiltersForm,
@@ -81,7 +82,7 @@ export class WebhookLogsQuickFiltersComponent implements OnInit {
   readonly periods = PERIODS;
   readonly defaultFilters = DEFAULT_WEBHOOK_LOGS_FILTERS;
   readonly comparePeriods = (a: SimpleFilter, b: SimpleFilter) => a?.value === b?.value;
-  readonly httpStatusChoices = [...httpStatuses];
+  readonly httpStatusChoices = [{ value: DISCARDED_STATUS_FILTER_VALUE, label: 'Discarded' }, ...httpStatuses];
   quickFiltersForm!: FormGroup<{
     statuses: FormControl<string[]>;
     applications: FormControl<string[]>;
@@ -131,6 +132,9 @@ export class WebhookLogsQuickFiltersComponent implements OnInit {
     period: FormControl<SimpleFilter>;
   }> {
     const initialStatuses = this.initialValues?.statuses?.map(String) ?? [];
+    if (this.initialValues?.discarded) {
+      initialStatuses.push(DISCARDED_STATUS_FILTER_VALUE);
+    }
     const initialApplications = this.initialValues?.applications?.map(app => app.value) ?? [];
 
     return new FormGroup({
@@ -159,10 +163,11 @@ export class WebhookLogsQuickFiltersComponent implements OnInit {
   }
 
   removeStatus(status: number): void {
-    const statusString = String(status);
-    const currentStatuses = this.quickFiltersForm.controls.statuses.value ?? [];
-    const updated = currentStatuses.filter(value => value !== statusString);
-    this.quickFiltersForm.controls.statuses.setValue(updated.length > 0 ? updated : []);
+    this.removeStatusValue(String(status));
+  }
+
+  removeDiscarded(): void {
+    this.removeStatusValue(DISCARDED_STATUS_FILTER_VALUE);
   }
 
   removeApplication(id: string): void {
@@ -243,9 +248,16 @@ export class WebhookLogsQuickFiltersComponent implements OnInit {
     };
   }
 
+  private removeStatusValue(statusValue: string): void {
+    const currentStatuses = this.quickFiltersForm.controls.statuses.value ?? [];
+    this.quickFiltersForm.controls.statuses.setValue(currentStatuses.filter(value => value !== statusValue));
+  }
+
   private mapQuickFiltersFormValues({ statuses, applications, period }: QuickFiltersFormValue) {
+    const statusCodes = (statuses ?? []).map(status => Number(status)).filter(num => !Number.isNaN(num));
     return {
-      statuses: statuses?.length > 0 ? statuses.map(status => Number(status)).filter(num => !Number.isNaN(num)) : undefined,
+      statuses: statusCodes.length > 0 ? statusCodes : undefined,
+      discarded: statuses?.includes(DISCARDED_STATUS_FILTER_VALUE) ? true : undefined,
       applications: this.applicationsFromValues(applications),
       period: period && period.value !== '0' ? period : undefined,
     };

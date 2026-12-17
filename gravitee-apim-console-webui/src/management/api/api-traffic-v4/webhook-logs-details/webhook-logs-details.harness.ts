@@ -24,6 +24,12 @@ export class WebhookLogsDetailsHarness extends ComponentHarness {
     MatButtonHarness.with({ selector: '[data-testId="open-settings-button"]' }),
   );
 
+  private readonly overviewStatus = this.locatorFor('[data-testid="webhook_log_overview_status"]');
+
+  async getOverviewStatusText(): Promise<string> {
+    return (await this.overviewStatus()).text();
+  }
+
   async clickBack(): Promise<void> {
     const button = await this.backButton();
     await button.click();

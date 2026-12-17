@@ -60,8 +60,16 @@
               @for (item of overviewResponse; track item.label) {
                 <dt class="mat-caption">{{ item.label }}</dt>
                 <dd class="gio-caption-2">
-                  @if (item.label === 'Status' && isNumber(item.value)) {
-                    <ng-container *ngTemplateOutlet="statusBadge; context: { $implicit: item.value }"></ng-container>
+                  @if (item.label === 'Status') {
+                    <span data-testid="webhook_log_overview_status">
+                      @if (isDiscarded) {
+                        <span class="gio-badge-neutral">Discarded</span>
+                      } @else if (isNumber(item.value)) {
+                        <ng-container *ngTemplateOutlet="statusBadge; context: { $implicit: item.value }"></ng-container>
+                      } @else {
+                        {{ item.value }}
+                      }
+                    </span>
                   } @else {
                     {{ item.value }}
                   }

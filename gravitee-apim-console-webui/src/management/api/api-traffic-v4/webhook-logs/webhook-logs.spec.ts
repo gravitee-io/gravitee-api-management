@@ -372,6 +372,54 @@ describe('WebhookLogsComponent', () => {
     expect(await logsListHarness!.countRows()).toBe(3);
   });
 
+  describe('Discarded filter', () => {
+    const flushMessageLogsSearch = () => {
+      const request = httpTestingController.expectOne(
+        req => req.method === 'GET' && req.url === `${CONSTANTS_TESTING.env?.v2BaseURL}/apis/${API_ID}/logs/messages`,
+      );
+      request.flush({ data: [], pagination: { totalCount: 0, page: 1, perPage: 10, pageCount: 0, pageItemsCount: 0 } });
+      return request.request.params;
+    };
+
+    it('should search only discarded entries when Discarded is the only status selected', async () => {
+      await setupComponent();
+
+      fixture.componentInstance.onFiltersChanged({ discarded: true });
+      const params = flushMessageLogsSearch();
+
+      expect(params.getAll('additional')).toEqual(['bool_webhook_discarded;true']);
+      expect(params.getAll('anyAdditional')).toBeNull();
+      expect(routerNavigateSpy).toHaveBeenLastCalledWith(
+        ['.'],
+        expect.objectContaining({ queryParams: expect.objectContaining({ discarded: 'true', statuses: null }) }),
+      );
+    });
+
+    it('should search discarded entries or the selected status codes when both are selected', async () => {
+      await setupComponent();
+
+      fixture.componentInstance.onFiltersChanged({ statuses: [500, 502], discarded: true });
+      const params = flushMessageLogsSearch();
+
+      expect(params.getAll('additional')).toBeNull();
+      expect(params.getAll('anyAdditional')).toEqual(['int_webhook_resp-status;500,502', 'bool_webhook_discarded;true']);
+    });
+
+    it('should keep application filters ANDed when Discarded and status codes are selected', async () => {
+      await setupComponent();
+
+      fixture.componentInstance.onFiltersChanged({
+        statuses: [500],
+        discarded: true,
+        applications: [{ value: 'app-1', label: 'App 1' }],
+      });
+      const params = flushMessageLogsSearch();
+
+      expect(params.getAll('additional')).toEqual(['keyword_webhook_app-id;app-1']);
+      expect(params.getAll('anyAdditional')).toEqual(['int_webhook_resp-status;500', 'bool_webhook_discarded;true']);
+    });
+  });
+
   it('should open the settings dialog when clicking the Configure Webhook Reporting button', async () => {
     await setupComponent();
 

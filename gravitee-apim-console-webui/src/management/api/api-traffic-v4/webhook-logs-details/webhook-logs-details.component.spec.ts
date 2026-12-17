@@ -429,6 +429,41 @@ describe('WebhookLogsDetailsComponent', () => {
       expect(component.connectionFailure?.lastError).toBeUndefined();
     });
 
+    it('should show a Discarded badge and no connection failure when the gateway discarded the message', async () => {
+      const log = createBaseLog();
+      log.status = 0;
+      log.additionalMetrics!['int_webhook_resp-status'] = 0;
+      log.additionalMetrics!.bool_webhook_discarded = true;
+
+      (component as any).applyLog(log);
+      fixture.detectChanges();
+
+      expect(component.connectionFailure).toBeUndefined();
+      expect(await harness.getOverviewStatusText()).toBe('Discarded');
+    });
+
+    it('should show the status badge when the gateway delivered the message', async () => {
+      const log = createBaseLog();
+      log.status = 502;
+      log.additionalMetrics!.bool_webhook_discarded = false;
+
+      (component as any).applyLog(log);
+      fixture.detectChanges();
+
+      expect(await harness.getOverviewStatusText()).toBe('502');
+    });
+
+    it('should show a connection failure as today when an older gateway does not send the discarded field', async () => {
+      const log = createBaseLog();
+      log.status = 0;
+
+      (component as any).applyLog(log);
+      fixture.detectChanges();
+
+      expect(component.connectionFailure).not.toBeUndefined();
+      expect(await harness.getOverviewStatusText()).toBe('0');
+    });
+
     it('should reset connectionFailure when log is null', () => {
       const log = createBaseLog();
       log.status = 0;

@@ -35,12 +35,16 @@
   </ng-template>
 
   <ng-template #statusTemplate let-log>
-    <span
-      [class.gio-badge-success]="log.status < 400"
-      [class.gio-badge-warning]="log.status >= 400 && log.status <= 499"
-      [class.gio-badge-error]="log.status >= 500 || log.status === 0"
-      >{{ log.status != null ? log.status : '—' }}</span
-    >
+    @if (log.additionalMetrics?.bool_webhook_discarded) {
+      <span class="gio-badge-neutral" data-testid="webhook_log_discarded_badge">Discarded</span>
+    } @else {
+      <span
+        [class.gio-badge-success]="log.status < 400"
+        [class.gio-badge-warning]="log.status >= 400 && log.status <= 499"
+        [class.gio-badge-error]="log.status >= 500 || log.status === 0"
+        >{{ log.status != null ? log.status : '—' }}</span
+      >
+    }
   </ng-template>
 
   <ng-template #callbackUrlTemplate let-log>
