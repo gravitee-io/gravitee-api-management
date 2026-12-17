@@ -176,7 +176,6 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 import org.assertj.core.groups.Tuple;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -1692,17 +1691,17 @@ class DefaultApiReactorTest {
         void givenARequestHoldingABody() {
             var capturedRequest = new TestRequest();
             capturedRequest.withBody("application/json", "{}");
+            capturedRequest.chunks(Flowable.just(Buffer.buffer("{")).concatWith(Flowable.never()));
             var capturedContext = new DefaultExecutionContext(capturedRequest, null);
             capturedContext.setInternalAttribute(
                 ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE,
                 new LiveSessionBodyCaptureSettings(
                     new LoggableContentType(),
                     () -> false,
-                    // Filtered: the body waits for the end of the request
                     new LiveSessionBodyCaptureSettings.Destination(
                         sender,
                         new LiveSessionBodyLog.Origin(null, (name, value) -> value, "api-1", "env-1"),
-                        true
+                        null
                     )
                 )
             );
@@ -1712,16 +1711,13 @@ class DefaultApiReactorTest {
                 sampledSpan(new ArrayList<>()),
                 new LinkedHashMap<>()
             );
-            capturedRequest.chunks().test().assertComplete();
+            capturedRequest.chunks().test().assertNotComplete();
+            // Once stopped, it sends nothing and gives the bytes back at once
+            sender.stop();
             assertThat(budget.reserved()).isGreaterThan(idle);
             lenient()
                 .when(ctx.getInternalAttribute(startsWith("live-session.")))
                 .thenAnswer(invocation -> capturedContext.getInternalAttribute(invocation.getArgument(0)));
-        }
-
-        @AfterEach
-        void stopSender() {
-            sender.stop();
         }
 
         @Test

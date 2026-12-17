@@ -88,6 +88,8 @@ class LiveSessionBodyCaptureTest {
     private final TestResponse response = new TestResponse();
     private final DefaultExecutionContext ctx = new DefaultExecutionContext(request, response);
 
+    private LiveSessionBodies awaitingDecision;
+
     LiveSessionBodyCaptureTest() {
         withSession(false);
     }
@@ -493,21 +495,32 @@ class LiveSessionBodyCaptureTest {
             assertThat(budget.reserved()).isEqualTo(idle);
         }
 
-        @Test
-        void should_drop_the_bodies_of_a_request_nothing_decided_to_keep() {
+        @ParameterizedTest
+        @ValueSource(booleans = { true, false })
+        void should_wait_for_a_decision_that_comes_after_the_end_of_the_request(final boolean kept) {
             // Given
             withSession(true);
             request.withBody(JSON, "{}");
             capture(ExecutionPhase.REQUEST, FIRST_SPAN);
             read(request);
+            LiveSessionBodies.end(ctx);
             assertThat(budget.reserved()).isGreaterThan(idle);
+            assertNothingSent();
 
             // When
-            LiveSessionBodies.end(ctx);
+            if (kept) {
+                awaitingDecision.keep();
+            } else {
+                awaitingDecision.drop();
+            }
 
             // Then
-            assertThat(budget.reserved()).isEqualTo(idle);
-            assertNothingSent();
+            awaitIdle();
+            if (kept) {
+                assertThat(onlyLog().getBody().asString()).isEqualTo("{}");
+            } else {
+                assertNothingSent();
+            }
         }
     }
 
@@ -526,7 +539,7 @@ class LiveSessionBodyCaptureTest {
             assertNothingSent();
 
             // When
-            bodies().keep();
+            awaitingDecision.keep();
             response.chunks().test().assertComplete();
 
             // Then
@@ -549,7 +562,7 @@ class LiveSessionBodyCaptureTest {
             capture(ExecutionPhase.RESPONSE, NEXT_SPAN);
 
             // When
-            bodies().drop();
+            awaitingDecision.drop();
             response.chunks().test().assertComplete();
             response.body(Buffer.buffer("changed"));
             capture(ExecutionPhase.RESPONSE, NEXT_SPAN);
@@ -559,8 +572,69 @@ class LiveSessionBodyCaptureTest {
             assertNothingSent();
         }
 
-        private LiveSessionBodies bodies() {
-            return ctx.getInternalAttribute(LiveSessionBodies.ATTR_INTERNAL_LIVE_SESSION_BODIES);
+        @Test
+        void should_drop_the_bodies_of_a_request_that_gets_no_decision() {
+            // Given
+            withSettings(
+                new LiveSessionBodyCaptureSettings(
+                    new LoggableContentType(),
+                    () -> false,
+                    new LiveSessionBodyCaptureSettings.Destination(sender, origin(), (spanId, bodies) -> false)
+                )
+            );
+            request.withBody(JSON, "{}");
+
+            // When
+            capture(ExecutionPhase.REQUEST, FIRST_SPAN);
+            read(request);
+
+            // Then
+            assertThat(budget.reserved()).isEqualTo(idle);
+            assertNothingSent();
+        }
+    }
+
+    @Nested
+    class EndOfSession {
+
+        @Test
+        void should_drop_the_body_of_a_call_in_progress() {
+            // Given
+            var destination = destination(false);
+            withSettings(new LiveSessionBodyCaptureSettings(new LoggableContentType(), () -> false, destination));
+            UnicastProcessor<Buffer> backend = UnicastProcessor.create();
+            response.withChunks(JSON, backend);
+            capture(ExecutionPhase.RESPONSE, FIRST_SPAN);
+            var client = response.chunks().map(Buffer::toString).test();
+            backend.onNext(Buffer.buffer("before"));
+
+            // When
+            destination.endSession();
+            backend.onNext(Buffer.buffer("after"));
+
+            // Then
+            assertThat(budget.reserved()).isEqualTo(idle);
+            backend.onComplete();
+            client.assertValues("before", "after").assertComplete();
+            assertNothingSent();
+        }
+
+        @Test
+        void should_drop_a_body_that_ended_and_waits_for_a_decision() {
+            // Given
+            var destination = destination(true);
+            withSettings(new LiveSessionBodyCaptureSettings(new LoggableContentType(), () -> false, destination));
+            request.withBody(JSON, "{}");
+            capture(ExecutionPhase.REQUEST, FIRST_SPAN);
+            read(request);
+
+            // When
+            destination.endSession();
+            awaitingDecision.keep();
+
+            // Then
+            assertThat(budget.reserved()).isEqualTo(idle);
+            assertNothingSent();
         }
     }
 
@@ -762,8 +836,15 @@ class LiveSessionBodyCaptureTest {
     }
 
     private LiveSessionBodyCaptureSettings.Destination destination(final boolean filtered) {
-        var origin = new LiveSessionBodyLog.Origin(Resource.empty(), (name, value) -> value, "api-1", "env-1");
-        return new LiveSessionBodyCaptureSettings.Destination(sender, origin, filtered);
+        LiveSessionBodyCaptureSettings.RequestSelection selection = (spanId, bodies) -> {
+            awaitingDecision = bodies;
+            return true;
+        };
+        return new LiveSessionBodyCaptureSettings.Destination(sender, origin(), filtered ? selection : null);
+    }
+
+    private static LiveSessionBodyLog.Origin origin() {
+        return new LiveSessionBodyLog.Origin(Resource.empty(), (name, value) -> value, "api-1", "env-1");
     }
 
     private Map<String, Object> capture(final ExecutionPhase executionPhase, final String spanId) {

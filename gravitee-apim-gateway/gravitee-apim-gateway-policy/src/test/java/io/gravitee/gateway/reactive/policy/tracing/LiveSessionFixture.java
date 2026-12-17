@@ -107,7 +107,7 @@ final class LiveSessionFixture {
     LiveSessionFixture withBodyCapture() {
         var sender = new LiveSessionBodySender(exporter(), new LiveSessionBodyBudget(1024 * 1024), 1024);
         var origin = new LiveSessionBodyLog.Origin(Resource.empty(), (name, value) -> value, "api-1", "env-1");
-        return withBodyCapture(new LiveSessionBodyCaptureSettings.Destination(sender, origin, false));
+        return withBodyCapture(new LiveSessionBodyCaptureSettings.Destination(sender, origin, null));
     }
 
     private LiveSessionFixture withBodyCapture(final LiveSessionBodyCaptureSettings.Destination destination) {

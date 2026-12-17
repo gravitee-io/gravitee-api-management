@@ -16,6 +16,7 @@
 package io.gravitee.gateway.reactive.core.tracing;
 
 import io.gravitee.gateway.core.logging.LoggableContentType;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import org.jspecify.annotations.Nullable;
 
@@ -39,7 +40,43 @@ public record LiveSessionBodyCaptureSettings(
     public static final String ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE = "live-session.body.capture";
 
     /**
-     * @param filtered whether the session only keeps some requests, which is known when they end: their bodies wait until then
+     * @param selection decides which requests the session keeps, {@code null} when it keeps them all
+     * @param sessionEnded set once the session has ended
      */
-    public record Destination(LiveSessionBodySender sender, LiveSessionBodyLog.Origin origin, boolean filtered) {}
+    public record Destination(
+        LiveSessionBodySender sender,
+        LiveSessionBodyLog.Origin origin,
+        @Nullable RequestSelection selection,
+        AtomicBoolean sessionEnded
+    ) {
+        public Destination(
+            final LiveSessionBodySender sender,
+            final LiveSessionBodyLog.Origin origin,
+            final @Nullable RequestSelection selection
+        ) {
+            this(sender, origin, selection, new AtomicBoolean());
+        }
+
+        /**
+         * To call when the session ends: the bodies of the calls in progress are dropped, as their spans are.
+         */
+        public void endSession() {
+            sessionEnded.set(true);
+        }
+    }
+
+    /**
+     * Decides, once a request has ended, whether the session keeps it. The spans and the bodies of a request follow the same
+     * decision.
+     */
+    @FunctionalInterface
+    public interface RequestSelection {
+        /**
+         * Calls {@link LiveSessionBodies#keep()} or {@link LiveSessionBodies#drop()} once the request is decided, whichever way.
+         *
+         * @param spanId any span of the request
+         * @return {@code false} when no decision is to be expected: the request was refused or is already decided
+         */
+        boolean await(String spanId, LiveSessionBodies bodies);
+    }
 }

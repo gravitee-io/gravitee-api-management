@@ -16,7 +16,22 @@
 package io.gravitee.gateway.reactive.handlers.api.v4;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import io.gravitee.gateway.api.buffer.Buffer;
+import io.gravitee.gateway.api.http.HttpHeaders;
+import io.gravitee.gateway.core.logging.LoggableContentType;
+import io.gravitee.gateway.reactive.api.ExecutionPhase;
+import io.gravitee.gateway.reactive.core.context.AbstractRequest;
+import io.gravitee.gateway.reactive.core.context.DefaultExecutionContext;
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyBudget;
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCapture;
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCaptureSettings;
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyLog;
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodySender;
+import io.gravitee.node.opentelemetry.tracer.span.OpenTelemetrySpan;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanContext;
@@ -25,21 +40,28 @@ import io.opentelemetry.api.trace.TraceState;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.context.Context;
 import io.opentelemetry.sdk.common.CompletableResultCode;
+import io.opentelemetry.sdk.logs.data.LogRecordData;
+import io.opentelemetry.sdk.logs.export.LogRecordExporter;
+import io.opentelemetry.sdk.resources.Resource;
 import io.opentelemetry.sdk.trace.ReadableSpan;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.data.SpanData;
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor;
 import io.opentelemetry.sdk.trace.export.SpanExporter;
+import io.reactivex.rxjava3.processors.UnicastProcessor;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
@@ -561,6 +583,189 @@ class RequestSelectingSpanProcessorTest {
         private void assertForgotten(final List<WeakReference<String>> spanIds) {
             collectGarbageUntilCleared(spanIds);
             assertThat(spanIds).extracting(WeakReference::get).containsOnlyNulls();
+        }
+    }
+
+    /**
+     * The bodies of a request follow the decision taken for its spans, whichever way it is taken.
+     */
+    @Nested
+    class Bodies {
+
+        private final BlockingQueue<String> sent = new LinkedBlockingQueue<>();
+        private final LiveSessionBodyBudget budget = new LiveSessionBodyBudget(1024 * 1024);
+        private final LiveSessionBodySender sender = new LiveSessionBodySender(logExporter(), budget, 1024);
+        private final long idle = budget.reserved();
+
+        @AfterEach
+        void tearDown() {
+            sender.stop();
+        }
+
+        @Test
+        void should_send_the_bodies_of_a_kept_request_one_ending_after_the_decision_included() throws Exception {
+            // Given
+            var processor = processor(KEEP_WHEN_MARKED, 100, () -> false);
+            var root = startRoot("root");
+            var request = new CapturedRequest(processor, startChild(root, "policy"));
+            request.bodyEnds("request");
+            var late = request.bodyStarts();
+
+            // When
+            endRoot(root, true);
+            late.onNext(Buffer.buffer("late"));
+            late.onComplete();
+
+            // Then
+            assertThat(sent.poll(10, TimeUnit.SECONDS)).isEqualTo("request");
+            assertThat(sent.poll(10, TimeUnit.SECONDS)).isEqualTo("late");
+        }
+
+        @Test
+        void should_drop_the_bodies_of_a_rejected_request_one_ending_after_the_decision_included() throws Exception {
+            // Given
+            var processor = processor(KEEP_WHEN_MARKED, 100, () -> false);
+            var root = startRoot("root");
+            var request = new CapturedRequest(processor, startChild(root, "policy"));
+            request.bodyEnds("request");
+            var late = request.bodyStarts();
+            assertThat(budget.reserved()).isGreaterThan(idle);
+
+            // When
+            endRoot(root, false);
+            late.onNext(Buffer.buffer("late"));
+            late.onComplete();
+
+            // Then
+            assertNothingSent();
+        }
+
+        @Test
+        void should_drop_the_bodies_of_a_request_whose_spans_exceed_the_bound() throws Exception {
+            // Given
+            var processor = processor(KEEP_WHEN_MARKED, 2, () -> false);
+            var root = startRoot("root");
+            new CapturedRequest(processor, startChild(root, "policy")).bodyEnds("request");
+
+            // When
+            endChild(root, "child");
+            endChild(root, "overflowing-child");
+            endRoot(root, true);
+
+            // Then
+            assertNothingSent();
+        }
+
+        @Test
+        void should_drop_the_bodies_of_a_request_one_of_whose_spans_ends_while_buffering_is_suspended() throws Exception {
+            // Given
+            var suspended = new AtomicBoolean(false);
+            var processor = processor(KEEP_WHEN_MARKED, 100, suspended::get);
+            var root = startRoot("root");
+            new CapturedRequest(processor, startChild(root, "policy")).bodyEnds("request");
+
+            // When
+            suspended.set(true);
+            endChild(root, "child");
+            suspended.set(false);
+            endRoot(root, true);
+
+            // Then
+            assertNothingSent();
+        }
+
+        @Test
+        void should_drop_the_bodies_of_a_request_refused_when_it_started() throws Exception {
+            // Given
+            var suspended = new AtomicBoolean(true);
+            var processor = processor(KEEP_WHEN_MARKED, 100, suspended::get);
+            var root = startRoot("root");
+            suspended.set(false);
+
+            // When
+            new CapturedRequest(processor, startChild(root, "policy")).bodyEnds("request");
+            endRoot(root, true);
+
+            // Then
+            assertNothingSent();
+        }
+
+        @Test
+        void should_drop_the_bodies_waiting_on_shutdown() throws Exception {
+            // Given
+            var processor = processor(KEEP_WHEN_MARKED, 100, () -> false);
+            var root = startRoot("root");
+            new CapturedRequest(processor, startChild(root, "policy")).bodyEnds("request");
+
+            // When
+            processor.shutdown().join(1, TimeUnit.SECONDS);
+            endRoot(root, true);
+
+            // Then
+            assertNothingSent();
+        }
+
+        /**
+         * A body given to the sender, even one still queued, would hold bytes until it has been exported.
+         */
+        private void assertNothingSent() throws Exception {
+            assertThat(budget.reserved()).isEqualTo(idle);
+            assertThat(sent.poll(200, TimeUnit.MILLISECONDS)).isNull();
+        }
+
+        private LogRecordExporter logExporter() {
+            var logExporter = mock(LogRecordExporter.class);
+            when(logExporter.export(any())).thenAnswer(invocation -> {
+                invocation.<Collection<LogRecordData>>getArgument(0).forEach(log -> sent.add(log.getBody().asString()));
+                return CompletableResultCode.ofSuccess();
+            });
+            return logExporter;
+        }
+
+        /**
+         * Captures bodies on a span of the request, as the hooks do.
+         */
+        private final class CapturedRequest extends AbstractRequest {
+
+            private final DefaultExecutionContext ctx = new DefaultExecutionContext(this, null);
+            private final Span span;
+
+            private CapturedRequest(final RequestSelectingSpanProcessor processor, final Span span) {
+                this.span = span;
+                this.id = "request-id";
+                this.headers = HttpHeaders.create().set("Transfer-Encoding", "chunked");
+                ctx.putInternalAttribute(
+                    LiveSessionBodyCaptureSettings.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE,
+                    new LiveSessionBodyCaptureSettings(
+                        new LoggableContentType(),
+                        () -> false,
+                        new LiveSessionBodyCaptureSettings.Destination(
+                            sender,
+                            new LiveSessionBodyLog.Origin(Resource.empty(), (name, value) -> value, "api-1", "env-1"),
+                            processor
+                        )
+                    )
+                );
+            }
+
+            private void bodyEnds(final String content) {
+                var body = bodyStarts();
+                body.onNext(Buffer.buffer(content));
+                body.onComplete();
+            }
+
+            private UnicastProcessor<Buffer> bodyStarts() {
+                UnicastProcessor<Buffer> body = UnicastProcessor.create();
+                chunks(body);
+                new LiveSessionBodyCapture().capture(
+                    ctx,
+                    ExecutionPhase.REQUEST,
+                    new OpenTelemetrySpan<>(null, Context.root().with(span), null, false, null),
+                    new HashMap<>()
+                );
+                chunks().test();
+                return body;
+            }
         }
     }
 
