@@ -31,6 +31,7 @@ import static org.springframework.test.util.ReflectionTestUtils.setField;
 import com.auth0.jwt.JWT;
 import com.auth0.jwt.algorithms.Algorithm;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
+import io.gravitee.apim.core.invitation.exception.InvitationCanceledException;
 import io.gravitee.apim.core.user.domain_service.AssignUserDefaultRolesDomainService;
 import io.gravitee.common.data.domain.MetadataPage;
 import io.gravitee.common.util.Maps;
@@ -1113,17 +1114,20 @@ public class UserServiceTest {
     }
 
     @Test
-    public void should_refuse_to_finalize_an_application_invitation_without_pending_invitation() throws TechnicalException {
-        stubJwtSettings();
-        when(invitationService.findAll()).thenReturn(List.of());
+    public void should_refuse_to_finalize_an_invitation_without_pending_invitation() throws TechnicalException {
+        for (String action : Arrays.asList("GROUP_INVITATION", "APPLICATION_INVITATION")) {
+            clearInvocations(userRepository);
+            stubJwtSettings();
+            when(invitationService.findAll()).thenReturn(List.of());
 
-        RegisterUserEntity userEntity = new RegisterUserEntity();
-        userEntity.setToken(createUserActionJWTWithoutSubject("APPLICATION_INVITATION", EMAIL));
-        userEntity.setPassword(PASSWORD);
+            RegisterUserEntity userEntity = new RegisterUserEntity();
+            userEntity.setToken(createUserActionJWTWithoutSubject(action, EMAIL));
+            userEntity.setPassword(PASSWORD);
 
-        assertThrows(TechnicalManagementException.class, () -> userService.finalizeRegistration(EXECUTION_CONTEXT, userEntity));
-        verify(userRepository, never()).create(any());
-        verify(userRepository, never()).update(any());
+            assertThrows(InvitationCanceledException.class, () -> userService.finalizeRegistration(EXECUTION_CONTEXT, userEntity));
+            verify(userRepository, never()).create(any());
+            verify(userRepository, never()).update(any());
+        }
     }
 
     @Test
