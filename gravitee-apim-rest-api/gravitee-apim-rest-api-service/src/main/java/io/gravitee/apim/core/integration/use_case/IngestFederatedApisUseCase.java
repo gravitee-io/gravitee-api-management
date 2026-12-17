@@ -47,6 +47,7 @@ import io.gravitee.apim.core.membership.domain_service.ApiPrimaryOwnerFactory;
 import io.gravitee.apim.core.membership.model.PrimaryOwnerEntity;
 import io.gravitee.apim.core.metadata.model.Metadata;
 import io.gravitee.apim.core.notification.domain_service.TriggerNotificationDomainService;
+import io.gravitee.apim.core.notification.model.hook.FederatedPlanNotFoundApiHookContext;
 import io.gravitee.apim.core.notification.model.hook.portal.FederatedApisIngestionCompleteHookContext;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.plan.domain_service.CreatePlanDomainService;
@@ -341,8 +342,18 @@ public class IngestFederatedApisUseCase {
                     existing.getReferenceId()
                 );
                 updateNotFoundMark(existing, Date.from(TimeProvider.instantNow()), auditInfo);
+                notifyApiOwner(existing, auditInfo);
             }
         }
+    }
+
+    /** A federated API has no notification settings: the API primary owner is notified directly, once, when the plan is marked. */
+    private void notifyApiOwner(Plan plan, AuditInfo auditInfo) {
+        triggerNotificationDomainService.triggerApiNotificationToPrimaryOwner(
+            auditInfo.organizationId(),
+            auditInfo.environmentId(),
+            new FederatedPlanNotFoundApiHookContext(plan.getReferenceId(), plan.getId())
+        );
     }
 
     private void updateNotFoundMark(Plan existing, Date notFoundSince, AuditInfo auditInfo) {

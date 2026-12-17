@@ -1,0 +1,18 @@
+<html>
+	<body style="text-align: center;">
+		<header>
+			<#include "header.html" />
+		</header>
+		<div style="margin-top: 50px; color: #424e5a;">
+			<h3>Hi,</h3>
+			<p>
+				The latest ingest of the API <b><code>${api.name}</code></b> no longer finds the plan
+				<b><code>${plan.name}</code></b> at its provider.
+			</p>
+			<p>
+				The plan is kept with its subscriptions and marked "Plan not found in the latest product version": nothing
+				was closed, and the plan takes no new subscription. To remove it, close its subscriptions, then delete the plan.
+			</p>
+		</div>
+	</body>
+</html>

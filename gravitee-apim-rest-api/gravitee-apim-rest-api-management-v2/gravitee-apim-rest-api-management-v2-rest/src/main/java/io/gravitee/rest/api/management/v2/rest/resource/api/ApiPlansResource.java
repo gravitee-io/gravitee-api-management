@@ -441,7 +441,7 @@ public class ApiPlansResource extends AbstractResource {
     @Path("/{planId}")
     @Produces(MediaType.APPLICATION_JSON)
     @Permissions({ @Permission(value = RolePermission.API_PLAN, acls = { RolePermissionAction.DELETE }) })
-    public Response deleteApiPlan(@PathParam("planId") String planId) {
+    public Response deleteApiPlan(@PathParam("planId") String planId, @QueryParam("acknowledged") boolean acknowledged) {
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         final GenericPlanEntity planEntity = planSearchService.findById(executionContext, planId);
 
@@ -449,7 +449,7 @@ public class ApiPlansResource extends AbstractResource {
             return Response.status(Response.Status.NOT_FOUND).entity(planNotFoundError(planId)).build();
         }
 
-        planServiceV4.delete(executionContext, planId);
+        planServiceV4.delete(executionContext, planId, acknowledged);
 
         return Response.noContent().build();
     }

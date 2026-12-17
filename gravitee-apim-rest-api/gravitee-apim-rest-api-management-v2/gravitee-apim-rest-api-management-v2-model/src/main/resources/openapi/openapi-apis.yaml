@@ -1617,7 +1617,20 @@ paths:
                 Delete the API's plan.
 
                 User must have the API_PLAN[DELETE] permission.
+
+                A federated plan the provider no longer sends (`notFoundInProviderSince` set) is deleted only once every
+                subscription on it is closed or rejected; those subscriptions are deleted with it.
             operationId: deleteApiPlan
+            parameters:
+                - name: acknowledged
+                  in: query
+                  required: false
+                  description: |-
+                      Federated plan not found in the provider only: the caller acknowledges that the access of some of its
+                      subscriptions may remain in the provider (closed in Gravitee only, or rejected after their subscribe was sent).
+                  schema:
+                      type: boolean
+                      default: false
             responses:
                 "204":
                     description: API's plan successfully deleted

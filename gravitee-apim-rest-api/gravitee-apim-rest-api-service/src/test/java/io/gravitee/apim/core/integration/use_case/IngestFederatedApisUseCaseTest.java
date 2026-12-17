@@ -112,6 +112,7 @@ import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDo
 import io.gravitee.apim.core.membership.model.Membership;
 import io.gravitee.apim.core.membership.model.PrimaryOwnerEntity;
 import io.gravitee.apim.core.metadata.model.Metadata;
+import io.gravitee.apim.core.notification.model.hook.FederatedPlanNotFoundApiHookContext;
 import io.gravitee.apim.core.plan.domain_service.CreatePlanDomainService;
 import io.gravitee.apim.core.plan.domain_service.DeletePlanDomainService;
 import io.gravitee.apim.core.plan.domain_service.PlanValidatorDomainService;
@@ -1891,6 +1892,22 @@ class IngestFederatedApisUseCaseTest {
         }
 
         @Test
+        void should_notify_the_api_primary_owner_once_across_two_ingests() {
+            // Given
+            givenExistingPlans(aStoredPlan(OAUTH2_PLAN_ID, "plan1", PlanSecurityType.OAUTH2, PlanStatus.PUBLISHED, null));
+            reIngest(mtlsPlanOnly());
+            TimeProvider.overrideClock(Clock.fixed(UPDATE_TIME, ZoneId.systemDefault()));
+
+            // When
+            reIngest(mtlsPlanOnly());
+
+            // Then
+            assertThat(triggerNotificationDomainService.getPrimaryOwnerNotifications()).containsExactly(
+                new FederatedPlanNotFoundApiHookContext(API_ID, OAUTH2_PLAN_ID)
+            );
+        }
+
+        @Test
         void should_keep_the_plan_and_every_subscription_when_the_product_switched_to_mtls_only() {
             // Given
             givenExistingPlans(aStoredPlan(OAUTH2_PLAN_ID, "plan1", PlanSecurityType.OAUTH2, PlanStatus.PUBLISHED, null));
@@ -1964,6 +1981,7 @@ class IngestFederatedApisUseCaseTest {
 
             // Then
             assertThat(planCrudService.getById(OAUTH2_PLAN_ID).getFederatedPlanDefinition().getNotFoundSince()).isNull();
+            assertThat(triggerNotificationDomainService.getPrimaryOwnerNotifications()).isEmpty();
             assertThat(subscriptionCrudService.storage())
                 .extracting(SubscriptionEntity::getId, SubscriptionEntity::getStatus)
                 .containsExactly(tuple("accepted", SubscriptionEntity.Status.ACCEPTED));

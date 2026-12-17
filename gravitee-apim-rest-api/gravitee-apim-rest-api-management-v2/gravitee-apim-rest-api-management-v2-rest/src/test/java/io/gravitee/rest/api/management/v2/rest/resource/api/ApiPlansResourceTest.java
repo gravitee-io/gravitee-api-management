@@ -27,6 +27,7 @@ import static io.gravitee.common.http.HttpStatusCode.NOT_FOUND_404;
 import static io.gravitee.common.http.HttpStatusCode.NO_CONTENT_204;
 import static io.gravitee.common.http.HttpStatusCode.OK_200;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -1720,7 +1721,7 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
                 .asError()
                 .hasHttpStatus(NOT_FOUND_404)
                 .hasMessage("Plan [" + PLAN + "] cannot be found.");
-            verify(planServiceV4, never()).delete(any(), any());
+            verify(planServiceV4, never()).delete(any(), any(), anyBoolean());
         }
 
         @Test
@@ -1741,7 +1742,7 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
                 .asError()
                 .hasHttpStatus(NOT_FOUND_404)
                 .hasMessage("Plan [" + PLAN + "] cannot be found.");
-            verify(planServiceV4, never()).delete(any(), any());
+            verify(planServiceV4, never()).delete(any(), any(), anyBoolean());
         }
 
         @Test
@@ -1762,7 +1763,7 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
                 .asError()
                 .hasHttpStatus(FORBIDDEN_403)
                 .hasMessage("You do not have sufficient rights to access this resource");
-            verify(planServiceV4, never()).delete(any(), any());
+            verify(planServiceV4, never()).delete(any(), any(), anyBoolean());
         }
 
         @Test
@@ -1779,7 +1780,24 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
             final Response response = target.request().delete();
 
             assertThat(response).hasStatus(NO_CONTENT_204);
-            verify(planServiceV4, times(1)).delete(GraviteeContext.getExecutionContext(), PLAN);
+            verify(planServiceV4, times(1)).delete(GraviteeContext.getExecutionContext(), PLAN, false);
+        }
+
+        @Test
+        public void should_pass_the_acknowledgement_of_leftover_access_to_the_deletion() {
+            when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN)).thenReturn(
+                PlanFixtures.aPlanEntityV4()
+                    .toBuilder()
+                    .id(PLAN)
+                    .referenceId(API)
+                    .referenceType(GenericPlanEntity.ReferenceType.API)
+                    .build()
+            );
+
+            final Response response = target.queryParam("acknowledged", true).request().delete();
+
+            assertThat(response).hasStatus(NO_CONTENT_204);
+            verify(planServiceV4, times(1)).delete(GraviteeContext.getExecutionContext(), PLAN, true);
         }
 
         @Test
@@ -1796,7 +1814,7 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
             final Response response = target.request().delete();
 
             assertThat(response).hasStatus(NO_CONTENT_204);
-            verify(planServiceV4, times(1)).delete(GraviteeContext.getExecutionContext(), PLAN);
+            verify(planServiceV4, times(1)).delete(GraviteeContext.getExecutionContext(), PLAN, false);
         }
 
         @Test
@@ -1813,7 +1831,7 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
             final Response response = target.request().delete();
 
             assertThat(response).hasStatus(NO_CONTENT_204);
-            verify(planServiceV4, times(1)).delete(GraviteeContext.getExecutionContext(), PLAN);
+            verify(planServiceV4, times(1)).delete(GraviteeContext.getExecutionContext(), PLAN, false);
         }
     }
 

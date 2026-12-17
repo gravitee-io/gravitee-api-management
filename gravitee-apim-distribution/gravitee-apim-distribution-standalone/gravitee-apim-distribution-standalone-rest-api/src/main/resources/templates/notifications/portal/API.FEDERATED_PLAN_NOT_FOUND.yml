@@ -1,0 +1,5 @@
+title: |
+  [${api.name}] Plan not found in the latest product version
+message: |
+  The latest ingest no longer finds the plan "${plan.name}" at its provider. The plan is kept with its subscriptions and takes no new subscription.
+  To remove it, close its subscriptions, then delete the plan.
