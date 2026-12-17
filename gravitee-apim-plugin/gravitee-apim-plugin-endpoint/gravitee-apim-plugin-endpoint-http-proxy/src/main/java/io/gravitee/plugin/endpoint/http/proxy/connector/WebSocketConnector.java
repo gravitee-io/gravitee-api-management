@@ -109,6 +109,11 @@ public class WebSocketConnector extends HttpConnector {
             return connectToBackend(ctx, webSocketConnectOptions)
                 .flatMap(endpointWebSocket -> {
                     endpointWebSocket.pause();
+                    try {
+                        recordEndpointTls(ctx, endpointWebSocket.isSsl(), endpointWebSocket.sslSession());
+                    } catch (RuntimeException e) {
+                        ctx.withLogger(log).warn("Failed to record WebSocket endpoint TLS telemetry", e);
+                    }
 
                     endpointWebSocket
                         .headers()

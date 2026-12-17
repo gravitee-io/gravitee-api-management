@@ -80,6 +80,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.net.ssl.SSLSession;
 import lombok.CustomLog;
 
 /**
@@ -587,10 +588,28 @@ public class HttpConnector implements ProxyConnector {
      * Under failover or retry, the last endpoint tried wins.
      */
     private void recordEndpointTls(final HttpExecutionContext ctx, final HttpConnection connection) {
-        if (connection == null || !connection.isSsl()) {
+        if (connection == null) {
             return;
         }
-        TlsMetrics.endpoint(ctx, connection.sslSession());
+        try {
+            recordEndpointTls(ctx, connection.isSsl(), connection.sslSession());
+        } catch (RuntimeException e) {
+            ctx.withLogger(log).warn("Failed to record endpoint TLS telemetry", e);
+        }
+    }
+
+    /**
+     * Records outbound TLS handshake metadata on the request metrics while respecting the environment capture policy.
+     */
+    protected void recordEndpointTls(final HttpExecutionContext ctx, final boolean ssl, final SSLSession sslSession) {
+        if (!ssl || sslSession == null) {
+            return;
+        }
+        try {
+            TlsMetrics.endpoint(ctx, sslSession);
+        } catch (RuntimeException e) {
+            ctx.withLogger(log).warn("Failed to record endpoint TLS telemetry", e);
+        }
     }
 
     /**

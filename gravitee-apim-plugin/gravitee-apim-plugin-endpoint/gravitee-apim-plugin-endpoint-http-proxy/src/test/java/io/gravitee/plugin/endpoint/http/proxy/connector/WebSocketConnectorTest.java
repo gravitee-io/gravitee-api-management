@@ -19,7 +19,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyShort;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -36,6 +39,7 @@ import io.gravitee.gateway.reactive.api.context.http.HttpRequest;
 import io.gravitee.gateway.reactive.api.context.http.HttpResponse;
 import io.gravitee.gateway.reactive.api.tracing.Tracer;
 import io.gravitee.gateway.reactive.api.ws.WebSocket;
+import io.gravitee.gateway.reactive.core.tls.TlsCapturePolicy;
 import io.gravitee.gateway.reactive.http.vertx.ws.VertxWebSocket;
 import io.gravitee.node.api.configuration.Configuration;
 import io.gravitee.node.api.server.DefaultServerManager;
@@ -50,6 +54,8 @@ import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Single;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.net.NetServer;
+import io.vertx.core.net.NetServerOptions;
+import io.vertx.core.net.SelfSignedCertificate;
 import io.vertx.rxjava3.core.Vertx;
 import io.vertx.rxjava3.core.http.ServerWebSocket;
 import java.nio.charset.StandardCharsets;
@@ -311,6 +317,113 @@ class WebSocketConnectorTest {
 
         backendConnectionClosed.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
         verify(callerServerWebSocket, never()).close(anyShort());
+    }
+
+    @Test
+    void should_record_the_tls_key_exchange_of_the_backend_websocket_connection() throws Exception {
+        final SelfSignedCertificate cert = SelfSignedCertificate.create("localhost");
+        final NetServer tlsBackend = vertx
+            .getDelegate()
+            .createNetServer(new NetServerOptions().setSsl(true).setKeyCertOptions(cert.keyCertOptions()))
+            .connectHandler(this::answerHandshakeLikeRfc7692Server);
+        tlsBackend.listen(0).toCompletionStage().toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        try {
+            configuration.setTarget("https://localhost:" + tlsBackend.actualPort() + "/ws");
+            sharedConfiguration.getSslOptions().setTrustAll(true);
+            sharedConfiguration.getSslOptions().setHostnameVerifier(false);
+            when(ctx.getInternalAttribute(TlsCapturePolicy.CONTEXT_ATTRIBUTE)).thenReturn(TlsCapturePolicy.ENABLED_DEFAULT);
+
+            connect();
+
+            verify(metrics).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_protocol"), anyString());
+            verify(metrics).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_cipher"), anyString());
+            verify(metrics).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_pqc-readiness"), anyString());
+            verify(metrics).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_group"), anyString());
+            verify(metrics).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_cert-key-alg"), anyString());
+            verify(metrics).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_host"), eq("localhost:" + tlsBackend.actualPort()));
+        } finally {
+            tlsBackend.close();
+            cert.delete();
+        }
+    }
+
+    @Test
+    void should_respect_tls_capture_policy_on_backend_websocket_connection() throws Exception {
+        final SelfSignedCertificate cert = SelfSignedCertificate.create("localhost");
+        final NetServer tlsBackend = vertx
+            .getDelegate()
+            .createNetServer(new NetServerOptions().setSsl(true).setKeyCertOptions(cert.keyCertOptions()))
+            .connectHandler(this::answerHandshakeLikeRfc7692Server);
+        tlsBackend.listen(0).toCompletionStage().toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        try {
+            configuration.setTarget("https://localhost:" + tlsBackend.actualPort() + "/ws");
+            sharedConfiguration.getSslOptions().setTrustAll(true);
+            sharedConfiguration.getSslOptions().setHostnameVerifier(false);
+            when(ctx.getInternalAttribute(TlsCapturePolicy.CONTEXT_ATTRIBUTE)).thenReturn(new TlsCapturePolicy(true, true, false, null));
+
+            connect();
+
+            verify(metrics).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_protocol"), anyString());
+            verify(metrics, never()).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_cert-key-alg"), anyString());
+        } finally {
+            tlsBackend.close();
+            cert.delete();
+        }
+    }
+
+    @Test
+    void should_record_no_tls_metric_for_a_plain_ws_backend() {
+        connect();
+
+        verify(metrics, never()).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_protocol"), anyString());
+    }
+
+    @Test
+    void should_fail_closed_when_tls_capture_policy_is_missing_on_backend_websocket_connection() throws Exception {
+        final SelfSignedCertificate cert = SelfSignedCertificate.create("localhost");
+        final NetServer tlsBackend = vertx
+            .getDelegate()
+            .createNetServer(new NetServerOptions().setSsl(true).setKeyCertOptions(cert.keyCertOptions()))
+            .connectHandler(this::answerHandshakeLikeRfc7692Server);
+        tlsBackend.listen(0).toCompletionStage().toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        try {
+            configuration.setTarget("https://localhost:" + tlsBackend.actualPort() + "/ws");
+            sharedConfiguration.getSslOptions().setTrustAll(true);
+            sharedConfiguration.getSslOptions().setHostnameVerifier(false);
+
+            connect();
+
+            verify(metrics, never()).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_protocol"), anyString());
+            verify(metrics, never()).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_cert-key-alg"), anyString());
+        } finally {
+            tlsBackend.close();
+            cert.delete();
+        }
+    }
+
+    @Test
+    void should_continue_upgrading_websocket_when_endpoint_tls_telemetry_throws() throws Exception {
+        final SelfSignedCertificate cert = SelfSignedCertificate.create("localhost");
+        final NetServer tlsBackend = vertx
+            .getDelegate()
+            .createNetServer(new NetServerOptions().setSsl(true).setKeyCertOptions(cert.keyCertOptions()))
+            .connectHandler(this::answerHandshakeLikeRfc7692Server);
+        tlsBackend.listen(0).toCompletionStage().toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        try {
+            configuration.setTarget("https://localhost:" + tlsBackend.actualPort() + "/ws");
+            sharedConfiguration.getSslOptions().setTrustAll(true);
+            sharedConfiguration.getSslOptions().setHostnameVerifier(false);
+            when(ctx.getInternalAttribute(TlsCapturePolicy.CONTEXT_ATTRIBUTE)).thenReturn(TlsCapturePolicy.ENABLED_DEFAULT);
+            doThrow(new RuntimeException("telemetry failure")).when(metrics).putAdditionalKeywordMetric(anyString(), anyString());
+
+            connect();
+
+            verify(ctx, never()).interruptWith(any(ExecutionFailure.class));
+            verify(callerWebSocket).upgrade();
+        } finally {
+            tlsBackend.close();
+            cert.delete();
+        }
     }
 
     private void connect() {
