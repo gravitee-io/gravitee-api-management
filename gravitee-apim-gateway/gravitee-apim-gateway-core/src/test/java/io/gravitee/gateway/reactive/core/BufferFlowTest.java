@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.gravitee.gateway.api.buffer.Buffer;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Maybe;
+import io.reactivex.rxjava3.processors.PublishProcessor;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -127,6 +128,186 @@ class BufferFlowTest {
             Buffer chunks = Buffer.buffer("init");
             cut = new BufferFlow(Flowable.just(chunks), () -> false);
             cut.bodyOrEmpty().test().assertValue(chunks);
+        }
+    }
+
+    @Nested
+    class VersionTest {
+
+        @Test
+        void should_keep_the_version_when_the_body_is_only_read() {
+            // Given
+            cut = new BufferFlow(Flowable.just(Buffer.buffer("body")), () -> false);
+            int version = cut.version();
+
+            // When
+            cut.body().test().assertComplete();
+            cut.bodyOrEmpty().test().assertComplete();
+            cut.bodyIgnoringInterceptors().test().assertComplete();
+            cut.chunks().test().assertComplete();
+
+            // Then
+            assertThat(cut.version()).isEqualTo(version);
+        }
+
+        @Test
+        void should_change_the_version_when_the_body_is_set() {
+            cut = new BufferFlow(Flowable.just(Buffer.buffer("body")), () -> false);
+            int version = cut.version();
+
+            cut.body(Buffer.buffer("other"));
+
+            assertThat(cut.version()).isNotEqualTo(version);
+        }
+
+        @Test
+        void should_change_the_version_when_the_body_is_transformed() {
+            cut = new BufferFlow(Flowable.just(Buffer.buffer("body")), () -> false);
+            int version = cut.version();
+
+            cut
+                .onBody(body -> body)
+                .test()
+                .assertComplete();
+
+            assertThat(cut.version()).isNotEqualTo(version);
+        }
+
+        @Test
+        void should_change_the_version_when_the_chunks_are_replaced() {
+            cut = new BufferFlow(Flowable.just(Buffer.buffer("body")), () -> false);
+            int version = cut.version();
+
+            cut.chunks(Flowable.just(Buffer.buffer("other")));
+
+            assertThat(cut.version()).isNotEqualTo(version);
+        }
+
+        @Test
+        void should_change_the_version_when_the_chunks_are_transformed() {
+            cut = new BufferFlow(Flowable.just(Buffer.buffer("body")), () -> false);
+            int version = cut.version();
+
+            cut
+                .onChunks(chunks -> chunks)
+                .test()
+                .assertComplete();
+
+            assertThat(cut.version()).isNotEqualTo(version);
+        }
+
+        @Test
+        void should_keep_the_version_when_streaming_ignores_the_change() {
+            // Given
+            cut = new BufferFlow(Flowable.just(Buffer.buffer("body")), () -> true);
+            int version = cut.version();
+
+            // When
+            cut.body(Buffer.buffer("other"));
+            cut
+                .onBody(body -> Maybe.just(Buffer.buffer("other")))
+                .test()
+                .assertComplete();
+
+            // Then
+            assertThat(cut.version()).isEqualTo(version);
+        }
+    }
+
+    @Nested
+    class ObserveChunksTest {
+
+        private final List<String> observed = new ArrayList<>();
+
+        @Test
+        void should_show_each_chunk_as_it_flows_without_waiting_for_the_next_one() {
+            // Given
+            PublishProcessor<Buffer> source = PublishProcessor.create();
+            cut = new BufferFlow(source, () -> false);
+
+            // When
+            cut.observeChunks(this::observe);
+            var reader = cut.chunks().map(Buffer::toString).test();
+            source.onNext(Buffer.buffer("chunk-1"));
+
+            // Then
+            assertThat(observed).containsExactly("chunk-1");
+            reader.assertValues("chunk-1").assertNotComplete();
+
+            source.onNext(Buffer.buffer("chunk-2"));
+            source.onComplete();
+            assertThat(observed).containsExactly("chunk-1", "chunk-2");
+            reader.assertValues("chunk-1", "chunk-2").assertComplete();
+        }
+
+        @Test
+        void should_not_read_the_body_by_itself() {
+            List<String> read = new ArrayList<>();
+            cut = new BufferFlow(Flowable.just(Buffer.buffer("body")).doOnNext(buffer -> read.add(buffer.toString())), () -> false);
+
+            cut.observeChunks(this::observe);
+
+            assertThat(read).isEmpty();
+            assertThat(observed).isEmpty();
+            assertThat(cut.cachedBody()).isNull();
+        }
+
+        @Test
+        void should_show_the_body_before_the_change_that_reads_it() {
+            // Given
+            cut = new BufferFlow(Flowable.just(Buffer.buffer("chunk-1"), Buffer.buffer("chunk-2")), () -> false);
+            cut.observeChunks(this::observe);
+
+            // When
+            cut
+                .onBody(body -> body.map(buffer -> Buffer.buffer("rewritten")))
+                .test()
+                .assertComplete();
+
+            // Then
+            assertThat(observed).containsExactly("chunk-1", "chunk-2");
+            cut.body().map(Buffer::toString).test().assertValue("rewritten");
+        }
+
+        @Test
+        void should_show_the_chunks_once_when_the_body_is_read_twice() {
+            cut = new BufferFlow(Flowable.just(Buffer.buffer("body")), () -> false);
+            cut.observeChunks(this::observe);
+
+            cut.body().test().assertComplete();
+            cut.chunks().test().assertComplete();
+
+            assertThat(observed).containsExactly("body");
+        }
+
+        @Test
+        void should_keep_the_version_and_the_registered_interceptors() {
+            // Given
+            List<String> intercepted = new ArrayList<>();
+            cut = new BufferFlow(Flowable.just(Buffer.buffer("body")), () -> false);
+            cut.registerBuffersInterceptor(chunks -> chunks.doOnNext(buffer -> intercepted.add(buffer.toString())));
+            int version = cut.version();
+
+            // When
+            cut.observeChunks(this::observe);
+
+            // Then
+            assertThat(cut.version()).isEqualTo(version);
+            cut.chunks().test().assertComplete();
+            assertThat(intercepted).containsExactly("body");
+        }
+
+        @Test
+        void should_do_nothing_without_chunks() {
+            cut = new BufferFlow(() -> false);
+
+            cut.observeChunks(this::observe);
+
+            assertThat(cut.hasChunks()).isFalse();
+        }
+
+        private Flowable<Buffer> observe(final Flowable<Buffer> chunks) {
+            return chunks.doOnNext(buffer -> observed.add(buffer.toString()));
         }
     }
 

@@ -19,6 +19,7 @@ import io.gravitee.gateway.api.buffer.Buffer;
 import io.gravitee.gateway.reactive.api.context.http.HttpRequest;
 import io.gravitee.gateway.reactive.api.context.http.HttpResponse;
 import io.gravitee.gateway.reactive.core.BufferFlow;
+import io.reactivex.rxjava3.core.FlowableTransformer;
 import io.reactivex.rxjava3.core.Maybe;
 import org.jspecify.annotations.Nullable;
 
@@ -60,6 +61,24 @@ public final class BufferedBodyReader {
      */
     public @Nullable Maybe<Buffer> cachedBody() {
         return bufferFlow.cachedBody();
+    }
+
+    public boolean hasChunks() {
+        return bufferFlow.hasChunks();
+    }
+
+    /**
+     * @see BufferFlow#version()
+     */
+    public int version() {
+        return bufferFlow.version();
+    }
+
+    /**
+     * @see BufferFlow#observeChunks(FlowableTransformer)
+     */
+    public void observeChunks(final FlowableTransformer<Buffer, Buffer> observer) {
+        bufferFlow.observeChunks(observer);
     }
 
     /**

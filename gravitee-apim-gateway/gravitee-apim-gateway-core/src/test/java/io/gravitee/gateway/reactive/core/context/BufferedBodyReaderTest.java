@@ -181,6 +181,49 @@ class BufferedBodyReaderTest {
     }
 
     @Nested
+    class Follow {
+
+        @Test
+        void should_tell_a_change_of_the_body_from_a_read() {
+            // Given
+            AbstractRequest request = requestWithChunks("original");
+            BufferedBodyReader reader = BufferedBodyReader.forRequest(request);
+            int version = reader.version();
+
+            // When
+            request.body().test().assertComplete();
+            int versionAfterRead = reader.version();
+            request.body(Buffer.buffer("rewritten"));
+
+            // Then
+            assertThat(versionAfterRead).isEqualTo(version);
+            assertThat(reader.version()).isNotEqualTo(version);
+        }
+
+        @Test
+        void should_show_the_chunks_when_the_body_flows() {
+            // Given
+            AbstractRequest request = requestWithChunks("chunk-1", "chunk-2");
+            BufferedBodyReader reader = BufferedBodyReader.forRequest(request);
+            List<String> observed = new ArrayList<>();
+
+            // When
+            reader.observeChunks(chunks -> chunks.doOnNext(buffer -> observed.add(buffer.toString())));
+
+            // Then
+            assertThat(reader.hasChunks()).isTrue();
+            assertThat(observed).isEmpty();
+            request.chunks().test().assertComplete();
+            assertThat(observed).containsExactly("chunk-1", "chunk-2");
+        }
+
+        @Test
+        void should_tell_that_there_is_nothing_to_observe() {
+            assertThat(BufferedBodyReader.forRequest(new AbstractRequest() {}).hasChunks()).isFalse();
+        }
+    }
+
+    @Nested
     class Factories {
 
         @Test
