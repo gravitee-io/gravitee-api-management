@@ -14,19 +14,25 @@
  * limitations under the License.
  */
 
-import { EMPTY, Subject } from 'rxjs';
+import { combineLatest, EMPTY, Subject } from 'rxjs';
 import { catchError, takeUntil, tap } from 'rxjs/operators';
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, inject, OnDestroy, OnInit } from '@angular/core';
 import { UntypedFormBuilder, UntypedFormGroup } from '@angular/forms';
 import { get } from 'lodash';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
-import { AutocompleteOptions, GioConfirmDialogComponent, GioConfirmDialogData } from '@gravitee/ui-particles-angular';
+import { AutocompleteOptions, GioConfirmDialogComponent, GioConfirmDialogData, GioLicenseService } from '@gravitee/ui-particles-angular';
 
 import { ConsoleSettingsService } from '../../../services-ngx/console-settings.service';
 import { ConsoleSettings } from '../../../entities/consoleSettings';
 import { CorsUtil } from '../../../shared/utils';
 import { SnackBarService } from '../../../services-ngx/snack-bar.service';
 import { GioPermissionService } from '../../../shared/components/gio-permission/gio-permission.service';
+import { Constants } from '../../../entities/Constants';
+import {
+  BRANDED_SENDER_LICENSE_OPTIONS,
+  BRANDED_SENDER_LOCK_MESSAGE,
+  isBrandedSenderLocked$,
+} from '../../../shared/components/branded-senders/branded-sender-license';
 
 @Component({
   selector: 'org-settings-general',
@@ -35,7 +41,14 @@ import { GioPermissionService } from '../../../shared/components/gio-permission/
   standalone: false,
 })
 export class OrgSettingsGeneralComponent implements OnInit, OnDestroy {
+  private readonly licenseService = inject(GioLicenseService);
+  private readonly constants = inject(Constants);
+
   isLoading = true;
+
+  isBrandedSenderLocked = false;
+  readonly brandedSenderLicenseOptions = BRANDED_SENDER_LICENSE_OPTIONS;
+  readonly brandedSenderLockMessage = BRANDED_SENDER_LOCK_MESSAGE;
 
   formSettings: UntypedFormGroup;
 
@@ -61,12 +74,12 @@ export class OrgSettingsGeneralComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
-    this.consoleSettingsService
-      .get()
+    combineLatest([this.consoleSettingsService.get(), isBrandedSenderLocked$(this.constants, this.licenseService)])
       .pipe(takeUntil(this.unsubscribe$))
-      .subscribe(settings => {
+      .subscribe(([settings, isBrandedSenderLocked]) => {
         this.isLoading = false;
         this.settings = settings;
+        this.isBrandedSenderLocked = isBrandedSenderLocked;
 
         // As in Angular the forms are not typed :
         // The object structure of this.formSettings matches that of ConsoleSettings to be able to send the form result directly
@@ -101,13 +114,21 @@ export class OrgSettingsGeneralComponent implements OnInit, OnDestroy {
             password: [toFormState(this.settings, 'email.password')],
             protocol: [toFormState(this.settings, 'email.protocol')],
             subject: [toFormState(this.settings, 'email.subject')],
-            from: [toFormState(this.settings, 'email.from')],
+            from: [
+              {
+                value: get(this.settings, 'email.from'),
+                disabled: isReadonlySetting(this.settings, 'email.from') || this.isBrandedSenderLocked,
+              },
+            ],
             // Unlike the other email fields (hidden by *ngIf when email is off), branded-senders is always rendered,
             // so it must be disabled at init when email is disabled — not only when the setting is read-only.
             brandedSenders: [
               {
                 value: get(this.settings, 'email.brandedSenders', []),
-                disabled: isReadonlySetting(this.settings, 'email.branded_senders') || !get(this.settings, 'email.enabled'),
+                disabled:
+                  isReadonlySetting(this.settings, 'email.branded_senders') ||
+                  this.isBrandedSenderLocked ||
+                  !get(this.settings, 'email.enabled'),
               },
             ],
             properties: this.fb.group({
@@ -133,23 +154,24 @@ export class OrgSettingsGeneralComponent implements OnInit, OnDestroy {
 
         // Disable all `email` group if `email.enabled` is not checked without impacting the already readonly properties.
         // `readonlyKey` overrides the parameter key when it differs from the control path (e.g. brandedSenders / branded_senders).
-        const emailControls: { name: string; readonlyKey?: string }[] = [
+        const emailControls: { name: string; readonlyKey?: string; isSender?: boolean }[] = [
           { name: 'host' },
           { name: 'port' },
           { name: 'username' },
           { name: 'password' },
           { name: 'protocol' },
           { name: 'subject' },
-          { name: 'from' },
+          { name: 'from', isSender: true },
           { name: 'properties.auth' },
           { name: 'properties.startTlsEnable' },
           { name: 'properties.sslTrust' },
-          { name: 'brandedSenders', readonlyKey: 'email.branded_senders' },
+          { name: 'brandedSenders', readonlyKey: 'email.branded_senders', isSender: true },
         ];
         // eslint-disable-next-line rxjs-x/no-nested-subscribe
         this.formSettings.get('email.enabled').valueChanges.subscribe(checked => {
           emailControls
             .filter(({ name, readonlyKey }) => !isReadonlySetting(this.settings, readonlyKey ?? `email.${name}`))
+            .filter(({ isSender }) => !(isSender && this.isBrandedSenderLocked))
             .forEach(({ name }) => {
               return checked ? this.formSettings.get(`email.${name}`).enable() : this.formSettings.get(`email.${name}`).disable();
             });

@@ -61,27 +61,41 @@ public class SenderSettingsValidator implements DisposableBean {
      * @throws ConstraintViolationException when a changed sender value is invalid
      */
     public void validateChanges(Email submitted, Email stored, Predicate<Key> skipped) {
+        SenderChanges changes = changes(submitted, stored, skipped);
         Set<ConstraintViolation<?>> violations = new LinkedHashSet<>();
 
-        if (!skipped.test(Key.EMAIL_FROM) && !Objects.equals(submitted.getFrom(), stored.getFrom())) {
+        if (changes.fromChanged()) {
             // validateValue, not validateProperty: the latter also follows the @Valid on Email#getBrandedSenders, which
             // would check the branded senders even when they are skipped or unchanged.
             violations.addAll(validator.validateValue(Email.class, "from", submitted.getFrom()));
         }
 
-        if (!skipped.test(Key.EMAIL_BRANDED_SENDERS)) {
-            List<BrandedSenderConfig> storedBrandedSenders = stored.getBrandedSenders();
-            submitted
-                .getBrandedSenders()
-                .stream()
-                .filter(brandedSender -> !storedBrandedSenders.contains(brandedSender))
-                .forEach(brandedSender -> violations.addAll(validator.validate(brandedSender)));
-        }
+        changes.newBrandedSenders().forEach(brandedSender -> violations.addAll(validator.validate(brandedSender)));
 
         if (!violations.isEmpty()) {
             throw new ConstraintViolationException(violations);
         }
     }
+
+    /**
+     * @param submitted the email settings being saved
+     * @param stored the email settings currently in effect for the same scope, as a settings read returns them
+     * @param skipped the keys whose submitted value the save does not persist (system-configured, hidden for trial)
+     * @return whether the From changed, and the branded sender entries that are not stored as they are
+     */
+    public SenderChanges changes(Email submitted, Email stored, Predicate<Key> skipped) {
+        boolean fromChanged = !skipped.test(Key.EMAIL_FROM) && !Objects.equals(submitted.getFrom(), stored.getFrom());
+        List<BrandedSenderConfig> newBrandedSenders = skipped.test(Key.EMAIL_BRANDED_SENDERS)
+            ? List.of()
+            : submitted
+                .getBrandedSenders()
+                .stream()
+                .filter(brandedSender -> !stored.getBrandedSenders().contains(brandedSender))
+                .toList();
+        return new SenderChanges(fromChanged, newBrandedSenders);
+    }
+
+    public record SenderChanges(boolean fromChanged, List<BrandedSenderConfig> newBrandedSenders) {}
 
     @Override
     public void destroy() {

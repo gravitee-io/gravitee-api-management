@@ -634,6 +634,20 @@
           [matTooltipDisabled]="!isReadonly('email.from')"
           class="portal__form__card__form-field"
         >
+          @if (isBrandedSenderLocked && !isReadonly('email.from')) {
+            <button
+              class="branded-sender-license-lock"
+              matPrefix
+              mat-icon-button
+              type="button"
+              [gioLicense]="brandedSenderLicenseOptions"
+              [matTooltip]="brandedSenderLockMessage"
+              [attr.aria-label]="brandedSenderLockMessage"
+              data-testid="branded-sender-license-lock-from"
+            >
+              <mat-icon svgIcon="gio:lock"></mat-icon>
+            </button>
+          }
           <mat-label>From</mat-label>
           <input formControlName="from" matInput type="text" />
         </mat-form-field>
@@ -672,7 +686,21 @@
           [inheritedFromOrg]="settings.email?.brandedSendersInherited ?? false"
           [canReset]="canResetBrandedSenders"
           (reset)="resetBrandedSenders()"
-        ></branded-senders>
+        >
+          @if (isBrandedSenderLocked && !isReadonly('email.branded_senders')) {
+            <button
+              brandedSendersTitleSuffix
+              mat-icon-button
+              type="button"
+              [gioLicense]="brandedSenderLicenseOptions"
+              [matTooltip]="brandedSenderLockMessage"
+              [attr.aria-label]="brandedSenderLockMessage"
+              data-testid="branded-sender-license-lock-rules"
+            >
+              <mat-icon svgIcon="gio:lock"></mat-icon>
+            </button>
+          }
+        </branded-senders>
       </mat-card-content>
     </mat-card>
 

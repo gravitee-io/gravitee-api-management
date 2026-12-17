@@ -25,8 +25,9 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { InteractivityChecker } from '@angular/cdk/a11y';
 import { MatSlideToggleHarness } from '@angular/material/slide-toggle/testing';
-import { GioFormTagsInputHarness, GioSaveBarHarness } from '@gravitee/ui-particles-angular';
+import { GioFormTagsInputHarness, GioLicenseService, GioLicenseTestingModule, GioSaveBarHarness } from '@gravitee/ui-particles-angular';
 import { MatIconTestingModule } from '@angular/material/icon/testing';
+import { of } from 'rxjs';
 
 import { OrgSettingsGeneralComponent } from './org-settings-general.component';
 
@@ -35,6 +36,7 @@ import { SnackBarService } from '../../../services-ngx/snack-bar.service';
 import { OrganizationSettingsModule } from '../organization-settings.module';
 import { ConsoleSettings } from '../../../entities/consoleSettings';
 import { GioTestingPermissionProvider } from '../../../shared/components/gio-permission/gio-permission.service';
+import { Constants } from '../../../entities/Constants';
 
 describe('ConsoleSettingsComponent', () => {
   let fixture: ComponentFixture<OrgSettingsGeneralComponent>;
@@ -45,7 +47,13 @@ describe('ConsoleSettingsComponent', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      imports: [NoopAnimationsModule, GioTestingModule, OrganizationSettingsModule, MatIconTestingModule],
+      imports: [
+        NoopAnimationsModule,
+        GioTestingModule,
+        OrganizationSettingsModule,
+        MatIconTestingModule,
+        GioLicenseTestingModule.with(true),
+      ],
       providers: [{ provide: GioTestingPermissionProvider, useValue: ['organization-settings-u'] }],
     })
       .overrideProvider(InteractivityChecker, {
@@ -605,7 +613,13 @@ describe('ConsoleSettingsComponent', () => {
       // read-only path (the previously-created instance and its HTTP controller are discarded by the reset).
       TestBed.resetTestingModule();
       TestBed.configureTestingModule({
-        imports: [NoopAnimationsModule, GioTestingModule, OrganizationSettingsModule, MatIconTestingModule],
+        imports: [
+          NoopAnimationsModule,
+          GioTestingModule,
+          OrganizationSettingsModule,
+          MatIconTestingModule,
+          GioLicenseTestingModule.with(true),
+        ],
         providers: [{ provide: GioTestingPermissionProvider, useValue: [] }],
       })
         .overrideProvider(InteractivityChecker, {
@@ -644,4 +658,138 @@ describe('ConsoleSettingsComponent', () => {
     expect(req.request.method).toEqual('GET');
     req.flush(consoleSettingsResponse);
   }
+});
+
+describe('OrgSettingsGeneralComponent branded sender license', () => {
+  let fixture: ComponentFixture<OrgSettingsGeneralComponent>;
+  let loader: HarnessLoader;
+  let httpTestingController: HttpTestingController;
+
+  const storedBrandedSender = { domains: ['example.com'], from: 'Example <noreply@example.com>', subject: '[Example] %s' };
+
+  const init = (
+    installationType: 'standalone' | 'multi-tenant',
+    hasBrandedSenderFeature: boolean,
+    { readonly = [] }: { readonly?: string[] } = {},
+  ) => {
+    TestBed.configureTestingModule({
+      imports: [
+        NoopAnimationsModule,
+        GioTestingModule,
+        OrganizationSettingsModule,
+        MatIconTestingModule,
+        GioLicenseTestingModule.with(true),
+      ],
+      providers: [
+        { provide: GioTestingPermissionProvider, useValue: ['organization-settings-u'] },
+        {
+          provide: Constants,
+          useValue: {
+            ...CONSTANTS_TESTING,
+            org: { ...CONSTANTS_TESTING.org, settings: { ...CONSTANTS_TESTING.org.settings, management: { installationType } } },
+          },
+        },
+        {
+          provide: GioLicenseService,
+          useValue: {
+            isMissingFeature$: (feature: string) => of(feature === 'apim-branded-sender' && !hasBrandedSenderFeature),
+            getFeatureInfo: () => ({}),
+            getTrialURL: () => '',
+            openDialog: jest.fn(),
+          },
+        },
+      ],
+    }).overrideProvider(InteractivityChecker, { useValue: { isFocusable: () => true } });
+
+    fixture = TestBed.createComponent(OrgSettingsGeneralComponent);
+    loader = TestbedHarnessEnvironment.loader(fixture);
+    httpTestingController = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+
+    httpTestingController.expectOne(`${CONSTANTS_TESTING.org.baseURL}/settings`).flush({
+      email: { enabled: true, from: 'noreply@example.com', brandedSenders: [storedBrandedSender] },
+      metadata: { readonly },
+    });
+  };
+
+  const fromFormField = () => loader.getHarness(MatFormFieldHarness.with({ floatingLabelText: 'From' }));
+  const addBrandedSenderButton = () => loader.getHarness(MatButtonHarness.with({ selector: '.branded-senders__add' }));
+  const licenseLocks = () => fixture.nativeElement.querySelectorAll('[data-testid^="branded-sender-license-lock"]');
+
+  afterEach(() => httpTestingController.verify());
+
+  it('should lock the sender on a multi-tenant installation without the branded sender feature', async () => {
+    init('multi-tenant', false);
+
+    expect(await (await fromFormField()).isDisabled()).toEqual(true);
+    expect(await (await addBrandedSenderButton()).isDisabled()).toEqual(true);
+    expect(licenseLocks().length).toEqual(2);
+  });
+
+  it('should send the stored sender back unchanged when saving other settings while locked', async () => {
+    init('multi-tenant', false);
+
+    const titleInput = await (
+      await loader.getHarness(MatFormFieldHarness.with({ floatingLabelText: 'Title' }))
+    ).getControl(MatInputHarness);
+    await titleInput?.setValue('New Title');
+    await (await loader.getHarness(GioSaveBarHarness)).clickSubmit();
+
+    const req = httpTestingController.expectOne(`${CONSTANTS_TESTING.org.baseURL}/settings`);
+    expect(req.request.method).toEqual('POST');
+    expect(req.request.body.email.from).toEqual('noreply@example.com');
+    expect(req.request.body.email.brandedSenders).toEqual([storedBrandedSender]);
+  });
+
+  it('should show only the installation lock when the installation configures the sender', async () => {
+    init('multi-tenant', false, { readonly: ['email.from'] });
+    await fromFormField();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="branded-sender-license-lock-from"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="branded-sender-license-lock-rules"]')).not.toBeNull();
+  });
+
+  it('should show only the installation lock when the installation configures the branded senders', async () => {
+    init('multi-tenant', false, { readonly: ['email.branded_senders'] });
+    await fromFormField();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="branded-sender-license-lock-rules"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="branded-sender-license-lock-from"]')).not.toBeNull();
+  });
+
+  it('should open the license dialog from the From lock', async () => {
+    init('multi-tenant', false);
+    await fromFormField();
+
+    fixture.nativeElement.querySelector('[data-testid="branded-sender-license-lock-from"]').click();
+
+    expect(await TestbedHarnessEnvironment.documentRootLoader(fixture).getAllHarnesses(MatDialogHarness)).toHaveLength(1);
+  });
+
+  it('should keep the sender locked after toggling email off and on', async () => {
+    init('multi-tenant', false);
+
+    const emailEnabledSlideToggle = await loader.getHarness(MatSlideToggleHarness.with({ name: 'emailEnabled' }));
+    await emailEnabledSlideToggle.uncheck();
+    await emailEnabledSlideToggle.check();
+
+    expect(await (await fromFormField()).isDisabled()).toEqual(true);
+    expect(await (await addBrandedSenderButton()).isDisabled()).toEqual(true);
+  });
+
+  it('should not lock the sender when the organization has the branded sender feature', async () => {
+    init('multi-tenant', true);
+
+    expect(await (await fromFormField()).isDisabled()).toEqual(false);
+    expect(await (await addBrandedSenderButton()).isDisabled()).toEqual(false);
+    expect(licenseLocks().length).toEqual(0);
+  });
+
+  it('should not lock the sender on a standalone installation', async () => {
+    init('standalone', false);
+
+    expect(await (await fromFormField()).isDisabled()).toEqual(false);
+    expect(await (await addBrandedSenderButton()).isDisabled()).toEqual(false);
+    expect(licenseLocks().length).toEqual(0);
+  });
 });
