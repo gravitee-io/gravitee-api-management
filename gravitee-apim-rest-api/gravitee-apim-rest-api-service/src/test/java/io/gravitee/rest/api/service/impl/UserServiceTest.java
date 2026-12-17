@@ -38,6 +38,7 @@ import io.gravitee.apim.core.user.domain_service.AssignUserDefaultRolesDomainSer
 import io.gravitee.common.data.domain.MetadataPage;
 import io.gravitee.common.util.Maps;
 import io.gravitee.repository.exceptions.TechnicalException;
+import io.gravitee.repository.management.api.ApplicationRepository;
 import io.gravitee.repository.management.api.MembershipRepository;
 import io.gravitee.repository.management.api.UserRepository;
 import io.gravitee.repository.management.model.*;
@@ -119,6 +120,7 @@ public class UserServiceTest {
     private static final Set<UserRoleEntity> ROLES = Collections.singleton(new UserRoleEntity());
 
     private static final ExecutionContext EXECUTION_CONTEXT = new ExecutionContext(ORGANIZATION, ENVIRONMENT);
+    private static final ExecutionContext ORGANIZATION_CONTEXT = new ExecutionContext(ORGANIZATION);
 
     static {
         UserRoleEntity r = ROLES.iterator().next();
@@ -140,6 +142,9 @@ public class UserServiceTest {
 
     @Mock
     private RoleService roleService;
+
+    @Mock
+    private ApplicationRepository applicationRepository;
 
     @Mock
     private MembershipService membershipService;
@@ -1171,48 +1176,107 @@ public class UserServiceTest {
 
     @Test
     public void should_create_the_user_of_a_group_invitation_and_add_the_group_membership() throws TechnicalException {
-        InvitationEntity invitation = pendingInvitation(InvitationReferenceType.GROUP, "group-id");
+        InvitationEntity invitation = pendingInvitation("group-invitation", InvitationReferenceType.GROUP, "group-id");
         invitation.setApiRole("API_ROLE");
         invitation.setApplicationRole("APP_ROLE");
 
         var created = finalizeInvitationWithoutSubject("GROUP_INVITATION", invitation);
 
-        verify(invitationService).addMember(EXECUTION_CONTEXT, "GROUP", "group-id", created.getId(), "API_ROLE", "APP_ROLE");
-        verify(invitationService).delete("invitation-id", "group-id");
+        verify(invitationService).addMember(ORGANIZATION_CONTEXT, "GROUP", "group-id", created.getId(), "API_ROLE", "APP_ROLE");
+        verify(invitationService).delete("group-invitation", "group-id");
     }
 
     @Test
-    public void should_create_the_user_of_an_application_invitation_and_add_the_application_membership() throws TechnicalException {
-        InvitationEntity invitation = pendingInvitation(InvitationReferenceType.APPLICATION, "application-id");
+    public void should_create_the_user_of_an_application_invitation_in_the_environment_of_the_application() throws TechnicalException {
+        InvitationEntity invitation = pendingInvitation("application-invitation", InvitationReferenceType.APPLICATION, "application-id");
         invitation.setApplicationRole("APP_ROLE");
+        stubApplicationInEnvironment("application-id", "application-environment");
+        stubApplicationRole("APP_ROLE");
 
         var created = finalizeInvitationWithoutSubject("APPLICATION_INVITATION", invitation);
 
-        verify(membershipService).createNewMembership(
-            EXECUTION_CONTEXT,
-            MembershipReferenceType.APPLICATION,
-            "application-id",
-            created.getId(),
-            null,
-            "APP_ROLE"
-        );
+        verifyApplicationMembership(created, "application-id", "application-environment", "APP_ROLE");
         verify(invitationService, never()).addMember(any(), any(), any(), any(), any(), any());
-        verify(invitationService).delete("invitation-id", "application-id");
+        verify(invitationService).delete("application-invitation", "application-id");
     }
 
-    private InvitationEntity pendingInvitation(InvitationReferenceType referenceType, String referenceId) {
+    @Test
+    public void should_accept_both_the_group_and_the_application_invitations_of_the_user() throws TechnicalException {
+        InvitationEntity groupInvitation = pendingInvitation("group-invitation", InvitationReferenceType.GROUP, "group-id");
+        InvitationEntity applicationInvitation = pendingInvitation(
+            "application-invitation",
+            InvitationReferenceType.APPLICATION,
+            "application-id"
+        );
+        applicationInvitation.setApplicationRole("APP_ROLE");
+        stubApplicationInEnvironment("application-id", "application-environment");
+        stubApplicationRole("APP_ROLE");
+
+        var created = finalizeInvitationWithoutSubject("GROUP_INVITATION", groupInvitation, applicationInvitation);
+
+        verify(invitationService).addMember(ORGANIZATION_CONTEXT, "GROUP", "group-id", created.getId(), null, null);
+        verifyApplicationMembership(created, "application-id", "application-environment", "APP_ROLE");
+        verify(invitationService).delete("group-invitation", "group-id");
+        verify(invitationService).delete("application-invitation", "application-id");
+    }
+
+    @Test
+    public void should_not_create_the_user_when_the_invited_application_does_not_exist() throws TechnicalException {
+        InvitationEntity invitation = pendingInvitation("application-invitation", InvitationReferenceType.APPLICATION, "application-id");
+        invitation.setApplicationRole("APP_ROLE");
+        when(applicationRepository.findById("application-id")).thenReturn(empty());
+
+        assertThrows(ApplicationNotFoundException.class, () -> finalizeInvitationWithoutSubject("APPLICATION_INVITATION", invitation));
+        verify(userRepository, never()).create(any());
+        verify(invitationService, never()).delete(any(), any());
+    }
+
+    @Test
+    public void should_not_create_the_user_when_the_invited_application_role_does_not_exist() throws TechnicalException {
+        InvitationEntity invitation = pendingInvitation("application-invitation", InvitationReferenceType.APPLICATION, "application-id");
+        invitation.setApplicationRole("UNKNOWN_ROLE");
+        stubApplicationInEnvironment("application-id", "application-environment");
+        when(roleService.findByScopeAndName(RoleScope.APPLICATION, "UNKNOWN_ROLE", ORGANIZATION)).thenReturn(empty());
+
+        assertThrows(RoleNotFoundException.class, () -> finalizeInvitationWithoutSubject("APPLICATION_INVITATION", invitation));
+        verify(userRepository, never()).create(any());
+        verify(invitationService, never()).delete(any(), any());
+    }
+
+    private InvitationEntity pendingInvitation(String id, InvitationReferenceType referenceType, String referenceId) {
         InvitationEntity invitation = new InvitationEntity();
-        invitation.setId("invitation-id");
+        invitation.setId(id);
         invitation.setEmail(EMAIL);
         invitation.setReferenceType(referenceType);
         invitation.setReferenceId(referenceId);
         return invitation;
     }
 
-    private User finalizeInvitationWithoutSubject(String action, InvitationEntity invitation) throws TechnicalException {
+    private void stubApplicationInEnvironment(String applicationId, String environmentId) throws TechnicalException {
+        var application = new io.gravitee.repository.management.model.Application();
+        application.setId(applicationId);
+        application.setEnvironmentId(environmentId);
+        when(applicationRepository.findById(applicationId)).thenReturn(Optional.of(application));
+    }
+
+    private void stubApplicationRole(String roleName) {
+        when(roleService.findByScopeAndName(RoleScope.APPLICATION, roleName, ORGANIZATION)).thenReturn(Optional.of(new RoleEntity()));
+    }
+
+    private void verifyApplicationMembership(User user, String applicationId, String environmentId, String roleName) {
+        verify(membershipService).addRoleToMemberOnReference(
+            argThat(context -> ORGANIZATION.equals(context.getOrganizationId()) && environmentId.equals(context.getEnvironmentId())),
+            eq(new MembershipService.MembershipReference(MembershipReferenceType.APPLICATION, applicationId)),
+            eq(new MembershipService.MembershipMember(user.getId(), null, MembershipMemberType.USER)),
+            eq(new MembershipService.MembershipRole(RoleScope.APPLICATION, roleName))
+        );
+    }
+
+    /** Finalizes with an organization-only context, as the Management endpoint does. */
+    private User finalizeInvitationWithoutSubject(String action, InvitationEntity... invitations) throws TechnicalException {
         stubJwtSettings();
         when(passwordValidator.validate(anyString())).thenReturn(true);
-        when(invitationService.findAll()).thenReturn(List.of(invitation));
+        when(invitationService.findAll()).thenReturn(List.of(invitations));
         when(organizationService.findById(ORGANIZATION)).thenReturn(new OrganizationEntity());
         when(userRepository.findBySource("gravitee", EMAIL, ORGANIZATION)).thenReturn(empty());
         when(userRepository.create(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -1225,7 +1289,7 @@ public class UserServiceTest {
         userEntity.setFirstname(FIRST_NAME);
         userEntity.setLastname(LAST_NAME);
 
-        userService.finalizeRegistration(EXECUTION_CONTEXT, userEntity);
+        userService.finalizeRegistration(ORGANIZATION_CONTEXT, userEntity);
 
         ArgumentCaptor<User> created = ArgumentCaptor.forClass(User.class);
         verify(userRepository).create(created.capture());
