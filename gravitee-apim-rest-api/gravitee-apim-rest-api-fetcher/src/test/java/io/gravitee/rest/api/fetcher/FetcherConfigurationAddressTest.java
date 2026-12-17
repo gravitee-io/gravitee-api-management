@@ -17,11 +17,27 @@ package io.gravitee.rest.api.fetcher;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 class FetcherConfigurationAddressTest {
+
+    @Test
+    void should_list_every_address_field_of_a_configuration() throws Exception {
+        var configuration = new ObjectMapper().readTree(
+            "{\"repository\":\"repo\",\"bitbucketUrl\":\"https://api.bitbucket.org/2.0\",\"url\":\"https://a.example\"," +
+                "\"gitlabUrl\":\"https://gitlab.com\",\"branchOrTag\":\"main\",\"filepath\":\"/a.md\"}"
+        );
+
+        assertThat(FetcherConfigurationAddress.addressFields(configuration)).containsExactlyInAnyOrder(
+            "repository",
+            "bitbucketUrl",
+            "url",
+            "gitlabUrl"
+        );
+    }
 
     @Test
     void should_be_the_same_address_when_nothing_changes() {
