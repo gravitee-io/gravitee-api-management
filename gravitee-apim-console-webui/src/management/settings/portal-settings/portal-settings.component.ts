@@ -29,6 +29,11 @@ import { BrandedSender } from '../../../entities/brandedSender';
 import { GioPermissionService } from '../../../shared/components/gio-permission/gio-permission.service';
 import { CorsUtil, toPortalRedirectUrl } from '../../../shared/utils';
 import { Constants } from '../../../entities/Constants';
+import {
+  BRANDED_SENDER_LICENSE_OPTIONS,
+  BRANDED_SENDER_LOCK_MESSAGE,
+  isBrandedSenderLocked$,
+} from '../../../shared/components/branded-senders/branded-sender-license';
 
 interface PortalForm {
   company: FormGroup<{
@@ -210,6 +215,9 @@ export class PortalSettingsComponent implements OnInit {
   portalUrl: string = undefined;
   environmentRootRouterLink: string;
   isPortalNextEnabled: boolean = false;
+  isBrandedSenderLocked = false;
+  readonly brandedSenderLicenseOptions = BRANDED_SENDER_LICENSE_OPTIONS;
+  readonly brandedSenderLockMessage = BRANDED_SENDER_LOCK_MESSAGE;
 
   constructor(
     private readonly portalSettingsService: PortalSettingsService,
@@ -225,10 +233,11 @@ export class PortalSettingsComponent implements OnInit {
     this.hasEnterpriseLicense$ = this.licenseService.getLicense$().pipe(map(license => license.tier !== 'oss'));
     this.environmentRootRouterLink = '/' + this.constants.org.currentEnv.id;
 
-    combineLatest([this.portalSettingsService.get()])
+    combineLatest([this.portalSettingsService.get(), isBrandedSenderLocked$(this.constants, this.licenseService)])
       .pipe(
-        tap(([portalSettings]) => {
+        tap(([portalSettings, isBrandedSenderLocked]) => {
           this.settings = portalSettings;
+          this.isBrandedSenderLocked = isBrandedSenderLocked;
           this.initialPortalForm();
           this.isPortalNextEnabled = portalSettings?.portalNext?.access?.enabled;
           this.portalUrl = isEmpty(portalSettings.portal.url) ? undefined : toPortalRedirectUrl(this.constants, this.isPortalNextEnabled);
@@ -525,11 +534,11 @@ export class PortalSettingsComponent implements OnInit {
         }),
         from: new FormControl({
           value: this.settings.email.from,
-          disabled: this.isReadonly('email.from') || !this.settings.email.enabled,
+          disabled: this.isReadonly('email.from') || this.isBrandedSenderLocked || !this.settings.email.enabled,
         }),
         brandedSenders: new FormControl({
           value: this.settings.email.brandedSenders ?? [],
-          disabled: this.isReadonly('email.branded_senders') || !this.settings.email.enabled,
+          disabled: this.isReadonly('email.branded_senders') || this.isBrandedSenderLocked || !this.settings.email.enabled,
         }),
         properties: new FormGroup({
           auth: new FormControl({

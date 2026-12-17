@@ -140,6 +140,30 @@ class SenderSettingsValidatorTest {
         ).doesNotThrowAnyException();
     }
 
+    @Test
+    void should_report_a_changed_from_and_only_the_new_branded_senders() {
+        BrandedSenderConfig kept = brandedSender("example.com", "noreply@example.com");
+        BrandedSenderConfig added = brandedSender("example.org", "noreply@example.org");
+        Email submitted = email(List.of(kept, added));
+        submitted.setFrom("noreply@example.net");
+
+        SenderSettingsValidator.SenderChanges changes = cut.changes(submitted, email(List.of(kept)), NOTHING_SKIPPED);
+
+        assertThat(changes.fromChanged()).isTrue();
+        assertThat(changes.newBrandedSenders()).containsExactly(added);
+    }
+
+    @Test
+    void should_report_no_change_for_skipped_keys() {
+        Email submitted = email(List.of(brandedSender("example.org", "noreply@example.org")));
+        submitted.setFrom("noreply@example.net");
+
+        SenderSettingsValidator.SenderChanges changes = cut.changes(submitted, new Email(), key -> true);
+
+        assertThat(changes.fromChanged()).isFalse();
+        assertThat(changes.newBrandedSenders()).isEmpty();
+    }
+
     private static Email email(String from) {
         Email email = new Email();
         email.setFrom(from);

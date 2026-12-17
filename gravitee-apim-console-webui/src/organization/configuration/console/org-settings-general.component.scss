@@ -54,3 +54,8 @@ $typography: map.get(gio.$mat-theme, typography);
     }
   }
 }
+
+// A disabled form field stops pointer events, which would leave the license lock in its prefix unclickable.
+.branded-sender-license-lock {
+  pointer-events: auto;
+}

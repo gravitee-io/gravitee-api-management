@@ -372,6 +372,20 @@
             <mat-icon *ngIf="isReadonlySetting('email.from')" class="settings-general__form__card__form-field__icon" matPrefix
               >lock</mat-icon
             >
+            @if (isBrandedSenderLocked && !isReadonlySetting('email.from')) {
+              <button
+                class="branded-sender-license-lock"
+                matPrefix
+                mat-icon-button
+                type="button"
+                [gioLicense]="brandedSenderLicenseOptions"
+                [matTooltip]="brandedSenderLockMessage"
+                [attr.aria-label]="brandedSenderLockMessage"
+                data-testid="branded-sender-license-lock-from"
+              >
+                <mat-icon svgIcon="gio:lock"></mat-icon>
+              </button>
+            }
             <mat-label>From</mat-label>
             <input matInput formControlName="from" type="email" />
           </mat-form-field>
@@ -440,7 +454,21 @@
           formControlName="brandedSenders"
           [defaultFrom]="formSettings.get('email.from')?.value ?? ''"
           [defaultSubject]="formSettings.get('email.subject')?.value ?? ''"
-        ></branded-senders>
+        >
+          @if (isBrandedSenderLocked && !isReadonlySetting('email.branded_senders')) {
+            <button
+              brandedSendersTitleSuffix
+              mat-icon-button
+              type="button"
+              [gioLicense]="brandedSenderLicenseOptions"
+              [matTooltip]="brandedSenderLockMessage"
+              [attr.aria-label]="brandedSenderLockMessage"
+              data-testid="branded-sender-license-lock-rules"
+            >
+              <mat-icon svgIcon="gio:lock"></mat-icon>
+            </button>
+          }
+        </branded-senders>
       </mat-card-content>
     </mat-card>
     <gio-save-bar [form]="formSettings" [formInitialValues]="formInitialValues"> </gio-save-bar>

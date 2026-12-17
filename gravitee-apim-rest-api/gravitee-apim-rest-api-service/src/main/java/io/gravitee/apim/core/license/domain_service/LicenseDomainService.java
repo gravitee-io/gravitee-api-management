@@ -25,6 +25,7 @@ import java.util.Optional;
 @DomainService
 public class LicenseDomainService {
 
+    public static final String BRANDED_SENDER_FEATURE = "apim-branded-sender";
     private final LicenseCrudService licenseCrudService;
     private final LicenseManager licenseManager;
 
@@ -53,6 +54,16 @@ public class LicenseDomainService {
     public boolean isApiProductDeploymentAllowed(String organizationId) {
         var license = licenseManager.getOrganizationLicenseOrPlatform(organizationId);
         return license != null && license.isFeatureEnabled("apim-api-products");
+    }
+
+    /**
+     * Check that the organization may send emails from its own address (requires apim-branded-sender feature).
+     * @param organizationId The organization id
+     * @return <code>true</code> when the organization may set its own sender.
+     */
+    public boolean isBrandedSenderAllowed(String organizationId) {
+        var license = licenseManager.getOrganizationLicenseOrPlatform(organizationId);
+        return license != null && license.isFeatureEnabled(BRANDED_SENDER_FEATURE);
     }
 
     /**

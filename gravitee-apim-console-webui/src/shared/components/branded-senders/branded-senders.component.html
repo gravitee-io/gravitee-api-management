@@ -46,7 +46,10 @@
   </mat-form-field>
 
   <!-- Branded notification email (editable rules) -->
-  <h3 class="branded-senders__title">Branded notification email</h3>
+  <h3 class="branded-senders__title">
+    Branded notification email
+    <ng-content select="[brandedSendersTitleSuffix]"></ng-content>
+  </h3>
   <p class="branded-senders__subtitle">
     Add one or more rules. When a recipient's domain matches a rule, that rule's <strong>From</strong> and <strong>Subject</strong> prefix
     are used instead of the defaults above.

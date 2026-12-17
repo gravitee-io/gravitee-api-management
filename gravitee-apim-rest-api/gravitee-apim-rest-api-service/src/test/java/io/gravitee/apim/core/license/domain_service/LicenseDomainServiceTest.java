@@ -16,8 +16,12 @@
 package io.gravitee.apim.core.license.domain_service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import fixtures.core.model.LicenseFixtures;
 import inmemory.LicenseCrudServiceInMemory;
+import io.gravitee.node.api.license.LicenseManager;
 import lombok.SneakyThrows;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,11 +30,12 @@ import org.junit.jupiter.api.Test;
 class LicenseDomainServiceTest {
 
     LicenseCrudServiceInMemory licenseCrudService = new LicenseCrudServiceInMemory();
+    LicenseManager licenseManager = mock(LicenseManager.class);
     LicenseDomainService service;
 
     @BeforeEach
     void setUp() {
-        service = new LicenseDomainService(licenseCrudService, null);
+        service = new LicenseDomainService(licenseCrudService, licenseManager);
     }
 
     @AfterEach
@@ -67,6 +72,27 @@ class LicenseDomainServiceTest {
         var result = licenseCrudService.getOrganizationLicense("org-to-update");
         assertThat(result).isPresent();
         assertThat(result.get().getLicense()).isEqualTo("updatedLicense");
+    }
+
+    @Test
+    void should_allow_branded_sender_when_the_license_has_the_feature() {
+        var license = LicenseFixtures.anOssLicense();
+        license.getFeatures().add("apim-branded-sender");
+        when(licenseManager.getOrganizationLicenseOrPlatform("org-1")).thenReturn(license);
+
+        assertThat(service.isBrandedSenderAllowed("org-1")).isTrue();
+    }
+
+    @Test
+    void should_not_allow_branded_sender_when_the_license_lacks_the_feature() {
+        when(licenseManager.getOrganizationLicenseOrPlatform("org-1")).thenReturn(LicenseFixtures.anEnterpriseLicense());
+
+        assertThat(service.isBrandedSenderAllowed("org-1")).isFalse();
+    }
+
+    @Test
+    void should_not_allow_branded_sender_without_a_license() {
+        assertThat(service.isBrandedSenderAllowed("org-1")).isFalse();
     }
 
     @SneakyThrows
