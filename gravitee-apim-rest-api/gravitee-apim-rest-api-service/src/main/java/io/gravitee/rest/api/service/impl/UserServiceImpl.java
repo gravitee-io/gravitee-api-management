@@ -56,9 +56,11 @@ import io.gravitee.common.data.domain.Page;
 import io.gravitee.el.TemplateEngine;
 import io.gravitee.el.spel.function.json.JsonPathFunction;
 import io.gravitee.repository.exceptions.TechnicalException;
+import io.gravitee.repository.management.api.ApplicationRepository;
 import io.gravitee.repository.management.api.MembershipRepository;
 import io.gravitee.repository.management.api.UserRepository;
 import io.gravitee.repository.management.api.search.UserCriteria;
+import io.gravitee.repository.management.model.Application;
 import io.gravitee.repository.management.model.Membership;
 import io.gravitee.repository.management.model.User;
 import io.gravitee.repository.management.model.UserStatus;
@@ -132,6 +134,7 @@ import io.gravitee.rest.api.service.common.UuidString;
 import io.gravitee.rest.api.service.configuration.identity.IdentityProviderService;
 import io.gravitee.rest.api.service.converter.UserConverter;
 import io.gravitee.rest.api.service.exceptions.AbstractManagementException;
+import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
 import io.gravitee.rest.api.service.exceptions.EmailFormatInvalidException;
 import io.gravitee.rest.api.service.exceptions.EmailRequiredException;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
@@ -244,6 +247,10 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
     @Lazy
     @Autowired
     private MembershipRepository membershipRepository;
+
+    @Lazy
+    @Autowired
+    private ApplicationRepository applicationRepository;
 
     @Autowired
     private PermissionService permissionService;
@@ -552,6 +559,7 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
                 }
             }
 
+            List<PendingInvitation> pendingInvitations = List.of();
             if (USER_REGISTRATION.name().equals(action)) {
                 checkUserRegistrationEnabled(executionContext);
             } else if (invitationAction) {
@@ -565,6 +573,8 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
                 if (userInvitations.isEmpty()) {
                     throw new InvitationCanceledException(email);
                 }
+                // Resolved before the user is created, so an invitation that cannot be accepted leaves nothing behind.
+                pendingInvitations = resolveInvitations(executionContext, userInvitations);
             }
 
             // check password here to avoid user creation if password is invalid
@@ -602,14 +612,8 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
                 }
             }
 
-            if (invitationAction) {
-                final String email = user.getEmail();
-                final String userId = user.getId();
-                invitationService
-                    .findAll()
-                    .stream()
-                    .filter(invitation -> invitation.getEmail().equals(email))
-                    .forEach(invitation -> acceptInvitation(executionContext, invitation, userId));
+            for (PendingInvitation pendingInvitation : pendingInvitations) {
+                acceptInvitation(executionContext, pendingInvitation, user.getId());
             }
 
             // Set date fields
@@ -644,15 +648,44 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
         }
     }
 
-    private void acceptInvitation(ExecutionContext executionContext, InvitationEntity invitation, String userId) {
+    /**
+     * @param applicationContext for an application invitation, the context of the application's environment, which the
+     *     organization-level registration endpoint does not carry; {@code null} for any other invitation
+     */
+    private record PendingInvitation(InvitationEntity invitation, ExecutionContext applicationContext) {}
+
+    private List<PendingInvitation> resolveInvitations(ExecutionContext executionContext, List<InvitationEntity> invitations)
+        throws TechnicalException {
+        final List<PendingInvitation> pendingInvitations = new ArrayList<>();
+        for (InvitationEntity invitation : invitations) {
+            if (invitation.getReferenceType() == InvitationReferenceType.APPLICATION) {
+                final Application application = applicationRepository
+                    .findById(invitation.getReferenceId())
+                    .orElseThrow(() -> new ApplicationNotFoundException(invitation.getReferenceId()));
+                roleService
+                    .findByScopeAndName(RoleScope.APPLICATION, invitation.getApplicationRole(), executionContext.getOrganizationId())
+                    .orElseThrow(() -> new RoleNotFoundException(RoleScope.APPLICATION, invitation.getApplicationRole()));
+                pendingInvitations.add(
+                    new PendingInvitation(
+                        invitation,
+                        new ExecutionContext(executionContext.getOrganizationId(), application.getEnvironmentId())
+                    )
+                );
+            } else {
+                pendingInvitations.add(new PendingInvitation(invitation, null));
+            }
+        }
+        return pendingInvitations;
+    }
+
+    private void acceptInvitation(ExecutionContext executionContext, PendingInvitation pendingInvitation, String userId) {
+        final InvitationEntity invitation = pendingInvitation.invitation();
         if (invitation.getReferenceType() == InvitationReferenceType.APPLICATION) {
-            membershipService.createNewMembership(
-                executionContext,
-                MembershipReferenceType.APPLICATION,
-                invitation.getReferenceId(),
-                userId,
-                null,
-                invitation.getApplicationRole()
+            membershipService.addRoleToMemberOnReference(
+                pendingInvitation.applicationContext(),
+                new MembershipService.MembershipReference(MembershipReferenceType.APPLICATION, invitation.getReferenceId()),
+                new MembershipService.MembershipMember(userId, null, MembershipMemberType.USER),
+                new MembershipService.MembershipRole(RoleScope.APPLICATION, invitation.getApplicationRole())
             );
         } else {
             invitationService.addMember(
