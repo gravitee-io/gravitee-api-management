@@ -20,9 +20,12 @@ import static org.mockito.Mockito.*;
 
 import io.gravitee.gateway.api.handler.Handler;
 import io.gravitee.gateway.api.ws.WebSocketFrame;
+import io.gravitee.gateway.reactive.api.ws.WebSocket;
 import io.gravitee.gateway.reactive.http.vertx.ws.VertxWebSocket;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Single;
+import io.reactivex.rxjava3.subjects.CompletableSubject;
+import io.reactivex.rxjava3.subjects.SingleSubject;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,6 +56,7 @@ class WebSocketAdapterTest {
     @Test
     void shouldUpgrade() throws ExecutionException, InterruptedException {
         when(webSocket.upgrade()).thenReturn(Single.just(webSocket));
+        when(webSocket.connectionClosed()).thenReturn(Completable.never());
 
         final CompletableFuture<io.gravitee.gateway.api.ws.WebSocket> future = cut.upgrade();
 
@@ -62,8 +66,37 @@ class WebSocketAdapterTest {
     @Test
     void shouldErrorWhenUpgradeFails() {
         when(webSocket.upgrade()).thenReturn(Single.error(new RuntimeException(MOCK_EXCEPTION)));
+        when(webSocket.connectionClosed()).thenReturn(Completable.never());
 
         assertThrows(ExecutionException.class, () -> cut.upgrade().get());
+    }
+
+    @Test
+    void should_fail_the_upgrade_when_the_connection_closes_before_it_completes() {
+        final CompletableSubject connectionClosed = CompletableSubject.create();
+        when(webSocket.upgrade()).thenReturn(Single.never());
+        when(webSocket.connectionClosed()).thenReturn(connectionClosed);
+        final CompletableFuture<io.gravitee.gateway.api.ws.WebSocket> future = cut.upgrade();
+        assertFalse(future.isDone());
+
+        connectionClosed.onComplete();
+
+        assertTrue(future.isCompletedExceptionally());
+    }
+
+    @Test
+    void should_stop_listening_to_the_connection_once_upgraded() {
+        final CompletableSubject connectionClosed = CompletableSubject.create();
+        final SingleSubject<WebSocket> upgrade = SingleSubject.create();
+        when(webSocket.upgrade()).thenReturn(upgrade);
+        when(webSocket.connectionClosed()).thenReturn(connectionClosed);
+        final CompletableFuture<io.gravitee.gateway.api.ws.WebSocket> future = cut.upgrade();
+        assertTrue(connectionClosed.hasObservers());
+
+        upgrade.onSuccess(webSocket);
+
+        assertFalse(connectionClosed.hasObservers());
+        assertSame(cut, future.join());
     }
 
     @Test
