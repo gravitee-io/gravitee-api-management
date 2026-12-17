@@ -60,6 +60,212 @@ class SearchMetricsQueryAdapterTest {
         );
     }
 
+    @Test
+    void should_match_an_endpoint_by_the_prefix_as_typed() {
+        var result = SearchMetricsQueryAdapter.adapt(
+            MetricsQuery.builder()
+                .page(1)
+                .size(20)
+                .filter(MetricsQuery.Filter.builder().endpoint("https://backend.example.com").build())
+                .build()
+        );
+
+        assertThatJson(result)
+            .when(IGNORING_ARRAY_ORDER)
+            .isEqualTo(
+                """
+                {
+                  "from": 0,
+                  "size": 20,
+                  "sort": [
+                    { "@timestamp": { "order": "desc" } }
+                  ],
+                  "query": {
+                    "bool": {
+                      "must": [
+                        { "prefix": { "endpoint": "https://backend.example.com" } }
+                      ]
+                    }
+                  }
+                }
+                """
+            );
+    }
+
+    @Test
+    void should_not_rewrite_an_endpoint_prefix_the_way_a_request_uri_is_rewritten() {
+        var result = SearchMetricsQueryAdapter.adapt(
+            MetricsQuery.builder().page(1).size(20).filter(MetricsQuery.Filter.builder().endpoint("backend*").build()).build()
+        );
+
+        assertThat(result).contains("\"prefix\"").contains("\"endpoint\"").contains("backend*");
+        assertThat(result).doesNotContain("wildcard").doesNotContain("\"/backend").doesNotContain(":443").doesNotContain(":80");
+    }
+
+    @Test
+    void should_also_match_the_default_port_a_dynamic_route_stores() {
+        var https = SearchMetricsQueryAdapter.adapt(
+            MetricsQuery.builder()
+                .page(1)
+                .size(20)
+                .filter(MetricsQuery.Filter.builder().endpoint("https://other.example.com/v2").build())
+                .build()
+        );
+        assertThatJson(https)
+            .when(IGNORING_ARRAY_ORDER)
+            .node("query.bool.must[0].bool.should")
+            .isEqualTo(
+                """
+                [
+                  { "prefix": { "endpoint": "https://other.example.com/v2" } },
+                  { "prefix": { "endpoint": "https://other.example.com:443/v2" } }
+                ]
+                """
+            );
+
+        var http = SearchMetricsQueryAdapter.adapt(
+            MetricsQuery.builder()
+                .page(1)
+                .size(20)
+                .filter(MetricsQuery.Filter.builder().endpoint("http://backend.example.com/v1").build())
+                .build()
+        );
+        assertThat(http).contains("http://backend.example.com/v1").contains("http://backend.example.com:80/v1");
+
+        var query = SearchMetricsQueryAdapter.adapt(
+            MetricsQuery.builder().page(1).size(20).filter(MetricsQuery.Filter.builder().endpoint("https://host?x=1").build()).build()
+        );
+        assertThatJson(query)
+            .when(IGNORING_ARRAY_ORDER)
+            .node("query.bool.must[0].bool.should")
+            .isEqualTo(
+                """
+                [
+                  { "prefix": { "endpoint": "https://host?x=1" } },
+                  { "prefix": { "endpoint": "https://host:443?x=1" } }
+                ]
+                """
+            );
+
+        var ipv6 = SearchMetricsQueryAdapter.adapt(
+            MetricsQuery.builder().page(1).size(20).filter(MetricsQuery.Filter.builder().endpoint("https://[::1]/v2").build()).build()
+        );
+        assertThat(ipv6).contains("https://[::1]/v2").contains("https://[::1]:443/v2");
+
+        var fragment = SearchMetricsQueryAdapter.adapt(
+            MetricsQuery.builder().page(1).size(20).filter(MetricsQuery.Filter.builder().endpoint("https://host#f").build()).build()
+        );
+        assertThat(fragment).contains("\"https://host\"").doesNotContain("#").doesNotContain(":443");
+    }
+
+    @Test
+    void should_also_match_the_form_stored_without_the_default_port() {
+        var result = SearchMetricsQueryAdapter.adapt(
+            MetricsQuery.builder()
+                .page(1)
+                .size(20)
+                .filter(MetricsQuery.Filter.builder().endpoint("https://other.example.com:443/v2").build())
+                .build()
+        );
+
+        assertThatJson(result)
+            .when(IGNORING_ARRAY_ORDER)
+            .node("query.bool.must[0].bool.should")
+            .isEqualTo(
+                """
+                [
+                  { "prefix": { "endpoint": "https://other.example.com:443/v2" } },
+                  { "prefix": { "endpoint": "https://other.example.com/v2" } }
+                ]
+                """
+            );
+
+        var otherPort = SearchMetricsQueryAdapter.adapt(
+            MetricsQuery.builder()
+                .page(1)
+                .size(20)
+                .filter(MetricsQuery.Filter.builder().endpoint("https://other.example.com:8443/v2").build())
+                .build()
+        );
+        assertThatJson(otherPort)
+            .when(IGNORING_ARRAY_ORDER)
+            .node("query.bool.must")
+            .isEqualTo(
+                """
+                [ { "prefix": { "endpoint": "https://other.example.com:8443/v2" } } ]
+                """
+            );
+
+        var oversized = SearchMetricsQueryAdapter.adapt(
+            MetricsQuery.builder()
+                .page(1)
+                .size(20)
+                .filter(MetricsQuery.Filter.builder().endpoint("https://host:9999999999/v2").build())
+                .build()
+        );
+        assertThatJson(oversized)
+            .when(IGNORING_ARRAY_ORDER)
+            .node("query.bool.must")
+            .isEqualTo(
+                """
+                [ { "prefix": { "endpoint": "https://host:9999999999/v2" } } ]
+                """
+            );
+
+        var oversizedIpv6 = SearchMetricsQueryAdapter.adapt(
+            MetricsQuery.builder()
+                .page(1)
+                .size(20)
+                .filter(MetricsQuery.Filter.builder().endpoint("https://[::1]:9999999999/v2").build())
+                .build()
+        );
+        assertThatJson(oversizedIpv6)
+            .when(IGNORING_ARRAY_ORDER)
+            .node("query.bool.must")
+            .isEqualTo(
+                """
+                [ { "prefix": { "endpoint": "https://[::1]:9999999999/v2" } } ]
+                """
+            );
+
+        var hostAndPort = SearchMetricsQueryAdapter.adapt(
+            MetricsQuery.builder().page(1).size(20).filter(MetricsQuery.Filter.builder().endpoint("https://host:443").build()).build()
+        );
+        assertThatJson(hostAndPort)
+            .when(IGNORING_ARRAY_ORDER)
+            .node("query.bool.must[0].bool.should")
+            .isEqualTo(
+                """
+                [
+                  { "prefix": { "endpoint": "https://host:443" } },
+                  { "prefix": { "endpoint": "https://host/" } },
+                  { "prefix": { "endpoint": "https://host?" } },
+                  { "term": { "endpoint": "https://host" } }
+                ]
+                """
+            );
+    }
+
+    @Test
+    void should_keep_a_typed_prefix_that_matches_no_stored_endpoint() {
+        var fragment = SearchMetricsQueryAdapter.adapt(
+            MetricsQuery.builder().page(1).size(20).filter(MetricsQuery.Filter.builder().endpoint("#x").build()).build()
+        );
+        assertThatJson(fragment)
+            .when(IGNORING_ARRAY_ORDER)
+            .node("query.bool.must")
+            .isEqualTo(
+                """
+                [ { "prefix": { "endpoint": "#x" } } ]
+                """
+            );
+
+        var whitespace = SearchMetricsQueryAdapter.adapt(
+            MetricsQuery.builder().page(1).size(20).filter(MetricsQuery.Filter.builder().endpoint("   ").build()).build()
+        );
+        assertThat(whitespace).contains("\"prefix\"").contains("\"   \"");
+    }
+
     @ParameterizedTest
     @MethodSource("getFilters")
     void should_build_query_with_filters(MetricsQuery.Filter filter, String expected) {
@@ -201,6 +407,18 @@ class SearchMetricsQueryAdapterTest {
 
     private static Stream<Arguments> getFilters() {
         return Stream.of(
+            Arguments.of(
+                MetricsQuery.Filter.builder().endpoint("").build(),
+                """
+                {
+                  "from": 0,
+                  "size": 20,
+                  "sort": [
+                    { "@timestamp": { "order": "desc" } }
+                  ]
+                }
+                """
+            ),
             Arguments.of(
                 MetricsQuery.Filter.builder().apiIds(Set.of("f1608475-dd77-4603-a084-75dd775603e9")).build(),
                 """

@@ -39,6 +39,7 @@ public record SearchLogsFilters(
     Set<String> transactionIds,
     List<Range> responseTimeRanges,
     String uri,
+    String endpoint,
     String bodyText,
     Set<String> errorKeys,
     Set<String> apiProductIds,

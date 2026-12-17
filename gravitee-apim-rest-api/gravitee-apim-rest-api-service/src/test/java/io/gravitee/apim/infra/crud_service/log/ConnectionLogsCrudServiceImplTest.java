@@ -623,6 +623,21 @@ class ConnectionLogsCrudServiceImplTest {
             assertThat(metricsFilter.getUri()).isEqualTo("/test");
             assertThat(metricsFilter.getRequestIds()).containsExactly("r-1");
         }
+
+        @Test
+        void should_pass_an_endpoint_prefix_to_the_metrics_search_only() throws AnalyticsException {
+            bodyMatches(new ConnectionLogRequestIds(List.of("r-1"), true));
+            metricsFound(new LogResponse<>(1, List.of(Metrics.builder().requestId("r-1").build())));
+
+            search(
+                SearchLogsFilters.builder().from(0L).to(1L).bodyText("needle").endpoint("https://backend.example.com").build(),
+                new PageableImpl(1, 10)
+            );
+
+            assertThat(bodySearchFilter().getUri()).isNull();
+            assertThat(metricsQuery().getFilter().getUri()).isNull();
+            assertThat(metricsQuery().getFilter().getEndpoint()).isEqualTo("https://backend.example.com");
+        }
     }
 
     @Nested

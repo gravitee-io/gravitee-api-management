@@ -241,6 +241,14 @@ class GetObservabilityFilterValuesUseCaseTest {
     }
 
     @Test
+    void should_not_list_values_for_an_endpoint_prefix() {
+        assertThatThrownBy(() ->
+            useCase.execute(new GetObservabilityFilterValuesUseCase.Input("ENDPOINT", null, null, null, null, null))
+        ).isInstanceOf(UnsupportedObservabilityFilterException.class);
+        assertThat(dataPort.lastCall()).isEmpty();
+    }
+
+    @Test
     void should_answer_400_for_a_keyword_filter_whose_values_the_store_cannot_list() {
         // NATIVE_TOPIC is a KEYWORD filter whose values live in the event-metrics stream the store does
         // not aggregate over: the catalog offers the filter, not its values, and says so before the port.

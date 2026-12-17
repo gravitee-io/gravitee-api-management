@@ -160,6 +160,8 @@ public class SearchMetricsQueryAdapter {
 
         addUriFilter(filter, mustFilterList);
 
+        addEndpointFilter(filter, mustFilterList);
+
         addErrorKeysFilter(filter, mustFilterList);
 
         addResponseTimeRangesFilter(filter, mustFilterList);
@@ -240,6 +242,32 @@ public class SearchMetricsQueryAdapter {
 
             mustFilterList.add(JsonObject.of("wildcard", JsonObject.of(RequestV2MetricsV4Fields.URI, fullUri)));
         }
+    }
+
+    // Literal prefix of the absolute backend URI. No leading slash and no trailing wildcard.
+    // A bare host is a term, because a prefix of it would also match a longer host name.
+    private static void addEndpointFilter(MetricsQuery.Filter filter, List<JsonObject> mustFilterList) {
+        MetricsQuery.Filter.EndpointMatch match = filter.endpointMatch();
+        if (!match.applies()) {
+            return;
+        }
+        String field = RequestV2MetricsV4Fields.ENDPOINT.v4Metrics();
+        if (match.prefixes().size() == 1 && match.exact().isEmpty()) {
+            mustFilterList.add(endpointPrefix(field, match.prefixes().getFirst()));
+            return;
+        }
+        JsonArray should = new JsonArray();
+        for (String prefix : match.prefixes()) {
+            should.add(endpointPrefix(field, prefix));
+        }
+        for (String exact : match.exact()) {
+            should.add(JsonObject.of(Query.TERM, JsonObject.of(field, exact)));
+        }
+        mustFilterList.add(JsonObject.of(Keys.BOOL, JsonObject.of(Query.SHOULD, should, Query.MINIMUM_SHOULD_MATCH, 1)));
+    }
+
+    private static JsonObject endpointPrefix(String field, String value) {
+        return JsonObject.of(Query.PREFIX, JsonObject.of(field, value));
     }
 
     private static void addErrorKeysFilter(MetricsQuery.Filter filter, List<JsonObject> mustFilterList) {
