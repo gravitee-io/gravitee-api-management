@@ -216,6 +216,9 @@ public interface ParameterService {
      * Returns whether the system configuration ({@code gravitee.yml} or environment variables) sets this key. A
      * system value wins over any organization or environment value: it is what reads return, saving the key never
      * persists anything, and the console shows the field as read-only.
+     * <p>
+     * A key listed in {@code settings.editable} is not system configured: its system value is only the fallback
+     * used when no organization or environment value is stored, and admins can still edit it.
      */
     boolean isSystemConfigured(Key key);
 

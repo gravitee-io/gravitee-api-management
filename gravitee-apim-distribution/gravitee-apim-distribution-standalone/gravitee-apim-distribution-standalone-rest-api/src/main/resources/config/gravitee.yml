@@ -678,6 +678,14 @@ email:
 #    - https://portal.domain.com
 #    - https://private-portal.domain.com
 
+# A settings key set in this file or by an environment variable is locked: admins cannot change it in the UI.
+# Keys listed here are not locked: their value set this way is only a default, and a value an admin saves for an
+# organization or environment wins over it. A comma-separated value works too, e.g. gravitee_settings_editable=key1,key2
+#settings:
+#  editable:
+#    - console.userCreation.automaticValidation.enabled
+#    - portal.userCreation.automaticValidation.enabled
+
 # Referenced properties
 ds:
   mongodb:

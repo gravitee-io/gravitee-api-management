@@ -30,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -52,6 +53,7 @@ import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import java.util.*;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -1563,5 +1565,124 @@ public class ParameterServiceTest {
                     auditLogData.getNewValue().equals(parameter)
             )
         );
+    }
+
+    @Nested
+    class EditableSettings {
+
+        private static final Key KEY = PORTAL_USERCREATION_AUTOMATICVALIDATION_ENABLED;
+
+        @BeforeEach
+        void system_sets_the_key_to_false_and_lists_it_as_editable() {
+            when(environment.containsProperty(KEY.key())).thenReturn(true);
+            when(environment.getProperty(KEY.key())).thenReturn("false");
+            when(environment.getProperty(ParameterServiceImpl.EDITABLE_SETTINGS_PROPERTY)).thenReturn(
+                "console.userCreation.enabled, " + KEY.key()
+            );
+        }
+
+        @Test
+        void should_not_report_an_editable_key_as_system_configured() {
+            assertFalse(parameterService.isSystemConfigured(KEY));
+        }
+
+        @Test
+        void should_keep_a_key_not_listed_as_editable_system_configured() {
+            when(environment.containsProperty(PORTAL_USERCREATION_ENABLED.key())).thenReturn(true);
+
+            assertTrue(parameterService.isSystemConfigured(PORTAL_USERCREATION_ENABLED));
+        }
+
+        @Test
+        void should_read_editable_keys_from_a_yaml_list() {
+            when(environment.getProperty(ParameterServiceImpl.EDITABLE_SETTINGS_PROPERTY)).thenReturn(null);
+            when(environment.getProperty(ParameterServiceImpl.EDITABLE_SETTINGS_PROPERTY + "[0]")).thenReturn(KEY.key());
+
+            assertFalse(parameterService.isSystemConfigured(KEY));
+        }
+
+        @Test
+        void should_return_the_environment_value_over_the_system_value() throws TechnicalException {
+            when(parameterRepository.findById(KEY.key(), "DEFAULT", ParameterReferenceType.ENVIRONMENT)).thenReturn(
+                of(parameter(KEY, "true"))
+            );
+
+            assertTrue(
+                parameterService.findAsBoolean(
+                    GraviteeContext.getExecutionContext(),
+                    KEY,
+                    io.gravitee.rest.api.model.parameters.ParameterReferenceType.ENVIRONMENT
+                )
+            );
+        }
+
+        @Test
+        void should_return_the_organization_value_over_the_system_value() throws TechnicalException {
+            when(parameterRepository.findById(KEY.key(), "DEFAULT", ParameterReferenceType.ORGANIZATION)).thenReturn(
+                of(parameter(KEY, "true"))
+            );
+
+            assertTrue(
+                parameterService.findAsBoolean(
+                    GraviteeContext.getExecutionContext(),
+                    KEY,
+                    io.gravitee.rest.api.model.parameters.ParameterReferenceType.ORGANIZATION
+                )
+            );
+        }
+
+        @Test
+        void should_fall_back_to_the_system_value_when_no_value_is_stored() throws TechnicalException {
+            when(parameterRepository.findById(any(), any(), any())).thenReturn(empty());
+            EnvironmentEntity defaultEnv = new EnvironmentEntity();
+            defaultEnv.setOrganizationId("DEFAULT_ORG");
+            when(environmentService.findById("DEFAULT")).thenReturn(defaultEnv);
+
+            assertFalse(
+                parameterService.findAsBoolean(
+                    GraviteeContext.getExecutionContext(),
+                    KEY,
+                    io.gravitee.rest.api.model.parameters.ParameterReferenceType.ENVIRONMENT
+                )
+            );
+        }
+
+        @Test
+        void should_fall_back_to_the_system_value_when_finding_several_keys() throws TechnicalException {
+            when(parameterRepository.findByKeys(any(), any(), any())).thenReturn(List.of());
+
+            Map<String, List<String>> values = parameterService.findAll(
+                GraviteeContext.getExecutionContext(),
+                List.of(KEY, PORTAL_USERCREATION_ENABLED),
+                value -> value,
+                io.gravitee.rest.api.model.parameters.ParameterReferenceType.ORGANIZATION
+            );
+
+            assertEquals(List.of("false"), values.get(KEY.key()));
+            assertEquals(List.of(PORTAL_USERCREATION_ENABLED.defaultValue()), values.get(PORTAL_USERCREATION_ENABLED.key()));
+        }
+
+        @Test
+        void should_persist_a_saved_value() throws TechnicalException {
+            when(parameterRepository.findById(KEY.key(), "DEFAULT", ParameterReferenceType.ENVIRONMENT)).thenReturn(empty());
+            when(parameterRepository.create(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+            Parameter result = parameterService.save(
+                GraviteeContext.getExecutionContext(),
+                KEY,
+                "true",
+                io.gravitee.rest.api.model.parameters.ParameterReferenceType.ENVIRONMENT
+            );
+
+            assertEquals("true", result.getValue());
+            verify(parameterRepository).create(argThat(saved -> KEY.key().equals(saved.getKey()) && "true".equals(saved.getValue())));
+        }
+
+        private Parameter parameter(Key key, String value) {
+            Parameter parameter = new Parameter();
+            parameter.setKey(key.key());
+            parameter.setValue(value);
+            return parameter;
+        }
     }
 }

@@ -58,9 +58,11 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -81,6 +83,13 @@ public class ParameterServiceImpl extends TransactionalService implements Parame
 
     public static final String SEPARATOR = ";";
     public static final String KV_SEPARATOR = "@";
+
+    /**
+     * Keys whose system value (from {@code gravitee.yml} or environment variables) is only a fallback instead of a
+     * lock: organization and environment values win over it and the console lets admins edit them. Accepts a yaml
+     * list or a comma-separated string, so {@code gravitee_settings_editable=key1,key2} works too.
+     */
+    public static final String EDITABLE_SETTINGS_PROPERTY = "settings.editable";
 
     private static final int CACHE_EXPIRE_AFTER_WRITE_SECOND = 60;
     private final Cache<String, Optional<Parameter>> cache = CacheBuilder.newBuilder()
@@ -309,7 +318,7 @@ public class ParameterServiceImpl extends TransactionalService implements Parame
     ) {
         String refIdToUse = getEffectiveReferenceId(executionContext, referenceId, referenceType);
         try {
-            Optional<Parameter> optionalParameter = this.getSystemParameter(key);
+            Optional<Parameter> optionalParameter = this.getLockingSystemParameter(key);
             if (optionalParameter.isPresent()) {
                 return splitValue(optionalParameter.get().getValue(), mapper, filter);
             }
@@ -355,7 +364,7 @@ public class ParameterServiceImpl extends TransactionalService implements Parame
 
             // Get System parameters
             for (Key keyToFind : keys) {
-                this.getSystemParameter(keyToFind).ifPresent(p -> {
+                this.getLockingSystemParameter(keyToFind).ifPresent(p -> {
                     result.put(p.getKey(), splitValue(p.getValue(), mapper, filter));
                     keysToFind.remove(keyToFind);
                 });
@@ -376,7 +385,7 @@ public class ParameterServiceImpl extends TransactionalService implements Parame
                                 keysToFind.remove(Key.findByKey(p.getKey()));
                             });
                             if (!keysToFind.isEmpty()) {
-                                keysToFind.forEach(k -> result.put(k.key(), splitValue(k.defaultValue(), mapper, filter)));
+                                keysToFind.forEach(k -> result.put(k.key(), splitValue(getDefaultParameterValue(k), mapper, filter)));
                             }
                         }
                         break;
@@ -386,11 +395,11 @@ public class ParameterServiceImpl extends TransactionalService implements Parame
                             keysToFind.remove(Key.findByKey(p.getKey()));
                         });
                         if (!keysToFind.isEmpty()) {
-                            keysToFind.forEach(k -> result.put(k.key(), splitValue(k.defaultValue(), mapper, filter)));
+                            keysToFind.forEach(k -> result.put(k.key(), splitValue(getDefaultParameterValue(k), mapper, filter)));
                         }
                         break;
                     default:
-                        keysToFind.forEach(k -> result.put(k.key(), splitValue(k.defaultValue(), mapper, filter)));
+                        keysToFind.forEach(k -> result.put(k.key(), splitValue(getDefaultParameterValue(k), mapper, filter)));
                         break;
                 }
             }
@@ -453,7 +462,7 @@ public class ParameterServiceImpl extends TransactionalService implements Parame
 
             // A system-overridden value must not be persisted to org/env storage: return the effective value
             // without writing, so a console save cannot leave a stale org/env value behind a locked field.
-            Optional<Parameter> systemParameter = getSystemParameter(key);
+            Optional<Parameter> systemParameter = getLockingSystemParameter(key);
             if (systemParameter.isPresent()) {
                 parameter.setValue(systemParameter.get().getValue());
                 return parameter;
@@ -685,7 +694,35 @@ public class ParameterServiceImpl extends TransactionalService implements Parame
 
     @Override
     public boolean isSystemConfigured(Key key) {
-        return getSystemParameter(key).isPresent();
+        return getLockingSystemParameter(key).isPresent();
+    }
+
+    /** The system value when it locks the key, that is when the key is not listed in {@value #EDITABLE_SETTINGS_PROPERTY}. */
+    private Optional<Parameter> getLockingSystemParameter(Key key) {
+        return getSystemParameter(key).filter(parameter -> !isEditable(key));
+    }
+
+    private boolean isEditable(Key key) {
+        return editableSettings().contains(key.key());
+    }
+
+    private Set<String> editableSettings() {
+        Set<String> keys = new HashSet<>();
+        String flat = environment.getProperty(EDITABLE_SETTINGS_PROPERTY);
+        if (flat != null) {
+            stream(flat.split(","))
+                .map(String::trim)
+                .filter(k -> !k.isEmpty())
+                .forEach(keys::add);
+        }
+        // A yaml list is flattened by Spring into indexed properties.
+        int index = 0;
+        String entry;
+        while ((entry = environment.getProperty(EDITABLE_SETTINGS_PROPERTY + "[" + index + "]")) != null) {
+            keys.add(entry.trim());
+            index++;
+        }
+        return keys;
     }
 
     private Optional<Parameter> getSystemParameter(Key key) {
@@ -712,8 +749,12 @@ public class ParameterServiceImpl extends TransactionalService implements Parame
         return parameter;
     }
 
+    /** The system value of an editable key when there is one, otherwise the built-in default. */
     private String getDefaultParameterValue(Key key) {
-        return key.defaultValue();
+        return getSystemParameter(key)
+            .filter(parameter -> isEditable(key))
+            .map(Parameter::getValue)
+            .orElseGet(key::defaultValue);
     }
 
     @Override
