@@ -714,4 +714,14 @@ public class InMemoryConfiguration {
     ) {
         return new PortalCategoryDomainService(portalCategoryCrudServiceInMemory, portalCategoryQueryServiceInMemory);
     }
+
+    @Bean
+    public TlsCaptureSettingsProviderInMemory tlsCaptureSettingsProvider() {
+        return new TlsCaptureSettingsProviderInMemory();
+    }
+
+    @Bean
+    public GatewayTlsReadinessProviderInMemory gatewayTlsReadinessProvider() {
+        return new GatewayTlsReadinessProviderInMemory();
+    }
 }

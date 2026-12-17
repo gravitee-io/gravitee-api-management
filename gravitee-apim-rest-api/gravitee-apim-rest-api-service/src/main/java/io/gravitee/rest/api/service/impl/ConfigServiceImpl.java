@@ -639,6 +639,7 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
             consoleConfigEntity.getUserGroup(),
             consoleConfigEntity.getElGen(),
             consoleConfigEntity.getKafkaConsole(),
+            consoleConfigEntity.getTlsCapture(),
         };
     }
 }

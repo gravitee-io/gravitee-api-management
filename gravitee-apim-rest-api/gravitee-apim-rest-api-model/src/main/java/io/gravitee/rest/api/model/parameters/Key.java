@@ -517,6 +517,7 @@ public enum Key {
     USER_GROUP_REQUIRED_ENABLED("userGroup.required.enabled", Boolean.FALSE.toString(), Set.of(ORGANIZATION, ENVIRONMENT)),
 
     KAFKA_CONSOLE_ENABLED("kafka.console.enabled", Boolean.FALSE.toString(), Set.of(KeyScope.SYSTEM)),
+    TLS_CAPTURE_ENABLED("tls.capture.enabled", Boolean.FALSE.toString(), Set.of(KeyScope.SYSTEM)),
 
     LIVE_SESSIONS_MAX_DURATION("liveSessions.maxDuration", "3600000", Set.of(SYSTEM));
 

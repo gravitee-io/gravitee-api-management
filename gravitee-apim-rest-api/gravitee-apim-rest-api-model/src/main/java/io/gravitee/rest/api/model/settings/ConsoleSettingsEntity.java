@@ -52,6 +52,7 @@ public class ConsoleSettingsEntity extends AbstractCommonSettingsEntity {
     private UserGroup userGroup;
     private NewtAIELGen elGen;
     private KafkaConsole kafkaConsole;
+    private TlsCapture tlsCapture;
 
     public ConsoleSettingsEntity() {
         super();
@@ -74,6 +75,7 @@ public class ConsoleSettingsEntity extends AbstractCommonSettingsEntity {
         userGroup = new UserGroup();
         elGen = new NewtAIELGen();
         kafkaConsole = new KafkaConsole();
+        tlsCapture = new TlsCapture();
     }
 
     //Classes

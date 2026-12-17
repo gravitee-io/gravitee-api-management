@@ -197,8 +197,15 @@ class AnalyticsDefinitionYAMLQueryServiceTest {
             assertThat(service.findMetric(MetricSpec.Name.EDGE_DETECTION_COUNT))
                 .map(MetricSpec::measures)
                 .hasValueSatisfying(measures ->
-                    assertThat(measures).containsExactlyInAnyOrder(MetricSpec.Measure.COUNT, MetricSpec.Measure.SUM)
+                    assertThat(measures).containsExactlyInAnyOrder(MetricSpec.Measure.COUNT, MetricSpec.Measure.SUM, MetricSpec.Measure.MAX)
                 );
+        }
+
+        @Test
+        void should_allow_count_and_max_on_http_requests() {
+            assertThat(service.findMetric(MetricSpec.Name.HTTP_REQUESTS))
+                .map(MetricSpec::measures)
+                .hasValueSatisfying(measures -> assertThat(measures).containsExactly(MetricSpec.Measure.COUNT, MetricSpec.Measure.MAX));
         }
 
         /**

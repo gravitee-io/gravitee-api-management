@@ -48,6 +48,8 @@ tags:
     description: Everything about Portal Next categories used to group APIs on the New Developer Portal
   - name: Portals
     description: Everything about the developer portals of an environment
+  - name: TLS Capture
+    description: Environment-scoped gateway TLS handshake and certificate telemetry settings
 
 paths:
   # Environment Analytics
@@ -2630,6 +2632,52 @@ paths:
         default:
           $ref: "#/components/responses/Error"
 
+  # TLS Capture
+  /tls-capture:
+    get:
+      tags:
+        - TLS Capture
+      summary: Get environment TLS capture settings and connected gateway readiness
+      description: |-
+        Returns the environment's gateway TLS handshake capture configuration and connected gateway PQC readiness.
+
+        User must have ENVIRONMENT_SETTINGS[READ] or ENVIRONMENT_PLATFORM[READ] permission.
+      operationId: getTlsCaptureState
+      responses:
+        "200":
+          description: Current TLS capture settings and gateway readiness
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TlsCaptureState"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      tags:
+        - TLS Capture
+      summary: Update environment TLS capture settings
+      description: |-
+        Updates the environment's gateway TLS handshake capture settings and publishes a gateway.tls-capture
+        generic event to connected gateways without requiring a restart.
+
+        User must have ENVIRONMENT_SETTINGS[UPDATE] permission.
+      operationId: updateTlsCaptureSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTlsCaptureSettings"
+      responses:
+        "200":
+          description: Updated TLS capture settings and gateway readiness
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TlsCaptureState"
+        default:
+          $ref: "#/components/responses/Error"
+
 components:
   schemas:
     # Analytics
@@ -4650,6 +4698,119 @@ components:
         - name
         - gmdContent
         - apiIds
+
+    # TLS Capture
+    TlsCaptureMode:
+      type: string
+      description: Capture lifecycle mode
+      enum:
+        - CONTINUOUS
+        - SNAPSHOT
+
+    GatewayTlsReadiness:
+      type: object
+      description: PQC and TLS capture readiness of a connected gateway instance
+      properties:
+        id:
+          type: string
+        hostname:
+          type: string
+        ip:
+          type: string
+        version:
+          type: string
+        javaVersion:
+          type: string
+        operatingSystem:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        startedAt:
+          type: string
+          format: date-time
+        lastHeartbeatAt:
+          type: string
+          format: date-time
+        state:
+          type: string
+        pqcCapable:
+          type: boolean
+        pqcCapabilityReason:
+          type: string
+        captureHookActive:
+          type: boolean
+      required:
+        - id
+        - state
+        - pqcCapable
+        - pqcCapabilityReason
+        - captureHookActive
+
+    TlsCaptureState:
+      type: object
+      description: Persisted TLS capture settings and live gateway readiness for an environment
+      properties:
+        enabled:
+          type: boolean
+          description: Whether TLS capture is currently active on gateways
+        expired:
+          type: boolean
+          description: Whether the last timed snapshot has expired
+        mode:
+          $ref: "#/components/schemas/TlsCaptureMode"
+        snapshotDurationHours:
+          type: integer
+          description: Snapshot window in hours when mode is SNAPSHOT
+        expiresAt:
+          type: string
+          format: date-time
+          description: Snapshot expiration timestamp in ISO-8601 format
+        includePlainHttp:
+          type: boolean
+          description: Whether unencrypted inbound HTTP traffic is recorded
+        includeCertificateMetadata:
+          type: boolean
+          description: Whether server, client, backend, and CA chain certificate metadata is recorded
+        updatedAt:
+          type: string
+          format: date-time
+        updatedBy:
+          type: string
+        gateways:
+          type: array
+          description: Connected gateway readiness inventory; empty when the caller lacks ENVIRONMENT_INSTANCE[READ]
+          items:
+            $ref: "#/components/schemas/GatewayTlsReadiness"
+      required:
+        - enabled
+        - expired
+        - mode
+        - includePlainHttp
+        - includeCertificateMetadata
+        - gateways
+
+    UpdateTlsCaptureSettings:
+      type: object
+      description: Request payload to update environment TLS capture settings
+      properties:
+        enabled:
+          type: boolean
+        mode:
+          $ref: "#/components/schemas/TlsCaptureMode"
+        snapshotDurationHours:
+          type: integer
+          minimum: 1
+          maximum: 8760
+          description: Required when enabled is true and mode is SNAPSHOT. Editing flags on an active non-expired snapshot with the same duration preserves the existing expiration window.
+        includePlainHttp:
+          type: boolean
+        includeCertificateMetadata:
+          type: boolean
+      required:
+        - enabled
+        - mode
 
   parameters:
     pageParam:
