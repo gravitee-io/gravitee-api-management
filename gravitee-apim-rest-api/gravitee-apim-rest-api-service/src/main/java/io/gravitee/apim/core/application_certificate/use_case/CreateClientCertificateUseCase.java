@@ -27,6 +27,8 @@ import io.gravitee.apim.core.application_certificate.exception.ClientCertificate
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequestStatus;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
+import io.gravitee.apim.core.notification.domain_service.TriggerNotificationDomainService;
+import io.gravitee.apim.core.notification.model.hook.CertificateUploadedApplicationHookContext;
 import io.gravitee.definition.model.Origin;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
@@ -34,9 +36,11 @@ import io.gravitee.rest.api.service.exceptions.ClientCertificateAlreadyUsedExcep
 import java.util.Date;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
 
 @UseCase
+@CustomLog
 @RequiredArgsConstructor
 public class CreateClientCertificateUseCase {
 
@@ -46,6 +50,7 @@ public class CreateClientCertificateUseCase {
     private final ApplicationCrudService applicationCrudService;
     private final ClientCertificateCrudService clientCertificateCrudService;
     private final MtlsSubscriptionSyncDomainService mtlsSubscriptionSyncDomainService;
+    private final TriggerNotificationDomainService triggerNotificationDomainService;
 
     public Output execute(Input input) {
         String environmentId = GraviteeContext.getCurrentEnvironment();
@@ -78,6 +83,7 @@ public class CreateClientCertificateUseCase {
 
         var certificate = clientCertificateDomainService.create(input.applicationId(), enriched, input.currentCertificateEndsAt());
         markPendingRequestIssued(input.applicationId());
+        notifyCertificateUploaded(certificate);
         return new Output(certificate);
     }
 
@@ -128,8 +134,26 @@ public class CreateClientCertificateUseCase {
             .map(stored -> {
                 mtlsSubscriptionSyncDomainService.updateActiveMTLSSubscriptions(applicationId);
                 markPendingRequestIssued(applicationId);
+                notifyCertificateUploaded(stored);
                 return stored;
             });
+    }
+
+    private void notifyCertificateUploaded(ClientCertificate certificate) {
+        try {
+            triggerNotificationDomainService.triggerApplicationNotification(
+                GraviteeContext.getCurrentOrganization(),
+                GraviteeContext.getCurrentEnvironment(),
+                new CertificateUploadedApplicationHookContext(certificate.applicationId(), certificate.id())
+            );
+        } catch (RuntimeException notificationFailure) {
+            log.error(
+                "Failed to notify certificate upload for [{}] on application [{}]",
+                certificate.id(),
+                certificate.applicationId(),
+                notificationFailure
+            );
+        }
     }
 
     /** A certificate posted on the application answers its pending signing request, if it has one. */

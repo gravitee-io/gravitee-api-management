@@ -56,7 +56,6 @@ import io.gravitee.rest.api.service.exceptions.ClientCertificateNotFoundExceptio
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.notification.ApiProductTemplateModel;
 import io.gravitee.rest.api.service.notification.ApplicationHook;
-import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -209,7 +208,7 @@ public class TemplateDataFetcher {
             var data = ClientCertificateNotificationData.builder()
                 .id(certificate.id())
                 .name(certificate.name())
-                .expiresAt(expiryDate(certificate));
+                .expiresAt(certificate.notificationExpiry());
             if (!ApplicationHook.CERTIFICATE_EXPIRY.name().equals(hookName)) {
                 data.pem(certificate.certificate());
             }
@@ -217,18 +216,6 @@ public class TemplateDataFetcher {
         } catch (ClientCertificateNotFoundException notFound) {
             return Optional.empty();
         }
-    }
-
-    private static Date expiryDate(ClientCertificate certificate) {
-        Date expiration = certificate.certificateExpiration();
-        Date endsAt = certificate.endsAt();
-        if (expiration == null) {
-            return endsAt;
-        }
-        if (endsAt == null || !endsAt.before(expiration)) {
-            return expiration;
-        }
-        return endsAt;
     }
 
     private Optional<Map.Entry<String, Object>> buildUserNotificationTemplateData(String userId) {

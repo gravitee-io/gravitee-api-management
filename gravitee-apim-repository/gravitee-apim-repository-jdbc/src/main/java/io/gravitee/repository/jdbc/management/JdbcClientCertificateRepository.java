@@ -68,6 +68,7 @@ public class JdbcClientCertificateRepository
             .addColumn("fingerprint", Types.NVARCHAR, String.class)
             .addColumn("environment_id", Types.NVARCHAR, String.class)
             .addColumn("status", Types.NVARCHAR, ClientCertificateStatus.class)
+            .addColumn("days_to_expiration_on_last_notification", Types.INTEGER, Integer.class)
             .build();
     }
 
@@ -223,5 +224,40 @@ public class JdbcClientCertificateRepository
     public void deleteByApplicationId(String applicationId) {
         log.debug("JdbcClientCertificateRepository.deleteByApplicationId({})", applicationId);
         jdbcTemplate.update("DELETE FROM " + tableName + " WHERE application_id = ?", applicationId);
+    }
+
+    @Override
+    public boolean claimDaysToExpirationOnLastNotification(String id, int days) throws TechnicalException {
+        log.debug("JdbcClientCertificateRepository.claimDaysToExpirationOnLastNotification({}, {})", id, days);
+        try {
+            int updated = jdbcTemplate.update(
+                "UPDATE " +
+                    tableName +
+                    " SET days_to_expiration_on_last_notification = ? WHERE id = ? AND (days_to_expiration_on_last_notification IS NULL OR days_to_expiration_on_last_notification > ?)",
+                days,
+                id,
+                days
+            );
+            return updated == 1;
+        } catch (Exception ex) {
+            throw new TechnicalException("Failed to claim certificate expiry notification lead day", ex);
+        }
+    }
+
+    @Override
+    public void restoreDaysToExpirationOnLastNotification(String id, int claimedDays, Integer previousDays) throws TechnicalException {
+        log.debug("JdbcClientCertificateRepository.restoreDaysToExpirationOnLastNotification({}, {}, {})", id, claimedDays, previousDays);
+        try {
+            jdbcTemplate.update(
+                "UPDATE " +
+                    tableName +
+                    " SET days_to_expiration_on_last_notification = ? WHERE id = ? AND days_to_expiration_on_last_notification = ?",
+                previousDays,
+                id,
+                claimedDays
+            );
+        } catch (Exception ex) {
+            throw new TechnicalException("Failed to restore certificate expiry notification lead day", ex);
+        }
     }
 }

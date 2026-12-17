@@ -26,6 +26,7 @@ import io.gravitee.rest.api.portal.rest.model.PortalClientCertificateRequest;
 import io.gravitee.rest.api.portal.rest.model.PortalClientCertificateStatus;
 import io.gravitee.rest.api.portal.rest.model.UpdatePortalClientCertificateInput;
 import java.util.List;
+import org.mapstruct.BeanMapping;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.factory.Mappers;
@@ -38,6 +39,8 @@ import org.mapstruct.factory.Mappers;
 @Mapper(uses = DateMapper.class)
 public interface PortalClientCertificateMapper {
     PortalClientCertificateMapper INSTANCE = Mappers.getMapper(PortalClientCertificateMapper.class);
+
+    @BeanMapping(ignoreUnmappedSourceProperties = "daysToExpirationOnLastNotification")
     PortalClientCertificate toDto(ClientCertificate domain);
 
     List<PortalClientCertificate> toDto(List<ClientCertificate> domain);
@@ -49,6 +52,7 @@ public interface PortalClientCertificateMapper {
         return csr == null ? null : csr.pem();
     }
 
+    @BeanMapping(ignoreUnmappedSourceProperties = "daysToExpirationOnLastNotification")
     PortalClientCertificateDownload toDownloadDto(ClientCertificate domain);
 
     @Mapping(target = "id", ignore = true)
@@ -62,6 +66,7 @@ public interface PortalClientCertificateMapper {
     @Mapping(target = "fingerprint", ignore = true)
     @Mapping(target = "environmentId", ignore = true)
     @Mapping(target = "status", ignore = true)
+    @Mapping(target = "daysToExpirationOnLastNotification", ignore = true)
     ClientCertificate toDomain(CreatePortalClientCertificateInput input);
 
     @Mapping(target = "id", ignore = true)
@@ -76,6 +81,7 @@ public interface PortalClientCertificateMapper {
     @Mapping(target = "fingerprint", ignore = true)
     @Mapping(target = "environmentId", ignore = true)
     @Mapping(target = "status", ignore = true)
+    @Mapping(target = "daysToExpirationOnLastNotification", ignore = true)
     ClientCertificate toDomain(UpdatePortalClientCertificateInput input);
 
     default PortalClientCertificateStatus toPortalStatus(ClientCertificateStatus status) {

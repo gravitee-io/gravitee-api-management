@@ -257,6 +257,76 @@ class ClientCertificateCrudServiceImplTest {
     }
 
     @Test
+    void should_clear_the_stored_lead_day_when_the_end_date_changes() throws TechnicalException {
+        io.gravitee.repository.management.model.ClientCertificate existingCert = buildRepositoryClientCertificate(
+            CERTIFICATE_ID,
+            APPLICATION_ID,
+            io.gravitee.repository.management.model.ClientCertificateStatus.ACTIVE_WITH_END
+        );
+        existingCert.setEndsAt(Date.from(Instant.parse("2026-12-31T00:00:00Z")));
+        existingCert.setDaysToExpirationOnLastNotification(30);
+        when(clientCertificateRepository.findById(CERTIFICATE_ID)).thenReturn(Optional.of(existingCert));
+        when(clientCertificateRepository.update(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        clientCertificateCrudService.update(
+            CERTIFICATE_ID,
+            new ClientCertificate("Updated Name", null, Date.from(Instant.parse("2027-12-31T00:00:00Z")))
+        );
+
+        ArgumentCaptor<io.gravitee.repository.management.model.ClientCertificate> captor = ArgumentCaptor.forClass(
+            io.gravitee.repository.management.model.ClientCertificate.class
+        );
+        verify(clientCertificateRepository).update(captor.capture());
+        assertThat(captor.getValue().getDaysToExpirationOnLastNotification()).isNull();
+    }
+
+    @Test
+    void should_keep_the_stored_lead_day_when_only_the_name_changes() throws TechnicalException {
+        io.gravitee.repository.management.model.ClientCertificate existingCert = buildRepositoryClientCertificate(
+            CERTIFICATE_ID,
+            APPLICATION_ID,
+            io.gravitee.repository.management.model.ClientCertificateStatus.ACTIVE
+        );
+        existingCert.setDaysToExpirationOnLastNotification(30);
+        when(clientCertificateRepository.findById(CERTIFICATE_ID)).thenReturn(Optional.of(existingCert));
+        when(clientCertificateRepository.update(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        clientCertificateCrudService.update(CERTIFICATE_ID, new ClientCertificate("Updated Name", null, null));
+
+        ArgumentCaptor<io.gravitee.repository.management.model.ClientCertificate> captor = ArgumentCaptor.forClass(
+            io.gravitee.repository.management.model.ClientCertificate.class
+        );
+        verify(clientCertificateRepository).update(captor.capture());
+        assertThat(captor.getValue().getDaysToExpirationOnLastNotification()).isEqualTo(30);
+    }
+
+    @Test
+    void should_return_whether_the_lead_day_was_claimed() throws TechnicalException {
+        when(clientCertificateRepository.claimDaysToExpirationOnLastNotification(CERTIFICATE_ID, 30)).thenReturn(true, false);
+
+        assertThat(clientCertificateCrudService.claimDaysToExpirationOnLastNotification(CERTIFICATE_ID, 30)).isTrue();
+        assertThat(clientCertificateCrudService.claimDaysToExpirationOnLastNotification(CERTIFICATE_ID, 30)).isFalse();
+    }
+
+    @Test
+    void should_throw_technical_management_exception_when_claiming_the_lead_day_fails() throws TechnicalException {
+        when(clientCertificateRepository.claimDaysToExpirationOnLastNotification(CERTIFICATE_ID, 30)).thenThrow(
+            new TechnicalException("Database error")
+        );
+
+        assertThatThrownBy(() -> clientCertificateCrudService.claimDaysToExpirationOnLastNotification(CERTIFICATE_ID, 30)).isInstanceOf(
+            TechnicalManagementException.class
+        );
+    }
+
+    @Test
+    void should_restore_the_previous_lead_day() throws TechnicalException {
+        clientCertificateCrudService.restoreDaysToExpirationOnLastNotification(CERTIFICATE_ID, 45, 90);
+
+        verify(clientCertificateRepository).restoreDaysToExpirationOnLastNotification(CERTIFICATE_ID, 45, 90);
+    }
+
+    @Test
     void should_update_certificate_status_to_scheduled_when_starts_at_in_future() throws TechnicalException {
         io.gravitee.repository.management.model.ClientCertificate existingCert = buildRepositoryClientCertificate(
             CERTIFICATE_ID,

@@ -37,16 +37,56 @@ public record ClientCertificate(
     String issuer,
     String fingerprint,
     String environmentId,
-    ClientCertificateStatus status
+    ClientCertificateStatus status,
+    /** Lead day, such as 90, 45, or 30, for which Certificate Expiry was last sent. Null when none has been sent. */
+    Integer daysToExpirationOnLastNotification
 ) {
+    /** Callers that predate the expiry marker. A new certificate has not been notified. */
+    public ClientCertificate(
+        String id,
+        String crossId,
+        String applicationId,
+        String name,
+        Date startsAt,
+        Date endsAt,
+        Date createdAt,
+        Date updatedAt,
+        String certificate,
+        Date certificateExpiration,
+        String subject,
+        String issuer,
+        String fingerprint,
+        String environmentId,
+        ClientCertificateStatus status
+    ) {
+        this(
+            id,
+            crossId,
+            applicationId,
+            name,
+            startsAt,
+            endsAt,
+            createdAt,
+            updatedAt,
+            certificate,
+            certificateExpiration,
+            subject,
+            issuer,
+            fingerprint,
+            environmentId,
+            status,
+            null
+        );
+    }
+
     /** For create: only the fields the caller controls */
     public ClientCertificate(String name, String certificate, Date startsAt, Date endsAt) {
-        this(null, null, null, name, startsAt, endsAt, null, null, certificate, null, null, null, null, null, null);
+        this(null, null, null, name, startsAt, endsAt, null, null, certificate, null, null, null, null, null, null, null);
     }
 
     /** For update: only name and date bounds */
     public ClientCertificate(String name, Date startsAt, Date endsAt) {
-        this(null, null, null, name, startsAt, endsAt, null, null, null, null, null, null, null, null, null);
+        this(null, null, null, name, startsAt, endsAt, null, null, null, null, null, null, null, null, null, null);
     }
 
     /**
@@ -68,7 +108,42 @@ public record ClientCertificate(
             other.issuer,
             other.fingerprint,
             other.environmentId,
-            other.status
+            other.status,
+            other.daysToExpirationOnLastNotification
         );
+    }
+
+    public ClientCertificate withDaysToExpirationOnLastNotification(Integer daysToExpirationOnLastNotification) {
+        return new ClientCertificate(
+            id,
+            crossId,
+            applicationId,
+            name,
+            startsAt,
+            endsAt,
+            createdAt,
+            updatedAt,
+            certificate,
+            certificateExpiration,
+            subject,
+            issuer,
+            fingerprint,
+            environmentId,
+            status,
+            daysToExpirationOnLastNotification
+        );
+    }
+
+    /**
+     * Date shown for this certificate: the earlier of the certificate's not-after date and the configured end date.
+     */
+    public Date notificationExpiry() {
+        if (certificateExpiration == null) {
+            return endsAt;
+        }
+        if (endsAt == null || !endsAt.before(certificateExpiration)) {
+            return certificateExpiration;
+        }
+        return endsAt;
     }
 }

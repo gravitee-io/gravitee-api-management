@@ -27,6 +27,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -86,6 +87,10 @@ public class ClientCertificateCrudServiceInMemory implements ClientCertificateCr
             clientCertificateToUpdate.endsAt()
         );
 
+        Integer daysToExpirationOnLastNotification = Objects.equals(existing.endsAt(), clientCertificateToUpdate.endsAt())
+            ? existing.daysToExpirationOnLastNotification()
+            : null;
+
         ClientCertificate updated = new ClientCertificate(
             existing.id(),
             existing.crossId(),
@@ -101,7 +106,8 @@ public class ClientCertificateCrudServiceInMemory implements ClientCertificateCr
             existing.issuer(),
             existing.fingerprint(),
             existing.environmentId(),
-            status
+            status,
+            daysToExpirationOnLastNotification
         );
 
         storage.set(index.getAsInt(), updated);
@@ -163,6 +169,34 @@ public class ClientCertificateCrudServiceInMemory implements ClientCertificateCr
             .filter(cert -> statusSet.contains(cert.status()))
             .map(ClientCertificate::new)
             .toList();
+    }
+
+    @Override
+    public boolean claimDaysToExpirationOnLastNotification(String clientCertificateId, int days) {
+        OptionalInt index = findIndex(storage, cert -> clientCertificateId.equals(cert.id()));
+        if (index.isEmpty()) {
+            return false;
+        }
+        ClientCertificate existing = storage.get(index.getAsInt());
+        Integer lastNotified = existing.daysToExpirationOnLastNotification();
+        if (lastNotified != null && lastNotified <= days) {
+            return false;
+        }
+        storage.set(index.getAsInt(), existing.withDaysToExpirationOnLastNotification(days));
+        return true;
+    }
+
+    @Override
+    public void restoreDaysToExpirationOnLastNotification(String clientCertificateId, int claimedDays, Integer previousDays) {
+        OptionalInt index = findIndex(storage, cert -> clientCertificateId.equals(cert.id()));
+        if (index.isEmpty()) {
+            return;
+        }
+        ClientCertificate existing = storage.get(index.getAsInt());
+        if (!Integer.valueOf(claimedDays).equals(existing.daysToExpirationOnLastNotification())) {
+            return;
+        }
+        storage.set(index.getAsInt(), existing.withDaysToExpirationOnLastNotification(previousDays));
     }
 
     @Override

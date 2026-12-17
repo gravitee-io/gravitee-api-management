@@ -27,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import inmemory.ApplicationCrudServiceInMemory;
 import inmemory.ClientCertificateRequestCrudServiceInMemory;
 import inmemory.ParametersQueryServiceInMemory;
+import inmemory.TriggerNotificationDomainServiceInMemory;
 import io.gravitee.apim.core.application_certificate.exception.ClientCertificateRequestNotAllowedException;
 import io.gravitee.apim.core.application_certificate.exception.InvalidCertificateSigningRequestException;
 import io.gravitee.apim.core.application_certificate.model.CertificateSigningRequest;
@@ -34,6 +35,8 @@ import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequ
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequestStatus;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.notification.model.hook.ApplicationHookContext;
+import io.gravitee.apim.core.notification.model.hook.CsrUploadedApplicationHookContext;
 import io.gravitee.apim.core.parameters.domain_service.ParameterGuards;
 import io.gravitee.apim.infra.domain_service.application_certificates.CertificateSigningRequestValidationDomainServiceImpl;
 import io.gravitee.common.utils.TimeProvider;
@@ -74,12 +77,15 @@ class SubmitClientCertificateRequestUseCaseTest {
     private final ApplicationCrudServiceInMemory applicationCrudService = new ApplicationCrudServiceInMemory();
     private final ClientCertificateRequestCrudServiceInMemory clientCertificateRequestCrudService =
         new ClientCertificateRequestCrudServiceInMemory();
+    private final TriggerNotificationDomainServiceInMemory triggerNotificationDomainService =
+        new TriggerNotificationDomainServiceInMemory();
 
     private final SubmitClientCertificateRequestUseCase cut = new SubmitClientCertificateRequestUseCase(
         new ParameterGuards(parametersQueryService),
         applicationCrudService,
         new CertificateSigningRequestValidationDomainServiceImpl(),
-        clientCertificateRequestCrudService
+        clientCertificateRequestCrudService,
+        triggerNotificationDomainService
     );
 
     @BeforeEach
@@ -88,6 +94,7 @@ class SubmitClientCertificateRequestUseCaseTest {
         UuidString.overrideGenerator(seed -> "request-id");
         enableCsrUpload(true);
         applicationCrudService.initWith(List.of(anApplication(Origin.MANAGEMENT)));
+        triggerNotificationDomainService.reset();
     }
 
     @AfterEach
@@ -117,6 +124,32 @@ class SubmitClientCertificateRequestUseCaseTest {
             );
             assertThat(output.clientCertificateRequest()).isEqualTo(expected);
             assertThat(clientCertificateRequestCrudService.storage()).containsExactly(expected);
+            assertThat(triggerNotificationDomainService.getApplicationNotifications())
+                .singleElement()
+                .extracting(notification -> notification.context())
+                .isEqualTo(new CsrUploadedApplicationHookContext(APPLICATION_ID, "request-id"));
+        }
+
+        @Test
+        void should_keep_the_stored_request_when_notification_fails() {
+            var failingNotifications = new TriggerNotificationDomainServiceInMemory() {
+                @Override
+                public void triggerApplicationNotification(String organizationId, String environmentId, ApplicationHookContext context) {
+                    throw new RuntimeException("notification failed");
+                }
+            };
+            var useCase = new SubmitClientCertificateRequestUseCase(
+                new ParameterGuards(parametersQueryService),
+                applicationCrudService,
+                new CertificateSigningRequestValidationDomainServiceImpl(),
+                clientCertificateRequestCrudService,
+                failingNotifications
+            );
+
+            var output = useCase.execute(new SubmitClientCertificateRequestUseCase.Input(APPLICATION_ID, anRsaCsr(), AUDIT_INFO));
+
+            assertThat(output.clientCertificateRequest().getId()).isEqualTo("request-id");
+            assertThat(clientCertificateRequestCrudService.storage()).hasSize(1);
         }
 
         @Test
@@ -224,6 +257,7 @@ class SubmitClientCertificateRequestUseCaseTest {
                 cut.execute(new SubmitClientCertificateRequestUseCase.Input(APPLICATION_ID, aCertificate(), AUDIT_INFO))
             ).isInstanceOf(InvalidCertificateSigningRequestException.class);
             assertThat(clientCertificateRequestCrudService.storage()).containsExactly(aPreviousRequest());
+            assertThat(triggerNotificationDomainService.getApplicationNotifications()).isEmpty();
         }
 
         @Test

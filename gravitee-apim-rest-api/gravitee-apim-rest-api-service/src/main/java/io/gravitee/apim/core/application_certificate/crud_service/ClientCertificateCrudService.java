@@ -99,6 +99,24 @@ public interface ClientCertificateCrudService {
     List<ClientCertificate> findByStatuses(ClientCertificateStatus... statuses);
 
     /**
+     * Stores {@code days} only when no equal or shorter lead day is already stored.
+     *
+     * @param clientCertificateId the client certificate ID
+     * @param days the lead day to claim, such as 90, 45, or 30
+     * @return true when this call stored the day
+     */
+    boolean claimDaysToExpirationOnLastNotification(String clientCertificateId, int days);
+
+    /**
+     * Puts {@code previousDays} back when the stored lead day is still {@code claimedDays}.
+     *
+     * @param clientCertificateId the client certificate ID
+     * @param claimedDays the lead day this caller stored
+     * @param previousDays the lead day to restore, or null when none was stored
+     */
+    void restoreDaysToExpirationOnLastNotification(String clientCertificateId, int claimedDays, Integer previousDays);
+
+    /**
      * Delete all client certificates for a given application.
      *
      * @param applicationId the application ID

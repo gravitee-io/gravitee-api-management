@@ -103,4 +103,24 @@ public interface ClientCertificateRepository extends CrudRepository<ClientCertif
      * @param applicationId the application ID
      */
     void deleteByApplicationId(String applicationId);
+
+    /**
+     * Stores {@code days} only when no equal or shorter lead day is already stored.
+     *
+     * @param id the client certificate ID
+     * @param days the lead day to claim, such as 90, 45, or 30
+     * @return true when this call stored the day
+     * @throws TechnicalException if the certificate cannot be updated
+     */
+    boolean claimDaysToExpirationOnLastNotification(String id, int days) throws TechnicalException;
+
+    /**
+     * Puts {@code previousDays} back when the stored lead day is still {@code claimedDays}.
+     *
+     * @param id the client certificate ID
+     * @param claimedDays the lead day this caller stored
+     * @param previousDays the lead day to restore, or null when none was stored
+     * @throws TechnicalException if the certificate cannot be updated
+     */
+    void restoreDaysToExpirationOnLastNotification(String id, int claimedDays, Integer previousDays) throws TechnicalException;
 }

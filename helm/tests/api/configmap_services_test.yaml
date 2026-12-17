@@ -20,6 +20,47 @@ tests:
             \s   enabled: true
             \s   pre-expiration-notification-schedule: 15,10,5
 
+  - it: Enable certificate revocation service and set the expiry notification schedule
+    template: api/api-configmap.yaml
+    set:
+      api:
+        services:
+          certificate-revocation:
+            enabled: true
+            cron: "0 0 0 * * *"
+            pre-expiration-notification-schedule: 90,45,30
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: |
+            \s certificate-revocation:
+            \s   cron: 0 0 0 \* \* \*
+            \s   enabled: true
+            \s   pre-expiration-notification-schedule: 90,45,30
+
+  - it: Keeps certificate revocation enabled with default values
+    template: api/api-configmap.yaml
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: |
+            \s certificate-revocation:
+            \s   enabled: true
+
+  - it: Renders certificate revocation as disabled when enabled is false
+    template: api/api-configmap.yaml
+    set:
+      api:
+        services:
+          certificate-revocation:
+            enabled: false
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: |
+            \s certificate-revocation:
+            \s   enabled: false
+
   - it: Enable events cleaner service with custom settings
     template: api/api-configmap.yaml
     set:
