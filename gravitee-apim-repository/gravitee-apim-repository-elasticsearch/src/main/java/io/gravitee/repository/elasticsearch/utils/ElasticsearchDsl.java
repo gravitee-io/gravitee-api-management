@@ -67,6 +67,9 @@ public final class ElasticsearchDsl {
     public static final class Aggs {
 
         public static final String SORT = "sort";
+        public static final String COMPOSITE = "composite";
+        public static final String SOURCES = "sources";
+        public static final String AFTER = "after";
         public static final String DATE_HISTOGRAM = "date_histogram";
         public static final String FIXED_INTERVAL = "fixed_interval";
         public static final String MIN_DOC_COUNT = "min_doc_count";

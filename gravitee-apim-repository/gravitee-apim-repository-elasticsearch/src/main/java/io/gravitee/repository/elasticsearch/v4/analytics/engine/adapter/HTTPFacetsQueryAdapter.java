@@ -18,25 +18,42 @@ package io.gravitee.repository.elasticsearch.v4.analytics.engine.adapter;
 import static io.gravitee.repository.elasticsearch.v4.analytics.engine.adapter.MessageFacetExtractor.REQUEST_ID_AGG_NAME;
 
 import io.gravitee.repository.analytics.engine.api.metric.AdditionalMetric;
+import io.gravitee.repository.analytics.engine.api.metric.Measure;
+import io.gravitee.repository.analytics.engine.api.metric.Metric;
+import io.gravitee.repository.analytics.engine.api.metric.MetricName;
 import io.gravitee.repository.analytics.engine.api.query.AdditionalMetricField;
 import io.gravitee.repository.analytics.engine.api.query.EndUser;
 import io.gravitee.repository.analytics.engine.api.query.Facet;
 import io.gravitee.repository.analytics.engine.api.query.FacetName;
 import io.gravitee.repository.analytics.engine.api.query.FacetsQuery;
 import io.gravitee.repository.analytics.engine.api.query.MetricMeasuresQuery;
+import io.gravitee.repository.analytics.engine.api.query.MetricMeasuresQuery.Sort;
 import io.gravitee.repository.analytics.engine.api.query.NumberRange;
 import io.gravitee.repository.analytics.engine.api.query.Query;
+import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Aggs;
 import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Keys;
+import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Tokens;
 import io.gravitee.repository.elasticsearch.v4.analytics.engine.adapter.api.FieldResolver;
+import io.gravitee.repository.elasticsearch.v4.shared.ConnectionPhaseClause;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import java.util.List;
+import java.util.Set;
 
 /**
  * @author Antoine CORDIER (antoine.cordier at graviteesource.com)
  * @author GraviteeSource Team
  */
 public class HTTPFacetsQueryAdapter {
+
+    static final String COMPOSITE_AGG_NAME = "facets";
+    static final String MAX_TIMESTAMP_AGG_NAME = "max_timestamp";
+    private static final int DEFAULT_TERMS_SIZE = 10;
+    private static final Set<Set<Measure>> COMPOSITE_MEASURES = Set.of(
+        Set.of(Measure.COUNT),
+        Set.of(Measure.COUNT, Measure.MAX),
+        Set.of(Measure.MAX)
+    );
 
     private final FieldResolver fieldResolver = new HTTPFieldResolver();
 
@@ -48,6 +65,85 @@ public class HTTPFacetsQueryAdapter {
 
     public String adapt(FacetsQuery query) {
         return json(query, boolAdapter.adaptForHTTP(query)).toString();
+    }
+
+    public boolean supportsCompositeFacets(FacetsQuery query) {
+        return supportsCompositeForMetric(query, Metric.HTTP_REQUESTS);
+    }
+
+    public boolean supportsCompositeEdgeFacets(FacetsQuery query) {
+        return supportsCompositeForMetric(query, Metric.EDGE_DETECTION_COUNT);
+    }
+
+    private boolean supportsCompositeForMetric(FacetsQuery query, Metric expectedMetric) {
+        if (
+            query.facets() == null ||
+            query.facets().size() < 2 ||
+            query.facets().contains(Facet.HTTP_STATUS_CODE_GROUP) ||
+            (query.ranges() != null && !query.ranges().isEmpty()) ||
+            (query.limit() != null && query.limit() <= DEFAULT_TERMS_SIZE) ||
+            query.metrics() == null ||
+            query.metrics().size() != 1
+        ) {
+            return false;
+        }
+        var metric = query.metrics().getFirst();
+        if (metric.metric() != expectedMetric || !COMPOSITE_MEASURES.contains(metric.measures())) {
+            return false;
+        }
+        if (metric.sorts() == null || metric.sorts().isEmpty()) {
+            return true;
+        }
+        return metric.measures().contains(Measure.COUNT) && metric.sorts().equals(List.of(new Sort(Measure.COUNT, Sort.Order.DESC)));
+    }
+
+    public String adaptComposite(FacetsQuery query, JsonObject afterKey, int pageSize) {
+        return adaptComposite(query, boolAdapter.adaptForHTTP(query), afterKey, pageSize, false);
+    }
+
+    public String adaptCompositeEdge(FacetsQuery query, JsonObject afterKey, int pageSize) {
+        return adaptComposite(query, boolAdapter.adaptForEdge(query), afterKey, pageSize, true);
+    }
+
+    private String adaptComposite(FacetsQuery query, JsonObject boolQuery, JsonObject afterKey, int pageSize, boolean applyCarryingFilter) {
+        var sources = new JsonArray();
+        for (var facet : query.facets()) {
+            var terms = JsonObject.of(Tokens.FIELD, fieldResolver.fromFacet(facet));
+            if (facet == Facet.USER) {
+                terms.put("missing_bucket", true);
+            }
+            sources.add(JsonObject.of(sourceName(sources.size()), JsonObject.of(Tokens.TERMS, terms)));
+        }
+
+        // doc_count replaces the count aggregation, so its filters must apply to the search itself.
+        var filters = boolQuery.getJsonObject(Keys.BOOL).getJsonArray(Keys.FILTER);
+        filters.add(ConnectionPhaseClause.notEnd());
+        var metric = query.metrics().getFirst();
+        if (applyCarryingFilter) {
+            measuresAdapter.carrying(metric.metric()).ifPresent(filters::add);
+        }
+        var metricFilters = metric.filters();
+        if (metricFilters != null && !metricFilters.isEmpty()) {
+            filters.add(filterAdapter.adaptMetricFilters(metricFilters));
+        }
+
+        var compositeAgg = composite(sources, afterKey, pageSize);
+        if (metric.measures().contains(Measure.MAX)) {
+            compositeAgg.put(
+                Keys.AGGS,
+                JsonObject.of(MAX_TIMESTAMP_AGG_NAME, JsonObject.of(Aggs.MAX, JsonObject.of(Tokens.FIELD, maxField(metric.metric()))))
+            );
+        }
+
+        return json().put(Keys.SIZE, 0).put(Keys.QUERY, boolQuery).put(Keys.AGGS, JsonObject.of(COMPOSITE_AGG_NAME, compositeAgg)).encode();
+    }
+
+    private String maxField(MetricName metric) {
+        return metric == Metric.EDGE_DETECTION_COUNT ? Keys.TIMESTAMP : fieldResolver.fromMetric(metric);
+    }
+
+    static String sourceName(int index) {
+        return "f_" + index;
     }
 
     public String adaptEdge(FacetsQuery query) {
@@ -136,20 +232,16 @@ public class HTTPFacetsQueryAdapter {
     }
 
     JsonObject buildCompositeRequestIDAggregation(JsonObject afterKey) {
-        var requestIDsPerPage = 10000;
+        var source = JsonObject.of("request-id", JsonObject.of(Tokens.TERMS, JsonObject.of(Tokens.FIELD, "request-id")));
+        return composite(JsonArray.of(source), afterKey, 10_000);
+    }
 
-        var composite = json().put(
-            "composite",
-            json()
-                .put("size", requestIDsPerPage)
-                .put("sources", JsonArray.of(json().put("request-id", json().put("terms", json().put("field", "request-id")))))
-        );
-
+    private static JsonObject composite(JsonArray sources, JsonObject afterKey, int pageSize) {
+        var composite = JsonObject.of(Keys.SIZE, pageSize, Aggs.SOURCES, sources);
         if (afterKey != null && !afterKey.isEmpty()) {
-            composite.getJsonObject("composite").put("after", afterKey);
+            composite.put(Aggs.AFTER, afterKey);
         }
-
-        return composite;
+        return JsonObject.of(Aggs.COMPOSITE, composite);
     }
 
     private JsonObject adaptFacet(MetricMeasuresQuery metric, FacetName facet, Integer limit, List<NumberRange> ranges, boolean last) {

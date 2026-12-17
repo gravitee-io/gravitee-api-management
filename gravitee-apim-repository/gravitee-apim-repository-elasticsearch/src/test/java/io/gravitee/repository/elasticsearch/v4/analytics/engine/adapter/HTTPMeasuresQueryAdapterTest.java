@@ -303,4 +303,37 @@ class HTTPMeasuresQueryAdapterTest extends AbstractQueryAdapterTest {
         assertThat(countAgg.isMissingNode()).isFalse();
         assertThat(countAgg.asText()).isEqualTo("@timestamp");
     }
+
+    @Test
+    void should_build_http_requests_query_with_count_and_max_timestamp() throws JsonProcessingException {
+        var metrics = List.of(new MetricMeasuresQuery(Metric.HTTP_REQUESTS, Set.of(Measure.COUNT, Measure.MAX)));
+        var query = new MeasuresQuery(buildTimeRange(), buildFilters(), metrics);
+
+        var aggs = JSON.readTree(adapter.adapt(query)).at("/aggs");
+
+        assertThat(aggs.at("/HTTP_REQUESTS#__COUNTED__/aggs/HTTP_REQUESTS#COUNT/value_count/field").asText()).isEqualTo("@timestamp");
+        assertThat(aggs.at("/HTTP_REQUESTS#__COUNTED__/aggs/HTTP_REQUESTS#MAX/max/field").asText()).isEqualTo("@timestamp");
+        assertThat(aggs.at("/HTTP_REQUESTS#__COUNTED__/filter/bool/must_not/0/term/connection-phase").asText()).isEqualTo("end");
+        assertThat(aggs.at("/HTTP_REQUESTS#__MEASURED__").isMissingNode()).isTrue();
+    }
+
+    @Test
+    void should_build_edge_detection_count_with_sum_and_count_on_edge_count_and_max_on_timestamp() throws JsonProcessingException {
+        var metrics = List.of(new MetricMeasuresQuery(Metric.EDGE_DETECTION_COUNT, Set.of(Measure.SUM, Measure.COUNT, Measure.MAX)));
+        var query = new MeasuresQuery(buildTimeRange(), buildFilters(), metrics);
+
+        var aggs = JSON.readTree(adapter.adapt(query)).at("/aggs");
+
+        assertThat(aggs.at("/EDGE_DETECTION_COUNT#__COUNTED__/aggs/EDGE_DETECTION_COUNT#COUNT/value_count/field").asText()).isEqualTo(
+            "additional-metrics.long_edge_count"
+        );
+        assertThat(aggs.at("/EDGE_DETECTION_COUNT#__COUNTED__/aggs/EDGE_DETECTION_COUNT#MAX/max/field").asText()).isEqualTo("@timestamp");
+        assertThat(aggs.at("/EDGE_DETECTION_COUNT#__COUNTED__/filter/bool/must_not/0/term/connection-phase").asText()).isEqualTo("end");
+        assertThat(aggs.at("/EDGE_DETECTION_COUNT#__COUNTED__/filter/bool/filter/0/exists/field").asText()).isEqualTo(
+            "additional-metrics.long_edge_count"
+        );
+        assertThat(aggs.at("/EDGE_DETECTION_COUNT#__MEASURED__/aggs/EDGE_DETECTION_COUNT#SUM/sum/field").asText()).isEqualTo(
+            "additional-metrics.long_edge_count"
+        );
+    }
 }

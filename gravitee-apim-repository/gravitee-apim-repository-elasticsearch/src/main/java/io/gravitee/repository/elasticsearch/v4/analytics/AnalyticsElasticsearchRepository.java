@@ -54,6 +54,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiFunction;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.CustomLog;
@@ -64,6 +65,8 @@ public class AnalyticsElasticsearchRepository extends AbstractElasticsearchRepos
     public static final String ENTRYPOINT_ID_FIELD = "entrypoint-id";
     private final String[] clusters;
     private static final String KEYWORD = "keyword";
+    private static final int COMPOSITE_FACETS_PAGE_SIZE = 2_000;
+    private static final int COMPOSITE_FACETS_MAX_PAGES = 50;
 
     /**
      * Fields only the message documents carry: their values are read there. Those documents hold no API product, so a
@@ -388,6 +391,11 @@ public class AnalyticsElasticsearchRepository extends AbstractElasticsearchRepos
     @Override
     public FacetsResult searchHTTPFacets(QueryContext queryContext, FacetsQuery query) {
         var index = this.indexNameGenerator.getWildcardIndexName(queryContext.placeholder(), Type.V4_METRICS, clusters);
+        if (httpFacetsQueryAdapter.supportsCompositeFacets(query)) {
+            return searchCompositeFacets(index, query, (afterKey, pageSize) ->
+                httpFacetsQueryAdapter.adaptComposite(query, afterKey, pageSize)
+            );
+        }
         var esQuery = httpFacetsQueryAdapter.adapt(query);
 
         log.debug("HTTP facets query: {}", esQuery);
@@ -398,9 +406,35 @@ public class AnalyticsElasticsearchRepository extends AbstractElasticsearchRepos
             .blockingGet();
     }
 
+    private FacetsResult searchCompositeFacets(String index, FacetsQuery query, BiFunction<JsonObject, Integer, String> queryBuilder) {
+        var facets = new CompositeFacetsResponseAdapter(query);
+        JsonObject afterKey = null;
+        for (int page = 0; page < COMPOSITE_FACETS_MAX_PAGES; page++) {
+            var request = queryBuilder.apply(afterKey, COMPOSITE_FACETS_PAGE_SIZE);
+            if (page == 0) {
+                log.debug("Composite facets query: {}", request);
+            }
+            var nextAfterKey = facets.addPage(client.search(index, null, request).blockingGet());
+            if (nextAfterKey == null || nextAfterKey.isEmpty()) {
+                return facets.result();
+            }
+            if (nextAfterKey.equals(afterKey)) {
+                throw new IllegalStateException("Composite facets pagination returned a repeated cursor");
+            }
+            afterKey = nextAfterKey;
+        }
+        log.warn("Composite facets reached the limit of {} pages. Results may be partial.", COMPOSITE_FACETS_MAX_PAGES);
+        return facets.result();
+    }
+
     @Override
     public FacetsResult searchEdgeFacets(QueryContext queryContext, FacetsQuery query) {
         var index = this.indexNameGenerator.getWildcardIndexName(queryContext.placeholder(), Type.V4_METRICS, clusters);
+        if (httpFacetsQueryAdapter.supportsCompositeEdgeFacets(query)) {
+            return searchCompositeFacets(index, query, (afterKey, pageSize) ->
+                httpFacetsQueryAdapter.adaptCompositeEdge(query, afterKey, pageSize)
+            );
+        }
         var esQuery = httpFacetsQueryAdapter.adaptEdge(query);
 
         log.debug("Edge facets query: {}", esQuery);

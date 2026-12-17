@@ -66,6 +66,13 @@ class HTTPFieldResolverTest {
     }
 
     @Test
+    void should_resolve_http_requests_and_edge_metrics_to_expected_es_fields() {
+        assertThat(fieldResolver.fromMetric(Metric.HTTP_REQUESTS)).isEqualTo("@timestamp");
+        assertThat(fieldResolver.fromMetric(Metric.EDGE_HEARTBEAT_COUNT)).isEqualTo("@timestamp");
+        assertThat(fieldResolver.fromMetric(Metric.EDGE_DETECTION_COUNT)).isEqualTo("additional-metrics.long_edge_count");
+    }
+
+    @Test
     void should_resolve_http_path_to_the_path_info_the_gateway_reports() {
         assertThat(fieldResolver.fromFilter(new Filter(Filter.Name.HTTP_PATH, Filter.Operator.EQ, "/tools/call"))).isEqualTo(
             "path-info.keyword"

@@ -390,15 +390,18 @@ public class AggregationAdapter {
         return results;
     }
 
-    /** The gateway reports the HTTP method as its {@link HttpMethod#code()}; the catalog names it. */
     private static String bucketKey(FacetName facet, JsonNode bucket) {
-        var key = bucket.get(ES_KEY_PROP);
-        if (facet == Facet.HTTP_METHOD && key.canConvertToInt()) {
-            return ofNullable(HttpMethod.get(key.asInt())).map(HttpMethod::name).orElseGet(key::asText);
-        }
         // A terms aggregation keys a boolean bucket 1 or 0, and names it true or false in key_as_string.
         if (isBoolean(facet) && bucket.hasNonNull(ES_KEY_AS_STRING_PROP)) {
             return bucket.get(ES_KEY_AS_STRING_PROP).asText();
+        }
+        return facetKey(facet, bucket.get(ES_KEY_PROP));
+    }
+
+    /** The gateway reports the HTTP method as its {@link HttpMethod#code()}. The catalog names it. */
+    static String facetKey(FacetName facet, JsonNode key) {
+        if (facet == Facet.HTTP_METHOD && key.canConvertToInt()) {
+            return ofNullable(HttpMethod.get(key.asInt())).map(HttpMethod::name).orElseGet(key::asText);
         }
         return key.asText();
     }

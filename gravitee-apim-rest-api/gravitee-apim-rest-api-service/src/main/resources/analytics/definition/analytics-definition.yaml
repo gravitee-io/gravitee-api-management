@@ -29,6 +29,7 @@ spec:
           unit: NUMBER
           measures:
               - COUNT
+              - MAX
           facets:
               - API
               - APPLICATION
@@ -1077,6 +1078,7 @@ spec:
           measures:
               - SUM
               - COUNT
+              - MAX
           facets:
               - API
               - APPLICATION

@@ -106,8 +106,22 @@ public class HTTPMeasuresQueryAdapter {
                     .filter(measure -> measure == Measure.PERCENTAGE)
                     .toList()
             );
-            var countAggs = buildMeasureAggs(metric, metric.measures().stream().filter(HTTPMeasuresQueryAdapter::isCount).toList());
-            var valueAggs = buildMeasureAggs(metric, metric.measures().stream().filter(HTTPMeasuresQueryAdapter::isValue).toList());
+            var countAggs = buildMeasureAggs(
+                metric,
+                metric
+                    .measures()
+                    .stream()
+                    .filter(measure -> isCount(metric.metric(), measure))
+                    .toList()
+            );
+            var valueAggs = buildMeasureAggs(
+                metric,
+                metric
+                    .measures()
+                    .stream()
+                    .filter(measure -> isValue(metric.metric(), measure))
+                    .toList()
+            );
             if (!rateAggs.isEmpty()) {
                 if (metric.filters() != null && !metric.filters().isEmpty()) {
                     var filterName = metric.metric().name() + AggregationAdapter.AGG_NAME_SEPARATOR + AggregationAdapter.FILTER_AGG_SUFFIX;
@@ -120,7 +134,13 @@ public class HTTPMeasuresQueryAdapter {
                 }
             }
             if (!countAggs.isEmpty()) {
-                aggs.put(AggregationAdapter.countedName(metric.metric()), envelope(ConnectionPhaseClause.notEnd(), metric, countAggs));
+                var extraFilter = metric.metric() == Metric.EDGE_DETECTION_COUNT && metric.measures().contains(Measure.MAX)
+                    ? carrying(metric.metric())
+                    : Optional.<JsonObject>empty();
+                aggs.put(
+                    AggregationAdapter.countedName(metric.metric()),
+                    envelope(ConnectionPhaseClause.notEnd(), metric, countAggs, extraFilter)
+                );
             }
             if (!valueAggs.isEmpty()) {
                 aggs.put(AggregationAdapter.measuredName(metric.metric()), envelope(ConnectionPhaseClause.notOpening(), metric, valueAggs));
@@ -132,22 +152,35 @@ public class HTTPMeasuresQueryAdapter {
     /** The path a terms aggregation orders its buckets by, through the envelope the measure sits under. */
     static String orderPath(MetricName metric, Measure measure) {
         var path = AggregationAdapter.orderPath(metric, measure);
-        if (isValue(measure)) {
+        if (isValue(metric, measure)) {
             return AggregationAdapter.measuredName(metric) + ">" + path;
         }
-        if (isCount(measure)) {
+        if (isCount(metric, measure)) {
             return AggregationAdapter.countedName(metric) + ">" + path;
         }
         return path;
     }
 
-    private static boolean isCount(Measure measure) {
-        return measure != Measure.PERCENTAGE && !isValue(measure);
+    private static boolean isCount(MetricName metric, Measure measure) {
+        return measure != Measure.PERCENTAGE && !isValue(metric, measure);
+    }
+
+    private static boolean isValue(MetricName metric, Measure measure) {
+        return !isTimestampMax(metric, measure) && isValue(measure);
+    }
+
+    private static boolean isTimestampMax(MetricName metric, Measure measure) {
+        return measure == Measure.MAX && (metric == Metric.HTTP_REQUESTS || metric == Metric.EDGE_DETECTION_COUNT);
     }
 
     private JsonObject envelope(JsonObject phase, MetricMeasuresQuery metric, JsonObject measureAggs) {
+        return envelope(phase, metric, measureAggs, Optional.empty());
+    }
+
+    private JsonObject envelope(JsonObject phase, MetricMeasuresQuery metric, JsonObject measureAggs, Optional<JsonObject> extraFilter) {
         var filters = new JsonArray();
         scope(metric.metric()).ifPresent(filters::add);
+        extraFilter.ifPresent(filters::add);
         if (metric.filters() != null && !metric.filters().isEmpty()) {
             filters.add(filterAdapter.adaptMetricFilters(metric.filters()));
         }
@@ -210,6 +243,11 @@ public class HTTPMeasuresQueryAdapter {
             case Metric.LLM_PROMPT_TOTAL_TOKEN -> llmTotalTokenBuilder.build(aggName, measure);
             case Metric.LLM_PROMPT_TOKEN_TOTAL_COST -> llmTotalCostBuilder.build(aggName, measure);
             case Metric.HTTP_ERROR_RATE -> aggregateHTTPErrorRate(aggName, measure);
+            case Metric.EDGE_DETECTION_COUNT -> aggregateByMeasure(
+                aggName,
+                measure == Measure.MAX ? Keys.TIMESTAMP : fieldResolver.fromMetric(metric),
+                measure
+            );
             default -> aggregateByMeasure(aggName, fieldResolver.fromMetric(metric), measure);
         };
     }
