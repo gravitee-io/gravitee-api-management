@@ -21,6 +21,7 @@ import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequ
 import io.gravitee.rest.api.management.v2.rest.model.ApplicationCertificate;
 import io.gravitee.rest.api.management.v2.rest.model.ApplicationCertificateRequest;
 import io.gravitee.rest.api.management.v2.rest.model.CreateApplicationCertificate;
+import org.mapstruct.BeanMapping;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.factory.Mappers;
@@ -29,6 +30,7 @@ import org.mapstruct.factory.Mappers;
 public interface ApplicationCertificateMapper {
     ApplicationCertificateMapper INSTANCE = Mappers.getMapper(ApplicationCertificateMapper.class);
 
+    @BeanMapping(ignoreUnmappedSourceProperties = "daysToExpirationOnLastNotification")
     ApplicationCertificate map(ClientCertificate certificate);
 
     @Mapping(target = "subject", source = "subject")

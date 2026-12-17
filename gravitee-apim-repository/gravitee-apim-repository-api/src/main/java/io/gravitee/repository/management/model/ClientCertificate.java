@@ -68,4 +68,7 @@ public class ClientCertificate {
     private String environmentId;
 
     private ClientCertificateStatus status;
+
+    /** Lead day for which Certificate Expiry was last sent. Null when none has been sent. */
+    private Integer daysToExpirationOnLastNotification;
 }

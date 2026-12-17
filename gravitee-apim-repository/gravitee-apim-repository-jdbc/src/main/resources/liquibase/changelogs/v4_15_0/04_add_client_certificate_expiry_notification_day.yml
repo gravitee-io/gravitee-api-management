@@ -1,0 +1,11 @@
+databaseChangeLog:
+  - changeSet:
+      id: 4.15.0_04_add_client_certificate_expiry_notification_day
+      author: GraviteeSource Team
+      changes:
+        - addColumn:
+            tableName: ${gravitee_prefix}client_certificates
+            columns:
+              - column:
+                  name: days_to_expiration_on_last_notification
+                  type: integer

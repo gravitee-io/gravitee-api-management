@@ -31,6 +31,7 @@ import static org.mockito.Mockito.when;
 import inmemory.ApplicationCrudServiceInMemory;
 import inmemory.ClientCertificateCrudServiceInMemory;
 import inmemory.ClientCertificateRequestCrudServiceInMemory;
+import inmemory.TriggerNotificationDomainServiceInMemory;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService.CertificateInfo;
@@ -41,6 +42,8 @@ import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequest;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequestStatus;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
+import io.gravitee.apim.core.notification.model.hook.ApplicationHookContext;
+import io.gravitee.apim.core.notification.model.hook.CertificateUploadedApplicationHookContext;
 import io.gravitee.definition.model.Origin;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.service.common.GraviteeContext;
@@ -86,19 +89,25 @@ class CreateClientCertificateUseCaseTest {
 
     private final ApplicationCrudServiceInMemory applicationCrudService = new ApplicationCrudServiceInMemory();
 
+    private final TriggerNotificationDomainServiceInMemory triggerNotificationDomainService =
+        new TriggerNotificationDomainServiceInMemory();
+
     private CreateClientCertificateUseCase createClientCertificateUseCase;
 
     @BeforeEach
     void setUp() {
         GraviteeContext.setCurrentEnvironment(ENVIRONMENT_ID);
+        GraviteeContext.setCurrentOrganization("DEFAULT");
         applicationCrudService.initWith(List.of(anApplication(APP_ID, ENVIRONMENT_ID)));
+        triggerNotificationDomainService.reset();
         createClientCertificateUseCase = new CreateClientCertificateUseCase(
             clientCertificateDomainService,
             clientCertificateValidationDomainService,
             clientCertificateRequestCrudService,
             applicationCrudService,
             clientCertificateCrudService,
-            mtlsSubscriptionSyncDomainService
+            mtlsSubscriptionSyncDomainService,
+            triggerNotificationDomainService
         );
     }
 
@@ -132,6 +141,41 @@ class CreateClientCertificateUseCaseTest {
         assertThat(result.clientCertificate().issuer()).isEqualTo("CN=unit-tests-issuer");
         assertThat(result.clientCertificate().certificateExpiration()).isEqualTo(expiration);
         verify(clientCertificateDomainService).create(eq(APP_ID), any(ClientCertificate.class), isNull());
+        assertThat(triggerNotificationDomainService.getApplicationNotifications())
+            .singleElement()
+            .extracting(notification -> notification.context())
+            .isEqualTo(new CertificateUploadedApplicationHookContext(APP_ID, "generated-id"));
+    }
+
+    @Test
+    void should_return_the_certificate_when_notification_fails() {
+        var expiration = Date.from(Instant.now().plus(365, ChronoUnit.DAYS));
+        givenAValidCertificate(expiration);
+        when(clientCertificateDomainService.create(eq(APP_ID), any(ClientCertificate.class), isNull())).thenReturn(created(expiration));
+        var failingNotifications = new TriggerNotificationDomainServiceInMemory() {
+            @Override
+            public void triggerApplicationNotification(String organizationId, String environmentId, ApplicationHookContext context) {
+                throw new RuntimeException("notification failed");
+            }
+        };
+        var useCase = new CreateClientCertificateUseCase(
+            clientCertificateDomainService,
+            clientCertificateValidationDomainService,
+            clientCertificateRequestCrudService,
+            applicationCrudService,
+            clientCertificateCrudService,
+            mtlsSubscriptionSyncDomainService,
+            failingNotifications
+        );
+
+        var result = useCase.execute(
+            new CreateClientCertificateUseCase.Input(
+                APP_ID,
+                new ClientCertificate("Test Certificate", "pem-content", new Date(), Date.from(Instant.now().plus(1, ChronoUnit.DAYS)))
+            )
+        );
+
+        assertThat(result.clientCertificate().id()).isEqualTo("generated-id");
     }
 
     @Test
@@ -171,6 +215,7 @@ class CreateClientCertificateUseCaseTest {
         assertThat(clientCertificateRequestCrudService.storage())
             .singleElement()
             .satisfies(stored -> assertThat(stored.getStatus()).isEqualTo(ClientCertificateRequestStatus.PENDING));
+        assertThat(triggerNotificationDomainService.getApplicationNotifications()).isEmpty();
     }
 
     @Nested
@@ -433,7 +478,8 @@ class CreateClientCertificateUseCaseTest {
                 requests,
                 applicationCrudService,
                 clientCertificateCrudService,
-                mtlsSubscriptionSyncDomainService
+                mtlsSubscriptionSyncDomainService,
+                triggerNotificationDomainService
             );
             doReturn(new CertificateInfo(expiration, "CN=unit-tests", "CN=unit-tests-issuer", "sha256-fingerprint"))
                 .doThrow(new ClientCertificateAlreadyUsedException("sha256-fingerprint"))
@@ -450,6 +496,7 @@ class CreateClientCertificateUseCaseTest {
             assertThat(requests.storage())
                 .singleElement()
                 .satisfies(stored -> assertThat(stored.getStatus()).isEqualTo(ClientCertificateRequestStatus.ISSUED));
+            assertThat(triggerNotificationDomainService.getApplicationNotifications()).hasSize(1);
         }
 
         @Test

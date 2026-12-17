@@ -22,7 +22,9 @@ import io.gravitee.rest.api.model.clientcertificate.ClientCertificateRequest;
 import io.gravitee.rest.api.model.clientcertificate.ClientCertificateRequestStatus;
 import io.gravitee.rest.api.model.clientcertificate.CreateClientCertificate;
 import io.gravitee.rest.api.model.clientcertificate.UpdateClientCertificate;
+import org.mapstruct.BeanMapping;
 import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
 import org.mapstruct.factory.Mappers;
 
 /**
@@ -34,10 +36,13 @@ import org.mapstruct.factory.Mappers;
 public interface ClientCertificateMapper {
     ClientCertificateMapper INSTANCE = Mappers.getMapper(ClientCertificateMapper.class);
 
+    @BeanMapping(ignoreUnmappedSourceProperties = "daysToExpirationOnLastNotification")
     io.gravitee.rest.api.model.clientcertificate.ClientCertificate toDto(ClientCertificate domain);
 
+    @Mapping(target = "daysToExpirationOnLastNotification", ignore = true)
     ClientCertificate toDomain(CreateClientCertificate dto);
 
+    @Mapping(target = "daysToExpirationOnLastNotification", ignore = true)
     ClientCertificate toDomain(UpdateClientCertificate dto);
 
     Page<io.gravitee.rest.api.model.clientcertificate.ClientCertificate> map(Page<ClientCertificate> clientCertificatePage);

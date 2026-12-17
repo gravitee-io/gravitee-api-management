@@ -15,6 +15,7 @@
  */
 package io.gravitee.repository.mongodb.management;
 
+import com.mongodb.client.result.UpdateResult;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.ClientCertificateRepository;
@@ -39,6 +40,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Component;
 
 /**
@@ -92,6 +94,7 @@ public class MongoClientCertificateRepository implements ClientCertificateReposi
         clientCertificateMongo.setEndsAt(clientCertificate.getEndsAt());
         clientCertificateMongo.setUpdatedAt(clientCertificate.getUpdatedAt());
         clientCertificateMongo.setStatus(clientCertificate.getStatus() != null ? clientCertificate.getStatus().name() : null);
+        clientCertificateMongo.setDaysToExpirationOnLastNotification(clientCertificate.getDaysToExpirationOnLastNotification());
 
         ClientCertificateMongo updatedClientCertificateMongo = internalRepository.save(clientCertificateMongo);
         return mapper.map(updatedClientCertificateMongo);
@@ -224,5 +227,40 @@ public class MongoClientCertificateRepository implements ClientCertificateReposi
     public void deleteByApplicationId(String applicationId) {
         log.debug("Delete client certificates by application ID [{}]", applicationId);
         internalRepository.deleteByApplicationId(applicationId);
+    }
+
+    @Override
+    public boolean claimDaysToExpirationOnLastNotification(String id, int days) throws TechnicalException {
+        log.debug("Claim certificate [{}] expiry notification lead day [{}]", id, days);
+        try {
+            Query query = new Query(
+                new Criteria().andOperator(
+                    Criteria.where("_id").is(id),
+                    new Criteria().orOperator(
+                        Criteria.where("daysToExpirationOnLastNotification").is(null),
+                        Criteria.where("daysToExpirationOnLastNotification").gt(days)
+                    )
+                )
+            );
+            Update update = new Update().set("daysToExpirationOnLastNotification", days);
+            UpdateResult result = mongoTemplate.updateFirst(query, update, ClientCertificateMongo.class);
+            return result.getModifiedCount() == 1;
+        } catch (Exception ex) {
+            throw new TechnicalException("Failed to claim certificate expiry notification lead day", ex);
+        }
+    }
+
+    @Override
+    public void restoreDaysToExpirationOnLastNotification(String id, int claimedDays, Integer previousDays) throws TechnicalException {
+        log.debug("Restore certificate [{}] expiry notification lead day from [{}] to [{}]", id, claimedDays, previousDays);
+        try {
+            Query query = new Query(Criteria.where("_id").is(id).and("daysToExpirationOnLastNotification").is(claimedDays));
+            Update update = previousDays == null
+                ? new Update().unset("daysToExpirationOnLastNotification")
+                : new Update().set("daysToExpirationOnLastNotification", previousDays);
+            mongoTemplate.updateFirst(query, update, ClientCertificateMongo.class);
+        } catch (Exception ex) {
+            throw new TechnicalException("Failed to restore certificate expiry notification lead day", ex);
+        }
     }
 }

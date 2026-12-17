@@ -485,6 +485,13 @@ services:
     #  Pre-expiration notification, number of days before the expiration an email should be send to subscriber and primary owner
     pre-expiration-notification-schedule: 90,45,30
 
+  # Client certificate revocation, and Certificate Expiry notifications
+  certificate-revocation:
+    enabled: true
+    cron: "0 0 0 * * *"
+    # Days before expiry when Certificate Expiry is sent. Each day is sent at most once.
+    pre-expiration-notification-schedule: 90,45,30
+
   # Purge of generic events: deletes expired ones, and unpublished ones once gateways no longer need them
   genericEvents:
     enabled: true

@@ -37,6 +37,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import lombok.CustomLog;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -119,6 +120,9 @@ public class ClientCertificateCrudServiceImpl extends TransactionalService imple
 
             existingCertificate.setName(update.name());
             existingCertificate.setStartsAt(update.startsAt());
+            if (!Objects.equals(existingCertificate.getEndsAt(), update.endsAt())) {
+                existingCertificate.setDaysToExpirationOnLastNotification(null);
+            }
             existingCertificate.setEndsAt(update.endsAt());
             existingCertificate.setUpdatedAt(new Date());
             existingCertificate.setStatus(computeStatus(update.startsAt(), update.endsAt()));
@@ -196,6 +200,32 @@ public class ClientCertificateCrudServiceImpl extends TransactionalService imple
         } catch (TechnicalException e) {
             throw new TechnicalManagementException(
                 "An error occurs while trying to find client certificates by application IDs and statuses",
+                e
+            );
+        }
+    }
+
+    @Override
+    public boolean claimDaysToExpirationOnLastNotification(String clientCertificateId, int days) {
+        try {
+            log.debug("Claim certificate {} expiry notification lead day {}", clientCertificateId, days);
+            return clientCertificateRepository.claimDaysToExpirationOnLastNotification(clientCertificateId, days);
+        } catch (TechnicalException e) {
+            throw new TechnicalManagementException(
+                "An error occurs while trying to claim certificate expiry notification lead day for " + clientCertificateId,
+                e
+            );
+        }
+    }
+
+    @Override
+    public void restoreDaysToExpirationOnLastNotification(String clientCertificateId, int claimedDays, Integer previousDays) {
+        try {
+            log.debug("Restore certificate {} expiry notification lead day from {} to {}", clientCertificateId, claimedDays, previousDays);
+            clientCertificateRepository.restoreDaysToExpirationOnLastNotification(clientCertificateId, claimedDays, previousDays);
+        } catch (TechnicalException e) {
+            throw new TechnicalManagementException(
+                "An error occurs while trying to restore certificate expiry notification lead day for " + clientCertificateId,
                 e
             );
         }

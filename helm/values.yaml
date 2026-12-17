@@ -916,6 +916,10 @@ api:
     subscription:
       enabled: false
 #      pre-expiration-notification-schedule: 15,10,5
+    certificate-revocation:
+      enabled: true
+#      cron: "0 0 0 * * *"
+#      pre-expiration-notification-schedule: 90,45,30
     events:
       enabled: false
 #      cron: "0 0 12 * * *"

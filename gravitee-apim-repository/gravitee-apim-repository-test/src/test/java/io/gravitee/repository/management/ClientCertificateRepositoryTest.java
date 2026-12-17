@@ -124,6 +124,39 @@ public class ClientCertificateRepositoryTest extends AbstractManagementRepositor
     }
 
     @Test
+    public void should_claim_a_lead_day_only_when_no_shorter_day_is_stored() throws Exception {
+        assertThat(clientCertificateRepository.claimDaysToExpirationOnLastNotification("cert-to-update", 90)).isTrue();
+        assertThat(clientCertificateRepository.findById("cert-to-update").get().getDaysToExpirationOnLastNotification()).isEqualTo(90);
+
+        assertThat(clientCertificateRepository.claimDaysToExpirationOnLastNotification("cert-to-update", 90)).isFalse();
+        assertThat(clientCertificateRepository.claimDaysToExpirationOnLastNotification("cert-to-update", 45)).isTrue();
+        assertThat(clientCertificateRepository.findById("cert-to-update").get().getDaysToExpirationOnLastNotification()).isEqualTo(45);
+
+        assertThat(clientCertificateRepository.claimDaysToExpirationOnLastNotification("cert-to-update", 90)).isFalse();
+        assertThat(clientCertificateRepository.findById("cert-to-update").get().getDaysToExpirationOnLastNotification()).isEqualTo(45);
+    }
+
+    @Test
+    public void should_restore_the_previous_lead_day_only_while_the_claim_is_held() throws Exception {
+        assertThat(clientCertificateRepository.claimDaysToExpirationOnLastNotification("cert-to-update", 45)).isTrue();
+
+        clientCertificateRepository.restoreDaysToExpirationOnLastNotification("cert-to-update", 45, 90);
+        assertThat(clientCertificateRepository.findById("cert-to-update").get().getDaysToExpirationOnLastNotification()).isEqualTo(90);
+
+        clientCertificateRepository.restoreDaysToExpirationOnLastNotification("cert-to-update", 45, null);
+        assertThat(clientCertificateRepository.findById("cert-to-update").get().getDaysToExpirationOnLastNotification()).isEqualTo(90);
+    }
+
+    @Test
+    public void should_clear_the_lead_day_when_the_first_reminder_is_released() throws Exception {
+        assertThat(clientCertificateRepository.claimDaysToExpirationOnLastNotification("cert-to-update", 30)).isTrue();
+        assertThat(clientCertificateRepository.findById("cert-to-update").get().getDaysToExpirationOnLastNotification()).isEqualTo(30);
+
+        clientCertificateRepository.restoreDaysToExpirationOnLastNotification("cert-to-update", 30, null);
+        assertThat(clientCertificateRepository.findById("cert-to-update").get().getDaysToExpirationOnLastNotification()).isNull();
+    }
+
+    @Test
     public void should_delete() throws Exception {
         Optional<ClientCertificate> optionalCertificate = clientCertificateRepository.findById("cert-to-delete");
         assertThat(optionalCertificate).as("Certificate should exist before deletion").isPresent();

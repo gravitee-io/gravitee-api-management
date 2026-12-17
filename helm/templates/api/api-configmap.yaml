@@ -352,6 +352,11 @@ data:
       subscription:
         {{- toYaml .Values.api.services.subscription | nindent 8 }}
       {{- end }}
+      {{- $certificateRevocation := index .Values.api.services "certificate-revocation" }}
+      {{- if $certificateRevocation }}
+      certificate-revocation:
+        {{- toYaml $certificateRevocation | nindent 8 }}
+      {{- end }}
       {{- if .Values.api.services.events.enabled }}
       events:
         {{- toYaml .Values.api.services.events | nindent 8 }}

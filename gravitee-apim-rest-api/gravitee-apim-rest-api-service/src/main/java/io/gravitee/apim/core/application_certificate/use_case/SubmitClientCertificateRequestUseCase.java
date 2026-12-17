@@ -24,11 +24,15 @@ import io.gravitee.apim.core.application_certificate.exception.ClientCertificate
 import io.gravitee.apim.core.application_certificate.model.CertificateSigningRequest;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateRequest;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.notification.domain_service.TriggerNotificationDomainService;
+import io.gravitee.apim.core.notification.model.hook.CsrUploadedApplicationHookContext;
 import io.gravitee.apim.core.parameters.domain_service.ParameterGuards;
 import io.gravitee.definition.model.Origin;
+import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
 
 @UseCase
+@CustomLog
 @RequiredArgsConstructor
 public class SubmitClientCertificateRequestUseCase {
 
@@ -36,6 +40,7 @@ public class SubmitClientCertificateRequestUseCase {
     private final ApplicationCrudService applicationCrudService;
     private final CertificateSigningRequestValidationDomainService certificateSigningRequestValidationDomainService;
     private final ClientCertificateRequestCrudService clientCertificateRequestCrudService;
+    private final TriggerNotificationDomainService triggerNotificationDomainService;
 
     public Output execute(Input input) {
         var auditInfo = input.auditInfo();
@@ -54,6 +59,21 @@ public class SubmitClientCertificateRequestUseCase {
         var created = clientCertificateRequestCrudService.create(
             ClientCertificateRequest.submit(input.applicationId(), auditInfo.environmentId(), csr, auditInfo.actor().userId())
         );
+        try {
+            triggerNotificationDomainService.triggerApplicationNotification(
+                auditInfo.organizationId(),
+                auditInfo.environmentId(),
+                new CsrUploadedApplicationHookContext(created.getApplicationId(), created.getId())
+            );
+        } catch (RuntimeException notificationFailure) {
+            // Creating an application archives it when this use case throws, so a notification failure must not undo the stored request.
+            log.error(
+                "Failed to notify CSR upload for request [{}] on application [{}]",
+                created.getId(),
+                created.getApplicationId(),
+                notificationFailure
+            );
+        }
         return new Output(created);
     }
 

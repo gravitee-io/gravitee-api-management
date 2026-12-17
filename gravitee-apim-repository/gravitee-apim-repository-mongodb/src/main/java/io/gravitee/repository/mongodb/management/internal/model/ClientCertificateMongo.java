@@ -67,4 +67,6 @@ public class ClientCertificateMongo {
     private String environmentId;
 
     private String status;
+
+    private Integer daysToExpirationOnLastNotification;
 }
