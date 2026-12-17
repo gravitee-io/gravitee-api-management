@@ -97,7 +97,7 @@ public class ApplicationAlertServiceImpl implements ApplicationAlertService {
         UserService userService,
         ObjectMapper mapper,
         NotificationTemplateService notificationTemplateService,
-        @Value("${email.from}") String emailFrom
+        @Value("${email.from:${email.default_from:}}") String emailFrom
     ) {
         this.applicationService = applicationService;
         this.alertService = alertService;

@@ -58,6 +58,31 @@ tests:
           path: data["gravitee.yml"]
           pattern: "host: smtp.example.com"
 
+  - it: Render smtp default_from as email.default_from
+    template: api/api-configmap.yaml
+    set:
+      smtp:
+        enabled: true
+        default_from: noreply@platform.example
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: '(?m)^email:\n(  .*\n)*  default_from: noreply@platform\.example$'
+
+  - it: Not render email.default_from when smtp default_from is unset
+    template: api/api-configmap.yaml
+    asserts:
+      - notMatchRegex:
+          path: data["gravitee.yml"]
+          pattern: '(?m)^\s*default_from:'
+
+  - it: Default the notifiers smtp from to email.from, then email.default_from
+    template: api/api-configmap.yaml
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: 'from: \$\{email\.from:\$\{email\.default_from:\}\}'
+
   - it: Set notifiers smtp attributes
     template: api/api-configmap.yaml
     set:

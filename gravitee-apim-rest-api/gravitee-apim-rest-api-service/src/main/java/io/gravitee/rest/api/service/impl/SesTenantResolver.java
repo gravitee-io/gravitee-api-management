@@ -31,8 +31,8 @@ import org.springframework.stereotype.Component;
  * <ul>
  *   <li>{@code email.ses.tenant} unset, or {@code email.host} overridden by an organization or environment instead of set in
  *   {@code gravitee.yml}: no header. A non-SES mail server would pass the header on to recipients.</li>
- *   <li>From equal, by address, to the platform default {@code email.from}: {@code email.ses.default_tenant}, or no header
- *   when that is unset.</li>
+ *   <li>From equal, by address, to the platform default ({@code email.from}, or {@code email.default_from} when
+ *   {@code email.from} is unset): {@code email.ses.default_tenant}, or no header when that is unset.</li>
  *   <li>Any other From: {@code email.ses.tenant}, with {@value #ORGANIZATION_ID_PLACEHOLDER} replaced by the sending
  *   organization's ID. When there is no organization to take it from, an error is logged and the email is not sent: SES
  *   would accept a custom From without the header at account level, with no tenant check.</li>
@@ -58,7 +58,7 @@ public class SesTenantResolver {
         ParameterService parameterService,
         @Value("${email.ses.tenant:}") String organizationTenant,
         @Value("${email.ses.default_tenant:}") String defaultTenant,
-        @Value("${email.from:}") String platformDefaultFrom,
+        @Value("${email.from:${email.default_from:}}") String platformDefaultFrom,
         @Value("${email.host:}") String systemEmailHost,
         @Value("${email.ses.tenant.organizationId:#{null}}") String unquotedOrganizationIdPlaceholder
     ) {
@@ -72,7 +72,7 @@ public class SesTenantResolver {
     private void warnOnInconsistentSettings(String systemEmailHost, String unquotedOrganizationIdPlaceholder) {
         if (!organizationTenant.isBlank() && platformDefaultAddress == null) {
             log.warn(
-                "email.ses.tenant is set but email.from is missing or invalid in gravitee.yml: every From is treated as a custom one, so every email gets the organization tenant (or is not sent when there is no organization) and email.ses.default_tenant is never used."
+                "email.ses.tenant is set but neither email.from nor email.default_from is a valid address in gravitee.yml: every From is treated as a custom one, so every email gets the organization tenant (or is not sent when there is no organization) and email.ses.default_tenant is never used."
             );
         }
         if (!organizationTenant.isBlank() && systemEmailHost.isBlank()) {
