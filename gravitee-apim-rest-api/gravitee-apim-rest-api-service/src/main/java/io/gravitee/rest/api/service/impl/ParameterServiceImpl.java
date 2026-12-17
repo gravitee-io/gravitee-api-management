@@ -83,6 +83,7 @@ public class ParameterServiceImpl extends TransactionalService implements Parame
     public static final String KV_SEPARATOR = "@";
 
     private static final int CACHE_EXPIRE_AFTER_WRITE_SECOND = 60;
+    private static final String EMAIL_DEFAULT_FROM_PROPERTY = "email.default_from";
     private final Cache<String, Optional<Parameter>> cache = CacheBuilder.newBuilder()
         .expireAfterWrite(CACHE_EXPIRE_AFTER_WRITE_SECOND, TimeUnit.SECONDS)
         .build();
@@ -238,7 +239,7 @@ public class ParameterServiceImpl extends TransactionalService implements Parame
             final List<String> values = findAll(k, referenceId, referenceType, executionContext);
             final String value;
             if (values == null || values.isEmpty()) {
-                value = k.defaultValue();
+                value = getDefaultParameterValue(k);
             } else {
                 value = String.join(SEPARATOR, values);
             }
@@ -376,7 +377,7 @@ public class ParameterServiceImpl extends TransactionalService implements Parame
                                 keysToFind.remove(Key.findByKey(p.getKey()));
                             });
                             if (!keysToFind.isEmpty()) {
-                                keysToFind.forEach(k -> result.put(k.key(), splitValue(k.defaultValue(), mapper, filter)));
+                                keysToFind.forEach(k -> result.put(k.key(), splitValue(getDefaultParameterValue(k), mapper, filter)));
                             }
                         }
                         break;
@@ -386,11 +387,11 @@ public class ParameterServiceImpl extends TransactionalService implements Parame
                             keysToFind.remove(Key.findByKey(p.getKey()));
                         });
                         if (!keysToFind.isEmpty()) {
-                            keysToFind.forEach(k -> result.put(k.key(), splitValue(k.defaultValue(), mapper, filter)));
+                            keysToFind.forEach(k -> result.put(k.key(), splitValue(getDefaultParameterValue(k), mapper, filter)));
                         }
                         break;
                     default:
-                        keysToFind.forEach(k -> result.put(k.key(), splitValue(k.defaultValue(), mapper, filter)));
+                        keysToFind.forEach(k -> result.put(k.key(), splitValue(getDefaultParameterValue(k), mapper, filter)));
                         break;
                 }
             }
@@ -712,7 +713,14 @@ public class ParameterServiceImpl extends TransactionalService implements Parame
         return parameter;
     }
 
+    // email.default_from only replaces the built-in default: unlike email.from it is not a system value, so it never locks the field.
     private String getDefaultParameterValue(Key key) {
+        if (key == Key.EMAIL_FROM) {
+            String defaultFrom = environment.getProperty(EMAIL_DEFAULT_FROM_PROPERTY);
+            if (defaultFrom != null && !defaultFrom.isBlank()) {
+                return defaultFrom;
+            }
+        }
         return key.defaultValue();
     }
 

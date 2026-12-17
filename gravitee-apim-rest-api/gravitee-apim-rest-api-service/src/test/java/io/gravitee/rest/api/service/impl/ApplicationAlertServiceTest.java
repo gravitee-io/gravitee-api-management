@@ -67,6 +67,10 @@ import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.env.MutablePropertySources;
+import org.springframework.core.env.PropertySourcesPropertyResolver;
 
 /**
  * @author Yann TAVERNIER (yann.tavernier at graviteesource.com)
@@ -587,6 +591,37 @@ public class ApplicationAlertServiceTest {
         application.setName(APPLICATION_NAME);
         application.setGroups(new HashSet<>());
         return application;
+    }
+
+    @Test
+    public void should_send_alerts_from_the_default_from_when_no_from_is_set() {
+        assertThat(resolveAlertFrom(Map.of("email.default_from", "noreply@platform.example"))).isEqualTo("noreply@platform.example");
+    }
+
+    @Test
+    public void should_send_alerts_from_the_from_when_both_froms_are_set() {
+        assertThat(
+            resolveAlertFrom(Map.of("email.from", "noreply@installation.example", "email.default_from", "noreply@platform.example"))
+        ).isEqualTo("noreply@installation.example");
+    }
+
+    @Test
+    public void should_send_alerts_from_an_empty_from_when_no_from_is_set_at_all() {
+        assertThat(resolveAlertFrom(Map.of())).isEmpty();
+    }
+
+    // Resolves the constructor's @Value placeholder the way Spring injects it from gravitee.yml.
+    private static String resolveAlertFrom(Map<String, Object> properties) {
+        String placeholder = Arrays.stream(ApplicationAlertServiceImpl.class.getConstructors())
+            .flatMap(constructor -> Arrays.stream(constructor.getParameters()))
+            .map(parameter -> parameter.getAnnotation(Value.class))
+            .filter(Objects::nonNull)
+            .findFirst()
+            .orElseThrow()
+            .value();
+        MutablePropertySources propertySources = new MutablePropertySources();
+        propertySources.addFirst(new MapPropertySource("gravitee.yml", properties));
+        return new PropertySourcesPropertyResolver(propertySources).resolvePlaceholders(placeholder);
     }
 
     private void prepareForCreation(NewAlertTriggerEntity newAlert) {

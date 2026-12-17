@@ -59,6 +59,7 @@ import io.gravitee.rest.api.service.validator.SenderSettingsValidator;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -449,7 +450,13 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
             executionContext.getEnvironmentId(),
             ParameterReferenceType.ENVIRONMENT,
             false,
-            keysLockedByInstallation()
+            withInheritedFromKept(
+                keysLockedByInstallation(),
+                portalSettingsEntity.getEmail(),
+                storedEmail,
+                executionContext.getEnvironmentId(),
+                ParameterReferenceType.ENVIRONMENT
+            )
         );
         // ParameterService memoizes each key for the request: forget the portal URL read above, so the saved one is resolved.
         GraviteeContext.getCurrentParameters().remove(Key.PORTAL_URL);
@@ -488,7 +495,13 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
             executionContext.getOrganizationId(),
             ParameterReferenceType.ORGANIZATION,
             trialInstance,
-            Set.of()
+            withInheritedFromKept(
+                Set.of(),
+                consoleSettingsEntity.getEmail(),
+                storedEmail,
+                executionContext.getOrganizationId(),
+                ParameterReferenceType.ORGANIZATION
+            )
         );
     }
 
@@ -602,6 +615,29 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
 
     private boolean isKeptAsStored(ParameterKey parameterKey, Object value, Set<Key> keysKeptAsStored) {
         return keysKeptAsStored.contains(parameterKey.value()) || (parameterKey.keepWhenAbsent() && value == null);
+    }
+
+    /**
+     * The settings pages send back the From they display even when it is inherited. Storing it would pin today's
+     * inherited value at this scope, so the scope would stop following the Organization From or email.default_from.
+     */
+    private Set<Key> withInheritedFromKept(
+        Set<Key> keysKeptAsStored,
+        Email submitted,
+        Email inEffect,
+        String referenceId,
+        ParameterReferenceType referenceType
+    ) {
+        boolean inheritedFromSentBack =
+            submitted.getFrom() != null &&
+            submitted.getFrom().equals(inEffect.getFrom()) &&
+            !parameterService.existsOnScope(Key.EMAIL_FROM, referenceId, referenceType);
+        if (!inheritedFromSentBack) {
+            return keysKeptAsStored;
+        }
+        Set<Key> keys = new HashSet<>(keysKeptAsStored);
+        keys.add(Key.EMAIL_FROM);
+        return keys;
     }
 
     private Set<Key> keysLockedByInstallation() {
