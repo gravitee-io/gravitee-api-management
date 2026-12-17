@@ -36,6 +36,7 @@ import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.exceptions.UserAlreadyFinalizedException;
 import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
+import io.gravitee.rest.api.service.exceptions.UserRegistrationPendingApprovalException;
 import io.gravitee.rest.api.service.exceptions.UserStateConflictException;
 import java.util.Date;
 import java.util.List;
@@ -125,6 +126,12 @@ public class AcceptUserInvitationUseCase {
         var user = userCrudService.findBaseUserById(userId).orElseThrow(() -> new UserNotFoundException(userId));
         if (userCrudService.isPasswordSet(userId)) {
             throw new UserAlreadyFinalizedException(executionContext.getOrganizationId());
+        }
+        if ("PENDING".equals(user.getStatus())) {
+            throw new UserRegistrationPendingApprovalException(userId);
+        }
+        if ("REJECTED".equals(user.getStatus()) || "ARCHIVED".equals(user.getStatus())) {
+            throw new UserStateConflictException("Registration of user " + userId + " cannot be finalized anymore");
         }
         return user;
     }
