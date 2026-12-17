@@ -24,7 +24,6 @@ import static java.util.Collections.*;
 import static java.util.stream.Collectors.toList;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -70,8 +69,9 @@ import io.gravitee.rest.api.service.impl.swagger.transformer.SwaggerTransformer;
 import io.gravitee.rest.api.service.impl.swagger.transformer.entrypoints.EntrypointsOAITransformer;
 import io.gravitee.rest.api.service.impl.swagger.transformer.page.PageConfigurationOAITransformer;
 import io.gravitee.rest.api.service.notification.NotificationTemplateService;
+import io.gravitee.rest.api.service.sanitizer.FetcherDestinationPolicy;
 import io.gravitee.rest.api.service.sanitizer.HtmlSanitizer;
-import io.gravitee.rest.api.service.sanitizer.UrlSanitizerUtils;
+import io.gravitee.rest.api.service.sanitizer.SafeFetcher;
 import io.gravitee.rest.api.service.search.SearchEngineService;
 import io.gravitee.rest.api.service.spring.ImportConfiguration;
 import io.gravitee.rest.api.service.swagger.OAIDescriptor;
@@ -1654,7 +1654,6 @@ public class PageServiceImpl extends AbstractService implements PageService, App
     }
 
     private void fetchPage(FetchablePageEntity page) throws FetcherException {
-        validateSafeSource(page.getSource());
         Fetcher fetcher = this.getFetcher(convert(page.getSource()));
 
         if (fetcher != null) {
@@ -1677,7 +1676,7 @@ public class PageServiceImpl extends AbstractService implements PageService, App
                 } else {
                     page.setUseAutoFetch(null); // set null to remove the value not set to false
                 }
-            } catch (ResourceNotFoundException e) {
+            } catch (ResourceNotFoundException | UrlForbiddenException e) {
                 throw e;
             } catch (Exception e) {
                 throw new FetcherException(e.getMessage(), e);
@@ -1716,7 +1715,7 @@ public class PageServiceImpl extends AbstractService implements PageService, App
                 fetcher = fetcherClass.getConstructor(fetcherConfigurationClass).newInstance(fetcherConfigurationInstance);
             }
             applicationContext.getAutowireCapableBeanFactory().autowireBean(fetcher);
-            return fetcher;
+            return SafeFetcher.wrap(fetcher, FetcherDestinationPolicy.of(importConfiguration));
         } catch (Exception e) {
             throw new FetcherException(e.getMessage(), e);
         }
@@ -1884,6 +1883,9 @@ public class PageServiceImpl extends AbstractService implements PageService, App
             }
         } catch (TechnicalException e) {
             log.error("An error occurs while trying to auto fetch page {}", page.getId(), e);
+            return List.of();
+        } catch (UrlForbiddenException e) {
+            log.warn("Skipping auto-fetch of page '{}': its source address is not allowed", page.getId());
             return List.of();
         }
     }
@@ -2164,6 +2166,7 @@ public class PageServiceImpl extends AbstractService implements PageService, App
                     throw new TechnicalManagementException("An error occurs while trying to fetch page source");
                 }
                 final FetcherConfiguration configuration = fetcher.getConfiguration();
+                FetcherDestinationPolicy.of(importConfiguration).checkAllowed(configuration);
                 if (configuration.isAutoFetch()) {
                     page.setUseAutoFetch(Boolean.TRUE);
                 } else {
@@ -2761,35 +2764,6 @@ public class PageServiceImpl extends AbstractService implements PageService, App
             }
         }
         return pageType;
-    }
-
-    private void validateSafeSource(PageSourceEntity source) {
-        if (importConfiguration.isAllowImportFromPrivate() || source == null || source.getConfiguration() == null) {
-            return;
-        }
-
-        Map<String, String> map;
-
-        try {
-            map = new ObjectMapper().readValue(source.getConfiguration(), new TypeReference<Map<String, String>>() {});
-        } catch (IOException e) {
-            throw new InvalidDataException("Source is invalid", e);
-        }
-
-        Optional<String> urlOpt = map
-            .entrySet()
-            .stream()
-            .filter(e -> e.getKey().equals("repository") || e.getKey().matches(".*[uU]rl"))
-            .map(Map.Entry::getValue)
-            .findFirst();
-
-        if (!urlOpt.isPresent()) {
-            // There is no source to validate.
-            return;
-        }
-
-        // Validate the url is allowed.
-        UrlSanitizerUtils.checkAllowed(urlOpt.get(), importConfiguration.getImportWhitelist(), false);
     }
 
     private void createAuditLog(

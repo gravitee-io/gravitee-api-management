@@ -32,6 +32,10 @@ import io.gravitee.plugin.core.api.PluginManager;
 import io.gravitee.plugin.fetcher.FetcherPlugin;
 import io.gravitee.rest.api.fetcher.FetcherConfigurationAddress;
 import io.gravitee.rest.api.fetcher.FetcherConfigurationFactory;
+import io.gravitee.rest.api.service.exceptions.UrlForbiddenException;
+import io.gravitee.rest.api.service.sanitizer.FetcherDestinationPolicy;
+import io.gravitee.rest.api.service.sanitizer.SafeFetcher;
+import io.gravitee.rest.api.service.spring.ImportConfiguration;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.net.URLEncoder;
@@ -60,6 +64,7 @@ public class PageSourceDomainServiceImpl implements PageSourceDomainService {
     private final FetcherConfigurationFactory fetcherConfigurationFactory;
     private final PluginManager<FetcherPlugin<?>> pluginManager;
     private final ApplicationContext applicationContext;
+    private final ImportConfiguration importConfiguration;
 
     @Override
     public void setContentFromSource(Page page) {
@@ -212,6 +217,11 @@ public class PageSourceDomainServiceImpl implements PageSourceDomainService {
         var sourceType = page.getSource().getType();
         try {
             return readAll(fetcher.fetch(), page);
+        } catch (UrlForbiddenException e) {
+            throw new InvalidPageSourceException(
+                "The page source [%s] points to an address that is not allowed: %s".formatted(sourceType, e.getMessage()),
+                e
+            );
         } catch (FetcherException e) {
             var message = "Unable to fetch the page content from source [%s]: %s".formatted(
                 sourceType,
@@ -278,7 +288,7 @@ public class PageSourceDomainServiceImpl implements PageSourceDomainService {
             var fetcherClass = (Class<? extends Fetcher>) classLoader.loadClass(plugin.clazz());
             var fetcher = fetcherClass.getConstructor(configClass).newInstance(config);
             applicationContext.getAutowireCapableBeanFactory().autowireBean(fetcher);
-            return fetcher;
+            return SafeFetcher.wrap(fetcher, FetcherDestinationPolicy.of(importConfiguration));
         } catch (Exception e) {
             throw new TechnicalDomainException("unable to build fetcher instance", e);
         }

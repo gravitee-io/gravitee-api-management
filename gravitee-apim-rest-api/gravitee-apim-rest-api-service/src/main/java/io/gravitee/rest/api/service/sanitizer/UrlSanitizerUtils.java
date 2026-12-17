@@ -20,6 +20,7 @@ import io.gravitee.rest.api.service.exceptions.UrlForbiddenException;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,19 +31,23 @@ import java.util.List;
  */
 public class UrlSanitizerUtils {
 
+    public static boolean isUrl(String content) {
+        if (content == null || content.isBlank()) {
+            return false;
+        }
+        try {
+            var uri = new URI(content);
+            return uri.getScheme() != null && uri.getHost() != null;
+        } catch (URISyntaxException e) {
+            return false;
+        }
+    }
+
     public static void checkAllowed(String url, List<String> whitelist, boolean allowPrivate) {
         checkUrlForbiddenCharacters(url);
         checkUriSyntax(url);
         if (whitelist != null && !whitelist.isEmpty()) {
-            if (
-                whitelist
-                    .stream()
-                    .noneMatch(whitelistUrl ->
-                        whitelistUrl.endsWith("/")
-                            ? url.startsWith(whitelistUrl)
-                            : (url.equals(whitelistUrl) || url.startsWith(whitelistUrl + '/'))
-                    )
-            ) {
+            if (!isWhitelisted(url, whitelist)) {
                 throw new UrlForbiddenException();
             }
         } else if (!allowPrivate && UrlSanitizerUtils.isPrivate(url)) {
@@ -50,21 +55,31 @@ public class UrlSanitizerUtils {
         }
     }
 
+    public static boolean isWhitelisted(String url, List<String> whitelist) {
+        return whitelist
+            .stream()
+            .anyMatch(whitelistUrl ->
+                whitelistUrl.endsWith("/") ? url.startsWith(whitelistUrl) : (url.equals(whitelistUrl) || url.startsWith(whitelistUrl + '/'))
+            );
+    }
+
     public static boolean isPrivate(String url) {
         try {
-            InetAddress inetAddress = Inet6Address.getByName(new URL(url).getHost());
-
-            return (
-                inetAddress.isSiteLocalAddress() ||
-                inetAddress.isAnyLocalAddress() ||
-                inetAddress.isLoopbackAddress() ||
-                inetAddress.isLinkLocalAddress() ||
-                inetAddress.isMulticastAddress() ||
-                isPrivateOwasp(inetAddress.getHostAddress())
-            );
+            return isPrivate(Inet6Address.getByName(new URL(url).getHost()));
         } catch (Exception e) {
             throw new InvalidDataException("Url [" + url + "] is invalid");
         }
+    }
+
+    static boolean isPrivate(InetAddress inetAddress) {
+        return (
+            inetAddress.isSiteLocalAddress() ||
+            inetAddress.isAnyLocalAddress() ||
+            inetAddress.isLoopbackAddress() ||
+            inetAddress.isLinkLocalAddress() ||
+            inetAddress.isMulticastAddress() ||
+            isPrivateOwasp(inetAddress.getHostAddress())
+        );
     }
 
     public static void checkUriSyntax(String url) {
