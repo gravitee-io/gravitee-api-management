@@ -222,13 +222,25 @@ class StatusReportCommandHandlerTest {
         when(useCase.execute(any())).thenReturn(new HandleStatusReportUseCase.Output(null, true));
         when(sender.onReport(INTEGRATION_ID, true)).thenReturn(Single.just(true));
         when(listUseCase.execute(new ListAccessDeletionsUseCase.Input(INTEGRATION_ID))).thenReturn(
-            new ListAccessDeletionsUseCase.Output(List.of(new ClosedByProviderAccessDomainService.Deletion("r-1", "a-1", "org-1", "s-1")))
+            new ListAccessDeletionsUseCase.Output(
+                List.of(
+                    new ClosedByProviderAccessDomainService.Deletion("r-1", "a-1", "org-1", "s-1"),
+                    new ClosedByProviderAccessDomainService.Deletion(
+                        FederatedSubscriptionStatus.DeletionKind.REGISTRATION,
+                        "gravitee-mtls-app-1",
+                        null,
+                        "org-1",
+                        "s-2"
+                    )
+                )
+            )
         );
 
         var reply = reply(emptyReport());
 
         assertThat(reply.getPayload().deletions()).containsExactly(
-            new Deletion(Deletion.Kind.ACCESS_REQUEST, "r-1", "a-1", "org-1", "s-1")
+            new Deletion(Deletion.Kind.ACCESS_REQUEST, "r-1", "a-1", "org-1", "s-1"),
+            new Deletion(Deletion.Kind.REGISTRATION, "gravitee-mtls-app-1", null, "org-1", "s-2")
         );
     }
 
@@ -257,7 +269,7 @@ class StatusReportCommandHandlerTest {
     }
 
     @Test
-    void should_map_the_outcomes_of_access_request_deletions_only() {
+    void should_map_the_outcomes_of_deletions_of_a_known_kind() {
         when(useCase.execute(any())).thenReturn(new HandleStatusReportUseCase.Output(null, false));
         var listed = new Deletion(Deletion.Kind.ACCESS_REQUEST, "r-1", "a-1", "org-1", "s-1");
 
@@ -275,6 +287,8 @@ class StatusReportCommandHandlerTest {
                         new DeletionOutcome(listed, DeletionOutcome.Result.FAILED, null),
                         new DeletionOutcome(listed, DeletionOutcome.Result.UNKNOWN, null),
                         new DeletionOutcome(new Deletion(Deletion.Kind.REGISTRATION, "r-1", null), DeletionOutcome.Result.DELETED, null),
+                        new DeletionOutcome(new Deletion(Deletion.Kind.UNKNOWN, "r-1", null), DeletionOutcome.Result.DELETED, null),
+                        new DeletionOutcome(new Deletion(null, "r-1", null), DeletionOutcome.Result.DELETED, null),
                         null
                     )
                 )
@@ -289,6 +303,17 @@ class StatusReportCommandHandlerTest {
             new HandleStatusReportUseCase.DeletionOutcome(deletion, FederatedSubscriptionStatus.DeletionOutcome.SKIPPED),
             new HandleStatusReportUseCase.DeletionOutcome(deletion, FederatedSubscriptionStatus.DeletionOutcome.FAILED),
             new HandleStatusReportUseCase.DeletionOutcome(deletion, null),
+            new HandleStatusReportUseCase.DeletionOutcome(
+                new ClosedByProviderAccessDomainService.Deletion(
+                    FederatedSubscriptionStatus.DeletionKind.REGISTRATION,
+                    "r-1",
+                    null,
+                    null,
+                    null
+                ),
+                FederatedSubscriptionStatus.DeletionOutcome.DELETED
+            ),
+            null,
             null,
             null
         );

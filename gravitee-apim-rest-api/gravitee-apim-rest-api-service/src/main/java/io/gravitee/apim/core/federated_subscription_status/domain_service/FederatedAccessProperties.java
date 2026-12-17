@@ -22,6 +22,9 @@ public interface FederatedAccessProperties {
     Duration DEFAULT_APPROVAL_WAIT_BOUND = Duration.ofMinutes(15);
     Duration DEFAULT_CLOSE_REQUEST_WINDOW = Duration.ofMinutes(5);
     Duration DEFAULT_HELD_APPROVAL_NOTICE = Duration.ofHours(24);
+    Duration DEFAULT_FAILED_APPROVAL_MARGIN = Duration.ofMinutes(10);
+    /** Longer than the reply timeout of a subscribe command: after it, no subscribe sent before creates anything more. */
+    Duration SUBSCRIBE_REPLY_BOUND = Duration.ofMinutes(5);
 
     /** How long an access may stay approved in the provider without going live before it is shown overdue. */
     Duration approvalWaitBound();
@@ -31,4 +34,10 @@ public interface FederatedAccessProperties {
 
     /** How long a federated mTLS approval may stay held before the API and application owners are told. */
     Duration heldApprovalNotice();
+
+    /**
+     * How long after {@link #SUBSCRIBE_REPLY_BOUND} a subscription rejected after a failed approval stays watched at least, so
+     * that what its subscribe left is found.
+     */
+    Duration failedApprovalMargin();
 }
