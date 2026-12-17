@@ -85,6 +85,7 @@ public class AcceptUserInvitationUseCase {
             .action()
             .existingUserId()
             .map(userId -> findAndValidateExistingUser(userId, input.executionContext()))
+            // An administrator invited this email: the invitation stands for the registration approval, so the user is active.
             .orElseGet(() ->
                 createUserDomainService.createGraviteeUser(
                     input.executionContext(),
