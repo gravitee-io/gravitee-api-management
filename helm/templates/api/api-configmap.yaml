@@ -723,6 +723,14 @@ data:
     gamma:
       enabled: {{ .Values.gamma.enabled }}
 
+    {{- with (.Values.api.settings).editable }}
+
+    # Settings whose value set here is only a default that admins can change in the UI
+    settings:
+      editable:
+        {{- toYaml . | nindent 8 }}
+    {{- end }}
+
     {{- if not (kindIs "invalid" (.Values.api.liveSessions).maxDuration) }}
 
     # Live sessions

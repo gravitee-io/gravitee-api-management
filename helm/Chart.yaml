@@ -76,3 +76,5 @@ annotations:
       links:
         - name: Github PR
           url: https://github.com/gravitee-io/gravitee-api-management/pull/23815
+    - kind: added
+      description: "Add `api.settings.editable` to list the settings keys whose value set in `gravitee.yml` or by an environment variable is only a default that admins can change in the UI, instead of a lock; not rendered unless set (APIM-17211)"

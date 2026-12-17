@@ -1,0 +1,38 @@
+suite: Test Management API default configmap - Editable settings
+templates:
+  - "api/api-configmap.yaml"
+set:
+  jwtSecret: unit-test-jwt-secret-of-at-least-32-bytes
+tests:
+  - it: Does not set the editable settings by default
+    template: api/api-configmap.yaml
+    asserts:
+      - notMatchRegex:
+          path: data["gravitee.yml"]
+          pattern: "(?m)^settings:"
+  - it: Does not set the editable settings for an empty list
+    template: api/api-configmap.yaml
+    set:
+      api:
+        settings:
+          editable: []
+    asserts:
+      - notMatchRegex:
+          path: data["gravitee.yml"]
+          pattern: "(?m)^settings:"
+  - it: Writes the editable settings keys as a list
+    template: api/api-configmap.yaml
+    set:
+      api:
+        settings:
+          editable:
+            - console.userCreation.automaticValidation.enabled
+            - portal.userCreation.automaticValidation.enabled
+    asserts:
+      - matchRegex:
+          path: data["gravitee.yml"]
+          pattern: |
+            settings:
+              editable:
+                - console.userCreation.automaticValidation.enabled
+                - portal.userCreation.automaticValidation.enabled

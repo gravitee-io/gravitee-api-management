@@ -1043,6 +1043,13 @@ api:
   # A number of milliseconds is expected, not a text such as 1h.
   # liveSessions:
   #   maxDuration: 3600000
+  # Settings keys whose value set in gravitee.yml or by an environment variable (for example through api.env) is only a
+  # default: admins can still change it in the UI for their organization or environment. Unlisted keys set this way
+  # are locked in the UI.
+  # settings:
+  #   editable:
+  #     - console.userCreation.automaticValidation.enabled
+  #     - portal.userCreation.automaticValidation.enabled
   service:
     type: ClusterIP
     # externalTrafficPolicy is used only when configuring type "NodePort" or "LoadBalancer"
