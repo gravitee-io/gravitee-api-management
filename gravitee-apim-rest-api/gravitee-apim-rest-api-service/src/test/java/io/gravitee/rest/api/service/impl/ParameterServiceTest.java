@@ -92,6 +92,9 @@ public class ParameterServiceTest {
     private BrandedSendersEnvironmentReader brandedSendersEnvironmentReader;
 
     @Mock
+    private EditableSettings editableSettings;
+
+    @Mock
     private EventManager eventManager;
 
     @Mock
@@ -1568,7 +1571,7 @@ public class ParameterServiceTest {
     }
 
     @Nested
-    class EditableSettings {
+    class SystemSettingListedAsEditable {
 
         private static final Key KEY = PORTAL_USERCREATION_AUTOMATICVALIDATION_ENABLED;
 
@@ -1576,9 +1579,7 @@ public class ParameterServiceTest {
         void system_sets_the_key_to_false_and_lists_it_as_editable() {
             when(environment.containsProperty(KEY.key())).thenReturn(true);
             when(environment.getProperty(KEY.key())).thenReturn("false");
-            when(environment.getProperty(ParameterServiceImpl.EDITABLE_SETTINGS_PROPERTY)).thenReturn(
-                "console.userCreation.enabled, " + KEY.key()
-            );
+            when(editableSettings.contains(KEY)).thenReturn(true);
         }
 
         @Test
@@ -1591,14 +1592,6 @@ public class ParameterServiceTest {
             when(environment.containsProperty(PORTAL_USERCREATION_ENABLED.key())).thenReturn(true);
 
             assertTrue(parameterService.isSystemConfigured(PORTAL_USERCREATION_ENABLED));
-        }
-
-        @Test
-        void should_read_editable_keys_from_a_yaml_list() {
-            when(environment.getProperty(ParameterServiceImpl.EDITABLE_SETTINGS_PROPERTY)).thenReturn(null);
-            when(environment.getProperty(ParameterServiceImpl.EDITABLE_SETTINGS_PROPERTY + "[0]")).thenReturn(KEY.key());
-
-            assertFalse(parameterService.isSystemConfigured(KEY));
         }
 
         @Test

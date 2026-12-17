@@ -26,6 +26,7 @@ import io.gravitee.apim.infra.query_service.parameters.ParameterQueryServiceLega
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.KeyScope;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.impl.EditableSettings;
 import io.gravitee.rest.api.service.impl.ParameterServiceImpl;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -61,6 +62,7 @@ class LiveSessionSettingsPortAdapterTest {
         GraviteeContext.getCurrentParameters().clear();
         var parameters = new ParameterServiceImpl();
         ReflectionTestUtils.setField(parameters, "environment", configuration);
+        ReflectionTestUtils.setField(parameters, "editableSettings", new EditableSettings(configuration));
         adapter = new LiveSessionSettingsPortAdapter(new ParameterQueryServiceLegacyWrapper(parameters));
         logs.start();
         logger.addAppender(logs);

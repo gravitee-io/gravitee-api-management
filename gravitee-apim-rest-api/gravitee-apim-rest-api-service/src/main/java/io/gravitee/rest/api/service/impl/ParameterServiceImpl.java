@@ -58,11 +58,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -84,13 +82,6 @@ public class ParameterServiceImpl extends TransactionalService implements Parame
     public static final String SEPARATOR = ";";
     public static final String KV_SEPARATOR = "@";
 
-    /**
-     * Keys whose system value (from {@code gravitee.yml} or environment variables) is only a fallback instead of a
-     * lock: organization and environment values win over it and the console lets admins edit them. Accepts a yaml
-     * list or a comma-separated string, so {@code gravitee_settings_editable=key1,key2} works too.
-     */
-    public static final String EDITABLE_SETTINGS_PROPERTY = "settings.editable";
-
     private static final int CACHE_EXPIRE_AFTER_WRITE_SECOND = 60;
     private final Cache<String, Optional<Parameter>> cache = CacheBuilder.newBuilder()
         .expireAfterWrite(CACHE_EXPIRE_AFTER_WRITE_SECOND, TimeUnit.SECONDS)
@@ -108,6 +99,9 @@ public class ParameterServiceImpl extends TransactionalService implements Parame
 
     @Inject
     private BrandedSendersEnvironmentReader brandedSendersEnvironmentReader;
+
+    @Inject
+    private EditableSettings editableSettings;
 
     @Inject
     private EventManager eventManager;
@@ -697,32 +691,9 @@ public class ParameterServiceImpl extends TransactionalService implements Parame
         return getLockingSystemParameter(key).isPresent();
     }
 
-    /** The system value when it locks the key, that is when the key is not listed in {@value #EDITABLE_SETTINGS_PROPERTY}. */
+    /** The system value when it locks the key, that is when the key is not listed in {@link EditableSettings}. */
     private Optional<Parameter> getLockingSystemParameter(Key key) {
-        return getSystemParameter(key).filter(parameter -> !isEditable(key));
-    }
-
-    private boolean isEditable(Key key) {
-        return editableSettings().contains(key.key());
-    }
-
-    private Set<String> editableSettings() {
-        Set<String> keys = new HashSet<>();
-        String flat = environment.getProperty(EDITABLE_SETTINGS_PROPERTY);
-        if (flat != null) {
-            stream(flat.split(","))
-                .map(String::trim)
-                .filter(k -> !k.isEmpty())
-                .forEach(keys::add);
-        }
-        // A yaml list is flattened by Spring into indexed properties.
-        int index = 0;
-        String entry;
-        while ((entry = environment.getProperty(EDITABLE_SETTINGS_PROPERTY + "[" + index + "]")) != null) {
-            keys.add(entry.trim());
-            index++;
-        }
-        return keys;
+        return getSystemParameter(key).filter(parameter -> !editableSettings.contains(key));
     }
 
     private Optional<Parameter> getSystemParameter(Key key) {
@@ -752,7 +723,7 @@ public class ParameterServiceImpl extends TransactionalService implements Parame
     /** The system value of an editable key when there is one, otherwise the built-in default. */
     private String getDefaultParameterValue(Key key) {
         return getSystemParameter(key)
-            .filter(parameter -> isEditable(key))
+            .filter(parameter -> editableSettings.contains(key))
             .map(Parameter::getValue)
             .orElseGet(key::defaultValue);
     }
