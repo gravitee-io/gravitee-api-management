@@ -18,6 +18,9 @@ package io.gravitee.rest.api.portal.rest.mapper;
 import com.fasterxml.jackson.core.SerializableString;
 import com.fasterxml.jackson.core.io.CharacterEscapes;
 import com.fasterxml.jackson.core.io.SerializedString;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * Writes {@code $ # < [} as JSON unicode escapes. The receiver of the JSON document reads the original characters.
@@ -27,10 +30,16 @@ class TemplateSafeCharacterEscapes extends CharacterEscapes {
     private static final String TEMPLATE_OPENING_CHARACTERS = "$#<[";
 
     private final int[] asciiEscapes;
+    private final Map<Integer, SerializableString> escapeSequences;
 
     TemplateSafeCharacterEscapes() {
         asciiEscapes = CharacterEscapes.standardAsciiEscapesForJSON();
         TEMPLATE_OPENING_CHARACTERS.chars().forEach(character -> asciiEscapes[character] = CharacterEscapes.ESCAPE_CUSTOM);
+        escapeSequences = TEMPLATE_OPENING_CHARACTERS.chars()
+            .boxed()
+            .collect(
+                Collectors.toUnmodifiableMap(Function.identity(), character -> new SerializedString(String.format("\\u%04x", character)))
+            );
     }
 
     @Override
@@ -40,6 +49,6 @@ class TemplateSafeCharacterEscapes extends CharacterEscapes {
 
     @Override
     public SerializableString getEscapeSequence(int character) {
-        return TEMPLATE_OPENING_CHARACTERS.indexOf(character) < 0 ? null : new SerializedString(String.format("\\u%04x", character));
+        return escapeSequences.get(character);
     }
 }

@@ -28,6 +28,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.notifier.api.Notification;
+import io.gravitee.notifier.api.Period;
+import io.gravitee.rest.api.model.alert.AlertReferenceType;
 import io.gravitee.rest.api.model.alert.AlertTriggerEntity;
 import io.gravitee.rest.api.model.alert.NewAlertTriggerEntity;
 import io.gravitee.rest.api.model.alert.UpdateAlertTriggerEntity;
@@ -42,7 +44,8 @@ class ApplicationAlertsResourceTest extends AbstractResourceTest {
 
     private static final String APPLICATION = "my-application";
     private static final String ALERT = "my-alert";
-    private static final String STORED_NOTIFICATION = notification("webhook-notifier", "https://example.com/stored");
+    private static final String STORED_URL = "https://example.com/stored";
+    private static final String STORED_NOTIFICATION = notification("webhook-notifier", STORED_URL);
 
     @Override
     protected String contextPath() {
@@ -83,7 +86,7 @@ class ApplicationAlertsResourceTest extends AbstractResourceTest {
 
         @BeforeEach
         void init() {
-            givenStoredAlert(APPLICATION);
+            givenStoredAlert(AlertReferenceType.APPLICATION, APPLICATION);
         }
 
         @Test
@@ -106,12 +109,38 @@ class ApplicationAlertsResourceTest extends AbstractResourceTest {
 
         @Test
         void should_refuse_a_changed_type() {
-            assertRefused("[" + notification("slack-notifier", "https://example.com/stored") + "]");
+            assertRefused("[" + notification("slack-notifier", STORED_URL) + "]");
         }
 
         @Test
         void should_refuse_an_additional_notification() {
             assertRefused("[" + STORED_NOTIFICATION + "," + notification("slack-notifier", "https://example.com/other") + "]");
+        }
+
+        @Test
+        void should_refuse_a_repeated_stored_notification() {
+            assertRefused("[" + STORED_NOTIFICATION + "," + STORED_NOTIFICATION + "]");
+        }
+
+        @Test
+        void should_refuse_added_periods() {
+            assertRefused("[" + withPeriod(STORED_NOTIFICATION, 8) + "]");
+        }
+
+        @Test
+        void should_refuse_changed_or_removed_periods() {
+            givenStoredAlert(AlertReferenceType.APPLICATION, APPLICATION, period(8));
+
+            assertRefused("[" + withPeriod(STORED_NOTIFICATION, 9) + "]");
+            assertRefused("[" + STORED_NOTIFICATION + "]");
+        }
+
+        @Test
+        void should_update_an_alert_when_periods_are_unchanged() {
+            givenStoredAlert(AlertReferenceType.APPLICATION, APPLICATION, period(8));
+
+            assertThat(put("[" + withPeriod(STORED_NOTIFICATION, 8) + "]").getStatus()).isEqualTo(NO_CONTENT_204);
+            verify(alertService).update(any(), any(UpdateAlertTriggerEntity.class));
         }
 
         @Test
@@ -122,7 +151,9 @@ class ApplicationAlertsResourceTest extends AbstractResourceTest {
         @Test
         void should_refuse_notifications_when_none_is_stored() {
             AlertTriggerEntity stored = mock(AlertTriggerEntity.class);
+            when(stored.getReferenceType()).thenReturn(AlertReferenceType.APPLICATION);
             when(stored.getReferenceId()).thenReturn(APPLICATION);
+            when(stored.getNotifications()).thenReturn(null);
             when(alertService.findById(ALERT)).thenReturn(stored);
 
             assertRefused("[" + STORED_NOTIFICATION + "]");
@@ -130,7 +161,15 @@ class ApplicationAlertsResourceTest extends AbstractResourceTest {
 
         @Test
         void should_not_find_the_alert_of_another_application() {
-            givenStoredAlert("another-application");
+            givenStoredAlert(AlertReferenceType.APPLICATION, "another-application");
+
+            assertThat(put("[" + STORED_NOTIFICATION + "]").getStatus()).isEqualTo(NOT_FOUND_404);
+            verify(alertService, never()).update(any(), any(UpdateAlertTriggerEntity.class));
+        }
+
+        @Test
+        void should_not_find_the_alert_of_an_api() {
+            givenStoredAlert(AlertReferenceType.API, APPLICATION);
 
             assertThat(put("[" + STORED_NOTIFICATION + "]").getStatus()).isEqualTo(NOT_FOUND_404);
             verify(alertService, never()).update(any(), any(UpdateAlertTriggerEntity.class));
@@ -145,7 +184,10 @@ class ApplicationAlertsResourceTest extends AbstractResourceTest {
         }
 
         private void assertRefused(String notifications) {
-            assertThat(put(notifications).getStatus()).isEqualTo(BAD_REQUEST_400);
+            Response response = put(notifications);
+
+            assertThat(response.getStatus()).isEqualTo(BAD_REQUEST_400);
+            assertThat(response.readEntity(String.class)).contains("alert.application.notification.notAllowed");
             verify(alertService, never()).update(any(), any(UpdateAlertTriggerEntity.class));
         }
 
@@ -153,12 +195,14 @@ class ApplicationAlertsResourceTest extends AbstractResourceTest {
             return envTarget(ALERT).request().put(Entity.json(alert(notifications)));
         }
 
-        private void givenStoredAlert(String applicationId) {
+        private void givenStoredAlert(AlertReferenceType referenceType, String referenceId, Period... periods) {
             Notification notification = new Notification();
             notification.setType("webhook-notifier");
-            notification.setConfiguration("{\"url\":\"https://example.com/stored\"}");
+            notification.setConfiguration("{\"url\":\"" + STORED_URL + "\"}");
+            notification.setPeriods(List.of(periods));
             AlertTriggerEntity stored = mock(AlertTriggerEntity.class);
-            when(stored.getReferenceId()).thenReturn(applicationId);
+            when(stored.getReferenceType()).thenReturn(referenceType);
+            when(stored.getReferenceId()).thenReturn(referenceId);
             when(stored.getNotifications()).thenReturn(List.of(notification));
             when(alertService.findById(ALERT)).thenReturn(stored);
         }
@@ -166,6 +210,17 @@ class ApplicationAlertsResourceTest extends AbstractResourceTest {
 
     private static String notification(String type, String url) {
         return "{\"type\":\"%s\",\"configuration\":{\"url\":\"%s\"}}".formatted(type, url);
+    }
+
+    private static String withPeriod(String notification, int beginHour) {
+        return (
+            notification.substring(0, notification.length() - 1) +
+            ",\"periods\":[{\"days\":[1],\"zoneId\":\"UTC\",\"beginHour\":%d,\"endHour\":64800}]}".formatted(beginHour)
+        );
+    }
+
+    private static Period period(int beginHour) {
+        return new Period.Builder().days(List.of(1)).zoneId("UTC").beginHour(beginHour).endHour(64800).build();
     }
 
     private static String alert(String notifications) {
