@@ -79,6 +79,7 @@ const OSS_LICENSE: License = { tier: 'oss', packs: [], features: [], isExpired: 
 const EXPIRED_LICENSE: License = { tier: 'enterprise', packs: [], features: [], isExpired: true };
 
 const mockUseConsoleSettings = jest.fn();
+const mockUseConsoleSettingsReady = jest.fn().mockReturnValue(true);
 
 let deniedNavItemResetCount = 0;
 
@@ -107,6 +108,7 @@ jest.mock('@gravitee/graphene-core', () => {
 jest.mock('../shared/console-settings', () => ({
     ConsoleSettingsProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
     useConsoleSettings: () => mockUseConsoleSettings(),
+    useConsoleSettingsReady: () => mockUseConsoleSettingsReady(),
 }));
 
 jest.mock('../shared/hooks/useEnvironmentPermissions', () => ({
@@ -336,6 +338,10 @@ jest.mock('../pages/ApiHealthCheckPage', () => ({
 
 jest.mock('../pages/GatewayInstancesPage', () => ({
     GatewayInstancesPage: () => <div data-testid="gateways-page" />,
+}));
+
+jest.mock('../pages/TlsCapturePage', () => ({
+    TlsCapturePage: () => <div data-testid="tls-capture-page" />,
 }));
 
 jest.mock('../features/applications/components/detail', () => ({
@@ -639,6 +645,7 @@ describe('AppRoutes', () => {
         // unknown until a license lands, and null settings are ConsoleSettingsProvider's pre-fetch value.
         mockLicense = null;
         mockUseConsoleSettings.mockReset().mockReturnValue(null);
+        mockUseConsoleSettingsReady.mockReset().mockReturnValue(true);
         // The denial store is module state; a switch to an unused environment id clears it.
         resetDeniedNavItemsForEnvironment(`reset-${(deniedNavItemResetCount += 1)}`);
         mockUseEnvironmentDictionaries.mockReturnValue({
@@ -2819,5 +2826,73 @@ describe('AppRoutes', () => {
             .at(-1)?.[1] as unknown[];
 
         expect(groupsAfterFirst?.[3]).toBe(groupsAfterRerender?.[3]);
+    });
+
+    it('waits for console settings to load before redirecting a direct /tls-capture visit', () => {
+        mockUseConsoleSettingsReady.mockReturnValue(false);
+        mockUseConsoleSettings.mockReturnValue(null);
+        const { rerender } = render(
+            <MemoryRouter initialEntries={['/tls-capture']}>
+                <AppRoutes />
+                <LocationProbe />
+            </MemoryRouter>,
+        );
+
+        expect(screen.queryByTestId('tls-capture-page')).toBeNull();
+        expect(screen.queryByTestId('applications-page')).toBeNull();
+        expect(screen.getByTestId('location').textContent).toBe('/tls-capture');
+
+        mockUseConsoleSettingsReady.mockReturnValue(true);
+        mockUseConsoleSettings.mockReturnValue({ tlsCapture: { enabled: true } });
+        rerender(
+            <MemoryRouter initialEntries={['/tls-capture']}>
+                <AppRoutes />
+                <LocationProbe />
+            </MemoryRouter>,
+        );
+
+        expect(screen.getByTestId('tls-capture-page')).not.toBeNull();
+    });
+
+    it('hides the TLS Capture nav item and redirects /tls-capture when consoleSettings.tlsCapture.enabled is false', () => {
+        mockUseConsoleSettings.mockReturnValue({ tlsCapture: { enabled: false } });
+        renderPlatform('/tls-capture');
+
+        expect(visibleNavKeys()).not.toContain('tls-capture');
+        expect(screen.queryByTestId('tls-capture-page')).toBeNull();
+        expect(screen.getByTestId('applications-page')).not.toBeNull();
+    });
+
+    it('shows TLS Capture in the Environment nav and renders the page when tlsCapture.enabled is true', () => {
+        mockUseConsoleSettings.mockReturnValue({ tlsCapture: { enabled: true } });
+        mockUseModuleRouting.mockReturnValue({
+            activeNavKey: 'tls-capture',
+            navigateToKey: jest.fn(),
+            rootPath: '/platform',
+        });
+        renderPlatform('/tls-capture');
+
+        expect(screen.getByTestId('tls-capture-page')).not.toBeNull();
+        const keys = navGroupItemKeys('System & Security');
+        expect(keys).toContain('tls-capture');
+        expect(keys.indexOf('tls-capture')).toBe(keys.indexOf('gateways') + 1);
+    });
+
+    it('blocks /tls-capture when the user lacks both environment-settings-r and environment-platform-r', () => {
+        mockUseConsoleSettings.mockReturnValue({ tlsCapture: { enabled: true } });
+        denyPermissions('environment-settings-r', 'environment-platform-r');
+        renderPlatform('/tls-capture');
+
+        expect(visibleNavKeys()).not.toContain('tls-capture');
+        expect(screen.queryByTestId('tls-capture-page')).toBeNull();
+        expect(screen.getByTestId('applications-page')).not.toBeNull();
+    });
+
+    it('allows /tls-capture when the user has environment-platform-r without environment-settings-r', () => {
+        mockUseConsoleSettings.mockReturnValue({ tlsCapture: { enabled: true } });
+        grantOnlyPermissions('environment-platform-r');
+        renderPlatform('/tls-capture');
+
+        expect(screen.getByTestId('tls-capture-page')).not.toBeNull();
     });
 });

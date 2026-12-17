@@ -22,6 +22,7 @@ import {
     FileTextIcon,
     GlobeIcon,
     KeyRoundIcon,
+    LockIcon,
     MailIcon,
     MessageSquareIcon,
     SettingsIcon,
@@ -106,13 +107,14 @@ describe('platform navigation config', () => {
         expect(findNavSectionKey(NAV_SECTIONS, 'user-fields')).toBe('environment');
     });
 
-    it('places Credentials, Primary Owner Mode, Access Management, API Review, Gateways, Alerts, Notifications, API Health Check, SMTP, CORS, API Logging, Metrics configuration, Security Plan Types, Client Registration, and Audit under Environment / System & Security', () => {
+    it('places Credentials, Primary Owner Mode, Access Management, API Review, Gateways, TLS Capture, Alerts, Notifications, API Health Check, SMTP, CORS, API Logging, Metrics configuration, Security Plan Types, Client Registration, and Audit under Environment / System & Security', () => {
         expect(sectionKeys('Environment', 'System & Security')).toEqual([
             'credentials',
             'primary-owner-mode',
             'access-management',
             'api-review',
             'gateways',
+            'tls-capture',
             'alerts',
             'notification-settings',
             'api-health-check',
@@ -134,12 +136,20 @@ describe('platform navigation config', () => {
         expect(systemItems.find(item => item.key === 'notification-settings')?.title).toBe('Notifications');
         expect(systemItems.find(item => item.key === 'api-review')?.icon).toBe(EyeIcon);
         expect(systemItems.find(item => item.key === 'api-review')?.title).toBe('API Review');
+        expect(systemItems.find(item => item.key === 'tls-capture')?.icon).toBe(LockIcon);
+        expect(systemItems.find(item => item.key === 'tls-capture')?.title).toBe('TLS Capture');
         expect(systemItems.find(item => item.key === 'environment-metrics-configuration')?.title).toBe('Metrics configuration');
         expect(systemItems.find(item => item.key === 'environment-metrics-configuration')?.icon).toBe(BarChart3Icon);
         expect(systemItems.find(item => item.key === 'api-health-check')?.icon).toBe(ActivityIcon);
         expect(systemItems.find(item => item.key === 'api-health-check')?.title).toBe('API Health Check');
         expect(systemItems.find(item => item.key === 'environment-smtp')?.icon).toBe(SettingsIcon);
         expect(systemItems.find(item => item.key === 'environment-cors')?.icon).toBe(GlobeIcon);
+    });
+
+    it('declares the tls-capture route in platform routing config', () => {
+        expect(PLATFORM_ROUTE_CONFIG.routeKeys).toContain('tls-capture');
+        expect(ROUTES['tls-capture']).toEqual({ path: 'tls-capture', label: 'TLS Capture' });
+        expect(findNavSectionKey(NAV_SECTIONS, 'tls-capture')).toBe('environment');
     });
 
     it('declares the credentials route in platform routing config', () => {

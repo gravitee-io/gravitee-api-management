@@ -38,4 +38,7 @@ export interface ConsoleSettings {
     federation?: {
         enabled?: boolean;
     };
+    tlsCapture?: {
+        enabled?: boolean;
+    };
 }

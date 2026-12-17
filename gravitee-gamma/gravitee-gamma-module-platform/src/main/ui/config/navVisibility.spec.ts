@@ -251,6 +251,20 @@ describe('platform nav visibility', () => {
         expect(visibleNavItemKeys(permitted)).not.toContain('api-score');
     });
 
+    it('shows TLS Capture for environment-settings-r or environment-platform-r when enabled', () => {
+        expect(requiresOrganizationSettingsGate('tls-capture')).toBe(false);
+        expect(pageGuardForNavItem('tls-capture')).toEqual({ anyOf: ['environment-settings-r', 'environment-platform-r'] });
+        expect(isNavItemVisible('tls-capture', visibility(['environment-settings-r'], { tlsCaptureEnabled: true }))).toBe(true);
+        expect(isNavItemVisible('tls-capture', visibility(['environment-platform-r'], { tlsCaptureEnabled: true }))).toBe(true);
+    });
+
+    it('hides TLS Capture when the feature flag is off or permissions are missing', () => {
+        expect(isNavItemVisible('tls-capture', visibility(['environment-settings-r']))).toBe(false);
+        expect(isNavItemVisible('tls-capture', visibility(['environment-settings-r'], { tlsCaptureEnabled: false }))).toBe(false);
+        expect(isNavItemVisible('tls-capture', visibility([], { tlsCaptureEnabled: true }))).toBe(false);
+        expect(visibleNavItemKeys(visibility([...ORGANIZATION_ADMIN, ...ENVIRONMENT_ADMIN]))).not.toContain('tls-capture');
+    });
+
     it('shows Integrations for environment-integration-r when the federation availability gate passes', () => {
         const entitled = visibility(['environment-integration-r'], { federationAvailable: true });
 

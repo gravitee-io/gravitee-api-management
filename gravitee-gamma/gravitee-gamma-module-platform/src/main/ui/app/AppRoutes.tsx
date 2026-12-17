@@ -79,6 +79,7 @@ import { useIntegrationsAvailable, useIntegrationsEntitlementUnknown } from '../
 import { usePermissionServiceSnapshot } from '../features/shared/hooks/usePermissionServiceSnapshot';
 import { SharedPolicyGroupDetailLayout } from '../features/shared-policy-groups/components/SharedPolicyGroupDetailLayout';
 import { ENVIRONMENT_SHARED_POLICY_GROUP_READ_PERMISSION } from '../features/shared-policy-groups/utils/sharedPolicyGroupPermissions';
+import { useTlsCaptureFeatureEnabled } from '../features/tls-capture/hooks/useTlsCaptureFeatureEnabled';
 import { AccessManagementPage } from '../pages/AccessManagementPage';
 import { AlertsPage } from '../pages/AlertsPage';
 import { ApiHealthCheckPage } from '../pages/ApiHealthCheckPage';
@@ -127,12 +128,13 @@ import { SharedPolicyGroupsPage } from '../pages/SharedPolicyGroupsPage';
 import { SharedPolicyGroupStudioPage } from '../pages/SharedPolicyGroupStudioPage';
 import { SmtpSettingsPage } from '../pages/SmtpSettingsPage';
 import { TenantsPage } from '../pages/TenantsPage';
+import { TlsCapturePage } from '../pages/TlsCapturePage';
 import { UserDetailPage } from '../pages/UserDetailPage';
 import { UserFieldsPage } from '../pages/UserFieldsPage';
 import { UsersPage } from '../pages/UsersPage';
 import { retryTransientRequest } from '../shared/api/queryRetry';
 import { LazyPage } from '../shared/components/LazyPage';
-import { ConsoleSettingsProvider } from '../shared/console-settings';
+import { ConsoleSettingsProvider, useConsoleSettingsReady } from '../shared/console-settings';
 import {
     useEnvironmentPermissionGrant,
     useEnvironmentPermissions,
@@ -227,6 +229,18 @@ function RequireApiScoreEnabled({ children }: { readonly children: ReactElement 
         return null;
     }
     if (!enabled) {
+        return <UnauthorizedRedirect />;
+    }
+    return children;
+}
+
+function RequireTlsCaptureEnabled({ children }: { readonly children: ReactElement }) {
+    const isReady = useConsoleSettingsReady();
+    const tlsCaptureEnabled = useTlsCaptureFeatureEnabled();
+    if (!isReady) {
+        return null;
+    }
+    if (!tlsCaptureEnabled) {
         return <UnauthorizedRedirect />;
     }
     return children;
@@ -335,6 +349,7 @@ function ModuleLayout() {
 
     const federationAvailable = useIntegrationsAvailable();
     const { enabled: apiScoreEnabled } = useApiScoreEnabled();
+    const tlsCaptureEnabled = useTlsCaptureFeatureEnabled();
 
     // Denying on an unreported license hides a feature the organization may well be entitled to, and
     // the host logs only that the license request failed, never what the denial cost. ModuleLayout
@@ -375,6 +390,7 @@ function ModuleLayout() {
             dictionariesForbidden,
             federationAvailable,
             apiScoreEnabled,
+            tlsCaptureEnabled,
             lockedItemKeys,
             deniedItemKeys: deniedNavItemKeys,
         }),
@@ -387,6 +403,7 @@ function ModuleLayout() {
             lockedItemKeys,
             metadataForbidden,
             permissionsReady,
+            tlsCaptureEnabled,
         ],
     );
 
@@ -849,6 +866,16 @@ export function AppRoutes() {
                                 element={
                                     <NavPermissionGuard itemKey="api-logging">
                                         <ApiLoggingSettingsPage />
+                                    </NavPermissionGuard>
+                                }
+                            />
+                            <Route
+                                path="tls-capture"
+                                element={
+                                    <NavPermissionGuard itemKey="tls-capture">
+                                        <RequireTlsCaptureEnabled>
+                                            <TlsCapturePage />
+                                        </RequireTlsCaptureEnabled>
                                     </NavPermissionGuard>
                                 }
                             />

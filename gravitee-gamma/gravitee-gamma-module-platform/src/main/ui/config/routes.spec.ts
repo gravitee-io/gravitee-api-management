@@ -57,4 +57,9 @@ describe('platform routes', () => {
         );
         expect(ROUTES['environment-metrics-configuration'].label).toBe('Metrics configuration');
     });
+
+    it('resolves TLS Capture on platform/tls-capture paths', () => {
+        expect(resolveActiveNavKey('/environments/dev/platform/tls-capture')).toBe('tls-capture');
+        expect(ROUTES['tls-capture']).toEqual({ path: 'tls-capture', label: 'TLS Capture' });
+    });
 });

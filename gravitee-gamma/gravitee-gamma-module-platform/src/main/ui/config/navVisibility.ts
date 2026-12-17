@@ -37,6 +37,7 @@ export const ENVIRONMENT_APPLICATION_READ_PERMISSION = 'environment-application-
 export const ENVIRONMENT_INTEGRATION_READ_PERMISSION = 'environment-integration-r' as const;
 export const ENVIRONMENT_AM_CONFIGURATION_READ_PERMISSION = 'environment-am_configuration-r' as const;
 export const ENVIRONMENT_SETTINGS_READ_PERMISSION = 'environment-settings-r' as const;
+export const ENVIRONMENT_PLATFORM_READ_PERMISSION = 'environment-platform-r' as const;
 export const ORGANIZATION_TAG_READ_PERMISSION = 'organization-tag-r' as const;
 export const ORGANIZATION_TENANT_READ_PERMISSION = 'organization-tenant-r' as const;
 export const ORGANIZATION_IDENTITY_PROVIDER_READ_PERMISSION = 'organization-identity_provider-r' as const;
@@ -83,6 +84,7 @@ export const NAV_ITEM_PERMISSIONS: Readonly<Record<string, readonly string[]>> =
     smtp: [ORGANIZATION_SETTINGS_READ_PERMISSION],
     templates: [ORGANIZATION_NOTIFICATION_TEMPLATES_READ],
     'api-logging': [ORGANIZATION_SETTINGS_READ_PERMISSION],
+    'tls-capture': [ENVIRONMENT_SETTINGS_READ_PERMISSION, ENVIRONMENT_PLATFORM_READ_PERMISSION],
     'organization-audit': [ORGANIZATION_AUDIT_READ_PERMISSION],
     applications: [ENVIRONMENT_APPLICATION_READ_PERMISSION],
     'api-score': [ENVIRONMENT_INTEGRATION_READ_PERMISSION],
@@ -117,6 +119,8 @@ export interface NavVisibilityInput {
     readonly federationAvailable?: boolean;
     /** Scoring is switched on for the environment (`GET /portal` `apiScore.enabled`). */
     readonly apiScoreEnabled?: boolean;
+    /** TLS capture is switched on for the installation (`GET /organizations/{orgId}/console` `tlsCapture.enabled`). */
+    readonly tlsCaptureEnabled?: boolean;
     /** Items shown but not enterable (missing license). Visible in the sidebar, never a landing target. */
     readonly lockedItemKeys?: readonly string[];
     /** Items a live 403 denied at runtime, whichever permission scope still grants them. */
@@ -184,6 +188,9 @@ export function isNavItemVisible(itemKey: string, visibility: NavVisibilityInput
         return false;
     }
     if (itemKey === 'api-score' && !visibility.apiScoreEnabled) {
+        return false;
+    }
+    if (itemKey === 'tls-capture' && !visibility.tlsCaptureEnabled) {
         return false;
     }
     return true;

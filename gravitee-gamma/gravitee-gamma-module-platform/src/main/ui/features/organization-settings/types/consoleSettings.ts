@@ -119,5 +119,6 @@ export interface ConsoleSettings {
     logging?: ConsoleSettingsLogging;
     trialInstance?: DisableableFeature;
     authentication?: ConsoleSettingsAuthentication;
+    tlsCapture?: DisableableFeature;
     [key: string]: unknown;
 }

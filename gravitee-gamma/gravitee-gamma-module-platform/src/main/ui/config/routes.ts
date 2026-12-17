@@ -51,6 +51,7 @@ export const ROUTE_KEYS: readonly string[] = [
     'smtp',
     'templates',
     'api-logging',
+    'tls-capture',
     'no-access',
 ];
 export type RouteKey = (typeof ROUTE_KEYS)[number];
@@ -93,6 +94,7 @@ export const ROUTES: Record<RouteKey, { readonly path: string; readonly label: s
     'environment-metrics-configuration': { path: 'environment/metrics-configuration', label: 'Metrics configuration' },
     templates: { path: 'templates', label: 'Templates' },
     'api-logging': { path: 'api-logging', label: 'API Logging' },
+    'tls-capture': { path: 'tls-capture', label: 'TLS Capture' },
     'no-access': { path: 'no-access', label: 'No access' },
 };
 
