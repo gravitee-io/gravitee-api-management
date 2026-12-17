@@ -25,7 +25,9 @@ import io.gravitee.apim.core.api.model.factory.ApiModelFactory;
 import io.gravitee.apim.core.api.query_service.ApiQueryService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
+import io.gravitee.apim.core.integration.exception.IntegrationAgentRefusedException;
 import io.gravitee.apim.core.integration.exception.IntegrationNotFoundException;
+import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.license.domain_service.LicenseDomainService;
@@ -59,6 +61,7 @@ public class DiscoveryUseCase {
         return Maybe.fromOptional(integrationCrudService.findApiIntegrationById(integrationId))
             .filter(integration -> integration.environmentId().equals(input.auditInfo.environmentId()))
             .switchIfEmpty(Single.error(new IntegrationNotFoundException(integrationId)))
+            .doOnSuccess(Integration.ApiIntegration::checkCommandsAllowed)
             .flatMap(integration -> integrationAgent.discoverApis(integration.id()))
             .map(discoveredApis -> {
                 var previewApis = discoveredApis
@@ -69,7 +72,8 @@ public class DiscoveryUseCase {
                 return new Output(previewApis, discoveredApis.isPartialDiscovery());
             })
             .doOnError(throwable -> {
-                if (!(throwable instanceof IntegrationNotFoundException)) {
+                // A held integration is a client error answered with a 400, not a failed discovery
+                if (!(throwable instanceof IntegrationNotFoundException) && !(throwable instanceof IntegrationAgentRefusedException)) {
                     log.error("Error during discovery on integration {}", integrationId, throwable);
                 }
             });

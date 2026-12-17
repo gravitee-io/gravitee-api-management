@@ -37,6 +37,7 @@ import io.gravitee.apim.core.documentation.domain_service.UpdateApiDocumentation
 import io.gravitee.apim.core.documentation.model.Page;
 import io.gravitee.apim.core.documentation.query_service.PageQueryService;
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
+import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.membership.domain_service.ApiPrimaryOwnerFactory;
 import io.gravitee.apim.core.membership.model.PrimaryOwnerEntity;
@@ -112,6 +113,9 @@ public class IngestFederatedApisUseCase {
                 var userId = job.getInitiatorId();
                 var auditInfo = new AuditInfo(organizationId, environmentId, new AuditActor(userId, null, null));
                 var primaryOwner = apiPrimaryOwnerFactory.createForNewApi(organizationId, environmentId, userId);
+                integrationCrudService
+                    .findApiIntegrationById(job.getSourceId())
+                    .ifPresent(Integration.ApiIntegration::checkCommandsAllowed);
 
                 try (var bulk = apiIndexerDomainService.bulk(auditInfo)) {
                     for (IntegrationApi api : input.apisToIngest) {

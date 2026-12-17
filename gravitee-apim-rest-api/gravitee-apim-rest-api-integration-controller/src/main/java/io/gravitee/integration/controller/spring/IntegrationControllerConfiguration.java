@@ -23,6 +23,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import io.gravitee.apim.core.integration.use_case.CheckIntegrationUseCase;
 import io.gravitee.apim.core.integration.use_case.IngestFederatedApisUseCase;
+import io.gravitee.apim.core.integration.use_case.RecordIntegrationAgentConnectionUseCase;
 import io.gravitee.apim.core.license.domain_service.LicenseDomainService;
 import io.gravitee.apim.core.user.crud_service.UserCrudService;
 import io.gravitee.apim.infra.integration.IntegrationAgentCapabilities;
@@ -77,9 +78,15 @@ public class IntegrationControllerConfiguration {
     public IntegrationControllerCommandHandlerFactory integrationControllerCommandHandlerFactory(
         final CheckIntegrationUseCase checkIntegrationUseCase,
         final @Lazy IngestFederatedApisUseCase ingestFederatedApisUseCase,
-        final IntegrationAgentCapabilities agentCapabilities
+        final IntegrationAgentCapabilities agentCapabilities,
+        final @Lazy RecordIntegrationAgentConnectionUseCase recordIntegrationAgentConnectionUseCase
     ) {
-        return new IntegrationControllerCommandHandlerFactory(checkIntegrationUseCase, ingestFederatedApisUseCase, agentCapabilities);
+        return new IntegrationControllerCommandHandlerFactory(
+            checkIntegrationUseCase,
+            ingestFederatedApisUseCase,
+            agentCapabilities,
+            recordIntegrationAgentConnectionUseCase
+        );
     }
 
     @Bean("integrationExchangeController")

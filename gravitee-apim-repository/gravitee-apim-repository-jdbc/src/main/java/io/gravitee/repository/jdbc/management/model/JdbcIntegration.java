@@ -17,10 +17,12 @@ package io.gravitee.repository.jdbc.management.model;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.google.common.base.Strings;
 import io.gravitee.repository.management.model.Integration;
 import io.gravitee.repository.management.model.integration.A2aWellKnownUrl;
+import io.gravitee.repository.management.model.integration.IntegrationAgentState;
 import java.util.Collection;
 import java.util.Date;
 import java.util.Set;
@@ -34,6 +36,10 @@ import lombok.NoArgsConstructor;
 public class JdbcIntegration {
 
     private static final JsonMapper JSON_MAPPER = new JsonMapper();
+    // A state written by a newer version can carry fields this one does not know: they must not make the integration unreadable
+    private static final JsonMapper AGENT_STATE_MAPPER = JsonMapper.builder()
+        .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+        .build();
     private static final TypeReference<Collection<A2aWellKnownUrl>> WELL_KNOWN_URLS_TYPE_REFERENCE = new TypeReference<>() {};
     private String id;
     private String name;
@@ -49,7 +55,18 @@ public class JdbcIntegration {
             ? null
             : JSON_MAPPER.readValue(wellKnownUrls, WELL_KNOWN_URLS_TYPE_REFERENCE);
 
-        return new Integration(id, name, description, provider, environmentId, createdAt, updatedAt, Set.copyOf(groups), a2aWellKnownUrls);
+        return new Integration(
+            id,
+            name,
+            description,
+            provider,
+            environmentId,
+            createdAt,
+            updatedAt,
+            Set.copyOf(groups),
+            a2aWellKnownUrls,
+            null
+        );
     }
 
     public static JdbcIntegration fromIntegration(Integration integration) throws JsonProcessingException {
@@ -66,5 +83,14 @@ public class JdbcIntegration {
             integration.getUpdatedAt(),
             wellKnownUrls
         );
+    }
+
+    /** The agent state lives in its own column, written only by {@code updateAgentState}. */
+    public static String writeAgentState(IntegrationAgentState agentState) throws JsonProcessingException {
+        return agentState != null ? JSON_MAPPER.writeValueAsString(agentState) : null;
+    }
+
+    public static IntegrationAgentState readAgentState(String agentState) throws JsonProcessingException {
+        return Strings.isNullOrEmpty(agentState) ? null : AGENT_STATE_MAPPER.readValue(agentState, IntegrationAgentState.class);
     }
 }
