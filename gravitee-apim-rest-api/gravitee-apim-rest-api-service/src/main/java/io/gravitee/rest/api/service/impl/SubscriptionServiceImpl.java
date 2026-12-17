@@ -101,6 +101,7 @@ import io.gravitee.rest.api.model.subscription.SubscriptionMetadataQuery;
 import io.gravitee.rest.api.model.subscription.SubscriptionQuery;
 import io.gravitee.rest.api.model.v4.api.GenericApiEntity;
 import io.gravitee.rest.api.model.v4.api.GenericApiModel;
+import io.gravitee.rest.api.model.v4.plan.BasePlanEntity;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.model.v4.plan.PlanSecurityType;
 import io.gravitee.rest.api.model.v4.plan.PlanValidationType;
@@ -541,6 +542,12 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
 
             if (genericPlanEntity.getPlanStatus() == PlanStatus.STAGING) {
                 throw new PlanNotYetPublishedException(plan);
+            }
+
+            if (isNotFoundInProvider(genericPlanEntity)) {
+                throw new PlanNotSubscribableException(
+                    "Plan " + plan + " is not found in the latest version of its provider product and takes no new subscription."
+                );
             }
 
             PlanMode planMode = genericPlanEntity.getPlanMode();
@@ -2204,6 +2211,11 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
         return builder;
     }
 
+    /** A federated plan the latest ingest no longer found is kept for its subscriptions but takes no new one. */
+    private static boolean isNotFoundInProvider(GenericPlanEntity plan) {
+        return plan instanceof BasePlanEntity basePlan && basePlan.getNotFoundInProviderSince() != null;
+    }
+
     @Override
     public SubscriptionEntity transfer(
         ExecutionContext executionContext,
@@ -2231,7 +2243,8 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
                         .getPlanSecurity()
                         .getType()
                         .equals(subscriptionGenericPlanEntity.getPlanSecurity().getType())) || //Don't transfer to a plan with a different security type (Both mode STANDARD)
-                (transferGenericPlanEntity.getGeneralConditions() != null && !transferGenericPlanEntity.getGeneralConditions().isEmpty()) //Don't transfer to a plan with general conditions
+                (transferGenericPlanEntity.getGeneralConditions() != null && !transferGenericPlanEntity.getGeneralConditions().isEmpty()) || //Don't transfer to a plan with general conditions
+                isNotFoundInProvider(transferGenericPlanEntity)
             ) {
                 throw new TransferNotAllowedException(transferGenericPlanEntity.getId());
             }

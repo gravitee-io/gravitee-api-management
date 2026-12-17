@@ -6836,6 +6836,13 @@ components:
                           type: string
                           description: On an mTLS plan, present when Gravitee does not check certificate-only access on every broker of its product
                           example: Gravitee does not check certificate-only access on all brokers
+                      notFoundInProviderSince:
+                          type: string
+                          format: date-time
+                          description: |
+                              Read-only. Set when the latest ingest no longer found this plan at the provider ("Plan not found
+                              in the latest product version" for Solace). The plan keeps its subscriptions and takes
+                              no new subscription. Absent while the provider still sends the plan.
         Plan:
             oneOf:
                 - $ref: "#/components/schemas/PlanV2"

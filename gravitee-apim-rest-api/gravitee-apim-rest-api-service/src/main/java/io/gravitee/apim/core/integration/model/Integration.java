@@ -81,6 +81,11 @@ public sealed interface Integration {
             return "solace".equals(provider);
         }
 
+        /** Whether ingest keeps a plan the provider no longer sends, with its subscriptions, instead of removing it. */
+        public boolean keepsPlansNoLongerSent() {
+            return "solace".equals(provider);
+        }
+
         public IntegrationAgentState agentStateOrInitial() {
             return agentState != null ? agentState : IntegrationAgentState.initial();
         }

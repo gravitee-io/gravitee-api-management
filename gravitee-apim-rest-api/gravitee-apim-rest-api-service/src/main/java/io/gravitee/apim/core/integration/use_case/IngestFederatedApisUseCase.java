@@ -28,8 +28,12 @@ import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.api.model.ApiMetadata;
 import io.gravitee.apim.core.api.model.factory.ApiModelFactory;
 import io.gravitee.apim.core.async_job.crud_service.AsyncJobCrudService;
+import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
+import io.gravitee.apim.core.audit.model.ApiAuditLogEntity;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.audit.model.AuditProperties;
+import io.gravitee.apim.core.audit.model.event.PlanAuditEvent;
 import io.gravitee.apim.core.documentation.domain_service.ClearIngestedApiDocumentationDomainService;
 import io.gravitee.apim.core.documentation.domain_service.CreateApiDocumentationDomainService;
 import io.gravitee.apim.core.documentation.domain_service.HomepageDomainService;
@@ -55,6 +59,7 @@ import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomain
 import io.gravitee.apim.core.subscription.domain_service.DeleteSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
 import io.gravitee.common.utils.TimeProvider;
+import io.gravitee.definition.model.v4.plan.PlanStatus;
 import io.gravitee.rest.api.model.v4.plan.PlanSecurityType;
 import io.gravitee.rest.api.service.common.UuidString;
 import io.reactivex.rxjava3.core.Completable;
@@ -102,6 +107,7 @@ public class IngestFederatedApisUseCase {
     private final ClearIngestedApiDocumentationDomainService clearIngestedApiDocumentationDomainService;
     private final IntegrationCrudService integrationCrudService;
     private final HtmlSanitizer htmlSanitizer;
+    private final AuditDomainService auditDomainService;
 
     public Completable execute(Input input) {
         log.info("Ingesting {} federated APIs [jobId={}]", input.apisToIngest().size(), input.ingestJobId);
@@ -227,7 +233,11 @@ public class IngestFederatedApisUseCase {
                 .filter(plan -> !keptPlanIds.contains(plan.getId()))
                 .collect(Collectors.toMap(Plan::getId, p -> p));
 
-            removePlansNoLongerSent(plans, integrationPlanMap, federatedApi, auditInfo, bulk);
+            if (integration.keepsPlansNoLongerSent()) {
+                markPlansNoLongerSent(plans, sentPlanIds(integrationApi, federatedApi), bulk.auditInfo());
+            } else {
+                removePlansNoLongerSent(plans, integrationPlanMap, federatedApi, auditInfo, bulk);
+            }
             createOrUpdatePlans(integrationPlanMap, existingPlanMap, federatedApi, integration, bulk);
             ingestPages(integrationApi, federatedApi, bulk);
         } catch (Exception e) {
@@ -301,6 +311,61 @@ public class IngestFederatedApisUseCase {
                 deletePlanDomainService.delete(existing, bulk.auditInfo());
             }
         }
+    }
+
+    /** Every plan the agent sent counts as found, a plan of a type APIM cannot ingest included. */
+    private static Set<String> sentPlanIds(IntegrationApi integrationApi, Api federatedApi) {
+        return stream(integrationApi.plans())
+            .map(plan -> PlanModelFactory.federatedPlanId(plan.id(), federatedApi))
+            .collect(Collectors.toSet());
+    }
+
+    /**
+     * A plan the provider no longer sends is kept with its subscriptions and marked: nothing is closed and nothing is sent
+     * to the agent. The mark is removed once the provider sends the plan again.
+     */
+    private void markPlansNoLongerSent(Collection<Plan> plans, Set<String> sentPlanIds, AuditInfo auditInfo) {
+        for (Plan existing : plans) {
+            var definition = existing.getFederatedPlanDefinition();
+            if (definition == null) {
+                continue;
+            }
+            var sent = sentPlanIds.contains(existing.getId());
+            if (sent && definition.isNotFoundAtProvider()) {
+                log.info("Plan {} of API {} is sent by the provider again: mark removed", existing.getId(), existing.getReferenceId());
+                updateNotFoundMark(existing, null, auditInfo);
+            } else if (!sent && !definition.isNotFoundAtProvider() && existing.getPlanStatus() != PlanStatus.CLOSED) {
+                log.info(
+                    "Plan {} of API {} is no longer sent by the provider: kept and marked",
+                    existing.getId(),
+                    existing.getReferenceId()
+                );
+                updateNotFoundMark(existing, Date.from(TimeProvider.instantNow()), auditInfo);
+            }
+        }
+    }
+
+    private void updateNotFoundMark(Plan existing, Date notFoundSince, AuditInfo auditInfo) {
+        var updated = planCrudService.update(
+            existing
+                .toBuilder()
+                .federatedPlanDefinition(existing.getFederatedPlanDefinition().toBuilder().notFoundSince(notFoundSince).build())
+                .updatedAt(TimeProvider.now())
+                .build()
+        );
+        auditDomainService.createApiAuditLog(
+            ApiAuditLogEntity.builder()
+                .organizationId(auditInfo.organizationId())
+                .environmentId(auditInfo.environmentId())
+                .apiId(existing.getReferenceId())
+                .event(PlanAuditEvent.PLAN_UPDATED)
+                .actor(auditInfo.actor())
+                .oldValue(existing)
+                .newValue(updated)
+                .createdAt(TimeProvider.now())
+                .properties(Map.of(AuditProperties.PLAN, existing.getId()))
+                .build()
+        );
     }
 
     private void createOrUpdatePlans(

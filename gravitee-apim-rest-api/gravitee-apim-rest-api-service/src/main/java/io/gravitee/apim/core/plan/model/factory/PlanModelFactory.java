@@ -83,7 +83,7 @@ public class PlanModelFactory {
     }
 
     public static Plan fromIntegration(IntegrationApi.Plan plan, Api federatedApi) {
-        var id = generateFederatedPlanId(plan, federatedApi);
+        var id = federatedPlanId(plan.id(), federatedApi);
         var now = TimeProvider.now();
         return Plan.builder()
             .id(id)
@@ -107,7 +107,7 @@ public class PlanModelFactory {
             .build();
     }
 
-    private static String generateFederatedPlanId(IntegrationApi.Plan plan, Api api) {
-        return UuidString.generateForEnvironment(api.getId(), plan.id());
+    public static String federatedPlanId(String providerPlanId, Api api) {
+        return UuidString.generateForEnvironment(api.getId(), providerPlanId);
     }
 }

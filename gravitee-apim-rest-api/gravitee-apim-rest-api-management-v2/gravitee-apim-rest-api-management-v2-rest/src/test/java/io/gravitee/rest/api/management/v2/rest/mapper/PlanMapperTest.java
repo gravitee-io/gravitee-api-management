@@ -24,6 +24,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import fixtures.PlanFixtures;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.plan.model.Plan;
+import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.federation.FederatedPlan;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.plan.PlanMode;
@@ -32,6 +33,8 @@ import io.gravitee.definition.model.v4.plan.PlanStatus;
 import io.gravitee.rest.api.management.v2.rest.model.CreatePlanV4;
 import io.gravitee.rest.api.model.v4.plan.PlanSecurityType;
 import io.gravitee.rest.api.model.v4.plan.PlanValidationType;
+import java.time.Instant;
+import java.util.Date;
 import java.util.HashSet;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.AssertionFailureBuilder;
@@ -287,6 +290,27 @@ public class PlanMapperTest {
         assertEquals(planWithFlows.getGeneralConditions(), plan.getGeneralConditions());
 
         assertEquals(planWithFlows.getFlows().size(), plan.getFlows().size());
+    }
+
+    @Test
+    void should_map_the_not_found_mark_of_a_federated_plan() {
+        var notFoundSince = Instant.parse("2026-12-01T10:15:30Z");
+        var source = Plan.builder()
+            .id("plan-id")
+            .definitionVersion(DefinitionVersion.FEDERATED)
+            .federatedPlanDefinition(
+                FederatedPlan.builder()
+                    .id("plan-id")
+                    .providerId("provider-plan")
+                    .security(PlanSecurity.builder().type("oauth2").build())
+                    .notFoundSince(Date.from(notFoundSince))
+                    .build()
+            )
+            .build();
+
+        var target = planMapper.mapFederated(source);
+
+        assertEquals(notFoundSince, target.getNotFoundInProviderSince().toInstant());
     }
 
     @Test

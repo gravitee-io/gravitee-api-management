@@ -17,6 +17,7 @@ package io.gravitee.rest.api.service.v4.mapper;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.flow.Flow;
 import io.gravitee.definition.model.v4.nativeapi.NativeFlow;
@@ -34,6 +35,7 @@ import io.gravitee.rest.api.model.v4.plan.PlanType;
 import io.gravitee.rest.api.model.v4.plan.PlanValidationType;
 import io.gravitee.rest.api.model.v4.plan.UpdatePlanEntity;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -159,6 +161,24 @@ public class PlanMapperTest {
 
         assertEquals(PlanType.API, planMapper.toEntity(plan, List.of()).getType());
         assertEquals(PlanType.API, planMapper.toNativeEntity(plan, List.of()).getType());
+    }
+
+    @Test
+    public void should_read_the_not_found_mark_of_a_federated_plan() {
+        Plan plan = storedKeylessPlan();
+        plan.setDefinitionVersion(DefinitionVersion.FEDERATED);
+        plan.setDefinition("{\"id\":\"plan-id\",\"providerId\":\"p1\",\"notFoundSince\":1700000000000}");
+
+        assertEquals(new Date(1700000000000L), planMapper.toEntity(plan, List.of()).getNotFoundInProviderSince());
+    }
+
+    @Test
+    public void should_leave_the_not_found_mark_empty_when_the_federated_plan_carries_none() {
+        Plan plan = storedKeylessPlan();
+        plan.setDefinitionVersion(DefinitionVersion.FEDERATED);
+        plan.setDefinition("{\"id\":\"plan-id\",\"providerId\":\"p1\"}");
+
+        assertNull(planMapper.toEntity(plan, List.of()).getNotFoundInProviderSince());
     }
 
     private static Plan storedKeylessPlan() {
