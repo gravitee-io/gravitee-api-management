@@ -36,10 +36,13 @@ import io.gravitee.fetcher.api.Sensitive;
 import io.gravitee.plugin.core.api.PluginManager;
 import io.gravitee.plugin.fetcher.FetcherPlugin;
 import io.gravitee.rest.api.fetcher.FetcherConfigurationFactory;
+import io.gravitee.rest.api.service.spring.ImportConfiguration;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -65,11 +68,42 @@ class PageSourceDomainServiceImplTest {
     @SuppressWarnings("rawtypes")
     FetcherPlugin fetcherPlugin;
 
+    @Mock
+    ImportConfiguration importConfiguration;
+
     PageSourceDomainServiceImpl cut;
 
     @BeforeEach
     void setUp() {
-        cut = new PageSourceDomainServiceImpl(fetcherConfigurationFactory, pluginManager, applicationContext);
+        cut = new PageSourceDomainServiceImpl(fetcherConfigurationFactory, pluginManager, applicationContext, importConfiguration);
+        lenient().when(importConfiguration.isAllowImportFromPrivate()).thenReturn(true);
+    }
+
+    @AfterEach
+    void tearDown() {
+        DummyFetcher.nextFailure.remove();
+    }
+
+    @Test
+    void should_refuse_to_fetch_a_page_source_resolving_to_a_private_address() {
+        when(importConfiguration.isAllowImportFromPrivate()).thenReturn(false);
+        var page = pageWithSource("{\"nonSensitiveData\":\"http://127.0.0.1:18083/docs\",\"sensitiveData\":\"secret\"}");
+        mockDummyFetcherPlugin(new DummyFetcherConfiguration("http://127.0.0.1:18083/docs", "secret"));
+        DummyFetcher.nextFailure.set(new FetcherException("the fetcher must not be called", null));
+
+        assertThatThrownBy(() -> cut.setContentFromSource(page))
+            .isInstanceOf(InvalidPageSourceException.class)
+            .hasMessageNotContaining("127.0.0.1");
+        assertThat(page.getContent()).isNull();
+    }
+
+    @Test
+    void should_apply_the_import_whitelist_to_a_page_source_even_when_private_is_allowed() {
+        when(importConfiguration.getImportWhitelist()).thenReturn(List.of("https://docs.allowed.example/"));
+        var page = pageWithSource("{\"nonSensitiveData\":\"https://elsewhere.example/docs\",\"sensitiveData\":\"secret\"}");
+        mockDummyFetcherPlugin(new DummyFetcherConfiguration("https://elsewhere.example/docs", "secret"));
+
+        assertThatThrownBy(() -> cut.setContentFromSource(page)).isInstanceOf(InvalidPageSourceException.class);
     }
 
     @Test

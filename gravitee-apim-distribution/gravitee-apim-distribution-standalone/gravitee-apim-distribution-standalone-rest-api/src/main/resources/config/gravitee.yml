@@ -740,6 +740,10 @@ documentation:
   # Enable / disable import from private hosts. Enabled by default. (See https://en.wikipedia.org/wiki/Private_network)
 #  allow-from-private: true
   # Empty whitelist means all urls are allowed. Note: allow-from-private is ignored when whitelist is defined.
+  # Documentation page sources (http, git, GitHub, GitLab and Bitbucket fetchers) accept http, https, ssh and git urls
+  # and the scp-like form user@host:path, whatever the whitelist says; local paths and file: urls are refused.
+  # A whitelist entry is a prefix of the source address as written, so an scp-like address needs an entry in that form
+  # (e.g. git@git.domain1.com:org/).
 #  whitelist:
 #      - https://whitelist.domain1.com
 #      - https://restricted.domain2.com/whitelisted/path

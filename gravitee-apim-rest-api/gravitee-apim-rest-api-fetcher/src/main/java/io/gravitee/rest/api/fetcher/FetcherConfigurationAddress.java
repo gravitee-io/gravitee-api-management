@@ -24,8 +24,9 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Tells whether two fetcher configurations point at the same place. A stored secret may only be reused by a
- * configuration that still connects to where the secret was meant to be sent.
+ * Knows which fields of a fetcher configuration carry the address the fetcher connects to, and tells whether two
+ * configurations point at the same place. A stored secret may only be reused by a configuration that still connects
+ * to where the secret was meant to be sent.
  */
 public final class FetcherConfigurationAddress {
 
@@ -52,11 +53,22 @@ public final class FetcherConfigurationAddress {
         if (!oldNode.isObject() || !newNode.isObject()) {
             return false;
         }
-        Set<String> addressFields = new HashSet<>();
-        oldNode.fieldNames().forEachRemaining(addressFields::add);
-        newNode.fieldNames().forEachRemaining(addressFields::add);
-        addressFields.removeIf(field -> !ADDRESS_FIELD.matcher(field).matches());
+        Set<String> addressFields = addressFields(oldNode);
+        addressFields.addAll(addressFields(newNode));
         return addressFields.stream().allMatch(field -> Objects.equals(valueOf(oldNode, field), valueOf(newNode, field)));
+    }
+
+    /** The names of the fields of this configuration that carry an address, whatever their order. */
+    public static Set<String> addressFields(JsonNode configuration) {
+        Set<String> addressFields = new HashSet<>();
+        configuration
+            .fieldNames()
+            .forEachRemaining(field -> {
+                if (ADDRESS_FIELD.matcher(field).matches()) {
+                    addressFields.add(field);
+                }
+            });
+        return addressFields;
     }
 
     private static JsonNode valueOf(JsonNode configuration, String field) {
