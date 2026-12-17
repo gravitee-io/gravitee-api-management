@@ -120,6 +120,20 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
     private static final String FIELD_APPLICATION = "application";
     private static final String FIELD_PLAN = "plan";
 
+    // The properties available to notification templates, as listed in the Alert Engine documentation.
+    private static final Set<String> API_TEMPLATE_PROPERTIES = Set.of(
+        "id",
+        "name",
+        "version",
+        "apiVersion",
+        "description",
+        "primaryOwner",
+        "tags",
+        "labels",
+        "metadata"
+    );
+    private static final Set<String> PLAN_TEMPLATE_PROPERTIES = Set.of("id", "name", "description");
+
     private static final String METADATA_NAME = "name";
     private static final String METADATA_DELETED = "deleted";
     private static final String METADATA_UNKNOWN = "unknown";
@@ -839,7 +853,7 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
                     metadata.put(METADATA_NAME, METADATA_UNKNOWN_API_NAME);
                     metadata.put(METADATA_UNKNOWN, Boolean.TRUE.toString());
                 } else {
-                    return apiService.findByIdAsMap(api);
+                    return retainProperties(apiService.findByIdAsMap(api), API_TEMPLATE_PROPERTIES);
                 }
             } catch (ApiNotFoundException anfe) {
                 metadata.put(METADATA_DELETED, Boolean.TRUE.toString());
@@ -875,7 +889,7 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
             Map<String, Object> metadata = new HashMap<>();
 
             try {
-                return planService.findByIdAsMap(plan);
+                return retainProperties(planService.findByIdAsMap(plan), PLAN_TEMPLATE_PROPERTIES);
             } catch (PlanNotFoundException anfe) {
                 metadata.put(METADATA_DELETED, Boolean.TRUE.toString());
                 metadata.put(METADATA_NAME, METADATA_DELETED_PLAN_NAME);
@@ -885,6 +899,12 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
 
             return metadata;
         }
+    }
+
+    private static Map<String, Object> retainProperties(Map<String, Object> values, Set<String> properties) {
+        Map<String, Object> retained = new HashMap<>(values);
+        retained.keySet().retainAll(properties);
+        return retained;
     }
 
     private int countEvents(final String triggerId, final long from, final long to) {
