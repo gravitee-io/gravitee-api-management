@@ -25,9 +25,13 @@ import io.gravitee.gateway.api.http.HttpHeaders;
 import io.gravitee.gateway.reactive.api.context.Request;
 import io.gravitee.gateway.reactive.api.context.Response;
 import io.gravitee.gateway.reactive.http.vertx.VertxHttpServerRequest;
+import io.netty.channel.ChannelFuture;
+import io.netty.channel.ChannelFutureListener;
 import io.netty.handler.codec.http.HttpHeaderValues;
+import io.reactivex.rxjava3.core.Completable;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.core.http.HttpVersion;
+import io.vertx.core.http.impl.HttpServerConnection;
 import io.vertx.rxjava3.core.http.HttpServerRequest;
 import java.util.Arrays;
 import lombok.AccessLevel;
@@ -66,6 +70,25 @@ public final class RequestUtils {
             return HttpMethod.GET.name().equals(nativeRequest.method().name()) && isUpgrade;
         }
         return false;
+    }
+
+    /**
+     * Completes when the connection carrying the given request closes.
+     * It relies on the Netty close future, which accepts several listeners, because the close and exception handlers of a
+     * Vert.x connection hold a single handler, already set by the HTTP server. The listener is removed on dispose.
+     *
+     * @param nativeRequest the request received on the connection
+     * @return a {@link Completable} that completes once the connection is closed.
+     */
+    public static Completable connectionClosed(final io.vertx.core.http.HttpServerRequest nativeRequest) {
+        return Completable.create(emitter -> {
+            final ChannelFuture closeFuture = ((HttpServerConnection) nativeRequest.connection()).channelHandlerContext()
+                .channel()
+                .closeFuture();
+            final ChannelFutureListener listener = future -> emitter.onComplete();
+            emitter.setCancellable(() -> closeFuture.removeListener(listener));
+            closeFuture.addListener(listener);
+        });
     }
 
     /**
