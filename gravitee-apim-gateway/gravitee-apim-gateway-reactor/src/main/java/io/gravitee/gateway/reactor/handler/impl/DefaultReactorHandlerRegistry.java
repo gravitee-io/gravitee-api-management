@@ -50,6 +50,13 @@ public class DefaultReactorHandlerRegistry implements ReactorHandlerRegistry {
     private static final String ANY_HOST = "*";
 
     private final Set<String> warnedOverlaps = ConcurrentHashMap.newKeySet();
+    /**
+     * Reactables holding at least one HTTP acceptor with a host, and at least one without. An overlap needs a host on
+     * exactly one side, so each candidate is only compared with the reactables of the opposite set. Both are only
+     * written inside a compute() on {@link #reactables}, so they follow it for every reactable.
+     */
+    private final Set<Reactable> withHost = ConcurrentHashMap.newKeySet();
+    private final Set<Reactable> withoutHost = ConcurrentHashMap.newKeySet();
 
     @Override
     public void create(Reactable reactable) {
@@ -90,6 +97,7 @@ public class DefaultReactorHandlerRegistry implements ReactorHandlerRegistry {
         reactables.compute(reactable, (key, previous) -> {
             var copy = previous == null ? new ArrayList<ReactableAcceptors>() : new ArrayList<>(previous);
             copy.add(new ReactableAcceptors(handler, handlerAcceptors));
+            index(key, copy);
             return copy;
         });
 
@@ -109,22 +117,65 @@ public class DefaultReactorHandlerRegistry implements ReactorHandlerRegistry {
         }
         newHttpAcceptors.forEach(candidate -> {
             var overlapped = new ArrayList<String>();
-            reactables.forEach((other, otherReactableAcceptors) -> {
-                if (other.equals(reactable)) {
-                    return;
+            for (Reactable other : hasHost(candidate) ? withoutHost : withHost) {
+                var otherReactableAcceptors = reactables.get(other);
+                if (other.equals(reactable) || otherReactableAcceptors == null) {
+                    continue;
                 }
-                otherReactableAcceptors
-                    .stream()
-                    .flatMap(reactableAcceptors -> httpAcceptors(reactableAcceptors.acceptors).stream())
-                    .filter(existing -> overlapAcrossHost(candidate, existing))
-                    .map(existing -> describe(other, existing))
-                    .filter(existing -> warnedOverlaps.add(pairKey(describe(reactable, candidate), existing)))
-                    .forEach(overlapped::add);
-            });
+                for (ReactableAcceptors reactableAcceptors : otherReactableAcceptors) {
+                    for (Acceptor<?> acceptor : reactableAcceptors.acceptors) {
+                        if (acceptor instanceof HttpAcceptor existing && overlapAcrossHost(candidate, existing)) {
+                            var described = describe(other, existing);
+                            if (warnedOverlaps.add(pairKey(describe(reactable, candidate), described))) {
+                                overlapped.add(described);
+                            }
+                        }
+                    }
+                }
+            }
             if (!overlapped.isEmpty()) {
                 logHostCoverage(reactable, candidate, overlapped);
             }
         });
+    }
+
+    /** Called inside a compute() on {@link #reactables}, with the reactable's acceptor list as it is being stored. */
+    private void index(Reactable reactable, List<ReactableAcceptors> current) {
+        boolean anyWithHost = false;
+        boolean anyWithoutHost = false;
+        for (ReactableAcceptors reactableAcceptors : current) {
+            for (Acceptor<?> acceptor : reactableAcceptors.acceptors) {
+                if (acceptor instanceof HttpAcceptor httpAcceptor) {
+                    if (hasHost(httpAcceptor)) {
+                        anyWithHost = true;
+                    } else {
+                        anyWithoutHost = true;
+                    }
+                }
+            }
+        }
+        if (anyWithHost) {
+            withHost.add(reactable);
+        } else {
+            withHost.remove(reactable);
+        }
+        if (anyWithoutHost) {
+            withoutHost.add(reactable);
+        } else {
+            withoutHost.remove(reactable);
+        }
+    }
+
+    /** Removes the reactable's entry atomically and returns it, null when another caller claimed it first. */
+    private List<ReactableAcceptors> claim(Reactable reactable) {
+        var claimed = new ArrayList<List<ReactableAcceptors>>(1);
+        reactables.computeIfPresent(reactable, (key, current) -> {
+            claimed.add(current);
+            withHost.remove(key);
+            withoutHost.remove(key);
+            return null;
+        });
+        return claimed.isEmpty() ? null : claimed.get(0);
     }
 
     private static String pairKey(String first, String second) {
@@ -136,9 +187,11 @@ public class DefaultReactorHandlerRegistry implements ReactorHandlerRegistry {
     }
 
     private static boolean overlapAcrossHost(HttpAcceptor first, HttpAcceptor second) {
-        boolean onlyOneHasHost = hasHost(first) != hasHost(second);
-        boolean pathsOverlap = first.path().startsWith(second.path()) || second.path().startsWith(first.path());
-        return onlyOneHasHost && pathsOverlap && servedOnACommonHost(first, second);
+        return (
+            hasHost(first) != hasHost(second) &&
+            (first.path().startsWith(second.path()) || second.path().startsWith(first.path())) &&
+            servedOnACommonHost(first, second)
+        );
     }
 
     /** A host-less path is served on the access point hosts of its environment when there are any, else on every host. */
@@ -209,7 +262,7 @@ public class DefaultReactorHandlerRegistry implements ReactorHandlerRegistry {
             // Do not update handler if the new ones are not correctly initialized
             if (!newReactorHandlers.isEmpty()) {
                 // Remove any handlers for the current reactable
-                List<ReactableAcceptors> previousReactableAcceptors = reactables.remove(reactable);
+                List<ReactableAcceptors> previousReactableAcceptors = claim(reactable);
 
                 // Register the new handler before removing the previous http acceptor to avoid 404, especially on high throughput.
                 newReactorHandlers.forEach(reactorHandler -> register(reactable, reactorHandler));
@@ -229,7 +282,7 @@ public class DefaultReactorHandlerRegistry implements ReactorHandlerRegistry {
         // Claim the entry atomically before unregistering anything: register() replaces the
         // value copy-on-write, so a get-then-remove sequence could capture a stale list and
         // discard a concurrently registered handler without ever unregistering its acceptors.
-        final List<ReactableAcceptors> reactableAcceptors = reactables.remove(reactable);
+        final List<ReactableAcceptors> reactableAcceptors = claim(reactable);
         removeClaimedAcceptors(reactable, reactableAcceptors);
     }
 
@@ -238,7 +291,7 @@ public class DefaultReactorHandlerRegistry implements ReactorHandlerRegistry {
         // Same atomic-claim pattern as remove(): map.remove(key) returns the current value,
         // where iterating entries could observe one made stale by a concurrent register().
         for (Reactable reactable : reactables.keySet()) {
-            removeClaimedAcceptors(reactable, reactables.remove(reactable));
+            removeClaimedAcceptors(reactable, claim(reactable));
         }
     }
 
