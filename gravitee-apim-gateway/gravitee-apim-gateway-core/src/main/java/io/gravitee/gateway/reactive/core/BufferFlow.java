@@ -41,6 +41,7 @@ public class BufferFlow implements OnBuffersInterceptor {
     private final Supplier<Boolean> isStreaming;
     private Flowable<Buffer> chunks;
     private Maybe<Buffer> cachedBuffer;
+    private int version;
 
     public BufferFlow(final Supplier<Boolean> isStreaming) {
         this.isStreaming = isStreaming;
@@ -91,6 +92,7 @@ public class BufferFlow implements OnBuffersInterceptor {
 
     public void body(Buffer buffer) {
         if (Boolean.FALSE.equals(isStreaming.get())) {
+            version++;
             cachedBuffer = Maybe.just(buffer);
             this.chunks = cachedBuffer.toFlowable();
             applyBuffersInterceptors();
@@ -100,6 +102,7 @@ public class BufferFlow implements OnBuffersInterceptor {
 
     public Completable onBody(MaybeTransformer<Buffer, Buffer> onBody) {
         if (Boolean.FALSE.equals(isStreaming.get())) {
+            version++;
             this.chunks = bodyFromCache(this::reduceBody).compose(onBody).compose(bodyToCache()).toFlowable();
             applyBuffersInterceptors();
             return this.chunks.ignoreElements();
@@ -115,12 +118,14 @@ public class BufferFlow implements OnBuffersInterceptor {
     }
 
     public void chunks(final Flowable<Buffer> chunks) {
+        version++;
         cachedBuffer = null;
         this.chunks = chunks;
         applyBuffersInterceptors();
     }
 
     public Completable onChunks(final FlowableTransformer<Buffer, Buffer> onChunks) {
+        version++;
         this.chunks = this.chunksFromCache(this::chunks).compose(onChunks).compose(chunksToCache());
         applyBuffersInterceptors();
 
@@ -129,6 +134,27 @@ public class BufferFlow implements OnBuffersInterceptor {
 
     public boolean hasChunks() {
         return chunks != null;
+    }
+
+    /**
+     * Identifies the body between two changes. It changes with every call that may change the body, even one that gives
+     * back the same content, and never when the body is only read.
+     */
+    public int version() {
+        return version;
+    }
+
+    /**
+     * Lets an observer see the current chunks when they flow to their next reader, without reading nor buffering them. The
+     * buffer interceptors stay registered for the next access.
+     * <p>
+     * Only for a body that is not buffered yet, see {@link #cachedBody()}: the next reader takes a buffered one from the
+     * cache, so the observer would see nothing.
+     */
+    public void observeChunks(final FlowableTransformer<Buffer, Buffer> observer) {
+        if (chunks != null) {
+            chunks = chunks.compose(observer);
+        }
     }
 
     public void registerBodyChangeListener(Consumer<Buffer> listener) {
