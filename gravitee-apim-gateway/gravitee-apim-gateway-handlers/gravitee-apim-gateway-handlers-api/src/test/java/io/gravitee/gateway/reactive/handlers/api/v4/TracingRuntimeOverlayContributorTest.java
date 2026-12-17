@@ -214,7 +214,7 @@ class TracingRuntimeOverlayContributorTest {
                 .orElseThrow();
 
             // Then
-            assertThat(bodyCaptureSettings(contribution).destination().filtered()).isEqualTo(filtered);
+            assertThat(bodyCaptureSettings(contribution).destination().selection() != null).isEqualTo(filtered);
         }
 
         @Test
@@ -224,6 +224,21 @@ class TracingRuntimeOverlayContributorTest {
 
             // Then
             assertThat(bodyCaptureSettings(contribution).destination()).isNull();
+        }
+
+        @Test
+        void should_end_the_body_capture_of_the_released_session_only() {
+            // Given
+            var contributor = contributor(null, () -> false);
+            var released = contributor.contribute(SESSION_WITH_BODIES, api(true)).orElseThrow();
+            var running = contributor.contribute(SESSION_WITH_BODIES, api(true)).orElseThrow();
+
+            // When
+            contributor.release(released);
+
+            // Then
+            assertThat(bodyCaptureSettings(released).destination().sessionEnded()).isTrue();
+            assertThat(bodyCaptureSettings(running).destination().sessionEnded()).isFalse();
         }
 
         @Test

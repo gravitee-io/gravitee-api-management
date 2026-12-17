@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -35,7 +36,7 @@ import org.jspecify.annotations.Nullable;
  * <p>
  * Without a decision to wait for, a body is sent as soon as it has ended. A request the session may not keep holds its
  * bodies, request side included, until {@link #keep()} or {@link #drop()}; the decision then also applies to the bodies that
- * end later.
+ * end later. Once the session has ended, nothing more is sent.
  * <p>
  * Thread safe: the decision can come from another thread than the one of the request.
  */
@@ -50,18 +51,20 @@ public final class LiveSessionBodies {
     }
 
     private final LiveSessionBodySender sender;
+    private final BooleanSupplier sessionEnded;
     private final List<Followed> unsent = new ArrayList<>();
     private final Map<LiveSessionBodyLog.Side, Followed> latest = new EnumMap<>(LiveSessionBodyLog.Side.class);
     private Decision decision;
 
-    LiveSessionBodies(final LiveSessionBodySender sender, final boolean decisionPending) {
+    LiveSessionBodies(final LiveSessionBodySender sender, final boolean decisionPending, final BooleanSupplier sessionEnded) {
         this.sender = sender;
+        this.sessionEnded = sessionEnded;
         this.decision = decisionPending ? Decision.PENDING : Decision.KEEP;
     }
 
     /**
-     * To call when the request has ended, whichever way: gives back the bytes of every body that will not be sent. Does
-     * nothing for a request without captured bodies.
+     * To call when the request has ended, whichever way: gives up the bodies that have not ended. Those waiting for a
+     * decision keep waiting, as it can come after the end of the request. Does nothing for a request without captured bodies.
      */
     public static void end(final HttpExecutionContext ctx) {
         LiveSessionBodies bodies = ctx.getInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODIES);
@@ -79,9 +82,19 @@ public final class LiveSessionBodies {
 
     public synchronized void drop() {
         if (decision == Decision.PENDING) {
-            decision = Decision.DROP;
-            unsent.forEach(followed -> followed.body.drop());
-            unsent.clear();
+            dropUnsent();
+        }
+    }
+
+    private void dropUnsent() {
+        decision = Decision.DROP;
+        unsent.forEach(followed -> followed.body.drop());
+        unsent.clear();
+    }
+
+    private void dropUnsentIfSessionEnded() {
+        if (decision != Decision.DROP && sessionEnded.getAsBoolean()) {
+            dropUnsent();
         }
     }
 
@@ -92,11 +105,7 @@ public final class LiveSessionBodies {
                 followed.ended = true;
             }
         }
-        if (decision == Decision.PENDING) {
-            drop();
-        } else {
-            settleEnded();
-        }
+        settleEnded();
     }
 
     /**
@@ -159,6 +168,7 @@ public final class LiveSessionBodies {
     private synchronized Followed add(final LiveSessionBodyLog log, final int version) {
         Followed followed = new Followed(log, sender.newBody(), version);
         latest.put(log.side(), followed);
+        dropUnsentIfSessionEnded();
         if (decision != Decision.DROP) {
             unsent.add(followed);
         } else {
@@ -180,6 +190,7 @@ public final class LiveSessionBodies {
         if (followed.ended) {
             return;
         }
+        dropUnsentIfSessionEnded();
         try {
             followed.body.add(chunk);
             if (followed.body.notCapturedReason() == null) {
@@ -206,6 +217,7 @@ public final class LiveSessionBodies {
     }
 
     private void settleEnded() {
+        dropUnsentIfSessionEnded();
         if (decision == Decision.KEEP) {
             unsent.removeIf(followed -> {
                 if (followed.ended) {

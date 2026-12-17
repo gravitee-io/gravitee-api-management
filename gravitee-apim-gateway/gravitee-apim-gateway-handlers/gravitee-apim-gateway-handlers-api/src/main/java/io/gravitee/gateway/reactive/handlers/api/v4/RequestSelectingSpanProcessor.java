@@ -15,6 +15,8 @@
  */
 package io.gravitee.gateway.reactive.handlers.api.v4;
 
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodies;
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCaptureSettings.RequestSelection;
 import io.opentelemetry.api.trace.SpanContext;
 import io.opentelemetry.context.Context;
 import io.opentelemetry.sdk.common.CompletableResultCode;
@@ -47,7 +49,7 @@ import lombok.CustomLog;
  * suspension drops alike a request starting while it is on, and a held request one of whose spans ends while it is on.</p>
  */
 @CustomLog
-final class RequestSelectingSpanProcessor implements SpanProcessor {
+final class RequestSelectingSpanProcessor implements SpanProcessor, RequestSelection {
 
     private final SpanProcessor delegate;
     private final Predicate<ReadableSpan> keepRequest;
@@ -98,13 +100,13 @@ final class RequestSelectingSpanProcessor implements SpanProcessor {
             return;
         }
         if (bufferingSuspended.getAsBoolean()) {
-            if (release(pending) != null) {
+            if (release(pending, false) != null) {
                 logDropped(pending.rootSpanId, span, "buffering suspended");
             }
             return;
         }
         if (!reservePendingSpan()) {
-            if (release(pending) != null) {
+            if (release(pending, false) != null) {
                 logDropped(pending.rootSpanId, span, "bound reached");
             }
             return;
@@ -126,8 +128,17 @@ final class RequestSelectingSpanProcessor implements SpanProcessor {
 
     @Override
     public CompletableResultCode shutdown() {
-        requestsBySpanId.values().forEach(this::release);
+        requestsBySpanId.values().forEach(pending -> release(pending, false));
         return delegate.shutdown();
+    }
+
+    /**
+     * The bodies of a request follow the decision taken for its spans.
+     */
+    @Override
+    public boolean await(final String spanId, final LiveSessionBodies bodies) {
+        var pending = requestsBySpanId.get(spanId);
+        return pending != null && pending.attach(bodies);
     }
 
     private void admit(final ReadableSpan root, final String spanId) {
@@ -141,8 +152,9 @@ final class RequestSelectingSpanProcessor implements SpanProcessor {
     }
 
     private void decide(final ReadableSpan root, final PendingRequest pending) {
-        var children = release(pending);
-        if (children != null && keeps(root)) {
+        boolean kept = keeps(root);
+        var children = release(pending, kept);
+        if (children != null && kept) {
             children.forEach(delegate::onEnd);
             delegate.onEnd(root);
         }
@@ -174,13 +186,14 @@ final class RequestSelectingSpanProcessor implements SpanProcessor {
     }
 
     /**
-     * Gives back the slots of a request, its root included, and forgets its span ids the first time it is released; later
-     * calls, from its other spans or a shutdown, return {@code null}.
+     * Gives back the slots of a request, its root included, forgets its span ids and gives its bodies the decision the first
+     * time it is released; later calls, from its other spans or a shutdown, return {@code null}.
      */
-    private List<ReadableSpan> release(final PendingRequest pending) {
+    private List<ReadableSpan> release(final PendingRequest pending, final boolean kept) {
         var spans = pending.close();
         if (spans != null) {
             pendingSpans.addAndGet(-(spans.size() + 1));
+            pending.decideBodies(kept);
         }
         return spans;
     }
@@ -205,6 +218,7 @@ final class RequestSelectingSpanProcessor implements SpanProcessor {
         private final Map<String, PendingRequest> requestsBySpanId;
         private final List<String> spanIds = new ArrayList<>();
         private final List<ReadableSpan> spans = new ArrayList<>();
+        private LiveSessionBodies bodies;
         private boolean closed;
 
         private PendingRequest(final String rootSpanId, final Map<String, PendingRequest> requestsBySpanId) {
@@ -226,6 +240,28 @@ final class RequestSelectingSpanProcessor implements SpanProcessor {
             }
             spans.add(span);
             return true;
+        }
+
+        synchronized boolean attach(final LiveSessionBodies requestBodies) {
+            if (closed) {
+                return false;
+            }
+            bodies = requestBodies;
+            return true;
+        }
+
+        /**
+         * Only once closed: no bodies can be attached any more.
+         */
+        void decideBodies(final boolean kept) {
+            if (bodies == null) {
+                return;
+            }
+            if (kept) {
+                bodies.keep();
+            } else {
+                bodies.drop();
+            }
         }
 
         synchronized List<ReadableSpan> close() {

@@ -165,7 +165,7 @@ public class LiveSessionBodyCapture {
             notCaptured(MEMORY_PRESSURE, declaredSize, eventAttributes);
         } else {
             if (bodies == null) {
-                bodies = new LiveSessionBodies(destination.sender(), destination.filtered());
+                bodies = newBodies(destination, span);
                 ctx.putInternalAttribute(ATTR_INTERNAL_LIVE_SESSION_BODIES, bodies);
             }
             String id = content == null ? null : bodies.idOf(side.side(), reader.version(), content);
@@ -188,6 +188,15 @@ public class LiveSessionBodyCapture {
             }
             eventAttributes.put(side.idAttribute(), id);
         }
+    }
+
+    private static LiveSessionBodies newBodies(final LiveSessionBodyCaptureSettings.Destination destination, final Span span) {
+        var selection = destination.selection();
+        var bodies = new LiveSessionBodies(destination.sender(), selection != null, destination.sessionEnded()::get);
+        if (selection != null && !selection.await(span.spanId(), bodies)) {
+            bodies.drop();
+        }
+        return bodies;
     }
 
     private static void forget(final @Nullable LiveSessionBodies bodies, final Side side) {

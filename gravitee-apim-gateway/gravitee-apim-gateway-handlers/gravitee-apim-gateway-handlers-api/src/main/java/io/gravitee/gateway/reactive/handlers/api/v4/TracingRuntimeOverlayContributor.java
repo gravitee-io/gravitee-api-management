@@ -25,6 +25,7 @@ import io.gravitee.gateway.handlers.api.runtimeoverlay.RuntimeOverlayKinds;
 import io.gravitee.gateway.opentelemetry.TracingContext;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
 import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCaptureSettings;
+import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyCaptureSettings.RequestSelection;
 import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodyLog;
 import io.gravitee.gateway.reactive.core.tracing.LiveSessionBodySender;
 import io.gravitee.node.api.Node;
@@ -42,6 +43,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
@@ -193,14 +195,17 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
         var requestFilter = LiveSessionRequestFilter.of(overlay.payload());
         var redactionConfig = sessionRedaction.mergeWith(TracingRedactionMapper.toRedactionConfig(api));
         var sessionAttributes = Map.of(LIVE_SESSION_ID_ATTRIBUTE, overlay.id());
-        var internalAttributes = internalAttributes(overlay, api, redactionConfig, sessionAttributes, requestFilter);
+        // Filled when the tracer is created, before any request
+        var selector = new AtomicReference<RequestSelectingSpanProcessor>();
+        RequestSelection bodySelection = requestFilter.hasStatuses() ? (spanId, bodies) -> selector.get().await(spanId, bodies) : null;
+        var internalAttributes = internalAttributes(overlay, api, redactionConfig, sessionAttributes, bodySelection);
         var tracer = apiTracerCreator.create(
             api,
             ApiTracerCreator.V4_API_TYPE,
             ApiTracerCreator.APIM_MODULE,
             redactionConfig,
             sessionAttributes,
-            exportProcessorDecorator(requestFilter)
+            exportProcessorDecorator(requestFilter, selector)
         );
         var tracingContext = new TracingContext(tracer, true, true);
         try {
@@ -221,17 +226,24 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
         );
     }
 
-    private UnaryOperator<SpanProcessor> exportProcessorDecorator(final LiveSessionRequestFilter requestFilter) {
+    private UnaryOperator<SpanProcessor> exportProcessorDecorator(
+        final LiveSessionRequestFilter requestFilter,
+        final AtomicReference<RequestSelectingSpanProcessor> selector
+    ) {
         if (!requestFilter.hasStatuses()) {
             return UnaryOperator.identity();
         }
-        return exportProcessor ->
-            new RequestSelectingSpanProcessor(
-                exportProcessor,
-                root -> requestFilter.selectsStatus(responseStatus(root)),
-                MAX_PENDING_SPANS,
-                memoryPressureGuardActive
+        return exportProcessor -> {
+            selector.set(
+                new RequestSelectingSpanProcessor(
+                    exportProcessor,
+                    root -> requestFilter.selectsStatus(responseStatus(root)),
+                    MAX_PENDING_SPANS,
+                    memoryPressureGuardActive
+                )
             );
+            return selector.get();
+        };
     }
 
     private static Long responseStatus(final ReadableSpan root) {
@@ -244,7 +256,7 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
         final Api api,
         final RedactionConfig redactionConfig,
         final Map<String, String> sessionAttributes,
-        final LiveSessionRequestFilter requestFilter
+        final @Nullable RequestSelection bodySelection
     ) {
         var tracing = Map.<String, Object>of(
             InternalContextAttributes.ATTR_INTERNAL_TRACING_ENABLED,
@@ -268,7 +280,7 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
             new LiveSessionBodyCaptureSettings(
                 loggableContentType,
                 memoryPressureGuardActive,
-                bodySender == null ? null : bodyDestination(api, redactionConfig, sessionAttributes, requestFilter)
+                bodySender == null ? null : bodyDestination(api, redactionConfig, sessionAttributes, bodySelection)
             )
         );
         return Map.copyOf(attributes);
@@ -278,7 +290,7 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
         final Api api,
         final RedactionConfig redactionConfig,
         final Map<String, String> sessionAttributes,
-        final LiveSessionRequestFilter requestFilter
+        final @Nullable RequestSelection bodySelection
     ) {
         var origin = new LiveSessionBodyLog.Origin(
             apiTracerCreator.createResource(
@@ -292,15 +304,23 @@ public class TracingRuntimeOverlayContributor implements RuntimeOverlayContribut
             api.getId(),
             api.getEnvironmentId()
         );
-        return new LiveSessionBodyCaptureSettings.Destination(bodySender, origin, requestFilter.hasStatuses());
+        return new LiveSessionBodyCaptureSettings.Destination(bodySender, origin, bodySelection);
     }
 
     @Override
     public void release(final RuntimeOverlayContribution contribution) {
+        endBodyCapture(contribution);
         try {
             contribution.tracingContext().stop();
         } catch (Exception e) {
             throw new IllegalStateException("Unable to stop the tracer of a live session", e);
+        }
+    }
+
+    private static void endBodyCapture(final RuntimeOverlayContribution contribution) {
+        var capture = contribution.internalAttributes().get(LiveSessionBodyCaptureSettings.ATTR_INTERNAL_LIVE_SESSION_BODY_CAPTURE);
+        if (capture instanceof LiveSessionBodyCaptureSettings settings && settings.destination() != null) {
+            settings.destination().endSession();
         }
     }
 }
