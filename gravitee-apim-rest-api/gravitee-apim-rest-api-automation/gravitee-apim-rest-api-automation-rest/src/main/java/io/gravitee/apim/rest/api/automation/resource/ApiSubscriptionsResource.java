@@ -88,6 +88,7 @@ public class ApiSubscriptionsResource extends AbstractResource {
         var auditInfo = buildAuditInfo(executionContext, userDetails);
 
         var apiId = ApiIdResolver.authorizedApiId(requestContext);
+        requireRead(RolePermission.API_SUBSCRIPTION, apiId);
 
         // Legacy mode means 'Hrid' fields contains GUID from GKO Status
         // that were preexisting in the kube cluster
@@ -119,7 +120,6 @@ public class ApiSubscriptionsResource extends AbstractResource {
             SubscriptionReferenceType.API
         );
         requireCreateOrUpdateOn(RolePermission.API_SUBSCRIPTION, subscriptionCRDSpec.getReferenceId(), existing.isPresent());
-        requireRead(RolePermission.API_SUBSCRIPTION, subscriptionCRDSpec.getReferenceId());
         // Creating or restoring a subscription gives the application access, so the caller must be allowed to subscribe it
         if (
             existing.map(subscription -> subscription.isClosed()).orElse(true) &&

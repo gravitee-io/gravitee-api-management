@@ -75,17 +75,18 @@ public class DictionariesResource extends AbstractResource {
     @Consumes(MediaType.APPLICATION_JSON)
     @Permissions({ @Permission(value = RolePermission.ENVIRONMENT_DICTIONARY, acls = { CREATE, UPDATE }) })
     public Response createOrUpdate(@Valid @NotNull DictionarySpec spec, @QueryParam("dryRun") boolean dryRun) {
+        var executionContext = GraviteeContext.getExecutionContext();
+        requireRead(RolePermission.ENVIRONMENT_DICTIONARY, executionContext.getEnvironmentId());
+
         var dictionary = DictionaryMapper.INSTANCE.toDictionary(spec);
         validateDictionaryDomainService.validate(dictionary);
 
         dictionary.setId(HRIDToUUID.dictionary().context(getAuditInfo()).hrid(spec.getHrid()).id());
-        var executionContext = GraviteeContext.getExecutionContext();
         requireCreateOrUpdate(
             RolePermission.ENVIRONMENT_DICTIONARY,
             RolePermission.ENVIRONMENT_DICTIONARY,
             dictionaryAutomationDomainService.findById(executionContext, dictionary.getId()).map(DictionaryEntity::getId).orElse(null)
         );
-        requireRead(RolePermission.ENVIRONMENT_DICTIONARY, executionContext.getEnvironmentId());
 
         var input = new CreateOrUpdateDictionaryUseCase.Input(executionContext, dictionary, spec.getDeployed());
 
