@@ -16,6 +16,7 @@
 package io.gravitee.apim.reporter.elasticsearch.factory.es7;
 
 import io.gravitee.apim.reporter.common.formatter.FormatterFactoryConfiguration;
+import io.gravitee.apim.reporter.common.templating.FreeMarkerComponent;
 import io.gravitee.apim.reporter.elasticsearch.config.PipelineConfiguration;
 import io.gravitee.apim.reporter.elasticsearch.config.ReporterConfiguration;
 import io.gravitee.apim.reporter.elasticsearch.factory.BeanFactory;
@@ -24,7 +25,6 @@ import io.gravitee.apim.reporter.elasticsearch.indexer.PerTypeAndDateIndexNameGe
 import io.gravitee.apim.reporter.elasticsearch.indexer.PerTypeIndexNameGenerator;
 import io.gravitee.apim.reporter.elasticsearch.mapping.IndexPreparer;
 import io.gravitee.apim.reporter.elasticsearch.mapping.es7.ES7IndexPreparer;
-import io.gravitee.common.templating.FreeMarkerComponent;
 import io.gravitee.elasticsearch.client.Client;
 import lombok.NoArgsConstructor;
 

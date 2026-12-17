@@ -18,11 +18,11 @@ package io.gravitee.apim.reporter.elasticsearch;
 import static io.gravitee.reporter.api.http.SecurityType.API_KEY;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.gravitee.apim.reporter.common.templating.FreeMarkerComponent;
 import io.gravitee.apim.reporter.elasticsearch.config.PipelineConfiguration;
 import io.gravitee.apim.reporter.elasticsearch.config.ReporterConfiguration;
 import io.gravitee.common.http.HttpMethod;
 import io.gravitee.common.http.HttpStatusCode;
-import io.gravitee.common.templating.FreeMarkerComponent;
 import io.gravitee.elasticsearch.client.Client;
 import io.gravitee.gateway.api.http.HttpHeaders;
 import io.gravitee.node.api.Node;

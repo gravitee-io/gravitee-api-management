@@ -79,6 +79,11 @@
             <version>${apim.core.version}</version>
         </dependency>
         <dependency>
+            <groupId>io.gravitee.apim.reporter</groupId>
+            <artifactId>gravitee-apim-reporter-common</artifactId>
+            <version>${apim.core.version}</version>
+        </dependency>
+        <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
             <scope>compile</scope><!-- Override the scope inherited from parent -->
