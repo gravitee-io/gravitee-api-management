@@ -442,6 +442,35 @@ describe('WebhookLogsDetailsComponent', () => {
       expect(await harness.getOverviewStatusText()).toBe('Discarded');
     });
 
+    it('should show the last delivery attempt as Discarded when the gateway discarded the message', async () => {
+      const log = createBaseLog();
+      log.status = 0;
+      log.additionalMetrics!['json_webhook_retry-timeline'] = JSON.stringify([
+        { attempt: 1, timestamp: 1704067200000, duration: 120, status: 503, reason: 'Service Unavailable' },
+        { attempt: 2, timestamp: 1704067260000, duration: 0, status: 0, reason: 'Discarded: validity condition is false' },
+      ]);
+      log.additionalMetrics!.bool_webhook_discarded = true;
+
+      (component as any).applyLog(log);
+      fixture.detectChanges();
+
+      expect(await harness.getAttemptStatusTexts()).toEqual(['503', 'Discarded']);
+    });
+
+    it('should show the last delivery attempt status as today when the message was not discarded', async () => {
+      const log = createBaseLog();
+      log.status = 0;
+      log.additionalMetrics!['json_webhook_retry-timeline'] = JSON.stringify([
+        { attempt: 1, timestamp: 1704067200000, duration: 120, status: 503 },
+        { attempt: 2, timestamp: 1704067260000, duration: 0, status: 0 },
+      ]);
+
+      (component as any).applyLog(log);
+      fixture.detectChanges();
+
+      expect(await harness.getAttemptStatusTexts()).toEqual(['503', '0']);
+    });
+
     it('should show the status badge when the gateway delivered the message', async () => {
       const log = createBaseLog();
       log.status = 502;

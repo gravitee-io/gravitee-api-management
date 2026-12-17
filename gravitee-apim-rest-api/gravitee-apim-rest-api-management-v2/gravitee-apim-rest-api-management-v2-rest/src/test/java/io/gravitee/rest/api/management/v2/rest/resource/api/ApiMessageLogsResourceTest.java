@@ -335,12 +335,7 @@ class ApiMessageLogsResourceTest extends ApiResourceTest {
 
         private List<String> correlationIds(Response response) {
             assertThat(response.getStatus()).isEqualTo(200);
-            return response
-                .readEntity(ApiMessageLogsResponse.class)
-                .getData()
-                .stream()
-                .map(m -> m.getCorrelationId())
-                .toList();
+            return response.readEntity(ApiMessageLogsResponse.class).getData().stream().map(ApiMessageLog::getCorrelationId).toList();
         }
     }
 

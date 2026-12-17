@@ -126,10 +126,11 @@ describe('WebhookLogsQuickFiltersComponent', () => {
       const chip: HTMLElement = fixture.nativeElement.querySelector('[data-testid="discarded-filter-chip"]');
       expect(chip.textContent).toContain('Discarded');
 
-      component.removeDiscarded();
+      chip.querySelector<HTMLElement>('[matChipRemove]')!.click();
+      fixture.detectChanges();
 
-      expect(component.quickFiltersForm.controls.statuses.value).toEqual(['500']);
       expect(filtersSpy).toHaveBeenLastCalledWith({ statuses: [500], discarded: undefined, applications: undefined });
+      expect(fixture.nativeElement.querySelector('[data-testid="discarded-filter-chip"]')).toBeNull();
     });
   });
 

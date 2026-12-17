@@ -26,6 +26,13 @@ export class WebhookLogsDetailsHarness extends ComponentHarness {
 
   private readonly overviewStatus = this.locatorFor('[data-testid="webhook_log_overview_status"]');
 
+  private readonly attemptStatuses = this.locatorForAll('[data-testid="webhook_log_attempt_status"]');
+
+  async getAttemptStatusTexts(): Promise<string[]> {
+    const statuses = await this.attemptStatuses();
+    return Promise.all(statuses.map(status => status.text()));
+  }
+
   async getOverviewStatusText(): Promise<string> {
     return (await this.overviewStatus()).text();
   }
