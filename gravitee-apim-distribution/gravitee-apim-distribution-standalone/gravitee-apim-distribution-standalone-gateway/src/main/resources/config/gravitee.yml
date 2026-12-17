@@ -929,6 +929,9 @@ services:
 #    exporter:
 #      endpoint: http://localhost:4317
 #      protocol: grpc
+#      # Where the live sessions send the bodies they capture, one log per body: the full URL, path included. It is always
+#      # OTLP over HTTP, whatever the protocol above. Without it, the live sessions capture no body.
+#      logsEndpoint: http://localhost:4318/v1/logs
 #    tracing:
 #      v2:
 #        # Whether tracing applies to V2 APIs (legacy and V4-emulation engine).
@@ -945,10 +948,14 @@ services:
 #      tracedApiKeys: [PRODUCE, FETCH]
 #    liveSessions:
 #      bodies:
-#        # Memory all live sessions may hold to capture bodies on this gateway. A body that does not fit is not captured.
+#        # Memory all live sessions may hold on this gateway for the bodies, from their first byte until the logs endpoint has
+#        # accepted or refused them. A body that does not fit is not captured: its log says so.
 #        # The default is about 10% of the default max heap (-Xmx256m): recalculate it for your own heap and needs.
 #        # As for reporters.logging.max_size, a number without a unit is in MB.
-#        # The minimum is twice max_size, so 2MB when max_size is -1 (1MB for a live session): a lower value is raised to it.
+#        # The minimum is slightly above 5 times max_size, so about 5MB when max_size is -1 (1MB for a live session), and about
+#        # 40MB at most: a lower value is raised to it. A body above max_size is never sent, not even a part of it. Whatever
+#        # max_size says, a body above about 8MB, or above half of maxMemory when that is lower, is not sent either: its log gives
+#        # max_size as the reason.
 #        maxMemory: 25MB # Default is 25MB
 
 #handlers:

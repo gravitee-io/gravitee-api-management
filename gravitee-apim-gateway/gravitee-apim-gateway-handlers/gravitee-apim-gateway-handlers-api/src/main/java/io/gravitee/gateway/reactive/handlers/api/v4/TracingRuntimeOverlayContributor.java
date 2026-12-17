@@ -75,18 +75,20 @@ import org.jspecify.annotations.Nullable;
  *     the session rules;</li>
  *     <li>other credentials stay in clear: an API key query parameter whose name is percent-encoded, API key headers
  *     declared by plans, other custom headers, and context attributes other than the policy credentials;</li>
- *     <li>the request and response bodies, captured around each policy and at the endpoint invocation when the session
- *     includes them, are not masked: credentials they carry (a login form, the {@code client_secret} sent to a proxied
- *     token endpoint) are exported in clear, unless a gateway or API redaction rule masks {@code http.request.body} or
- *     {@code http.response.body};</li>
- *     <li>the bodies a gateway holds to capture them for all its live sessions are bounded by
- *     {@code services.opentelemetry.liveSessions.bodies.maxMemory}, at least twice the max size of a body: a body that
- *     does not fit is not captured. A request holds what it reserved until it ends, even when its status later drops
- *     it. This is not a bound on the heap: the body text stays in its span until the span is exported, and neither the
- *     spans waiting in the export queue nor those held until their root ends by a session filtered on
- *     statuses are counted, no more than the short-lived copies made to fingerprint and decode a body. The text of a
- *     body is counted at one byte per body byte, while the JVM stores it on two bytes per character when it holds a
- *     character outside Latin-1, such as an emoji;</li>
+ *     <li>the request and response bodies are not masked by default: credentials they carry (a login form, the
+ *     {@code client_secret} sent to a proxied token endpoint) are sent in clear in their logs, unless a gateway or API
+ *     redaction rule masks {@code http.request.body} or {@code http.response.body};</li>
+ *     <li>the bodies are sent in their own logs, not in the spans, so a session captures none when
+ *     {@code services.opentelemetry.exporter.logsEndpoint} is not set;</li>
+ *     <li>the bodies held by a gateway for all its live sessions are bounded by
+ *     {@code services.opentelemetry.liveSessions.bodies.maxMemory}, until the collector has accepted or refused them: a body
+ *     that does not fit is given up, which happens to every new one while a collector does not answer. A session filtered
+ *     on statuses holds the bodies of a request until it ends, so it reaches the bound sooner. Only the short-lived copies
+ *     made to decode and redact the body being sent are not counted;</li>
+ *     <li>a single thread redacts and sends the bodies of all the sessions: a slow rule, stopped after one second per body,
+ *     delays the bodies of the other sessions;</li>
+ *     <li>a rule with a short name such as {@code id} also masks the body ids in the events, and the logs of the bodies can no
+ *     longer be matched with them;</li>
  *     <li>the API processor chain spans are not added, as they are wired only for APIs deployed verbose;</li>
  *     <li>gravitee-node also applies the redaction rules to the resource attributes, so a rule with a short name such
  *     as {@code id} masks the session id, and the traces of the session can no longer be found by it.</li>
