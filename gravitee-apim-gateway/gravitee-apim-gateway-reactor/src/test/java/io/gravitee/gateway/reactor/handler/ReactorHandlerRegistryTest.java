@@ -983,6 +983,68 @@ public class ReactorHandlerRegistryTest {
             assertThat(warnings()).isEmpty();
         }
 
+        @Test
+        void should_not_warn_once_the_host_scoped_api_is_undeployed() {
+            var cover = api("cover");
+            deploy(cover, createReactorHandler("gw.example.com", "/"));
+            reactorHandlerRegistry.remove(cover);
+
+            deploy(api("victim"), createReactorHandler("/echo"));
+
+            assertThat(warnings()).isEmpty();
+        }
+
+        @Test
+        void should_warn_when_an_api_redeployed_with_a_host_covers_a_hostless_api_deployed_after() {
+            var cover = api("cover");
+            deploy(cover, createReactorHandler("/cover"));
+            var redeployed = createReactorHandler("gw.example.com", "/");
+            when(reactorHandlerFactoryManager.create(cover)).thenReturn(List.of(redeployed));
+            reactorHandlerRegistry.update(cover);
+
+            deploy(api("victim"), createReactorHandler("/echo"));
+
+            assertThat(warnings())
+                .singleElement()
+                .satisfies(message -> assertThat(message).contains("cover", "victim"));
+        }
+
+        @Test
+        void should_not_warn_when_an_api_redeployed_without_its_host_no_longer_covers_anything() {
+            var cover = api("cover");
+            deploy(cover, createReactorHandler("gw.example.com", "/"));
+            var redeployed = createReactorHandler("/cover");
+            when(reactorHandlerFactoryManager.create(cover)).thenReturn(List.of(redeployed));
+            reactorHandlerRegistry.update(cover);
+
+            deploy(api("victim"), createReactorHandler("/echo"));
+
+            assertThat(warnings()).isEmpty();
+        }
+
+        @Test
+        void should_not_warn_once_the_registry_is_cleared() {
+            deploy(api("cover"), createReactorHandler("gw.example.com", "/"));
+            reactorHandlerRegistry.clear();
+
+            deploy(api("victim"), createReactorHandler("/echo"));
+
+            assertThat(warnings()).isEmpty();
+        }
+
+        @Test
+        void should_compare_an_api_holding_both_kinds_of_acceptors_from_both_sides() {
+            deploy(api("mixed"), createReactorHandler(new DefaultHttpAcceptor("gw.example.com", "/"), new DefaultHttpAcceptor("/mixed")));
+
+            deploy(api("victim"), createReactorHandler("/echo"));
+            deploy(api("cover"), createReactorHandler("other.example.com", "/"));
+
+            assertThat(warnings())
+                .hasSize(2)
+                .anySatisfy(message -> assertThat(message).contains("mixed", "victim"))
+                .anySatisfy(message -> assertThat(message).contains("cover", "mixed"));
+        }
+
         private AccessPointHttpAcceptor accessPointAcceptor(String path, String... accessPointHosts) {
             var accessPoints = Arrays.stream(accessPointHosts)
                 .map(host -> ReactableAccessPoint.builder().host(host).target(ReactableAccessPoint.Target.GATEWAY).build())
