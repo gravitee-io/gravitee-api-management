@@ -78,6 +78,11 @@ class ObservabilityEntrypointsTest {
         }
 
         @Test
+        void should_exclude_from_tls_telemetry_only_the_dedicated_families() {
+            assertThat(ObservabilityEntrypoints.TLS_EXCLUDED_IDS).containsExactly("edge", "authzen");
+        }
+
+        @Test
         void should_recognise_a_declared_entrypoint_id() {
             assertThat(ObservabilityEntrypoints.declares("mcp-studio")).isTrue();
         }

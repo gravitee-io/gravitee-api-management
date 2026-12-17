@@ -68,6 +68,51 @@ class EntrypointScopeClauseTest {
     }
 
     @Test
+    void should_build_the_tls_default_excluding_only_dedicated_families() {
+        var clause = EntrypointScopeClause.tlsDefault();
+
+        assertThat(
+            clause.getJsonObject("bool").getJsonArray("must_not").getJsonObject(0).getJsonObject("terms").getJsonArray("entrypoint-id")
+        ).containsExactlyElementsOf(ObservabilityEntrypoints.TLS_EXCLUDED_IDS);
+    }
+
+    @Test
+    void should_expand_the_all_gateway_entrypoints_sentinel_to_the_tls_default() {
+        assertThat(EntrypointScopeClause.exactly(List.of(ObservabilityEntrypoints.ALL_GATEWAY_ENTRYPOINTS_VALUE))).isEqualTo(
+            EntrypointScopeClause.tlsDefault()
+        );
+    }
+
+    @Test
+    void should_invert_the_tls_default_when_excluding_the_all_gateway_entrypoints_sentinel() {
+        assertThat(EntrypointScopeClause.excluding(List.of(ObservabilityEntrypoints.ALL_GATEWAY_ENTRYPOINTS_VALUE))).isEqualTo(
+            EntrypointScopeClause.exactly(ObservabilityEntrypoints.TLS_EXCLUDED_IDS)
+        );
+    }
+
+    @Test
+    void should_exclude_additional_dedicated_families_alongside_the_all_gateway_entrypoints_sentinel() {
+        assertThat(
+            EntrypointScopeClause.excluding(
+                List.of(ObservabilityEntrypoints.ALL_GATEWAY_ENTRYPOINTS_VALUE, ObservabilityEntrypoints.EDGE.id())
+            )
+        ).isEqualTo(EntrypointScopeClause.exactly(List.of(ObservabilityEntrypoints.AUTHZ.id())));
+    }
+
+    @Test
+    void should_select_nothing_when_excluding_all_gateway_entrypoints_and_all_dedicated_families() {
+        assertThat(
+            EntrypointScopeClause.excluding(
+                List.of(
+                    ObservabilityEntrypoints.ALL_GATEWAY_ENTRYPOINTS_VALUE,
+                    ObservabilityEntrypoints.EDGE.id(),
+                    ObservabilityEntrypoints.AUTHZ.id()
+                )
+            )
+        ).isEqualTo(JsonObject.of("match_none", JsonObject.of()));
+    }
+
+    @Test
     void should_select_the_given_ids_on_the_field_and_on_its_keyword_sub_field() {
         var clause = EntrypointScopeClause.exactly(List.of("mcp", "mcp-studio"));
 

@@ -31,6 +31,7 @@ import io.gravitee.apim.core.observability.model.FilterOperator;
 import io.gravitee.apim.core.observability.model.NumberRange;
 import io.gravitee.apim.infra.adapter.AnalyticsMeasuresAdapter;
 import io.gravitee.apim.infra.domain_service.analytics_engine.definition.AnalyticsDefinitionYAMLQueryService;
+import io.gravitee.repository.analytics.engine.api.query.ObservabilityEntrypoints;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -613,5 +614,39 @@ class AnalyticsQueryValidatorTest {
         );
 
         assertThatThrownBy(() -> validator.validateFacetsRequest(request)).isInstanceOf(InvalidQueryException.class);
+    }
+
+    @Test
+    void should_accept_all_gateway_entrypoints_sentinel_filter_on_http_requests_facets() {
+        var catalogValidator = new AnalyticsQueryValidator(CATALOG);
+        var allGatewayEntrypoints = new Filter(
+            FilterSpec.Name.ENTRYPOINT,
+            FilterOperator.EQ,
+            ObservabilityEntrypoints.ALL_GATEWAY_ENTRYPOINTS_VALUE
+        );
+        for (var facets : List.<List<FacetName>>of(
+            List.of(FacetSpec.Name.HOST),
+            List.of(FacetSpec.Name.APPLICATION, FacetSpec.Name.API),
+            List.of(FacetSpec.Name.APPLICATION, FacetSpec.Name.HOST)
+        )) {
+            var request = new FacetsRequest(
+                VALID_TIME_RANGE,
+                List.of(allGatewayEntrypoints),
+                List.of(
+                    new FacetMetricMeasuresRequest(
+                        MetricSpec.Name.HTTP_REQUESTS,
+                        List.of(MetricSpec.Measure.COUNT, MetricSpec.Measure.MAX),
+                        List.of()
+                    )
+                ),
+                facets,
+                10_000,
+                List.of()
+            );
+
+            assertThatCode(() -> catalogValidator.validateFacetsRequest(request))
+                .as("HTTP_REQUESTS facets %s with ENTRYPOINT=*", facets)
+                .doesNotThrowAnyException();
+        }
     }
 }

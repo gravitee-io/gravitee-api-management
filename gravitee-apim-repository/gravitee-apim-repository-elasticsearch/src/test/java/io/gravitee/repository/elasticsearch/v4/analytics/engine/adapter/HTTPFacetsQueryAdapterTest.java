@@ -139,7 +139,9 @@ class HTTPFacetsQueryAdapterTest extends AbstractQueryAdapterTest {
         var filters = request.at("/query/bool/filter");
         assertThat(filters.at("/0/range/@timestamp/gte").asLong()).isEqualTo(FROM);
         assertThat(filters.at("/1/terms/api-id/0").asText()).isEqualTo(API_ID);
-        assertThat(filters.toString()).contains(ENTRYPOINT_FIELD, "\"connection-phase\":\"end\"", "\"application-id\":[\"app\"]");
+        assertThat(filters.toString())
+            .contains(ENTRYPOINT_FIELD, "\"connection-phase\":\"end\"", "\"application-id\":[\"app\"]")
+            .doesNotContain("\"sse\"", "\"websocket\"", "\"webhook\"", "\"tcp-proxy\"", "\"native-kafka\"");
         assertThat(request.at("/aggs").size()).isOne();
         var composite = request.at("/aggs/facets/composite");
         assertThat(composite.required("size").asInt()).isEqualTo(123);

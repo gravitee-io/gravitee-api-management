@@ -150,10 +150,23 @@ public enum ObservabilityEntrypoints {
     public static final List<String> LOGS_EXCLUDED_IDS = idsWithScope(Scope.DEDICATED_FAMILY, Scope.EXCLUDED);
 
     /**
+     * Entrypoints left out of gateway TLS telemetry queries: only the dedicated families (Edge and AuthZ)
+     * that serve non-gateway or separate-index signals. Keeps HTTP, Message async (SSE, WebSocket, Webhook),
+     * Native Kafka, and TCP Proxy connection documents in scope without changing HTTP request analytics defaults.
+     */
+    public static final List<String> TLS_EXCLUDED_IDS = idsWithScope(Scope.DEDICATED_FAMILY);
+
+    /**
      * Synthetic {@code ENTRYPOINT} filter value standing for documents written without an
      * {@code entrypoint-id}. Offered by the values endpoint, translated to a field-missing clause.
      */
     public static final String NO_ENTRYPOINT_VALUE = "(none)";
+
+    /**
+     * Synthetic {@code ENTRYPOINT} filter value selecting every gateway connection entrypoint
+     * (everything except {@link #TLS_EXCLUDED_IDS}, documents without an entrypoint included).
+     */
+    public static final String ALL_GATEWAY_ENTRYPOINTS_VALUE = "*";
 
     private final String id;
     private final String pluginArtifactId;

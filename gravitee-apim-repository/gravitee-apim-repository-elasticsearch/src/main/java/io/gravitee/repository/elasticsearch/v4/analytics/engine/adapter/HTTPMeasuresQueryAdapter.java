@@ -21,8 +21,9 @@ import io.gravitee.repository.analytics.engine.api.metric.MetricName;
 import io.gravitee.repository.analytics.engine.api.query.Filter;
 import io.gravitee.repository.analytics.engine.api.query.MeasuresQuery;
 import io.gravitee.repository.analytics.engine.api.query.MetricMeasuresQuery;
+import io.gravitee.repository.analytics.engine.api.query.Query;
+import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl;
 import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Keys;
-import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Query;
 import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Tokens;
 import io.gravitee.repository.elasticsearch.v4.analytics.engine.adapter.api.FieldResolver;
 import io.gravitee.repository.elasticsearch.v4.analytics.engine.aggregation.HttpErrorRateBuilder;
@@ -39,6 +40,7 @@ import io.gravitee.repository.elasticsearch.v4.analytics.engine.aggregation.Simp
 import io.gravitee.repository.elasticsearch.v4.shared.ConnectionPhaseClause;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -86,7 +88,10 @@ public class HTTPMeasuresQueryAdapter {
     }
 
     private JsonObject json(MeasuresQuery query) {
-        return new JsonObject().put("size", 0).put("query", queryAdapter.adaptForHTTP(query)).put("aggs", adaptMetrics(query.metrics()));
+        return new JsonObject()
+            .put("size", 0)
+            .put("query", queryAdapter.adaptForHTTP(query))
+            .put("aggs", adaptMetrics(query, query.metrics()));
     }
 
     /**
@@ -96,8 +101,13 @@ public class HTTPMeasuresQueryAdapter {
      * itself, and keeps its place: its buckets are read beside the measure they compute.
      */
     JsonObject adaptMetrics(List<MetricMeasuresQuery> metrics) {
+        return adaptMetrics(null, metrics);
+    }
+
+    JsonObject adaptMetrics(Query query, List<MetricMeasuresQuery> metrics) {
         var aggs = new JsonObject();
         for (var metric : metrics) {
+            var metricEntrypointScope = filterAdapter.metricHttpEntrypointScope(query, metric);
             var rateAggs = buildMeasureAggs(
                 metric,
                 metric
@@ -123,27 +133,38 @@ public class HTTPMeasuresQueryAdapter {
                     .toList()
             );
             if (!rateAggs.isEmpty()) {
+                var rateFilters = new JsonArray();
                 if (metric.filters() != null && !metric.filters().isEmpty()) {
+                    rateFilters.add(filterAdapter.adaptMetricFilters(metric.filters()));
+                }
+                metricEntrypointScope.ifPresent(rateFilters::add);
+                if (!rateFilters.isEmpty()) {
                     var filterName = metric.metric().name() + AggregationAdapter.AGG_NAME_SEPARATOR + AggregationAdapter.FILTER_AGG_SUFFIX;
-                    aggs.put(
-                        filterName,
-                        new JsonObject().put("filter", filterAdapter.adaptMetricFilters(metric.filters())).put("aggs", rateAggs)
-                    );
+                    var filterClause = rateFilters.size() == 1
+                        ? rateFilters.getJsonObject(0)
+                        : new JsonObject().put(Keys.BOOL, new JsonObject().put(Keys.FILTER, rateFilters));
+                    aggs.put(filterName, new JsonObject().put("filter", filterClause).put("aggs", rateAggs));
                 } else {
                     aggs.mergeIn(rateAggs);
                 }
             }
             if (!countAggs.isEmpty()) {
-                var extraFilter = metric.metric() == Metric.EDGE_DETECTION_COUNT && metric.measures().contains(Measure.MAX)
-                    ? carrying(metric.metric())
-                    : Optional.<JsonObject>empty();
+                var extraFilters = new ArrayList<JsonObject>();
+                if (metric.metric() == Metric.EDGE_DETECTION_COUNT && metric.measures().contains(Measure.MAX)) {
+                    carrying(metric.metric()).ifPresent(extraFilters::add);
+                }
+                metricEntrypointScope.ifPresent(extraFilters::add);
                 aggs.put(
                     AggregationAdapter.countedName(metric.metric()),
-                    envelope(ConnectionPhaseClause.notEnd(), metric, countAggs, extraFilter)
+                    envelope(ConnectionPhaseClause.notEnd(), metric, countAggs, extraFilters)
                 );
             }
             if (!valueAggs.isEmpty()) {
-                aggs.put(AggregationAdapter.measuredName(metric.metric()), envelope(ConnectionPhaseClause.notOpening(), metric, valueAggs));
+                var extraFilters = metricEntrypointScope.map(List::of).orElseGet(List::of);
+                aggs.put(
+                    AggregationAdapter.measuredName(metric.metric()),
+                    envelope(ConnectionPhaseClause.notOpening(), metric, valueAggs, extraFilters)
+                );
             }
         }
         return aggs;
@@ -173,14 +194,12 @@ public class HTTPMeasuresQueryAdapter {
         return measure == Measure.MAX && (metric == Metric.HTTP_REQUESTS || metric == Metric.EDGE_DETECTION_COUNT);
     }
 
-    private JsonObject envelope(JsonObject phase, MetricMeasuresQuery metric, JsonObject measureAggs) {
-        return envelope(phase, metric, measureAggs, Optional.empty());
-    }
-
-    private JsonObject envelope(JsonObject phase, MetricMeasuresQuery metric, JsonObject measureAggs, Optional<JsonObject> extraFilter) {
+    private JsonObject envelope(JsonObject phase, MetricMeasuresQuery metric, JsonObject measureAggs, List<JsonObject> extraFilters) {
         var filters = new JsonArray();
         scope(metric.metric()).ifPresent(filters::add);
-        extraFilter.ifPresent(filters::add);
+        for (var extraFilter : extraFilters) {
+            filters.add(extraFilter);
+        }
         if (metric.filters() != null && !metric.filters().isEmpty()) {
             filters.add(filterAdapter.adaptMetricFilters(metric.filters()));
         }
@@ -208,7 +227,9 @@ public class HTTPMeasuresQueryAdapter {
                 case Metric.LLM_PROMPT_TOTAL_TOKEN -> Optional.of(llmTotalTokenBuilder.carrying());
                 case Metric.LLM_PROMPT_TOKEN_TOTAL_COST -> Optional.of(llmTotalCostBuilder.carrying());
                 case Metric.HTTP_ERROR_RATE -> Optional.empty();
-                default -> Optional.of(JsonObject.of(Query.EXISTS, JsonObject.of(Tokens.FIELD, fieldResolver.fromMetric(metric))));
+                default -> Optional.of(
+                    JsonObject.of(ElasticsearchDsl.Query.EXISTS, JsonObject.of(Tokens.FIELD, fieldResolver.fromMetric(metric)))
+                );
             }
         );
     }
@@ -221,7 +242,7 @@ public class HTTPMeasuresQueryAdapter {
         return switch (metric) {
             case Metric.HTTP_ERRORS -> Optional.of(HttpErrorRateBuilder.errorStatus());
             case Metric.EDGE_HEARTBEAT_COUNT -> Optional.of(
-                JsonObject.of(Query.TERM, JsonObject.of(fieldResolver.fromFilter(Filter.Name.EDGE_TYPE), EDGE_HEARTBEAT))
+                JsonObject.of(ElasticsearchDsl.Query.TERM, JsonObject.of(fieldResolver.fromFilter(Filter.Name.EDGE_TYPE), EDGE_HEARTBEAT))
             );
             default -> Optional.empty();
         };

@@ -15,6 +15,8 @@
  */
 package io.gravitee.apim.infra.adapter;
 
+import static io.gravitee.repository.analytics.engine.api.query.Filter.Name.ENTRYPOINT;
+import static io.gravitee.repository.analytics.engine.api.query.Filter.Operator.EQ;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.gravitee.apim.core.analytics_engine.model.AdditionalMetricName;
@@ -31,6 +33,7 @@ import io.gravitee.apim.core.analytics_engine.model.TrafficScope;
 import io.gravitee.apim.core.observability.model.AdditionalMetricField;
 import io.gravitee.apim.core.observability.model.FilterOperator;
 import io.gravitee.repository.analytics.engine.api.query.FilterName;
+import io.gravitee.repository.analytics.engine.api.query.ObservabilityEntrypoints;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
@@ -70,6 +73,28 @@ class AnalyticsMeasuresAdapterTest {
         var query = AnalyticsMeasuresAdapter.INSTANCE.fromRequest(request);
 
         assertThat(query.filters().getFirst().value()).isEqualTo(List.of("api-1"));
+    }
+
+    @Test
+    void should_pass_all_gateway_entrypoints_filter_sentinel_through() {
+        var request = new FacetsRequest(
+            new TimeRange(Instant.EPOCH, Instant.EPOCH.plusSeconds(60)),
+            List.of(new Filter(FilterSpec.Name.ENTRYPOINT, FilterOperator.EQ, ObservabilityEntrypoints.ALL_GATEWAY_ENTRYPOINTS_VALUE)),
+            List.of(new FacetMetricMeasuresRequest(MetricSpec.Name.HTTP_REQUESTS, List.of(MetricSpec.Measure.COUNT), List.of())),
+            List.of(FacetSpec.Name.APPLICATION, FacetSpec.Name.HOST),
+            10_000,
+            List.of()
+        );
+
+        var query = AnalyticsMeasuresAdapter.INSTANCE.fromRequest(request);
+
+        assertThat(query.filters())
+            .singleElement()
+            .satisfies(filter -> {
+                assertThat(filter.name()).isEqualTo(ENTRYPOINT);
+                assertThat(filter.operator()).isEqualTo(EQ);
+                assertThat(filter.value()).isEqualTo(ObservabilityEntrypoints.ALL_GATEWAY_ENTRYPOINTS_VALUE);
+            });
     }
 
     private static final AdditionalMetricName TIER = new AdditionalMetricName(

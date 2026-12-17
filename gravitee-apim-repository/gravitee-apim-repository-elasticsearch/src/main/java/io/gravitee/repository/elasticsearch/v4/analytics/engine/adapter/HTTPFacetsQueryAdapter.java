@@ -64,7 +64,7 @@ public class HTTPFacetsQueryAdapter {
     private final HTTPMeasuresQueryAdapter measuresAdapter = new HTTPMeasuresQueryAdapter();
 
     public String adapt(FacetsQuery query) {
-        return json(query, boolAdapter.adaptForHTTP(query)).toString();
+        return json(query, boolAdapter.adaptForHTTP(query), true).toString();
     }
 
     public boolean supportsCompositeFacets(FacetsQuery query) {
@@ -147,20 +147,30 @@ public class HTTPFacetsQueryAdapter {
     }
 
     public String adaptEdge(FacetsQuery query) {
-        return json(query, boolAdapter.adaptForEdge(query)).toString();
+        return json(query, boolAdapter.adaptForEdge(query), false).toString();
     }
 
-    private JsonObject json(FacetsQuery query, JsonObject boolQuery) {
+    private JsonObject json(FacetsQuery query, JsonObject boolQuery, boolean applyHttpMetricScope) {
         return new JsonObject()
             .put("size", 0)
             .put("query", boolQuery)
-            .put("aggs", adaptFacets(query.metrics(), query.facets(), query.limit(), query.ranges()));
+            .put("aggs", adaptFacets(applyHttpMetricScope ? query : null, query.metrics(), query.facets(), query.limit(), query.ranges()));
     }
 
     public JsonObject adaptFacets(List<MetricMeasuresQuery> metrics, List<FacetName> queryFacets, Integer limit, List<NumberRange> ranges) {
+        return adaptFacets(null, metrics, queryFacets, limit, ranges);
+    }
+
+    public JsonObject adaptFacets(
+        Query query,
+        List<MetricMeasuresQuery> metrics,
+        List<FacetName> queryFacets,
+        Integer limit,
+        List<NumberRange> ranges
+    ) {
         var aggs = new JsonObject();
         for (var metric : metrics) {
-            aggs.mergeIn(adaptFacets(metric, queryFacets, limit, ranges));
+            aggs.mergeIn(adaptFacets(query, metric, queryFacets, limit, ranges));
         }
         return aggs;
     }
@@ -175,19 +185,35 @@ public class HTTPFacetsQueryAdapter {
      * search builds one aggregation tree per metric, so the scope reaches no other metric's buckets.
      */
     public JsonObject adaptFacets(MetricMeasuresQuery metric, List<FacetName> queryFacets, Integer limit, List<NumberRange> ranges) {
+        return adaptFacets(null, metric, queryFacets, limit, ranges);
+    }
+
+    public JsonObject adaptFacets(
+        Query query,
+        MetricMeasuresQuery metric,
+        List<FacetName> queryFacets,
+        Integer limit,
+        List<NumberRange> ranges
+    ) {
         var facets = facetTree(metric, queryFacets, limit, ranges);
-        if (facets.isEmpty() || !restrictedToTheDocumentsItReads(metric)) {
+        if (facets.isEmpty()) {
             return facets;
         }
-        return measuresAdapter
-            .carrying(metric.metric())
-            .map(carrying ->
-                json().put(
-                    AuthzMeasuresQueryAdapter.scopeAggName(metric.metric()),
-                    json().put(Keys.FILTER, carrying).put(Keys.AGGS, facets)
-                )
-            )
-            .orElse(facets);
+        var scopeFilters = new JsonArray();
+        if (restrictedToTheDocumentsItReads(metric)) {
+            measuresAdapter.carrying(metric.metric()).ifPresent(scopeFilters::add);
+        }
+        filterAdapter.metricHttpEntrypointScope(query, metric).ifPresent(scopeFilters::add);
+        if (scopeFilters.isEmpty()) {
+            return facets;
+        }
+        var scopeFilter = scopeFilters.size() == 1
+            ? scopeFilters.getJsonObject(0)
+            : json().put(Keys.BOOL, json().put(Keys.FILTER, scopeFilters));
+        return json().put(
+            AuthzMeasuresQueryAdapter.scopeAggName(metric.metric()),
+            json().put(Keys.FILTER, scopeFilter).put(Keys.AGGS, facets)
+        );
     }
 
     private boolean restrictedToTheDocumentsItReads(MetricMeasuresQuery metric) {

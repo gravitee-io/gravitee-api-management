@@ -50,6 +50,14 @@ public final class EntrypointScopeClause {
     }
 
     /**
+     * The TLS telemetry default: keeps HTTP, Message async (SSE, WebSocket, Webhook), Native Kafka,
+     * and TCP Proxy connection documents in scope while excluding dedicated non-gateway families.
+     */
+    public static JsonObject tlsDefault() {
+        return excluding(ObservabilityEntrypoints.TLS_EXCLUDED_IDS);
+    }
+
+    /**
      * Documents whose entrypoint is none of the ids, documents without an entrypoint id included, unless
      * {@link ObservabilityEntrypoints#NO_ENTRYPOINT_VALUE} is among them: excluding it requires the field.
      *
@@ -59,6 +67,12 @@ public final class EntrypointScopeClause {
     public static JsonObject excluding(Collection<String> ids) {
         if (ids == null || ids.isEmpty()) {
             return JsonObject.of("match_all", JsonObject.of());
+        }
+        if (ids.contains(ObservabilityEntrypoints.ALL_GATEWAY_ENTRYPOINTS_VALUE)) {
+            var remaining = ObservabilityEntrypoints.TLS_EXCLUDED_IDS.stream()
+                .filter(id -> !ids.contains(id))
+                .toList();
+            return exactly(remaining);
         }
         var unwanted = new JsonArray();
         var declaredIds = withoutSyntheticValue(ids);
@@ -79,6 +93,9 @@ public final class EntrypointScopeClause {
     public static JsonObject exactly(Collection<String> values) {
         if (values == null || values.isEmpty()) {
             return JsonObject.of("match_none", JsonObject.of());
+        }
+        if (values.contains(ObservabilityEntrypoints.ALL_GATEWAY_ENTRYPOINTS_VALUE)) {
+            return tlsDefault();
         }
         var wanted = new JsonArray();
         var declaredIds = withoutSyntheticValue(values);

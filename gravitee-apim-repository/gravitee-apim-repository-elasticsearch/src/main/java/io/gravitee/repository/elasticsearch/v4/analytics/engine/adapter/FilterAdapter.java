@@ -16,14 +16,18 @@
 package io.gravitee.repository.elasticsearch.v4.analytics.engine.adapter;
 
 import io.gravitee.common.http.HttpMethod;
+import io.gravitee.repository.analytics.engine.api.metric.AdditionalMetric;
 import io.gravitee.repository.analytics.engine.api.query.AdditionalMetricField;
 import io.gravitee.repository.analytics.engine.api.query.AnalyticsSearchPath;
 import io.gravitee.repository.analytics.engine.api.query.FacetName;
+import io.gravitee.repository.analytics.engine.api.query.FacetsQuery;
 import io.gravitee.repository.analytics.engine.api.query.Filter;
 import io.gravitee.repository.analytics.engine.api.query.FilterName;
 import io.gravitee.repository.analytics.engine.api.query.FilterOutcome;
+import io.gravitee.repository.analytics.engine.api.query.MetricMeasuresQuery;
 import io.gravitee.repository.analytics.engine.api.query.ObservabilityEntrypoints;
 import io.gravitee.repository.analytics.engine.api.query.Query;
+import io.gravitee.repository.analytics.engine.api.query.TimeSeriesQuery;
 import io.gravitee.repository.analytics.engine.api.query.TrafficScope;
 import io.gravitee.repository.elasticsearch.v4.analytics.engine.adapter.api.FieldResolver;
 import io.gravitee.repository.elasticsearch.v4.shared.AuthzEntityRefClauses;
@@ -301,7 +305,7 @@ public class FilterAdapter {
             }
         }
         if (!hasEntrypointFilter) {
-            jsonFilters.add(defaultHttpEntrypointScope());
+            outerHttpEntrypointScope(query).ifPresent(jsonFilters::add);
         }
         return jsonFilters;
     }
@@ -490,6 +494,184 @@ public class FilterAdapter {
      */
     JsonObject defaultHttpEntrypointScope() {
         return EntrypointScopeClause.analyticsDefault();
+    }
+
+    /**
+     * Wire-key prefixes emitted by gateway {@code TlsMetrics} ({@code keyword_tls_*} and {@code bool_tls_*}).
+     * Kept in sync with {@code io.gravitee.gateway.reactive.core.tls.TlsMetrics}; any additional TLS metric
+     * prefix family introduced there must be listed here to participate in automatic gateway-wide TLS scoping.
+     */
+    private static final List<String> TLS_ADDITIONAL_METRIC_PREFIXES = List.of("keyword_tls_", "bool_tls_");
+
+    private enum OuterHttpScope {
+        ANALYTICS_DEFAULT,
+        TLS_DEFAULT,
+        UNCONSTRAINED,
+    }
+
+    /**
+     * The scope a gateway TLS telemetry query gets when it carries no {@code ENTRYPOINT} condition:
+     * includes HTTP, Message async (SSE, WebSocket, Webhook), Native Kafka, and TCP Proxy connection documents
+     * while leaving out dedicated non-gateway families.
+     */
+    JsonObject tlsEntrypointScope() {
+        return EntrypointScopeClause.tlsDefault();
+    }
+
+    /**
+     * Computes the outer entrypoint scope applied by {@link #adaptForHTTP(Query)} when no top-level
+     * {@code ENTRYPOINT} filter is present. Widens to {@link #tlsEntrypointScope()} whenever a query-level
+     * TLS facet/filter or any metric-level TLS/entrypoint filter requires gateway-wide visibility, while
+     * omitting the outer default altogether if a metric explicitly targets a dedicated family in
+     * {@link ObservabilityEntrypoints#TLS_EXCLUDED_IDS}.
+     */
+    Optional<JsonObject> outerHttpEntrypointScope(Query query) {
+        return switch (resolveOuterHttpScope(query)) {
+            case ANALYTICS_DEFAULT -> Optional.of(defaultHttpEntrypointScope());
+            case TLS_DEFAULT -> Optional.of(tlsEntrypointScope());
+            case UNCONSTRAINED -> Optional.empty();
+        };
+    }
+
+    /**
+     * Computes the per-metric entrypoint scope to apply inside a metric's aggregation when the outer query
+     * had to widen past {@link #defaultHttpEntrypointScope()} for a sibling metric. Ensures an ordinary HTTP
+     * metric in a mixed query keeps its default HTTP scope without being widened by a sibling TLS or
+     * wildcard metric, and never contradicts a metric's own explicit {@code ENTRYPOINT} filter.
+     */
+    public Optional<JsonObject> metricHttpEntrypointScope(Query query, MetricMeasuresQuery metric) {
+        if (query == null || metric == null || hasTopLevelEntrypointFilter(query) || hasExplicitEntrypointFilter(metric)) {
+            return Optional.empty();
+        }
+        return switch (resolveOuterHttpScope(query)) {
+            case ANALYTICS_DEFAULT -> Optional.empty();
+            case TLS_DEFAULT -> hasTopLevelTlsSignal(query) || isTlsMetric(metric)
+                ? Optional.empty()
+                : Optional.of(defaultHttpEntrypointScope());
+            case UNCONSTRAINED -> hasTopLevelTlsSignal(query) || isTlsMetric(metric)
+                ? Optional.of(tlsEntrypointScope())
+                : Optional.of(defaultHttpEntrypointScope());
+        };
+    }
+
+    private OuterHttpScope resolveOuterHttpScope(Query query) {
+        if (query == null) {
+            return OuterHttpScope.ANALYTICS_DEFAULT;
+        }
+        if (hasTopLevelEntrypointFilter(query)) {
+            return OuterHttpScope.UNCONSTRAINED;
+        }
+        if (anyMetricReferencesTlsExcludedEntrypoint(query)) {
+            return OuterHttpScope.UNCONSTRAINED;
+        }
+        if (hasTopLevelTlsSignal(query) || anyMetricNeedsWideGatewayScope(query)) {
+            return OuterHttpScope.TLS_DEFAULT;
+        }
+        return OuterHttpScope.ANALYTICS_DEFAULT;
+    }
+
+    private static boolean hasTopLevelEntrypointFilter(Query query) {
+        return (
+            query.filters() != null &&
+            query
+                .filters()
+                .stream()
+                .anyMatch(filter -> filter.name() == Filter.Name.ENTRYPOINT)
+        );
+    }
+
+    private static boolean hasTopLevelTlsSignal(Query query) {
+        if (
+            query instanceof FacetsQuery facetsQuery &&
+            facetsQuery.facets() != null &&
+            facetsQuery.facets().stream().anyMatch(FilterAdapter::isTlsMetricFacet)
+        ) {
+            return true;
+        }
+        if (
+            query instanceof TimeSeriesQuery timeSeriesQuery &&
+            timeSeriesQuery.facets() != null &&
+            timeSeriesQuery.facets().stream().anyMatch(FilterAdapter::isTlsMetricFacet)
+        ) {
+            return true;
+        }
+        return (
+            query.filters() != null &&
+            query
+                .filters()
+                .stream()
+                .anyMatch(filter -> isTlsMetricFilter(filter.name()))
+        );
+    }
+
+    private static boolean anyMetricNeedsWideGatewayScope(Query query) {
+        if (query.metrics() == null) {
+            return false;
+        }
+        for (MetricMeasuresQuery metric : query.metrics()) {
+            if (isTlsMetric(metric) || hasExplicitEntrypointFilter(metric)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean anyMetricReferencesTlsExcludedEntrypoint(Query query) {
+        if (query.metrics() == null) {
+            return false;
+        }
+        for (MetricMeasuresQuery metric : query.metrics()) {
+            if (metric.filters() == null) {
+                continue;
+            }
+            for (Filter filter : metric.filters()) {
+                if (
+                    filter.name() == Filter.Name.ENTRYPOINT &&
+                    stringValues(filter.value()).stream().anyMatch(ObservabilityEntrypoints.TLS_EXCLUDED_IDS::contains)
+                ) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasExplicitEntrypointFilter(MetricMeasuresQuery metric) {
+        return (
+            metric.filters() != null &&
+            metric
+                .filters()
+                .stream()
+                .anyMatch(filter -> filter.name() == Filter.Name.ENTRYPOINT)
+        );
+    }
+
+    private static boolean isTlsMetric(MetricMeasuresQuery metric) {
+        if (metric.metric() instanceof AdditionalMetric additional && isTlsAdditionalMetricField(additional.field())) {
+            return true;
+        }
+        return (
+            metric.filters() != null &&
+            metric
+                .filters()
+                .stream()
+                .anyMatch(filter -> isTlsMetricFilter(filter.name()))
+        );
+    }
+
+    private static boolean isTlsMetricFacet(FacetName facet) {
+        return facet instanceof AdditionalMetricField field && isTlsAdditionalMetricField(field);
+    }
+
+    private static boolean isTlsMetricFilter(FilterName filter) {
+        return filter instanceof AdditionalMetricField field && isTlsAdditionalMetricField(field);
+    }
+
+    private static boolean isTlsAdditionalMetricField(AdditionalMetricField field) {
+        if (field == null || field.root() != AdditionalMetricField.Root.ADDITIONAL_METRICS || field.rawKey() == null) {
+            return false;
+        }
+        return TLS_ADDITIONAL_METRIC_PREFIXES.stream().anyMatch(field.rawKey()::startsWith);
     }
 
     /*

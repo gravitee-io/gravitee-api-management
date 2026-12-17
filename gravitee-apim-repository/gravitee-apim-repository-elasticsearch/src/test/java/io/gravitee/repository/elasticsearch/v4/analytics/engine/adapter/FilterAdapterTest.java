@@ -23,10 +23,14 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.repository.analytics.engine.api.metric.Measure;
 import io.gravitee.repository.analytics.engine.api.metric.Metric;
+import io.gravitee.repository.analytics.engine.api.query.AdditionalMetricField;
 import io.gravitee.repository.analytics.engine.api.query.EndUser;
+import io.gravitee.repository.analytics.engine.api.query.Facet;
+import io.gravitee.repository.analytics.engine.api.query.FacetsQuery;
 import io.gravitee.repository.analytics.engine.api.query.Filter;
 import io.gravitee.repository.analytics.engine.api.query.MeasuresQuery;
 import io.gravitee.repository.analytics.engine.api.query.MetricMeasuresQuery;
+import io.gravitee.repository.analytics.engine.api.query.ObservabilityEntrypoints;
 import io.gravitee.repository.analytics.engine.api.query.Query;
 import io.gravitee.repository.analytics.engine.api.query.TimeRange;
 import io.gravitee.repository.analytics.engine.api.query.TrafficScope;
@@ -862,6 +866,116 @@ class FilterAdapterTest {
             var defaultScope = jsonQuery.at("/query/bool/filter/2/bool/must_not");
             assertThat(defaultScope.isArray()).as("the default scope is the last filter of an unfiltered HTTP query").isTrue();
             assertThat(defaultScope.get(0).at("/terms/entrypoint-id").get(0).asText()).isEqualTo("native-kafka");
+        }
+
+        @Test
+        void should_widen_entrypoint_scope_for_tls_facet_queries_to_include_message_tcp_and_native_kafka() {
+            var tlsFacet = new AdditionalMetricField(AdditionalMetricField.ValueType.KEYWORD, "keyword_tls_protocol");
+            var query = new FacetsQuery(
+                buildTimeRange(),
+                List.of(new Filter(Filter.Name.API, Filter.Operator.EQ, API_ID)),
+                List.of(new MetricMeasuresQuery(Metric.HTTP_REQUESTS, Set.of(Measure.COUNT))),
+                List.of(Facet.APPLICATION, Facet.API, tlsFacet)
+            );
+
+            var adapted = filterAdapter.adaptForHTTP(query);
+
+            var scopeClause = adapted.getJsonObject(adapted.size() - 1);
+            assertThat(scopeClause).isEqualTo(EntrypointScopeClause.tlsDefault());
+            assertThat(scopeClause.encode())
+                .contains("\"edge\"", "\"authzen\"")
+                .doesNotContain("\"sse\"", "\"websocket\"", "\"webhook\"", "\"tcp-proxy\"", "\"native-kafka\"");
+        }
+
+        @Test
+        void should_widen_entrypoint_scope_when_explicit_all_gateway_entrypoints_sentinel_is_used() {
+            var query = new FacetsQuery(
+                buildTimeRange(),
+                List.of(new Filter(Filter.Name.ENTRYPOINT, Filter.Operator.EQ, ObservabilityEntrypoints.ALL_GATEWAY_ENTRYPOINTS_VALUE)),
+                List.of(new MetricMeasuresQuery(Metric.HTTP_REQUESTS, Set.of(Measure.COUNT))),
+                List.of(Facet.APPLICATION, Facet.HOST)
+            );
+
+            var adapted = filterAdapter.adaptForHTTP(query);
+
+            assertThat(adapted.getJsonObject(1)).isEqualTo(EntrypointScopeClause.tlsDefault());
+            assertThat(adapted).hasSize(2);
+        }
+
+        @Test
+        void should_widen_entrypoint_scope_when_explicit_all_gateway_entrypoints_sentinel_is_used_in_metric_filters()
+            throws JsonProcessingException {
+            var metricFilter = new Filter(
+                Filter.Name.ENTRYPOINT,
+                Filter.Operator.EQ,
+                ObservabilityEntrypoints.ALL_GATEWAY_ENTRYPOINTS_VALUE
+            );
+            var query = new MeasuresQuery(
+                buildTimeRange(),
+                List.of(),
+                List.of(new MetricMeasuresQuery(Metric.HTTP_REQUESTS, Set.of(Measure.COUNT), List.of(metricFilter), List.of()))
+            );
+
+            var jsonQuery = JSON.readTree(new HTTPMeasuresQueryAdapter().adapt(query));
+
+            var outerScope = jsonQuery.at("/query/bool/filter/1");
+            assertThat(outerScope.toString()).isEqualTo(EntrypointScopeClause.tlsDefault().encode());
+            assertThat(outerScope.toString()).doesNotContain(
+                "\"sse\"",
+                "\"websocket\"",
+                "\"webhook\"",
+                "\"tcp-proxy\"",
+                "\"native-kafka\""
+            );
+            var metricScope = jsonQuery.at("/aggs/HTTP_REQUESTS#__COUNTED__/filter/bool/filter/0/bool/must/0");
+            assertThat(metricScope.toString()).isEqualTo(EntrypointScopeClause.tlsDefault().encode());
+        }
+
+        @Test
+        void should_keep_ordinary_http_metrics_on_default_http_scope_in_mixed_tls_and_http_measures_query() throws JsonProcessingException {
+            var tlsFilter = new Filter(
+                new AdditionalMetricField(AdditionalMetricField.ValueType.KEYWORD, "keyword_tls_protocol"),
+                Filter.Operator.EQ,
+                "TLSv1.3"
+            );
+            var tlsMetric = new MetricMeasuresQuery(Metric.HTTP_REQUESTS, Set.of(Measure.COUNT), List.of(tlsFilter), List.of());
+            var ordinaryErrorMetric = new MetricMeasuresQuery(Metric.HTTP_ERRORS, Set.of(Measure.COUNT));
+            var ordinaryLatencyMetric = new MetricMeasuresQuery(Metric.HTTP_GATEWAY_RESPONSE_TIME, Set.of(Measure.AVG));
+            var query = new MeasuresQuery(buildTimeRange(), List.of(), List.of(tlsMetric, ordinaryErrorMetric, ordinaryLatencyMetric));
+
+            var jsonQuery = JSON.readTree(new HTTPMeasuresQueryAdapter().adapt(query));
+
+            assertThat(jsonQuery.at("/query/bool/filter/1").toString()).isEqualTo(EntrypointScopeClause.tlsDefault().encode());
+            assertThat(jsonQuery.at("/aggs/HTTP_REQUESTS#__COUNTED__/filter").toString())
+                .contains("\"additional-metrics.keyword_tls_protocol\":\"TLSv1.3\"")
+                .doesNotContain("\"tcp-proxy\"", "\"native-kafka\"");
+            assertThat(jsonQuery.at("/aggs/HTTP_ERRORS#__COUNTED__/filter").toString()).contains(
+                EntrypointScopeClause.analyticsDefault().encode()
+            );
+            assertThat(jsonQuery.at("/aggs/HTTP_GATEWAY_RESPONSE_TIME#__MEASURED__/filter").toString()).contains(
+                EntrypointScopeClause.analyticsDefault().encode()
+            );
+        }
+
+        @Test
+        void should_keep_ordinary_http_metric_on_default_http_scope_in_mixed_wildcard_and_http_facets_query()
+            throws JsonProcessingException {
+            var wildcardMetric = new MetricMeasuresQuery(
+                Metric.HTTP_REQUESTS,
+                Set.of(Measure.COUNT),
+                List.of(new Filter(Filter.Name.ENTRYPOINT, Filter.Operator.EQ, ObservabilityEntrypoints.ALL_GATEWAY_ENTRYPOINTS_VALUE)),
+                List.of()
+            );
+            var ordinaryMetric = new MetricMeasuresQuery(Metric.HTTP_ERRORS, Set.of(Measure.COUNT));
+            var query = new FacetsQuery(buildTimeRange(), List.of(), List.of(wildcardMetric, ordinaryMetric), List.of(Facet.API));
+
+            var jsonQuery = JSON.readTree(new HTTPFacetsQueryAdapter().adapt(query));
+            var errorScopeAgg = jsonQuery.path("aggs").path(AuthzMeasuresQueryAdapter.scopeAggName(Metric.HTTP_ERRORS));
+
+            assertThat(jsonQuery.at("/query/bool/filter/1").toString()).isEqualTo(EntrypointScopeClause.tlsDefault().encode());
+            assertThat(jsonQuery.at("/aggs/HTTP_REQUESTS#API").isMissingNode()).isFalse();
+            assertThat(errorScopeAgg.path("filter").toString()).contains(EntrypointScopeClause.analyticsDefault().encode());
+            assertThat(errorScopeAgg.path("aggs").path("HTTP_ERRORS#API").isMissingNode()).isFalse();
         }
 
         /**
