@@ -26,6 +26,7 @@ import inmemory.PlanCrudServiceInMemory;
 import io.gravitee.apim.core.application_certificate.domain_service.CnReservationChecker;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
+import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateFlag;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
@@ -243,6 +244,98 @@ class FederatedMtlsCertificateRulesDomainServiceImplTest {
             after.add(written);
             return service.writeViolations(APPLICATION_ID, before, after, List.of(written), List.of());
         }
+    }
+
+    @Nested
+    class CertificateFlag {
+
+        @Test
+        void should_flag_no_active_certificate_in_gravitee_from_an_ended_certificate_still_x509_valid() {
+            clientCertificateCrudService.initWith(List.of(x509(cert("ended", "consumer_alpha", null, days(-1)), days(30))));
+
+            assertThat(service.certificateFlag(FEDERATED_MTLS_PLAN, APPLICATION_ID)).contains(
+                new FederatedMtlsCertificateFlag(FederatedMtlsCertificateFlag.Type.NO_ACTIVE_CERTIFICATE_IN_GRAVITEE, days(30))
+            );
+        }
+
+        @Test
+        void should_flag_no_valid_certificate() {
+            clientCertificateCrudService.initWith(List.of(x509(cert("c1", "consumer_alpha", null, null), days(-1))));
+
+            assertThat(service.certificateFlag(FEDERATED_MTLS_PLAN, APPLICATION_ID))
+                .map(FederatedMtlsCertificateFlag::type)
+                .contains(FederatedMtlsCertificateFlag.Type.NO_VALID_CERTIFICATE);
+        }
+
+        @Test
+        void should_not_flag_a_subscription_whose_plan_is_gone() {
+            assertThat(service.certificateFlag("deleted-plan", APPLICATION_ID)).isEmpty();
+        }
+
+        @Test
+        void should_not_flag_a_plan_that_is_not_federated_mtls() {
+            assertThat(service.certificateFlag(FEDERATED_OAUTH_PLAN, APPLICATION_ID)).isEmpty();
+            assertThat(service.certificateFlag(GATEWAY_MTLS_PLAN, APPLICATION_ID)).isEmpty();
+        }
+
+        @Test
+        void should_tell_the_callers_sending_to_solace_whether_a_certificate_is_x509_valid() {
+            clientCertificateCrudService.initWith(List.of(x509(cert("ended", "consumer_alpha", null, days(-1)), days(30))));
+            assertThat(service.hasValidCertificate(APPLICATION_ID)).isTrue();
+
+            clientCertificateCrudService.initWith(List.of(x509(cert("c1", "consumer_alpha", null, null), days(-1))));
+            assertThat(service.hasValidCertificate(APPLICATION_ID)).isFalse();
+        }
+
+        @Test
+        void should_flag_a_pending_accepted_or_paused_subscription() {
+            clientCertificateCrudService.initWith(List.of(x509(cert("c1", "consumer_alpha", null, null), days(-1))));
+
+            for (var status : List.of("PENDING", "ACCEPTED", "PAUSED")) {
+                assertThat(service.subscriptionCertificateFlag("sub", status, FEDERATED_MTLS_PLAN, APPLICATION_ID))
+                    .as(status)
+                    .map(FederatedMtlsCertificateFlag::type)
+                    .contains(FederatedMtlsCertificateFlag.Type.NO_VALID_CERTIFICATE);
+            }
+        }
+
+        @Test
+        void should_not_flag_a_closed_or_rejected_subscription() {
+            clientCertificateCrudService.initWith(List.of(x509(cert("c1", "consumer_alpha", null, null), days(-1))));
+
+            assertThat(service.subscriptionCertificateFlag("sub", "CLOSED", FEDERATED_MTLS_PLAN, APPLICATION_ID)).isEmpty();
+            assertThat(service.subscriptionCertificateFlag("sub", "REJECTED", FEDERATED_MTLS_PLAN, APPLICATION_ID)).isEmpty();
+        }
+
+        @Test
+        void should_leave_the_subscription_unflagged_when_the_flag_cannot_be_computed() {
+            var failingService = org.mockito.Mockito.spy(service);
+            org.mockito.Mockito.doThrow(new IllegalStateException("certificates unavailable"))
+                .when(failingService)
+                .certificateFlag(FEDERATED_MTLS_PLAN, APPLICATION_ID);
+
+            assertThat(failingService.subscriptionCertificateFlag("sub", "ACCEPTED", FEDERATED_MTLS_PLAN, APPLICATION_ID)).isEmpty();
+        }
+    }
+
+    private static ClientCertificate x509(ClientCertificate c, Date certificateExpiration) {
+        return new ClientCertificate(
+            c.id(),
+            c.crossId(),
+            c.applicationId(),
+            c.name(),
+            c.startsAt(),
+            c.endsAt(),
+            c.createdAt(),
+            c.updatedAt(),
+            c.certificate(),
+            certificateExpiration,
+            c.subject(),
+            c.issuer(),
+            c.fingerprint(),
+            c.environmentId(),
+            c.status()
+        );
     }
 
     private void givenSubscriptions(SubscriptionEntity... subscriptions) {

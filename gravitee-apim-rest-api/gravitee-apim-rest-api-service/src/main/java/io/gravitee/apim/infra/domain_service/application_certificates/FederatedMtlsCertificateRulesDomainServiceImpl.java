@@ -20,6 +20,7 @@ import io.gravitee.apim.core.application_certificate.domain_service.CnReservatio
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
+import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateFlag;
 import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateRules;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
@@ -34,13 +35,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
+import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+@CustomLog
 @RequiredArgsConstructor
 @Service
 public class FederatedMtlsCertificateRulesDomainServiceImpl implements FederatedMtlsCertificateRulesDomainService {
+
+    private static final Set<String> FLAGGED_STATUSES = Set.of("PENDING", "ACCEPTED", "PAUSED");
 
     private final PlanCrudService planCrudService;
     private final SubscriptionQueryService subscriptionQueryService;
@@ -64,6 +70,44 @@ public class FederatedMtlsCertificateRulesDomainServiceImpl implements Federated
             throw new ValidationDomainException(message, Map.of("applicationId", applicationId, "planId", planId));
         }
         return commonName;
+    }
+
+    @Override
+    public Optional<FederatedMtlsCertificateFlag> certificateFlag(String planId, String applicationId) {
+        // A read: a subscription whose plan is gone shows no flag rather than failing
+        if (!planCrudService.findById(planId).map(this::isFederatedMtls).orElse(false)) {
+            return Optional.empty();
+        }
+        return FederatedMtlsCertificateRules.certificateFlag(allCertificates(applicationId), TimeProvider.instantNow());
+    }
+
+    @Override
+    public Optional<FederatedMtlsCertificateFlag> subscriptionCertificateFlag(
+        String subscriptionId,
+        String status,
+        String planId,
+        String applicationId
+    ) {
+        if (status == null || !FLAGGED_STATUSES.contains(status)) {
+            return Optional.empty();
+        }
+        try {
+            return certificateFlag(planId, applicationId);
+        } catch (RuntimeException e) {
+            log.warn("Unable to compute the certificate flag of subscription {}: {}", subscriptionId, e.getClass().getSimpleName());
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public boolean hasValidCertificate(String applicationId) {
+        return FederatedMtlsCertificateRules.certificateFlag(allCertificates(applicationId), TimeProvider.instantNow())
+            .map(flag -> flag.type() != FederatedMtlsCertificateFlag.Type.NO_VALID_CERTIFICATE)
+            .orElse(true);
+    }
+
+    private List<ClientCertificate> allCertificates(String applicationId) {
+        return clientCertificateCrudService.findByApplicationIdAndStatuses(applicationId, ClientCertificateStatus.values());
     }
 
     @Override

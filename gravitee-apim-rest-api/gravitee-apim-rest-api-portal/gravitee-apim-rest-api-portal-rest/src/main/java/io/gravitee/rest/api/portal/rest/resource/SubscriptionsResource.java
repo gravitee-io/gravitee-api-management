@@ -18,6 +18,7 @@ package io.gravitee.rest.api.portal.rest.resource;
 import static java.util.Collections.emptyList;
 
 import io.gravitee.apim.core.api.use_case.GetApiForPortalUseCase;
+import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.portal.model.PortalId;
 import io.gravitee.apim.core.portal_page.domain_service.PortalApiProductAccessDomainService;
 import io.gravitee.apim.core.portal_page.domain_service.PortalNavigationAccessDomainService;
@@ -123,6 +124,9 @@ public class SubscriptionsResource extends AbstractResource {
 
     @Inject
     private GetApiForPortalUseCase getApiForPortalUseCase;
+
+    @Inject
+    private FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
 
     @POST
     @Consumes(MediaType.APPLICATION_JSON)
@@ -311,9 +315,22 @@ public class SubscriptionsResource extends AbstractResource {
             return createListResponse(executionContext, subscriptions, paginationParam, null, paginationParam.hasPagination());
         }
 
+        // ponytail: one plan read per pending, accepted or paused item; a bulk plan lookup if pages grow large
         final List<Subscription> subscriptionList = subscriptions
             .stream()
-            .map(SubscriptionMapper.INSTANCE::map)
+            .map(entity -> {
+                Subscription subscription = SubscriptionMapper.INSTANCE.map(entity);
+                federatedMtlsCertificateRulesDomainService
+                    .subscriptionCertificateFlag(
+                        entity.getId(),
+                        String.valueOf(entity.getStatus()),
+                        entity.getPlan(),
+                        entity.getApplication()
+                    )
+                    .map(SubscriptionMapper.INSTANCE::map)
+                    .ifPresent(subscription::setCertificateFlag);
+                return subscription;
+            })
             .collect(Collectors.toList());
 
         final Metadata metadata = buildSubscriptionMetadata(executionContext, subscriptions, totalElements);
