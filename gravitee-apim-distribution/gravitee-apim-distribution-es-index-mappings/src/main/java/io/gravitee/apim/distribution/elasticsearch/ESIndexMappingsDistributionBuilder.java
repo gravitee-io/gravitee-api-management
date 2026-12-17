@@ -17,13 +17,13 @@ package io.gravitee.apim.distribution.elasticsearch;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.gravitee.apim.reporter.common.templating.FreeMarkerComponent;
 import io.gravitee.apim.reporter.elasticsearch.ElasticsearchReporter;
 import io.gravitee.apim.reporter.elasticsearch.config.PipelineConfiguration;
 import io.gravitee.apim.reporter.elasticsearch.config.ReporterConfiguration;
 import io.gravitee.apim.reporter.elasticsearch.mapping.AbstractIndexPreparer;
 import io.gravitee.apim.reporter.elasticsearch.mapping.datastream.DataStreamIndexPreparer;
 import io.gravitee.apim.reporter.elasticsearch.mapping.datastream.DataStreamLifecycle;
-import io.gravitee.common.templating.FreeMarkerComponent;
 import io.gravitee.elasticsearch.client.Client;
 import io.gravitee.elasticsearch.utils.Type;
 import java.io.IOException;

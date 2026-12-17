@@ -15,10 +15,10 @@
  */
 package io.gravitee.apim.reporter.elasticsearch.mapping.es7;
 
+import io.gravitee.apim.reporter.common.templating.FreeMarkerComponent;
 import io.gravitee.apim.reporter.elasticsearch.config.PipelineConfiguration;
 import io.gravitee.apim.reporter.elasticsearch.config.ReporterConfiguration;
 import io.gravitee.apim.reporter.elasticsearch.mapping.AbstractIndexPreparer;
-import io.gravitee.common.templating.FreeMarkerComponent;
 import io.gravitee.elasticsearch.client.Client;
 import lombok.CustomLog;
 

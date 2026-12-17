@@ -17,9 +17,9 @@ package io.gravitee.apim.reporter.elasticsearch.config;
 
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 
+import io.gravitee.apim.reporter.common.templating.FreeMarkerComponent;
 import io.gravitee.apim.reporter.elasticsearch.UnitTestConfiguration;
 import io.gravitee.apim.reporter.elasticsearch.config.PipelineConfiguration;
-import io.gravitee.common.templating.FreeMarkerComponent;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import java.util.HashMap;

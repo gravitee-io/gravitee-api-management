@@ -17,7 +17,7 @@ package io.gravitee.apim.reporter.common.formatter.elasticsearch;
 
 import io.gravitee.apim.reporter.common.formatter.AbstractFormatter;
 import io.gravitee.apim.reporter.common.formatter.util.ReportableSanitizationUtil;
-import io.gravitee.common.templating.FreeMarkerComponent;
+import io.gravitee.apim.reporter.common.templating.FreeMarkerComponent;
 import io.gravitee.common.utils.UUID;
 import io.gravitee.node.api.Node;
 import io.gravitee.reporter.api.Reportable;
