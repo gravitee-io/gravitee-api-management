@@ -19,13 +19,12 @@ import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.ok;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.github.tomakehurst.wiremock.client.WireMock;
-import com.github.tomakehurst.wiremock.core.Options;
-import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import io.gravitee.apim.gateway.tests.sdk.AbstractGatewayTest;
 import io.gravitee.apim.gateway.tests.sdk.annotations.DeployOrganization;
 import io.gravitee.apim.gateway.tests.sdk.annotations.DeploySharedPolicyGroups;
@@ -58,6 +57,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -65,10 +66,11 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The live session body budget of the gateway, shared by every captured request: a request body that does not fit while
- * another request holds its reservation is not captured, and is captured again once that request has ended.
+ * other requests hold theirs is not captured, and is captured again once they have ended.
  * <p>
- * Each request body is 30% of the budget, and reading one to capture it reserves twice its size (the body and its text),
- * so a second body does not fit while the first request is in flight. The 100-byte responses fit in what is left.
+ * 40% of the budget is left for the bodies, half of it being for the messages being sent and 10% for the logs of the bodies
+ * given up. The session is filtered on a status, so that each request holds its body until it ends: two bodies of 18% fit
+ * while the backend waits to answer, and a third one does not. The small responses fit in what is left.
  */
 @GatewayTest
 @DeploySharedPolicyGroups({ "/sharedpolicygroups/spg-body-capture.json" })
@@ -80,9 +82,10 @@ import org.junit.jupiter.api.Test;
 class LiveSessionBodyBudgetIntegrationTest extends AbstractGatewayTest {
 
     private static final JaegerTestContainer container = new JaegerTestContainer();
+    private static final OtlpHttpCollector logsCollector = new OtlpHttpCollector();
 
     private static final long BUDGET = 1024 * 1024;
-    private static final long MAX_SIZE_KB = BUDGET / 2 / 1024;
+    private static final long MAX_SIZE_KB = 200;
     private static final String API_ID = "my-body-capture-api-v4";
     private static final String ORGANIZATION_POLICY_SPAN = "REQUEST policy-add-header";
     private static final String REQUEST_LATENCY_SPAN = "REQUEST policy-latency";
@@ -92,37 +95,32 @@ class LiveSessionBodyBudgetIntegrationTest extends AbstractGatewayTest {
     private static final String EVENT_POST = "gravitee.policy.post";
     private static final String EVENT_ENDPOINT_REQUEST = "gravitee.endpoint.request";
     private static final String EVENT_ENDPOINT_RESPONSE = "gravitee.endpoint.response";
-    private static final String REQUEST_BODY = "http.request.body";
-    private static final String RESPONSE_BODY = "http.response.body";
-    private static final String NOT_CAPTURED = "http.body.not_captured";
-    private static final String NOT_CAPTURED_REASON = "http.body.not_captured_reason";
+    private static final String REQUEST_BODY_ID = "http.request.body.id";
+    private static final String RESPONSE_BODY_ID = "http.response.body.id";
     private static final String SLOW_PATH = "/plain/slow";
     private static final String REFUSED_PATH = "/plain/refused";
     private static final String CAPTURED_AGAIN_PATH = "/plain/captured-again";
     private static final String BACKEND_RESPONSE = "{\"data\":\"" + "r".repeat(89) + "\"}";
-    private static final String REQUEST_BODY_CONTENT = jsonOfLength((int) ((BUDGET * 3) / 10));
+    private static final String REQUEST_BODY_CONTENT = jsonOfLength((int) ((BUDGET * 18) / 100));
 
     @AfterAll
     static void stop() {
         container.stop();
+        logsCollector.stop();
     }
 
     @Override
     protected void configureGateway(final GatewayConfigurationBuilder gatewayConfigurationBuilder) {
         container.start();
+        logsCollector.start();
         gatewayConfigurationBuilder
             .set("services.opentelemetry.enabled", "true")
             .set("services.opentelemetry.exporter.endpoint", "http://localhost:" + container.getCollectorGrpcPort())
             .set("services.opentelemetry.exporter.protocol", "grpc")
+            .set("services.opentelemetry.exporter.logsEndpoint", logsCollector.logsEndpoint())
             .set("services.opentelemetry.verbose", "true")
             .set("services.opentelemetry.liveSessions.bodies.maxMemory", BUDGET / 1024 + "KB")
             .set("reporters.logging.max_size", MAX_SIZE_KB + "KB");
-    }
-
-    @Override
-    protected void configureWireMock(final WireMockConfiguration configuration) {
-        // A response without Content-Length is not captured: the backend must neither chunk nor gzip its responses.
-        configuration.useChunkedTransferEncoding(Options.ChunkedEncodingPolicy.NEVER).gzipDisabled(true);
     }
 
     @Override
@@ -152,8 +150,6 @@ class LiveSessionBodyBudgetIntegrationTest extends AbstractGatewayTest {
     @Test
     void should_not_capture_a_body_beyond_the_budget_and_capture_again_once_the_budget_is_released(HttpClient httpClient) {
         // Given
-        assertThat(2L * REQUEST_BODY_CONTENT.length() + 2L * BACKEND_RESPONSE.length()).isLessThanOrEqualTo(BUDGET);
-        assertThat(4L * REQUEST_BODY_CONTENT.length()).isGreaterThan(BUDGET);
         wiremock.stubFor(
             WireMock.any(urlPathEqualTo("/endpoint" + SLOW_PATH)).willReturn(
                 ok(BACKEND_RESPONSE).withHeader("Content-Type", "application/json").withFixedDelay(2000)
@@ -165,7 +161,7 @@ class LiveSessionBodyBudgetIntegrationTest extends AbstractGatewayTest {
             )
         );
         wiremock.stubFor(
-            WireMock.any(urlPathEqualTo("/endpoint" + CAPTURED_AGAIN_PATH)).willReturn(
+            WireMock.any(urlPathMatching("/endpoint" + CAPTURED_AGAIN_PATH + "/.*")).willReturn(
                 ok(BACKEND_RESPONSE).withHeader("Content-Type", "application/json")
             )
         );
@@ -173,11 +169,11 @@ class LiveSessionBodyBudgetIntegrationTest extends AbstractGatewayTest {
         var session = session("session-body-budget");
         deployGenericEvent(session);
         try {
-            // The slow call holds its reservation while the backend waits to answer.
-            TestObserver<String> slowCall = send(httpClient, SLOW_PATH);
+            // The slow calls hold their bodies while the backend waits to answer.
+            var slowCalls = List.of(send(httpClient, SLOW_PATH), send(httpClient, SLOW_PATH));
             await()
                 .atMost(30, SECONDS)
-                .untilAsserted(() -> assertThat(wiremock.findAll(postRequestedFor(urlPathEqualTo("/endpoint" + SLOW_PATH)))).hasSize(1));
+                .untilAsserted(() -> assertThat(wiremock.findAll(postRequestedFor(urlPathEqualTo("/endpoint" + SLOW_PATH)))).hasSize(2));
 
             // When
             var refused = send(httpClient, REFUSED_PATH).awaitDone(30, SECONDS).assertComplete().values().get(0);
@@ -195,30 +191,38 @@ class LiveSessionBodyBudgetIntegrationTest extends AbstractGatewayTest {
                         event(trace, REQUEST_LATENCY_SPAN, EVENT_PRE),
                         event(trace, REQUEST_LATENCY_SPAN, EVENT_POST),
                         event(trace, INVOKER_SPAN, EVENT_ENDPOINT_REQUEST)
-                    ).forEach(event ->
-                        assertThat(event)
-                            .containsEntry(NOT_CAPTURED, "true")
-                            .containsEntry(NOT_CAPTURED_REASON, "budget")
-                            .doesNotContainKey(REQUEST_BODY)
+                    ).forEach(event -> assertThat(notCapturedReason(event, REQUEST_BODY_ID)).isEqualTo("budget"));
+                    assertThat(
+                        logsCollector.bodyLog(event(trace, INVOKER_SPAN, EVENT_ENDPOINT_REQUEST).get(REQUEST_BODY_ID)).attributes()
+                    ).containsEntry("gravitee.live_session.body.size_declared", String.valueOf(REQUEST_BODY_CONTENT.length()));
+                    assertThat(body(event(trace, RESPONSE_PHASE_SPAN, EVENT_ENDPOINT_RESPONSE), RESPONSE_BODY_ID)).isEqualTo(
+                        BACKEND_RESPONSE
                     );
-                    assertThat(event(trace, RESPONSE_PHASE_SPAN, EVENT_ENDPOINT_RESPONSE)).containsEntry(RESPONSE_BODY, BACKEND_RESPONSE);
                 });
 
             // When
-            assertThat(slowCall.awaitDone(30, SECONDS).assertComplete().values()).containsExactly(BACKEND_RESPONSE);
+            slowCalls.forEach(call -> assertThat(call.awaitDone(30, SECONDS).assertComplete().values()).containsExactly(BACKEND_RESPONSE));
+            // Their bodies are given back once sent: two requests, the one refused and the three responses.
             await()
                 .atMost(40, SECONDS)
-                .untilAsserted(() -> trace(since, SLOW_PATH));
-            send(httpClient, CAPTURED_AGAIN_PATH).awaitDone(30, SECONDS).assertComplete();
-
-            // Then
+                .untilAsserted(() -> assertThat(logsCollector.logs).hasSize(6));
+            // The collector holds a log before it answers, and a body is given back once it has answered: a call can still be refused
+            var attempts = new AtomicInteger();
             await()
-                .atMost(40, SECONDS)
+                .atMost(60, SECONDS)
                 .untilAsserted(() -> {
-                    var trace = trace(since, CAPTURED_AGAIN_PATH);
-                    assertThat(event(trace, ORGANIZATION_POLICY_SPAN, EVENT_PRE).get(REQUEST_BODY)).isEqualTo(REQUEST_BODY_CONTENT);
-                    assertThat(event(trace, ORGANIZATION_POLICY_SPAN, EVENT_PRE)).doesNotContainKey(NOT_CAPTURED);
-                    assertThat(event(trace, RESPONSE_PHASE_SPAN, EVENT_ENDPOINT_RESPONSE)).containsEntry(RESPONSE_BODY, BACKEND_RESPONSE);
+                    var path = CAPTURED_AGAIN_PATH + "/" + attempts.incrementAndGet();
+                    send(httpClient, path).awaitDone(30, SECONDS).assertComplete();
+
+                    // Then
+                    var trace = await()
+                        .atMost(40, SECONDS)
+                        .ignoreExceptions()
+                        .until(() -> trace(since, path), Objects::nonNull);
+                    assertThat(body(event(trace, ORGANIZATION_POLICY_SPAN, EVENT_PRE), REQUEST_BODY_ID)).isEqualTo(REQUEST_BODY_CONTENT);
+                    assertThat(body(event(trace, RESPONSE_PHASE_SPAN, EVENT_ENDPOINT_RESPONSE), RESPONSE_BODY_ID)).isEqualTo(
+                        BACKEND_RESPONSE
+                    );
                 });
         } finally {
             undeployGenericEvent(session);
@@ -241,6 +245,14 @@ class LiveSessionBodyBudgetIntegrationTest extends AbstractGatewayTest {
             .test();
     }
 
+    private static String body(Map<String, String> event, String idAttribute) {
+        return logsCollector.bodyLog(event.get(idAttribute)).body();
+    }
+
+    private static String notCapturedReason(Map<String, String> event, String idAttribute) {
+        return logsCollector.bodyLog(event.get(idAttribute)).attributes().get("gravitee.live_session.body.not_captured_reason");
+    }
+
     private static GenericEvent session(String id) {
         var now = Instant.now();
         return new GenericEvent(
@@ -250,7 +262,7 @@ class LiveSessionBodyBudgetIntegrationTest extends AbstractGatewayTest {
             "DEFAULT",
             now.plus(Duration.ofHours(1)),
             now,
-            "{\"apiId\":\"" + API_ID + "\",\"includeBodies\":true}"
+            "{\"apiId\":\"" + API_ID + "\",\"includeBodies\":true,\"statuses\":[200]}"
         );
     }
 

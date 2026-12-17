@@ -25,8 +25,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.github.tomakehurst.wiremock.client.WireMock;
-import com.github.tomakehurst.wiremock.core.Options;
-import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import io.gravitee.apim.gateway.tests.sdk.AbstractGatewayTest;
 import io.gravitee.apim.gateway.tests.sdk.annotations.DeployOrganization;
 import io.gravitee.apim.gateway.tests.sdk.annotations.DeploySharedPolicyGroups;
@@ -80,6 +78,7 @@ import org.junit.jupiter.api.Test;
 class LiveSessionBodyCaptureIntegrationTest extends AbstractGatewayTest {
 
     private static final JaegerTestContainer container = new JaegerTestContainer();
+    private static final OtlpHttpCollector logsCollector = new OtlpHttpCollector();
 
     private static final String MAX_SIZE = "1KB";
     private static final String API_ID = "my-body-capture-api-v4";
@@ -97,13 +96,11 @@ class LiveSessionBodyCaptureIntegrationTest extends AbstractGatewayTest {
     private static final String RESPONSE_PHASE_SPAN = "Response phase";
     private static final String EVENT_ENDPOINT_REQUEST = "gravitee.endpoint.request";
     private static final String EVENT_ENDPOINT_RESPONSE = "gravitee.endpoint.response";
-    private static final String REQUEST_BODY = "http.request.body";
-    private static final String RESPONSE_BODY = "http.response.body";
-    private static final String UNCHANGED = "http.body.unchanged";
+    private static final String REQUEST_BODY_ID = "http.request.body.id";
+    private static final String RESPONSE_BODY_ID = "http.response.body.id";
     private static final String BINARY = "http.body.binary";
     private static final String NOT_CAPTURED = "http.body.not_captured";
-    private static final String TRUNCATED = "http.body.truncated";
-    private static final List<String> BODY_ATTRIBUTES = List.of(REQUEST_BODY, RESPONSE_BODY, UNCHANGED, BINARY, NOT_CAPTURED, TRUNCATED);
+    private static final List<String> BODY_ATTRIBUTES = List.of(REQUEST_BODY_ID, RESPONSE_BODY_ID, BINARY, NOT_CAPTURED);
     private static final String ORIGINAL_REQUEST = "{\"name\":\"original request\"}";
     private static final String BACKEND_RESPONSE = "{\"name\":\"response from backend\"}";
 
@@ -112,6 +109,7 @@ class LiveSessionBodyCaptureIntegrationTest extends AbstractGatewayTest {
     @AfterAll
     static void stop() {
         container.stop();
+        logsCollector.stop();
     }
 
     @BeforeEach
@@ -128,18 +126,14 @@ class LiveSessionBodyCaptureIntegrationTest extends AbstractGatewayTest {
     @Override
     protected void configureGateway(final GatewayConfigurationBuilder gatewayConfigurationBuilder) {
         container.start();
+        logsCollector.start();
         gatewayConfigurationBuilder
             .set("services.opentelemetry.enabled", "true")
             .set("services.opentelemetry.exporter.endpoint", "http://localhost:" + container.getCollectorGrpcPort())
             .set("services.opentelemetry.exporter.protocol", "grpc")
+            .set("services.opentelemetry.exporter.logsEndpoint", logsCollector.logsEndpoint())
             .set("services.opentelemetry.verbose", "true")
             .set("reporters.logging.max_size", MAX_SIZE);
-    }
-
-    @Override
-    protected void configureWireMock(final WireMockConfiguration configuration) {
-        // A response without Content-Length is not captured: the backend must neither chunk nor gzip its responses.
-        configuration.useChunkedTransferEncoding(Options.ChunkedEncodingPolicy.NEVER).gzipDisabled(true);
     }
 
     @Override
@@ -233,21 +227,30 @@ class LiveSessionBodyCaptureIntegrationTest extends AbstractGatewayTest {
                 .untilAsserted(() -> {
                     var trace = singleTrace(API_ID, since);
 
-                    assertThat(event(trace, ORGANIZATION_POLICY_SPAN, EVENT_PRE)).containsEntry(REQUEST_BODY, ORIGINAL_REQUEST);
-                    assertUnchanged(event(trace, ORGANIZATION_POLICY_SPAN, EVENT_POST));
-                    assertUnchanged(event(trace, SHARED_POLICY_GROUP_SPAN, EVENT_PRE));
-                    assertUnchanged(event(trace, SHARED_POLICY_GROUP_INNER_POLICY_SPAN, EVENT_PRE));
-                    assertUnchanged(event(trace, SHARED_POLICY_GROUP_INNER_POLICY_SPAN, EVENT_POST));
-                    assertUnchanged(event(trace, SHARED_POLICY_GROUP_SPAN, EVENT_POST));
-                    assertUnchanged(event(trace, REQUEST_REWRITE_SPAN, EVENT_PRE));
-                    assertThat(event(trace, REQUEST_REWRITE_SPAN, EVENT_POST)).containsEntry(REQUEST_BODY, "rewritten request");
-                    assertUnchanged(event(trace, REQUEST_LATENCY_SPAN, EVENT_PRE));
-                    assertUnchanged(event(trace, INVOKER_SPAN, EVENT_ENDPOINT_REQUEST));
+                    var original = event(trace, ORGANIZATION_POLICY_SPAN, EVENT_PRE).get(REQUEST_BODY_ID);
+                    assertThat(
+                        List.of(
+                            event(trace, ORGANIZATION_POLICY_SPAN, EVENT_POST),
+                            event(trace, SHARED_POLICY_GROUP_SPAN, EVENT_PRE),
+                            event(trace, SHARED_POLICY_GROUP_INNER_POLICY_SPAN, EVENT_PRE),
+                            event(trace, SHARED_POLICY_GROUP_INNER_POLICY_SPAN, EVENT_POST),
+                            event(trace, SHARED_POLICY_GROUP_SPAN, EVENT_POST),
+                            event(trace, REQUEST_REWRITE_SPAN, EVENT_PRE)
+                        )
+                    ).allSatisfy(event -> assertThat(event).containsEntry(REQUEST_BODY_ID, original));
+                    var rewritten = event(trace, REQUEST_REWRITE_SPAN, EVENT_POST).get(REQUEST_BODY_ID);
+                    assertThat(event(trace, REQUEST_LATENCY_SPAN, EVENT_PRE)).containsEntry(REQUEST_BODY_ID, rewritten);
+                    assertThat(event(trace, INVOKER_SPAN, EVENT_ENDPOINT_REQUEST)).containsEntry(REQUEST_BODY_ID, rewritten);
 
-                    assertThat(event(trace, RESPONSE_PHASE_SPAN, EVENT_ENDPOINT_RESPONSE)).containsEntry(RESPONSE_BODY, BACKEND_RESPONSE);
-                    assertUnchanged(event(trace, RESPONSE_REWRITE_SPAN, EVENT_PRE));
-                    assertThat(event(trace, RESPONSE_REWRITE_SPAN, EVENT_POST)).containsEntry(RESPONSE_BODY, "rewritten response");
-                    assertUnchanged(event(trace, RESPONSE_LATENCY_SPAN, EVENT_PRE));
+                    var backend = event(trace, RESPONSE_PHASE_SPAN, EVENT_ENDPOINT_RESPONSE).get(RESPONSE_BODY_ID);
+                    assertThat(event(trace, RESPONSE_REWRITE_SPAN, EVENT_PRE)).containsEntry(RESPONSE_BODY_ID, backend);
+                    var returned = event(trace, RESPONSE_REWRITE_SPAN, EVENT_POST).get(RESPONSE_BODY_ID);
+                    assertThat(event(trace, RESPONSE_LATENCY_SPAN, EVENT_PRE)).containsEntry(RESPONSE_BODY_ID, returned);
+
+                    assertThat(logsCollector.bodyLog(original).body()).isEqualTo(ORIGINAL_REQUEST);
+                    assertThat(logsCollector.bodyLog(rewritten).body()).isEqualTo("rewritten request");
+                    assertThat(logsCollector.bodyLog(backend).body()).isEqualTo(BACKEND_RESPONSE);
+                    assertThat(logsCollector.bodyLog(returned).body()).isEqualTo("rewritten response");
                 });
             await()
                 .atMost(30, SECONDS)
@@ -279,12 +282,8 @@ class LiveSessionBodyCaptureIntegrationTest extends AbstractGatewayTest {
                 .atMost(40, SECONDS)
                 .untilAsserted(() -> {
                     var trace = singleTrace(API_ID, since);
-                    assertThat(event(trace, ORGANIZATION_POLICY_SPAN, EVENT_PRE))
-                        .containsEntry(NOT_CAPTURED, "true")
-                        .doesNotContainKey(REQUEST_BODY);
-                    assertThat(event(trace, REQUEST_LATENCY_SPAN, EVENT_POST))
-                        .containsEntry(NOT_CAPTURED, "true")
-                        .doesNotContainKey(REQUEST_BODY);
+                    assertThat(body(event(trace, ORGANIZATION_POLICY_SPAN, EVENT_PRE), REQUEST_BODY_ID)).isEmpty();
+                    assertThat(notCapturedReason(event(trace, REQUEST_LATENCY_SPAN, EVENT_POST), REQUEST_BODY_ID)).isEqualTo("max_size");
                 });
             wiremock.verify(postRequestedFor(urlPathEqualTo("/endpoint/plain")).withRequestBody(equalTo(largeBody)));
         } finally {
@@ -309,10 +308,10 @@ class LiveSessionBodyCaptureIntegrationTest extends AbstractGatewayTest {
                     var trace = singleTrace(API_ID, since);
                     assertThat(event(trace, ORGANIZATION_POLICY_SPAN, EVENT_PRE))
                         .containsEntry(BINARY, "true")
-                        .doesNotContainKey(REQUEST_BODY);
+                        .doesNotContainKey(REQUEST_BODY_ID);
                     assertThat(event(trace, REQUEST_LATENCY_SPAN, EVENT_POST))
                         .containsEntry(BINARY, "true")
-                        .doesNotContainKey(REQUEST_BODY);
+                        .doesNotContainKey(REQUEST_BODY_ID);
                 });
         } finally {
             undeployGenericEvent(session);
@@ -360,8 +359,8 @@ class LiveSessionBodyCaptureIntegrationTest extends AbstractGatewayTest {
                 .atMost(40, SECONDS)
                 .untilAsserted(() -> {
                     var trace = singleTrace(UNTRACED_API_ID, since);
-                    assertThat(event(trace, ORGANIZATION_POLICY_SPAN, EVENT_PRE)).containsEntry(REQUEST_BODY, ORIGINAL_REQUEST);
-                    assertUnchanged(event(trace, REQUEST_LATENCY_SPAN, EVENT_PRE));
+                    assertThat(body(event(trace, ORGANIZATION_POLICY_SPAN, EVENT_PRE), REQUEST_BODY_ID)).isEqualTo(ORIGINAL_REQUEST);
+                    assertThat(body(event(trace, REQUEST_LATENCY_SPAN, EVENT_PRE), REQUEST_BODY_ID)).isEqualTo(ORIGINAL_REQUEST);
                 });
         } finally {
             undeployGenericEvent(session);
@@ -387,16 +386,20 @@ class LiveSessionBodyCaptureIntegrationTest extends AbstractGatewayTest {
             .assertNoErrors();
     }
 
-    private static void assertUnchanged(Map<String, String> event) {
-        assertThat(event).containsEntry(UNCHANGED, "true").doesNotContainKeys(REQUEST_BODY, RESPONSE_BODY);
-    }
-
     private static void assertNoEndpointEvent(JsonObject trace) {
         assertThat(spans(trace)).allSatisfy(span ->
             assertThat(logs(span)).allSatisfy(log ->
                 assertThat(fields(log).get("event")).isNotIn(EVENT_ENDPOINT_REQUEST, EVENT_ENDPOINT_RESPONSE)
             )
         );
+    }
+
+    private static String body(Map<String, String> event, String idAttribute) {
+        return logsCollector.bodyLog(event.get(idAttribute)).body();
+    }
+
+    private static String notCapturedReason(Map<String, String> event, String idAttribute) {
+        return logsCollector.bodyLog(event.get(idAttribute)).attributes().get("gravitee.live_session.body.not_captured_reason");
     }
 
     private static GenericEvent session(String id, String apiId) {
