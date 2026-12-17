@@ -41,6 +41,7 @@ import io.gravitee.repository.management.api.UserRepository;
 import io.gravitee.repository.management.model.*;
 import io.gravitee.rest.api.idp.api.authentication.UserDetails;
 import io.gravitee.rest.api.model.*;
+import io.gravitee.rest.api.model.InvitationReferenceType;
 import io.gravitee.rest.api.model.MembershipMemberType;
 import io.gravitee.rest.api.model.MembershipReferenceType;
 import io.gravitee.rest.api.model.MetadataFormat;
@@ -73,6 +74,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatcher;
 import org.mockito.InjectMocks;
@@ -1041,6 +1046,125 @@ public class UserServiceTest {
         });
     }
 
+    @ParameterizedTest
+    @EnumSource(
+        value = JWTHelper.ACTION.class,
+        names = { "USER_REGISTRATION", "GROUP_INVITATION", "APPLICATION_INVITATION", "USER_CREATION" }
+    )
+    public void should_finalize_registration_for_each_registration_action(JWTHelper.ACTION action) throws TechnicalException {
+        when(
+            mockParameterService.findAsBoolean(
+                EXECUTION_CONTEXT,
+                Key.PORTAL_USERCREATION_ENABLED,
+                ENVIRONMENT,
+                ParameterReferenceType.ENVIRONMENT
+            )
+        ).thenReturn(Boolean.TRUE);
+        when(environment.getProperty("jwt.secret")).thenReturn(JWT_SECRET);
+        when(passwordValidator.validate(anyString())).thenReturn(true);
+        InvitationEntity invitation = new InvitationEntity();
+        invitation.setEmail(EMAIL);
+        invitation.setReferenceType(InvitationReferenceType.GROUP);
+        invitation.setReferenceId("group-id");
+        when(invitationService.findAll()).thenReturn(List.of(invitation));
+
+        User user = new User();
+        user.setId("CUSTOM_LONG_ID");
+        user.setEmail(EMAIL);
+        user.setOrganizationId(ORGANIZATION);
+        when(userRepository.findById(USER_NAME)).thenReturn(Optional.of(user));
+        when(userRepository.update(any(User.class))).thenReturn(user);
+
+        RegisterUserEntity userEntity = new RegisterUserEntity();
+        userEntity.setToken(createJWT(System.currentTimeMillis() / 1000 + 100, action.name()));
+        userEntity.setPassword(PASSWORD);
+
+        userService.finalizeRegistration(EXECUTION_CONTEXT, userEntity);
+
+        verify(userRepository).update(argThat(updated -> "CUSTOM_LONG_ID".equals(updated.getId())));
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = { "UNKNOWN_ACTION", "RESET_PASSWORD" })
+    public void should_refuse_to_finalize_registration_without_a_registration_action(String action) throws TechnicalException {
+        stubJwtSettings();
+
+        RegisterUserEntity userEntity = new RegisterUserEntity();
+        userEntity.setToken(createUserActionJWT(action));
+        userEntity.setPassword(PASSWORD);
+
+        assertThrows(UserStateConflictException.class, () -> userService.finalizeRegistration(EXECUTION_CONTEXT, userEntity));
+        verify(userRepository, never()).create(any());
+        verify(userRepository, never()).update(any());
+    }
+
+    @Test
+    public void should_refuse_to_finalize_registration_with_a_session_token() throws TechnicalException {
+        stubJwtSettings();
+
+        RegisterUserEntity userEntity = new RegisterUserEntity();
+        userEntity.setToken(createSessionJWT());
+        userEntity.setPassword(PASSWORD);
+
+        assertThrows(UserStateConflictException.class, () -> userService.finalizeRegistration(EXECUTION_CONTEXT, userEntity));
+        verify(userRepository, never()).create(any());
+        verify(userRepository, never()).update(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "USER_REGISTRATION", "USER_CREATION" })
+    public void should_refuse_to_finalize_a_registration_token_without_subject(String action) throws TechnicalException {
+        stubJwtSettings();
+        when(
+            mockParameterService.findAsBoolean(
+                EXECUTION_CONTEXT,
+                Key.PORTAL_USERCREATION_ENABLED,
+                ENVIRONMENT,
+                ParameterReferenceType.ENVIRONMENT
+            )
+        ).thenReturn(Boolean.TRUE);
+        when(passwordValidator.validate(anyString())).thenReturn(true);
+
+        RegisterUserEntity userEntity = new RegisterUserEntity();
+        userEntity.setToken(createUserActionJWTWithoutSubject(action, EMAIL));
+        userEntity.setPassword(PASSWORD);
+
+        assertThrows(UserStateConflictException.class, () -> userService.finalizeRegistration(EXECUTION_CONTEXT, userEntity));
+        verify(userRepository, never()).create(any());
+        verify(userRepository, never()).update(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "GROUP_INVITATION", "APPLICATION_INVITATION" })
+    public void should_refuse_to_finalize_an_invitation_token_without_subject_nor_email(String action) throws TechnicalException {
+        stubJwtSettings();
+        when(passwordValidator.validate(anyString())).thenReturn(true);
+
+        RegisterUserEntity userEntity = new RegisterUserEntity();
+        userEntity.setToken(createUserActionJWTWithoutSubject(action, null));
+        userEntity.setPassword(PASSWORD);
+
+        assertThrows(UserStateConflictException.class, () -> userService.finalizeRegistration(EXECUTION_CONTEXT, userEntity));
+        verify(userRepository, never()).create(any());
+        verify(userRepository, never()).update(any());
+    }
+
+    @Test
+    public void should_refuse_to_finalize_an_application_invitation_without_pending_invitation() throws TechnicalException {
+        stubJwtSettings();
+        when(passwordValidator.validate(anyString())).thenReturn(true);
+        when(invitationService.findAll()).thenReturn(List.of());
+
+        RegisterUserEntity userEntity = new RegisterUserEntity();
+        userEntity.setToken(createUserActionJWTWithoutSubject("APPLICATION_INVITATION", EMAIL));
+        userEntity.setPassword(PASSWORD);
+
+        assertThrows(TechnicalManagementException.class, () -> userService.finalizeRegistration(EXECUTION_CONTEXT, userEntity));
+        verify(userRepository, never()).create(any());
+        verify(userRepository, never()).update(any());
+    }
+
     @Test
     public void changePassword() throws TechnicalException {
         when(environment.getProperty("jwt.secret")).thenReturn(JWT_SECRET);
@@ -1551,6 +1675,43 @@ public class UserServiceTest {
 
     private String createJWT(long expirationSeconds) {
         return createJWT(expirationSeconds, USER_REGISTRATION.name());
+    }
+
+    private void stubJwtSettings() {
+        when(environment.getProperty("jwt.secret")).thenReturn(JWT_SECRET);
+        when(environment.getProperty("jwt.issuer", DEFAULT_JWT_ISSUER)).thenReturn(DEFAULT_JWT_ISSUER);
+    }
+
+    private String createUserActionJWT(String action) {
+        var builder = JWT.create()
+            .withIssuer(DEFAULT_JWT_ISSUER)
+            .withExpiresAt(Date.from(Instant.now().plusSeconds(600)))
+            .withSubject(USER_NAME)
+            .withClaim(JWTHelper.Claims.EMAIL, EMAIL);
+        if (action != null) {
+            builder.withClaim(JWTHelper.Claims.ACTION, action);
+        }
+        return builder.sign(Algorithm.HMAC256(JWT_SECRET));
+    }
+
+    private String createUserActionJWTWithoutSubject(String action, String email) {
+        var builder = JWT.create()
+            .withIssuer(DEFAULT_JWT_ISSUER)
+            .withExpiresAt(Date.from(Instant.now().plusSeconds(600)))
+            .withClaim(JWTHelper.Claims.ACTION, action);
+        if (email != null) {
+            builder.withClaim(JWTHelper.Claims.EMAIL, email);
+        }
+        return builder.sign(Algorithm.HMAC256(JWT_SECRET));
+    }
+
+    private String createSessionJWT() {
+        return JWT.create()
+            .withIssuer(DEFAULT_JWT_ISSUER)
+            .withExpiresAt(Date.from(Instant.now().plusSeconds(600)))
+            .withSubject(USER_NAME)
+            .withClaim(JWTHelper.Claims.EMAIL, EMAIL)
+            .sign(Algorithm.HMAC256(JWT_SECRET));
     }
 
     @Test
