@@ -21,31 +21,47 @@ import io.gravitee.definition.model.v4.analytics.Analytics;
 import io.gravitee.gateway.api.buffer.Buffer;
 import io.gravitee.gateway.api.http.HttpHeaderNames;
 import io.gravitee.gateway.env.GatewayConfiguration;
+import io.gravitee.gateway.reactive.api.context.ContextAttributes;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
 import io.gravitee.gateway.reactive.api.context.TlsSession;
 import io.gravitee.gateway.reactive.core.context.HttpExecutionContextInternal;
 import io.gravitee.gateway.reactive.core.context.HttpRequestInternal;
 import io.gravitee.gateway.reactive.core.processor.Processor;
+import io.gravitee.gateway.reactive.core.tls.TlsCapturePolicy;
+import io.gravitee.gateway.reactive.core.tls.TlsCaptureRegistry;
 import io.gravitee.gateway.reactive.core.tls.TlsMetrics;
 import io.gravitee.gateway.reactor.ReactableApi;
 import io.gravitee.reporter.api.v4.metric.Metrics;
 import io.gravitee.reporter.api.v4.metric.NoopMetrics;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
-import lombok.RequiredArgsConstructor;
 
 /**
  * @author Guillaume LAMIRAND (guillaume.lamirand at graviteesource.com)
  * @author GraviteeSource Team
  */
-@RequiredArgsConstructor
 public class MetricsProcessor implements Processor {
 
     private final GatewayConfiguration gatewayConfiguration;
     private final boolean notFoundAnalyticsEnabled;
+    private final TlsCaptureRegistry tlsCaptureRegistry;
 
     public MetricsProcessor(final GatewayConfiguration gatewayConfiguration) {
-        this(gatewayConfiguration, false);
+        this(gatewayConfiguration, false, TlsCaptureRegistry.disabled());
+    }
+
+    public MetricsProcessor(final GatewayConfiguration gatewayConfiguration, final boolean notFoundAnalyticsEnabled) {
+        this(gatewayConfiguration, notFoundAnalyticsEnabled, TlsCaptureRegistry.disabled());
+    }
+
+    public MetricsProcessor(
+        final GatewayConfiguration gatewayConfiguration,
+        final boolean notFoundAnalyticsEnabled,
+        final TlsCaptureRegistry tlsCaptureRegistry
+    ) {
+        this.gatewayConfiguration = gatewayConfiguration;
+        this.notFoundAnalyticsEnabled = notFoundAnalyticsEnabled;
+        this.tlsCaptureRegistry = tlsCaptureRegistry != null ? tlsCaptureRegistry : TlsCaptureRegistry.disabled();
     }
 
     @Override
@@ -113,10 +129,19 @@ public class MetricsProcessor implements Processor {
             // Set gateway zone
             gatewayConfiguration.zone().ifPresent(metricsBuilder::zone);
             final Metrics metrics = metricsBuilder.enabled(true).build();
-            if (request != null) {
+            final String environmentId = resolveEnvironmentId(ctx);
+            ctx.setInternalAttribute(TlsCaptureRegistry.CONTEXT_ATTRIBUTE, tlsCaptureRegistry);
+            if (environmentId != null && !environmentId.isBlank()) {
+                ctx.setInternalAttribute(TlsCapturePolicy.ENVIRONMENT_ATTRIBUTE, environmentId);
+            }
+            final TlsCapturePolicy tlsCapturePolicy = tlsCaptureRegistry.policyFor(environmentId);
+            ctx.setInternalAttribute(TlsCapturePolicy.CONTEXT_ATTRIBUTE, tlsCapturePolicy);
+            if (request != null && tlsCapturePolicy.enabled()) {
                 final TlsSession tlsSession = request.tlsSession();
                 if (tlsSession != null && tlsSession.isSSLConnection()) {
-                    TlsMetrics.inbound(metrics, tlsSession);
+                    TlsMetrics.inbound(metrics, tlsSession, tlsCapturePolicy.includeCertificateMetadata());
+                } else if (tlsCapturePolicy.includePlainHttp()) {
+                    TlsMetrics.inboundPlainHttp(metrics);
                 }
             }
             ctx.metrics(metrics);
@@ -138,5 +163,14 @@ public class MetricsProcessor implements Processor {
             }
         }
         return notFoundAnalyticsEnabled;
+    }
+
+    private String resolveEnvironmentId(final HttpExecutionContextInternal ctx) {
+        String environmentId = ctx.getAttribute(ContextAttributes.ATTR_ENVIRONMENT);
+        if (environmentId != null && !environmentId.isBlank()) {
+            return environmentId;
+        }
+        ReactableApi<?> reactableApi = ctx.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_REACTABLE_API);
+        return reactableApi != null ? reactableApi.getEnvironmentId() : null;
     }
 }

@@ -18,6 +18,7 @@ package io.gravitee.gateway.reactive.reactor.processor;
 import io.gravitee.gateway.env.GatewayConfiguration;
 import io.gravitee.gateway.reactive.core.connection.ConnectionDrainManager;
 import io.gravitee.gateway.reactive.core.processor.Processor;
+import io.gravitee.gateway.reactive.core.tls.TlsCaptureRegistry;
 import io.gravitee.gateway.reactive.reactor.processor.connection.ConnectionDrainProcessor;
 import io.gravitee.gateway.reactive.reactor.processor.forward.XForwardProcessor;
 import io.gravitee.gateway.reactive.reactor.processor.metrics.MetricsProcessor;
@@ -42,6 +43,7 @@ public class DefaultPlatformProcessorChainFactory extends AbstractPlatformProces
     private final boolean tracesEnabled;
     private final GatewayConfiguration gatewayConfiguration;
     private final ConnectionDrainManager connectionDrainManager;
+    private final TlsCaptureRegistry tlsCaptureRegistry;
 
     public DefaultPlatformProcessorChainFactory(
         TransactionPreProcessorFactory transactionHandlerFactory,
@@ -55,12 +57,41 @@ public class DefaultPlatformProcessorChainFactory extends AbstractPlatformProces
         ConnectionDrainManager connectionDrainManager,
         boolean tracesEnabled
     ) {
+        this(
+            transactionHandlerFactory,
+            traceContext,
+            xForwardProcessor,
+            reporterService,
+            eventProducer,
+            node,
+            port,
+            gatewayConfiguration,
+            connectionDrainManager,
+            tracesEnabled,
+            TlsCaptureRegistry.disabled()
+        );
+    }
+
+    public DefaultPlatformProcessorChainFactory(
+        TransactionPreProcessorFactory transactionHandlerFactory,
+        boolean traceContext,
+        boolean xForwardProcessor,
+        ReporterService reporterService,
+        AlertEventProducer eventProducer,
+        Node node,
+        String port,
+        GatewayConfiguration gatewayConfiguration,
+        ConnectionDrainManager connectionDrainManager,
+        boolean tracesEnabled,
+        TlsCaptureRegistry tlsCaptureRegistry
+    ) {
         super(transactionHandlerFactory, reporterService, eventProducer, node, port);
         this.traceContext = traceContext;
         this.xForwardProcessor = xForwardProcessor;
         this.gatewayConfiguration = gatewayConfiguration;
         this.connectionDrainManager = connectionDrainManager;
         this.tracesEnabled = tracesEnabled;
+        this.tlsCaptureRegistry = tlsCaptureRegistry != null ? tlsCaptureRegistry : TlsCaptureRegistry.disabled();
     }
 
     @Override
@@ -71,7 +102,7 @@ public class DefaultPlatformProcessorChainFactory extends AbstractPlatformProces
         if (tracesEnabled) {
             preProcessorList.add(new TracingPreProcessor());
         }
-        preProcessorList.add(new MetricsProcessor(gatewayConfiguration));
+        preProcessorList.add(new MetricsProcessor(gatewayConfiguration, false, tlsCaptureRegistry));
 
         if (xForwardProcessor) {
             preProcessorList.add(new XForwardProcessor());

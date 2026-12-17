@@ -76,6 +76,7 @@ import io.gravitee.gateway.reactive.api.context.http.HttpExecutionContext;
 import io.gravitee.gateway.reactive.api.context.http.HttpRequest;
 import io.gravitee.gateway.reactive.api.context.http.HttpResponse;
 import io.gravitee.gateway.reactive.api.tracing.Tracer;
+import io.gravitee.gateway.reactive.core.tls.TlsCapturePolicy;
 import io.gravitee.gateway.reactive.http.vertx.VertxHttpServerResponse;
 import io.gravitee.node.api.configuration.Configuration;
 import io.gravitee.node.api.opentelemetry.Span;
@@ -283,6 +284,7 @@ class HttpConnectorTest {
     @Test
     void should_record_the_tls_key_exchange_of_the_backend_connection() throws InterruptedException {
         when(request.method()).thenReturn(HttpMethod.GET);
+        when(ctx.getInternalAttribute(TlsCapturePolicy.CONTEXT_ATTRIBUTE)).thenReturn(TlsCapturePolicy.ENABLED_DEFAULT);
         configuration.setTarget("https://localhost:" + wiremock.httpsPort() + "/team");
         sharedConfiguration.getSslOptions().setTrustAll(true);
         sharedConfiguration.getSslOptions().setHostnameVerifier(false);
@@ -297,6 +299,59 @@ class HttpConnectorTest {
         verify(metrics).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_protocol"), anyString());
         verify(metrics).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_pqc-readiness"), anyString());
         verify(metrics).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_cert-key-alg"), anyString());
+    }
+
+    @Test
+    void should_skip_backend_tls_metrics_when_tls_capture_policy_is_missing() throws InterruptedException {
+        when(request.method()).thenReturn(HttpMethod.GET);
+        configuration.setTarget("https://localhost:" + wiremock.httpsPort() + "/team");
+        sharedConfiguration.getSslOptions().setTrustAll(true);
+        sharedConfiguration.getSslOptions().setHostnameVerifier(false);
+        cut = new HttpConnector(configuration, sharedConfiguration, new HttpClientFactory());
+        wiremock.stubFor(get("/team").willReturn(ok(BACKEND_RESPONSE_BODY)));
+
+        final TestObserver<Void> obs = cut.connect(ctx).test();
+
+        assertNoTimeout(obs);
+        obs.assertComplete();
+        verify(metrics, never()).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_protocol"), anyString());
+        verify(metrics, never()).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_cert-key-alg"), anyString());
+    }
+
+    @Test
+    void should_skip_backend_tls_metrics_when_tls_capture_policy_is_disabled() throws InterruptedException {
+        when(request.method()).thenReturn(HttpMethod.GET);
+        when(ctx.getInternalAttribute(TlsCapturePolicy.CONTEXT_ATTRIBUTE)).thenReturn(TlsCapturePolicy.DISABLED);
+        configuration.setTarget("https://localhost:" + wiremock.httpsPort() + "/team");
+        sharedConfiguration.getSslOptions().setTrustAll(true);
+        sharedConfiguration.getSslOptions().setHostnameVerifier(false);
+        cut = new HttpConnector(configuration, sharedConfiguration, new HttpClientFactory());
+        wiremock.stubFor(get("/team").willReturn(ok(BACKEND_RESPONSE_BODY)));
+
+        final TestObserver<Void> obs = cut.connect(ctx).test();
+
+        assertNoTimeout(obs);
+        obs.assertComplete();
+        verify(metrics, never()).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_protocol"), anyString());
+        verify(metrics, never()).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_cert-key-alg"), anyString());
+    }
+
+    @Test
+    void should_omit_backend_cert_metadata_when_policy_disables_certificates() throws InterruptedException {
+        when(request.method()).thenReturn(HttpMethod.GET);
+        when(ctx.getInternalAttribute(TlsCapturePolicy.CONTEXT_ATTRIBUTE)).thenReturn(new TlsCapturePolicy(true, true, false, null));
+        configuration.setTarget("https://localhost:" + wiremock.httpsPort() + "/team");
+        sharedConfiguration.getSslOptions().setTrustAll(true);
+        sharedConfiguration.getSslOptions().setHostnameVerifier(false);
+        cut = new HttpConnector(configuration, sharedConfiguration, new HttpClientFactory());
+        wiremock.stubFor(get("/team").willReturn(ok(BACKEND_RESPONSE_BODY)));
+
+        final TestObserver<Void> obs = cut.connect(ctx).test();
+
+        assertNoTimeout(obs);
+        obs.assertComplete();
+        verify(metrics).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_protocol"), anyString());
+        verify(metrics, never()).putAdditionalKeywordMetric(eq("keyword_tls_endpoint_cert-key-alg"), anyString());
     }
 
     @Test

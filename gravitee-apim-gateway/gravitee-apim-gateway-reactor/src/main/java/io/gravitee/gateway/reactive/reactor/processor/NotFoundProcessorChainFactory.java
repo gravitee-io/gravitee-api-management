@@ -19,6 +19,7 @@ import io.gravitee.gateway.env.GatewayConfiguration;
 import io.gravitee.gateway.reactive.api.hook.ProcessorHook;
 import io.gravitee.gateway.reactive.core.processor.Processor;
 import io.gravitee.gateway.reactive.core.processor.ProcessorChain;
+import io.gravitee.gateway.reactive.core.tls.TlsCaptureRegistry;
 import io.gravitee.gateway.reactive.core.tracing.TracingHook;
 import io.gravitee.gateway.reactive.reactor.processor.metrics.MetricsProcessor;
 import io.gravitee.gateway.reactive.reactor.processor.notfound.NotFoundProcessor;
@@ -43,6 +44,7 @@ public class NotFoundProcessorChainFactory {
     private final boolean notFoundAnalyticsEnabled;
     private final boolean rejectedAnalyticsEnabled;
     private final GatewayConfiguration gatewayConfiguration;
+    private final TlsCaptureRegistry tlsCaptureRegistry;
     private final List<ProcessorHook> processorHooks = new ArrayList<>();
     private ProcessorChain processorChain;
     private ProcessorChain rejectedPathProcessorChain;
@@ -55,12 +57,33 @@ public class NotFoundProcessorChainFactory {
         boolean rejectedAnalyticsEnabled,
         GatewayConfiguration gatewayConfiguration
     ) {
+        this(
+            transactionHandlerFactory,
+            environment,
+            reporterService,
+            notFoundAnalyticsEnabled,
+            rejectedAnalyticsEnabled,
+            gatewayConfiguration,
+            TlsCaptureRegistry.disabled()
+        );
+    }
+
+    public NotFoundProcessorChainFactory(
+        final TransactionPreProcessorFactory transactionHandlerFactory,
+        final Environment environment,
+        final ReporterService reporterService,
+        boolean notFoundAnalyticsEnabled,
+        boolean rejectedAnalyticsEnabled,
+        GatewayConfiguration gatewayConfiguration,
+        TlsCaptureRegistry tlsCaptureRegistry
+    ) {
         this.transactionHandlerFactory = transactionHandlerFactory;
         this.environment = environment;
         this.reporterService = reporterService;
         this.notFoundAnalyticsEnabled = notFoundAnalyticsEnabled;
         this.rejectedAnalyticsEnabled = rejectedAnalyticsEnabled;
         this.gatewayConfiguration = gatewayConfiguration;
+        this.tlsCaptureRegistry = tlsCaptureRegistry != null ? tlsCaptureRegistry : TlsCaptureRegistry.disabled();
     }
 
     public ProcessorChain processorChain() {
@@ -84,7 +107,7 @@ public class NotFoundProcessorChainFactory {
         if (rejectedPathProcessorChain == null) {
             List<Processor> processorList = new ArrayList<>();
             processorList.add(transactionHandlerFactory.create());
-            processorList.add(new MetricsProcessor(gatewayConfiguration, rejectedAnalyticsEnabled));
+            processorList.add(new MetricsProcessor(gatewayConfiguration, rejectedAnalyticsEnabled, tlsCaptureRegistry));
             processorList.add(new RejectedPathProcessor(environment));
             processorList.add(new ResponseTimeProcessor());
             processorList.add(new ReporterProcessor(reporterService));
@@ -103,7 +126,7 @@ public class NotFoundProcessorChainFactory {
     protected List<Processor> buildProcessorChain() {
         List<Processor> processorList = new ArrayList<>();
         processorList.add(transactionHandlerFactory.create());
-        processorList.add(new MetricsProcessor(gatewayConfiguration, notFoundAnalyticsEnabled));
+        processorList.add(new MetricsProcessor(gatewayConfiguration, notFoundAnalyticsEnabled, tlsCaptureRegistry));
         processorList.add(new NotFoundProcessor(environment));
         processorList.add(new ResponseTimeProcessor());
         processorList.add(new ReporterProcessor(reporterService));

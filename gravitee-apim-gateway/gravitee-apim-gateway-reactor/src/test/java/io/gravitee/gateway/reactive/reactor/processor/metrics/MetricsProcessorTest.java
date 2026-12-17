@@ -25,11 +25,15 @@ import io.gravitee.gateway.env.GatewayConfiguration;
 import io.gravitee.gateway.reactive.api.context.InternalContextAttributes;
 import io.gravitee.gateway.reactive.api.context.TlsSession;
 import io.gravitee.gateway.reactive.api.tracing.Tracer;
+import io.gravitee.gateway.reactive.core.tls.DefaultTlsCaptureRegistry;
+import io.gravitee.gateway.reactive.core.tls.TlsCapturePolicy;
+import io.gravitee.gateway.reactive.core.tls.TlsCaptureRegistry;
 import io.gravitee.gateway.reactive.reactor.processor.AbstractProcessorTest;
 import io.gravitee.gateway.reactor.ReactableApi;
 import io.gravitee.node.vertx.ssl.TlsHandshakeInfo;
 import io.gravitee.reporter.api.v4.metric.Metrics;
 import io.gravitee.reporter.api.v4.metric.NoopMetrics;
+import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
 import javax.net.ssl.SSLPeerUnverifiedException;
@@ -94,7 +98,7 @@ class MetricsProcessorTest extends AbstractProcessorTest {
                 new TlsHandshakeInfo(List.of("X25519MLKEM768", "x25519"), List.of("X25519MLKEM768"), "X25519MLKEM768", false, null)
             );
             when(mockRequest.tlsSession()).thenReturn(tlsSession);
-            metricsProcessor = new MetricsProcessor(gatewayConfiguration, true);
+            metricsProcessor = new MetricsProcessor(gatewayConfiguration, true, TlsCaptureRegistry.alwaysEnabled());
 
             // When
             metricsProcessor.execute(ctx).test().assertComplete();
@@ -107,7 +111,25 @@ class MetricsProcessorTest extends AbstractProcessorTest {
         }
 
         @Test
-        void should_record_no_tls_metric_on_a_plain_http_connection() {
+        void should_fail_closed_when_constructed_without_tls_capture_registry() throws Exception {
+            Api api = new Api();
+            api.setAnalytics(new Analytics());
+            when(reactableApi.getDefinitionVersion()).thenReturn(api.getDefinitionVersion());
+            when(reactableApi.getDefinition()).thenReturn(api);
+            ctx.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_REACTABLE_API, reactableApi);
+            metricsProcessor = new MetricsProcessor(gatewayConfiguration, true);
+
+            metricsProcessor.execute(ctx).test().assertComplete();
+
+            assertThat(ctx.metrics().keywordAdditionalMetrics()).isNullOrEmpty();
+            assertThat(ctx.metrics().boolAdditionalMetrics()).isNullOrEmpty();
+            assertThat((TlsCapturePolicy) ctx.getInternalAttribute(TlsCapturePolicy.CONTEXT_ATTRIBUTE)).isEqualTo(
+                TlsCapturePolicy.DISABLED
+            );
+        }
+
+        @Test
+        void should_record_plain_http_metric_on_a_plain_http_connection() {
             // Given
             Api api = new Api();
             api.setAnalytics(new Analytics());
@@ -117,13 +139,56 @@ class MetricsProcessorTest extends AbstractProcessorTest {
             final TlsSession tlsSession = mock(TlsSession.class);
             when(tlsSession.isSSLConnection()).thenReturn(false);
             when(mockRequest.tlsSession()).thenReturn(tlsSession);
-            metricsProcessor = new MetricsProcessor(gatewayConfiguration, true);
+            metricsProcessor = new MetricsProcessor(gatewayConfiguration, true, TlsCaptureRegistry.alwaysEnabled());
 
             // When
             metricsProcessor.execute(ctx).test().assertComplete();
 
             // Then
+            assertThat(ctx.metrics().keywordAdditionalMetrics())
+                .containsEntry("keyword_tls_protocol", "HTTP")
+                .containsEntry("keyword_tls_pqc-readiness", "not-ready");
+            assertThat(ctx.metrics().boolAdditionalMetrics()).containsEntry("bool_tls_offered-pqc", false);
+        }
+
+        @Test
+        void should_skip_tls_metrics_when_capture_policy_is_disabled_for_environment() throws Exception {
+            Api api = new Api();
+            api.setAnalytics(new Analytics());
+            when(reactableApi.getDefinitionVersion()).thenReturn(api.getDefinitionVersion());
+            when(reactableApi.getDefinition()).thenReturn(api);
+            when(reactableApi.getEnvironmentId()).thenReturn("env-off");
+            ctx.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_REACTABLE_API, reactableApi);
+            metricsProcessor = new MetricsProcessor(gatewayConfiguration, true, TlsCaptureRegistry.disabled());
+
+            metricsProcessor.execute(ctx).test().assertComplete();
+
             assertThat(ctx.metrics().keywordAdditionalMetrics()).isNullOrEmpty();
+            assertThat(ctx.metrics().boolAdditionalMetrics()).isNullOrEmpty();
+            assertThat((TlsCapturePolicy) ctx.getInternalAttribute(TlsCapturePolicy.CONTEXT_ATTRIBUTE)).isEqualTo(
+                TlsCapturePolicy.DISABLED
+            );
+        }
+
+        @Test
+        void should_skip_plain_http_metrics_when_plain_http_capture_is_disabled() {
+            Api api = new Api();
+            api.setAnalytics(new Analytics());
+            when(reactableApi.getDefinitionVersion()).thenReturn(api.getDefinitionVersion());
+            when(reactableApi.getDefinition()).thenReturn(api);
+            when(reactableApi.getEnvironmentId()).thenReturn("DEFAULT");
+            ctx.setInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_REACTABLE_API, reactableApi);
+            final TlsSession tlsSession = mock(TlsSession.class);
+            when(tlsSession.isSSLConnection()).thenReturn(false);
+            when(mockRequest.tlsSession()).thenReturn(tlsSession);
+            var registry = new DefaultTlsCaptureRegistry(Clock.systemUTC(), true, TlsCapturePolicy.DISABLED);
+            registry.upsert("DEFAULT", new TlsCapturePolicy(true, false, true, null));
+            metricsProcessor = new MetricsProcessor(gatewayConfiguration, true, registry);
+
+            metricsProcessor.execute(ctx).test().assertComplete();
+
+            assertThat(ctx.metrics().keywordAdditionalMetrics()).isNullOrEmpty();
+            assertThat(ctx.metrics().boolAdditionalMetrics()).isNullOrEmpty();
         }
 
         @Test

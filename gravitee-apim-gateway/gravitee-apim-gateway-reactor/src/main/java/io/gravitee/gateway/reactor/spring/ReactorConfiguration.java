@@ -18,10 +18,12 @@ package io.gravitee.gateway.reactor.spring;
 import static io.gravitee.gateway.reactive.reactor.processor.transaction.TransactionHeader.DEFAULT_REQUEST_ID_HEADER;
 import static io.gravitee.gateway.reactive.reactor.processor.transaction.TransactionHeader.DEFAULT_TRANSACTION_ID_HEADER;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.common.event.EventManager;
 import io.gravitee.common.http.IdGenerator;
 import io.gravitee.common.utils.Hex;
 import io.gravitee.common.utils.UUID;
+import io.gravitee.gateway.api.genericevent.GenericEventRegistry;
 import io.gravitee.gateway.core.component.ComponentProvider;
 import io.gravitee.gateway.env.GatewayConfiguration;
 import io.gravitee.gateway.env.RequestClientAuthConfiguration;
@@ -30,6 +32,10 @@ import io.gravitee.gateway.env.RequestTimeoutConfiguration;
 import io.gravitee.gateway.opentelemetry.TracingContext;
 import io.gravitee.gateway.reactive.core.connection.ConnectionDrainManager;
 import io.gravitee.gateway.reactive.core.connection.DefaultConnectionDrainManager;
+import io.gravitee.gateway.reactive.core.tls.DefaultTlsCaptureRegistry;
+import io.gravitee.gateway.reactive.core.tls.TlsCaptureEventSubscriber;
+import io.gravitee.gateway.reactive.core.tls.TlsCapturePolicy;
+import io.gravitee.gateway.reactive.core.tls.TlsCaptureRegistry;
 import io.gravitee.gateway.reactive.reactor.DefaultHttpRequestDispatcher;
 import io.gravitee.gateway.reactive.reactor.DefaultTcpSocketDispatcher;
 import io.gravitee.gateway.reactive.reactor.HttpRequestDispatcher;
@@ -67,8 +73,10 @@ import io.gravitee.node.opentelemetry.configuration.OpenTelemetryConfiguration;
 import io.gravitee.plugin.alert.AlertEventProducer;
 import io.gravitee.secrets.api.discovery.DefinitionSecretRefsFinder;
 import io.vertx.core.Vertx;
+import java.time.Clock;
 import java.util.List;
 import lombok.CustomLog;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -139,7 +147,8 @@ public class ReactorConfiguration {
         @Value("${http.port:8082}") String httpPort,
         OpenTelemetryConfiguration openTelemetryConfiguration,
         GatewayConfiguration gatewayConfiguration,
-        ConnectionDrainManager connectionDrainManager
+        ConnectionDrainManager connectionDrainManager,
+        TlsCaptureRegistry tlsCaptureRegistry
     ) {
         return new DefaultPlatformProcessorChainFactory(
             transactionHandlerFactory,
@@ -151,7 +160,8 @@ public class ReactorConfiguration {
             httpPort,
             gatewayConfiguration,
             connectionDrainManager,
-            openTelemetryConfiguration.isTracesEnabled()
+            openTelemetryConfiguration.isTracesEnabled(),
+            tlsCaptureRegistry
         );
     }
 
@@ -258,7 +268,8 @@ public class ReactorConfiguration {
         @Value("${handlers.notfound.analytics.enabled:false}") boolean notFoundAnalyticsEnabled,
         @Deprecated @Value("${handlers.notfound.log.enabled:false}") boolean notFoundLogEnabled,
         @Value("${handlers.rejected.analytics.enabled:true}") boolean rejectedAnalyticsEnabled,
-        GatewayConfiguration gatewayConfiguration
+        GatewayConfiguration gatewayConfiguration,
+        TlsCaptureRegistry tlsCaptureRegistry
     ) {
         return new NotFoundProcessorChainFactory(
             transactionHandlerFactory,
@@ -266,7 +277,8 @@ public class ReactorConfiguration {
             reporterService,
             notFoundAnalyticsEnabled || notFoundLogEnabled,
             rejectedAnalyticsEnabled,
-            gatewayConfiguration
+            gatewayConfiguration,
+            tlsCaptureRegistry
         );
     }
 
@@ -303,5 +315,37 @@ public class ReactorConfiguration {
     @Bean
     public ConnectionDrainManager connectionDrainManager() {
         return new DefaultConnectionDrainManager();
+    }
+
+    @Bean
+    public DefaultTlsCaptureRegistry tlsCaptureRegistry(
+        @Value("${tls.capture.enabled:false}") boolean featureEnabled,
+        @Value("${tls.capture.default-enabled:false}") boolean defaultEnabled,
+        @Value("${tls.capture.include-plain-http:true}") boolean defaultIncludePlainHttp,
+        @Value("${tls.capture.include-certificate-metadata:true}") boolean defaultIncludeCertificateMetadata
+    ) {
+        if (!featureEnabled) {
+            return DefaultTlsCaptureRegistry.featureDisabled();
+        }
+        return new DefaultTlsCaptureRegistry(
+            Clock.systemUTC(),
+            true,
+            new TlsCapturePolicy(defaultEnabled, defaultIncludePlainHttp, defaultIncludeCertificateMetadata, null)
+        );
+    }
+
+    @Bean(destroyMethod = "cancel")
+    public GenericEventRegistry.Subscription tlsCaptureSubscription(
+        @Value("${tls.capture.enabled:false}") boolean featureEnabled,
+        ObjectProvider<GenericEventRegistry> genericEventRegistryProvider,
+        DefaultTlsCaptureRegistry tlsCaptureRegistry,
+        ObjectProvider<ObjectMapper> objectMapperProvider
+    ) {
+        if (!featureEnabled) {
+            return () -> {};
+        }
+        var genericEventRegistry = genericEventRegistryProvider.getObject();
+        var mapper = objectMapperProvider.getIfAvailable(ObjectMapper::new);
+        return genericEventRegistry.subscribe(TlsCaptureEventSubscriber.KIND, new TlsCaptureEventSubscriber(tlsCaptureRegistry, mapper));
     }
 }

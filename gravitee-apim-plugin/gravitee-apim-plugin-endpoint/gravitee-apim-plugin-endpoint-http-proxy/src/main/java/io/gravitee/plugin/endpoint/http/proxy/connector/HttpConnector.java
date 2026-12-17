@@ -587,9 +587,10 @@ public class HttpConnector implements ProxyConnector {
      * Under failover or retry, the last endpoint tried wins.
      */
     private void recordEndpointTls(final HttpExecutionContext ctx, final HttpConnection connection) {
-        if (connection != null && connection.isSsl()) {
-            TlsMetrics.endpoint(ctx.metrics(), connection.sslSession());
+        if (connection == null || !connection.isSsl()) {
+            return;
         }
+        TlsMetrics.endpoint(ctx, connection.sslSession());
     }
 
     /**
