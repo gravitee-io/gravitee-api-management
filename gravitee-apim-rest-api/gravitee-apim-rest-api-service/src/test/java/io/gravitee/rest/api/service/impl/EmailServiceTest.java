@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -94,6 +95,9 @@ public class EmailServiceTest {
 
     @Mock
     private ParameterService parameterService;
+
+    @Mock
+    private BrandedSenderPolicy brandedSenderPolicy;
 
     @Spy
     private JavaMailSender mailSender = new JavaMailSenderImpl();
@@ -1067,6 +1071,92 @@ public class EmailServiceTest {
         }
     }
 
+    @Test
+    public void should_send_from_the_installation_sender_when_the_organization_is_locked() throws Exception {
+        when(brandedSenderPolicy.isLocked(ORGANIZATION_ID)).thenReturn(true);
+        stubStoredSender("Organization <noreply@organization.com>", BRANDED_EXAMPLE_COM);
+        stubInstallationSender(PLATFORM_DEFAULT_FROM, "[]");
+        stubTemplateResolution(ORGANIZATION_ID, "Test email title");
+
+        service.sendEmailNotification(
+            ORGANIZATION_CONTEXT,
+            new EmailNotificationBuilder().template(TEMPLATE).to("developer@example.com").build()
+        );
+
+        MimeMessageParser parsed = captureSentMessage();
+        assertThat(parsed.getFrom()).isEqualTo(PLATFORM_DEFAULT_FROM);
+        assertThat(parsed.getSubject()).isEqualTo("[Gravitee.io] Test email title");
+    }
+
+    @Test
+    public void should_apply_the_installation_branded_senders_when_the_organization_is_locked() throws Exception {
+        when(brandedSenderPolicy.isLocked(ORGANIZATION_ID)).thenReturn(true);
+        stubStoredSender("Organization <noreply@organization.com>", BRANDED_EXAMPLE_COM);
+        stubInstallationSender(
+            PLATFORM_DEFAULT_FROM,
+            "[{\"domains\":[\"example.org\"],\"from\":\"noreply@installation.org\",\"subject\":\"[Installation] %s\"}]"
+        );
+        stubTemplateResolution(ORGANIZATION_ID, "Test email title");
+
+        service.sendEmailNotification(
+            ORGANIZATION_CONTEXT,
+            new EmailNotificationBuilder().template(TEMPLATE).to("developer@example.com", "developer@example.org").build()
+        );
+
+        ArgumentCaptor<MimeMessage> sent = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(mailSender, times(2)).send(sent.capture());
+        assertThat(sent.getAllValues())
+            .extracting(message -> parse(message).getFrom())
+            .containsExactlyInAnyOrder(PLATFORM_DEFAULT_FROM, "noreply@installation.org");
+    }
+
+    @Test
+    public void should_send_from_the_stored_senders_when_the_organization_is_not_locked() throws Exception {
+        when(brandedSenderPolicy.isLocked(ORGANIZATION_ID)).thenReturn(false);
+        stubStoredSender("Organization <noreply@organization.com>", BRANDED_EXAMPLE_COM);
+        stubInstallationSender(PLATFORM_DEFAULT_FROM, "[]");
+        stubTemplateResolution(ORGANIZATION_ID, "Test email title");
+
+        service.sendEmailNotification(
+            ORGANIZATION_CONTEXT,
+            new EmailNotificationBuilder().template(TEMPLATE).to("developer@example.com", "developer@example.org").build()
+        );
+
+        ArgumentCaptor<MimeMessage> sent = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(mailSender, times(2)).send(sent.capture());
+        assertThat(sent.getAllValues())
+            .extracting(message -> parse(message).getFrom())
+            .containsExactlyInAnyOrder("noreply@example.com", "noreply@organization.com");
+    }
+
+    private void stubStoredSender(String from, String brandedSendersJson) {
+        when(parameterService.findAll(anyList(), anyString(), any(ParameterReferenceType.class), any(ExecutionContext.class))).thenReturn(
+            Map.of(
+                "email.enabled",
+                List.of("true"),
+                "email.subject",
+                List.of("[Gravitee.io] %s"),
+                "email.from",
+                List.of(from),
+                "email.branded_senders",
+                List.of(brandedSendersJson)
+            )
+        );
+    }
+
+    private void stubInstallationSender(String from, String brandedSendersJson) {
+        lenient()
+            .when(
+                parameterService.findAll(
+                    eq(List.of(Key.EMAIL_FROM, Key.EMAIL_BRANDED_SENDERS)),
+                    isNull(),
+                    eq(ParameterReferenceType.SYSTEM),
+                    any(ExecutionContext.class)
+                )
+            )
+            .thenReturn(Map.of("email.from", List.of(from), "email.branded_senders", List.of(brandedSendersJson)));
+    }
+
     private EmailServiceImpl serviceWithSesTenants(String organizationTenant, String defaultTenant) throws Exception {
         return serviceWithSesTenants(organizationTenant, defaultTenant, PLATFORM_DEFAULT_FROM);
     }
@@ -1078,6 +1168,7 @@ public class EmailServiceTest {
             notificationTemplateService,
             parameterService,
             new SesTenantResolver(parameterService, organizationTenant, defaultTenant, platformDefaultFrom, SYSTEM_EMAIL_HOST, null),
+            brandedSenderPolicy,
             new File("src/test/resources/template").getCanonicalPath()
         );
     }

@@ -32,6 +32,8 @@ import {
   License,
 } from '@gravitee/ui-particles-angular';
 import { MatInputHarness } from '@angular/material/input/testing';
+import { MatDialogHarness } from '@angular/material/dialog/testing';
+import { MatFormFieldHarness } from '@angular/material/form-field/testing';
 import { MatSlideToggleHarness } from '@angular/material/slide-toggle/testing';
 import { SpanHarness } from '@gravitee/ui-particles-angular/testing';
 import { of } from 'rxjs';
@@ -44,6 +46,9 @@ import { SnackBarService } from '../../../services-ngx/snack-bar.service';
 import { CONSTANTS_TESTING, GioTestingModule } from '../../../shared/testing';
 import { GioTestingPermission, GioTestingPermissionProvider } from '../../../shared/components/gio-permission/gio-permission.service';
 import { fakePortalSettings } from '../../../entities/portal/portalSettings.fixture';
+import { Constants } from '../../../entities/Constants';
+
+type BrandedSenderSetup = { installationType?: 'standalone' | 'multi-tenant'; hasBrandedSenderFeature?: boolean };
 
 describe('PortalSettingsComponent', () => {
   let fixture: ComponentFixture<PortalSettingsComponent>;
@@ -65,6 +70,7 @@ describe('PortalSettingsComponent', () => {
       features: [''],
       isExpired: false,
     },
+    { installationType = 'standalone', hasBrandedSenderFeature = false }: BrandedSenderSetup = {},
   ) => {
     await TestBed.configureTestingModule({
       imports: [NoopAnimationsModule, GioTestingModule, PortalSettingsModule, MatIconTestingModule, GioLicenseTestingModule],
@@ -78,6 +84,16 @@ describe('PortalSettingsComponent', () => {
           useValue: {
             openDialog: jest.fn(),
             getLicense$: () => of(licence),
+            isMissingFeature$: (feature: string) => of(feature === 'apim-branded-sender' && !hasBrandedSenderFeature),
+            getFeatureInfo: () => ({}),
+            getTrialURL: () => '',
+          },
+        },
+        {
+          provide: Constants,
+          useValue: {
+            ...CONSTANTS_TESTING,
+            org: { ...CONSTANTS_TESTING.org, settings: { ...CONSTANTS_TESTING.org.settings, management: { installationType } } },
           },
         },
       ],
@@ -528,6 +544,97 @@ describe('PortalSettingsComponent', () => {
     });
   });
 
+  describe('branded senders license', () => {
+    const expectEmailSettings = () => {
+      const settings = fakePortalSettings();
+      settings.email.enabled = true;
+      settings.metadata.readonly = settings.metadata.readonly.filter(key => key !== 'email.from');
+      expectPortalSettingsGetRequest(settings);
+    };
+    const fromFormField = () => loader.getHarness(MatFormFieldHarness.with({ floatingLabelText: 'From' }));
+    const addBrandedSenderButton = () => loader.getHarness(MatButtonHarness.with({ selector: '.branded-senders__add' }));
+    const licenseLocks = () => fixture.nativeElement.querySelectorAll('[data-testid^="branded-sender-license-lock"]');
+
+    it('should lock the sender on a multi-tenant installation without the branded sender feature', async () => {
+      await init(undefined, undefined, { installationType: 'multi-tenant', hasBrandedSenderFeature: false });
+      expectEmailSettings();
+
+      expect(await (await fromFormField()).isDisabled()).toBe(true);
+      expect(await (await addBrandedSenderButton()).isDisabled()).toBe(true);
+      expect(licenseLocks().length).toBe(2);
+    });
+
+    it('should send the stored sender back unchanged when saving other settings while locked', async () => {
+      await init(undefined, undefined, { installationType: 'multi-tenant', hasBrandedSenderFeature: false });
+      const settings = fakePortalSettings();
+      settings.email.enabled = true;
+      settings.email.brandedSenders = [{ domains: ['example.com'], from: 'Example <noreply@example.com>', subject: '[Example] %s' }];
+      settings.metadata.readonly = settings.metadata.readonly.filter(key => key !== 'email.from');
+      expectPortalSettingsGetRequest(settings);
+
+      const apikeyHeaderInput = await loader.getHarness(MatInputHarness.with({ selector: '[formControlName=apikeyHeader]' }));
+      await apikeyHeaderInput.setValue('X-Test-Api-Key');
+      await (await loader.getHarness(GioSaveBarHarness)).clickSubmit();
+
+      const req = httpTestingController.expectOne(`${CONSTANTS_TESTING.env.baseURL}/settings`);
+      expect(req.request.method).toEqual('POST');
+      expect(req.request.body.email.from).toEqual(settings.email.from);
+      expect(req.request.body.email.brandedSenders).toEqual(settings.email.brandedSenders);
+    });
+
+    it('should show only the installation lock when the installation configures the sender', async () => {
+      await init(undefined, undefined, { installationType: 'multi-tenant', hasBrandedSenderFeature: false });
+      const settings = fakePortalSettings();
+      settings.email.enabled = true;
+      settings.metadata.readonly = [...settings.metadata.readonly.filter(key => key !== 'email.from'), 'email.from'];
+      expectPortalSettingsGetRequest(settings);
+      await fromFormField();
+
+      expect(fixture.nativeElement.querySelector('[data-testid="branded-sender-license-lock-from"]')).toBeNull();
+      expect(fixture.nativeElement.querySelector('[data-testid="branded-sender-license-lock-rules"]')).not.toBeNull();
+    });
+
+    it('should show only the installation lock when the installation configures the branded senders', async () => {
+      await init(undefined, undefined, { installationType: 'multi-tenant', hasBrandedSenderFeature: false });
+      const settings = fakePortalSettings();
+      settings.email.enabled = true;
+      settings.metadata.readonly = [...settings.metadata.readonly.filter(key => key !== 'email.from'), 'email.branded_senders'];
+      expectPortalSettingsGetRequest(settings);
+      await fromFormField();
+
+      expect(fixture.nativeElement.querySelector('[data-testid="branded-sender-license-lock-rules"]')).toBeNull();
+      expect(fixture.nativeElement.querySelector('[data-testid="branded-sender-license-lock-from"]')).not.toBeNull();
+    });
+
+    it('should open the license dialog from the From lock', async () => {
+      await init(undefined, undefined, { installationType: 'multi-tenant', hasBrandedSenderFeature: false });
+      expectEmailSettings();
+      await fromFormField();
+
+      fixture.nativeElement.querySelector('[data-testid="branded-sender-license-lock-from"]').click();
+
+      expect(await TestbedHarnessEnvironment.documentRootLoader(fixture).getAllHarnesses(MatDialogHarness)).toHaveLength(1);
+    });
+
+    it('should not lock the sender when the organization has the branded sender feature', async () => {
+      await init(undefined, undefined, { installationType: 'multi-tenant', hasBrandedSenderFeature: true });
+      expectEmailSettings();
+
+      expect(await (await fromFormField()).isDisabled()).toBe(false);
+      expect(await (await addBrandedSenderButton()).isDisabled()).toBe(false);
+      expect(licenseLocks().length).toBe(0);
+    });
+
+    it('should not lock the sender on a standalone installation', async () => {
+      await init(undefined, undefined, { installationType: 'standalone', hasBrandedSenderFeature: false });
+      expectEmailSettings();
+
+      expect(await (await fromFormField()).isDisabled()).toBe(false);
+      expect(await (await addBrandedSenderButton()).isDisabled()).toBe(false);
+      expect(licenseLocks().length).toBe(0);
+    });
+  });
+
   describe('branded senders permissions', () => {
     it('should disable branded senders when the user lacks environment-settings update permission', async () => {
       await init([]);
@@ -575,6 +682,13 @@ describe('PortalSettingsComponent', () => {
       expectPortalSettingsGetRequest(settings);
 
       expect(await resetButton()).toBeNull();
+    });
+
+    it('should offer the reset while the sender is locked by the license', async () => {
+      await init(undefined, undefined, { installationType: 'multi-tenant', hasBrandedSenderFeature: false });
+      expectPortalSettingsGetRequest(overriddenSettings());
+
+      expect(await resetButton()).not.toBeNull();
     });
 
     it('should hide the reset button when the user lacks environment-settings update permission', async () => {

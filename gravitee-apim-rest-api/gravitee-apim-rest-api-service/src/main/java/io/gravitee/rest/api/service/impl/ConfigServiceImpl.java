@@ -28,6 +28,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.apim.core.access_point.model.AccessPoint;
 import io.gravitee.apim.core.access_point.query_service.AccessPointQueryService;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
+import io.gravitee.apim.core.license.domain_service.LicenseDomainService;
 import io.gravitee.apim.core.portal.domain_service.DefaultPortalDomainService;
 import io.gravitee.apim.core.portal.domain_service.PortalAddressDomainService;
 import io.gravitee.apim.core.portal.exception.SeveralPortalsInEnvironmentException;
@@ -55,6 +56,7 @@ import io.gravitee.rest.api.service.ReCaptchaService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.DefaultApplicationCreationLockedException;
+import io.gravitee.rest.api.service.exceptions.ForbiddenFeatureException;
 import io.gravitee.rest.api.service.validator.SenderSettingsValidator;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -104,6 +106,9 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
 
     @Autowired
     private DefaultApplicationCreationPolicy defaultApplicationCreationPolicy;
+
+    @Autowired
+    private BrandedSenderPolicy brandedSenderPolicy;
 
     @Lazy
     @Autowired
@@ -441,6 +446,7 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
             executionContext.getEnvironmentId(),
             ParameterReferenceType.ENVIRONMENT
         );
+        rejectSenderChangesWhileLocked(executionContext, portalSettingsEntity.getEmail(), storedEmail, false);
         validateSenderSettings(portalSettingsEntity.getEmail(), storedEmail, false);
         Object[] objects = getObjectArray(portalSettingsEntity);
         var previousPortalUrl = portalAddressDomainService.portalUrl(executionContext.getEnvironmentId());
@@ -487,6 +493,7 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
             executionContext.getOrganizationId(),
             ParameterReferenceType.ORGANIZATION
         );
+        rejectSenderChangesWhileLocked(executionContext, consoleSettingsEntity.getEmail(), storedEmail, trialInstance);
         validateSenderSettings(consoleSettingsEntity.getEmail(), storedEmail, trialInstance);
         Object[] objects = getObjectArray(consoleSettingsEntity);
         saveConfigByReference(
@@ -521,11 +528,29 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
 
     /** Skips the keys this save does not persist, exactly as {@link #saveConfigByReference} does. */
     private void validateSenderSettings(Email submitted, Email stored, boolean trialInstance) {
-        senderSettingsValidator.validateChanges(
-            submitted,
-            stored,
-            key -> parameterService.isSystemConfigured(key) || (trialInstance && key.isHiddenForTrial())
+        senderSettingsValidator.validateChanges(submitted, stored, key -> isNotPersisted(key, trialInstance));
+    }
+
+    /**
+     * An organization without the branded sender feature keeps the platform sender. Only a new sender is refused:
+     * unchanged values are sent back by every settings save, and clearing or removing one returns to the platform sender.
+     */
+    private void rejectSenderChangesWhileLocked(ExecutionContext executionContext, Email submitted, Email stored, boolean trialInstance) {
+        if (!brandedSenderPolicy.isLocked(executionContext.getOrganizationId())) {
+            return;
+        }
+        SenderSettingsValidator.SenderChanges changes = senderSettingsValidator.changes(submitted, stored, key ->
+            isNotPersisted(key, trialInstance)
         );
+        boolean newFrom = changes.fromChanged() && StringUtils.isNotBlank(submitted.getFrom());
+        boolean newBrandedSender = !changes.newBrandedSenders().isEmpty();
+        if (newFrom || newBrandedSender) {
+            throw new ForbiddenFeatureException(LicenseDomainService.BRANDED_SENDER_FEATURE);
+        }
+    }
+
+    private boolean isNotPersisted(Key key, boolean trialInstance) {
+        return parameterService.isSystemConfigured(key) || (trialInstance && key.isHiddenForTrial());
     }
 
     private boolean isTrialInstance(ConsoleSettingsEntity consoleSettings) {

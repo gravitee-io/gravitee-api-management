@@ -42,6 +42,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -78,6 +79,7 @@ public class EmailServiceImpl extends TransactionalService implements EmailServi
     private final NotificationTemplateService notificationTemplateService;
     private final ParameterService parameterService;
     private final SesTenantResolver sesTenantResolver;
+    private final BrandedSenderPolicy brandedSenderPolicy;
     private final String templatesPath;
 
     public EmailServiceImpl(
@@ -85,12 +87,14 @@ public class EmailServiceImpl extends TransactionalService implements EmailServi
         NotificationTemplateService notificationTemplateService,
         ParameterService parameterService,
         SesTenantResolver sesTenantResolver,
+        BrandedSenderPolicy brandedSenderPolicy,
         @Value("${templates.path:${gravitee.home}/templates}") String templatesPath
     ) {
         this.mailManager = mailManager;
         this.notificationTemplateService = notificationTemplateService;
         this.parameterService = parameterService;
         this.sesTenantResolver = sesTenantResolver;
+        this.brandedSenderPolicy = brandedSenderPolicy;
         this.templatesPath = templatesPath;
     }
 
@@ -418,15 +422,42 @@ public class EmailServiceImpl extends TransactionalService implements EmailServi
         String referenceId,
         ParameterReferenceType referenceType
     ) {
-        return parameterService
-            .findAll(
+        Map<Key, String> mailParameters = firstValues(
+            parameterService.findAll(
                 Arrays.asList(EMAIL_ENABLED, EMAIL_SUBJECT, EMAIL_FROM, EMAIL_BRANDED_SENDERS),
                 referenceId,
                 referenceType,
                 executionContext
             )
+        );
+        // Senders stored before the organization lost the feature, or before the check existed, must not be used:
+        // the installation's own senders apply instead, read at SYSTEM level so organization and environment values are skipped.
+        if (brandedSenderPolicy.isLocked(executionContext.getOrganizationId())) {
+            mailParameters.putAll(
+                firstValues(
+                    parameterService.findAll(
+                        Arrays.asList(EMAIL_FROM, EMAIL_BRANDED_SENDERS),
+                        null,
+                        ParameterReferenceType.SYSTEM,
+                        executionContext
+                    )
+                )
+            );
+        }
+        return mailParameters;
+    }
+
+    private static Map<Key, String> firstValues(Map<String, List<String>> parameters) {
+        return parameters
             .entrySet()
             .stream()
-            .collect(Collectors.toMap(e -> Key.findByKey(e.getKey()), e -> e.getValue().isEmpty() ? "" : e.getValue().get(0)));
+            .collect(
+                Collectors.toMap(
+                    e -> Key.findByKey(e.getKey()),
+                    e -> e.getValue().isEmpty() ? "" : e.getValue().get(0),
+                    (first, second) -> first,
+                    HashMap::new
+                )
+            );
     }
 }
