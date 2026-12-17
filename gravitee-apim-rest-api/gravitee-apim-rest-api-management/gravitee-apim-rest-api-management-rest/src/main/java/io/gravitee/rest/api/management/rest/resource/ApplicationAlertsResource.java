@@ -20,6 +20,7 @@ import static io.gravitee.rest.api.model.permissions.RolePermission.APPLICATION_
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 
 import io.gravitee.common.http.MediaType;
+import io.gravitee.notifier.api.Notification;
 import io.gravitee.rest.api.model.alert.AlertStatusEntity;
 import io.gravitee.rest.api.model.alert.AlertTriggerEntity;
 import io.gravitee.rest.api.model.alert.NewAlertTriggerEntity;
@@ -30,6 +31,8 @@ import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
 import io.gravitee.rest.api.service.AlertService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.AlertNotFoundException;
+import io.gravitee.rest.api.service.exceptions.ApplicationAlertNotificationNotAllowedException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
@@ -42,6 +45,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.ws.rs.*;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * @author Azize ELAMRANI (azize.elamrani at graviteesource.com)
@@ -100,18 +104,20 @@ public class ApplicationAlertsResource extends AbstractResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(
         summary = "Create an alert for an application",
-        description = "User must have the APPLICATION_ALERT[CREATE] permission to use this service"
+        description = "User must have the APPLICATION_ALERT[CREATE] permission to use this service. Notifications are not accepted."
     )
     @ApiResponse(
         responseCode = "200",
         description = "Alert successfully created",
         content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = AlertTriggerEntity.class))
     )
+    @ApiResponse(responseCode = "400", description = "The alert contains notifications")
     @ApiResponse(responseCode = "500", description = "Internal server error")
     @Permissions({ @Permission(value = RolePermission.APPLICATION_ALERT, acls = RolePermissionAction.CREATE) })
     public AlertTriggerEntity createApplicationAlert(@Valid @NotNull final NewAlertTriggerEntity alertEntity) {
         alertEntity.setReferenceType(APPLICATION);
         alertEntity.setReferenceId(application);
+        checkNotifications(alertEntity.getNotifications(), List.of());
         return alertService.create(GraviteeContext.getExecutionContext(), alertEntity);
     }
 
@@ -121,13 +127,15 @@ public class ApplicationAlertsResource extends AbstractResource {
     @Produces(MediaType.APPLICATION_JSON)
     @Operation(
         summary = "Update an alert for an application",
-        description = "User must have the APPLICATION_ALERT[UPDATE] permission to use this service"
+        description = "User must have the APPLICATION_ALERT[UPDATE] permission to use this service. " +
+            "The notifications of the alert can be kept or removed, not added or changed."
     )
     @ApiResponse(
         responseCode = "200",
         description = "Alert successfully updated",
         content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = AlertTriggerEntity.class))
     )
+    @ApiResponse(responseCode = "400", description = "The notifications of the alert are added or changed")
     @ApiResponse(responseCode = "500", description = "Internal server error")
     @Permissions({ @Permission(value = RolePermission.APPLICATION_ALERT, acls = RolePermissionAction.UPDATE) })
     public AlertTriggerEntity updateApplicationAlert(
@@ -137,6 +145,7 @@ public class ApplicationAlertsResource extends AbstractResource {
         alertEntity.setId(alert);
         alertEntity.setReferenceType(APPLICATION);
         alertEntity.setReferenceId(application);
+        checkNotifications(alertEntity.getNotifications(), findStoredNotifications(alert));
         return alertService.update(GraviteeContext.getExecutionContext(), alertEntity);
     }
 
@@ -156,5 +165,32 @@ public class ApplicationAlertsResource extends AbstractResource {
     @Permissions({ @Permission(value = RolePermission.APPLICATION_ALERT, acls = RolePermissionAction.DELETE) })
     public void deleteApplicationAlert(@PathParam("alert") String alert) {
         alertService.delete(alert, application);
+    }
+
+    private List<Notification> findStoredNotifications(String alertId) {
+        AlertTriggerEntity stored = alertService.findById(alertId);
+        if (stored == null || !application.equals(stored.getReferenceId())) {
+            throw new AlertNotFoundException(alertId);
+        }
+        return stored.getNotifications() == null ? List.of() : stored.getNotifications();
+    }
+
+    private void checkNotifications(List<Notification> requested, List<Notification> stored) {
+        if (requested != null && !requested.stream().allMatch(notification -> isStored(notification, stored))) {
+            throw new ApplicationAlertNotificationNotAllowedException(application);
+        }
+    }
+
+    private static boolean isStored(Notification notification, List<Notification> stored) {
+        return (
+            notification != null &&
+            stored
+                .stream()
+                .anyMatch(
+                    other ->
+                        Objects.equals(other.getType(), notification.getType()) &&
+                        Objects.equals(other.getConfiguration(), notification.getConfiguration())
+                )
+        );
     }
 }
