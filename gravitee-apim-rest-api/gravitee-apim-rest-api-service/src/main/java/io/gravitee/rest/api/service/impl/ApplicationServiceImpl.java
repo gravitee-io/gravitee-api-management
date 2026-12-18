@@ -640,10 +640,15 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
         } catch (RuntimeException storeFailure) {
             try {
                 applicationRepository.delete(applicationId);
-                clientCertificateCrudService.deleteByApplicationId(applicationId);
             } catch (TechnicalException | RuntimeException deleteFailure) {
                 storeFailure.addSuppressed(deleteFailure);
-                log.error("Application [{}] could not be fully deleted after storing its certificates failed", applicationId, storeFailure);
+                log.error("Application [{}] could not be deleted after storing its certificates failed", applicationId, storeFailure);
+            }
+            try {
+                clientCertificateCrudService.deleteByApplicationId(applicationId);
+            } catch (RuntimeException deleteFailure) {
+                storeFailure.addSuppressed(deleteFailure);
+                log.error("Certificates of application [{}] could not be deleted after storing them failed", applicationId, storeFailure);
             }
             throw storeFailure;
         }
