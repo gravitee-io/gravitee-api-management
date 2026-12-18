@@ -19,6 +19,8 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes, useNavigate, type NavigateFunction } from 'react-router-dom';
 
+import { licenseService } from '@gravitee/gamma-modules-sdk';
+
 import { ShellLayout } from './ShellLayout';
 import { EnvironmentGuard } from '../../features/environment';
 import { useEnvironmentStore } from '../../features/environment/environment.store';
@@ -299,6 +301,306 @@ describe('ShellLayout app switcher', () => {
     });
 });
 
+<<<<<<< HEAD
+=======
+describe('ShellLayout app switcher, with products the organization does not have', () => {
+    const EVERY_PRODUCT = ['aihub', 'aim', 'apim', 'esm', 'authz', 'portals', 'edge', 'platform'];
+    const CROSS_SELL = 'utm_campaign=61447086-AI%20Hub%20Product%20Cross-sell&utm_source=aihub&utm_medium=product';
+    const OVERVIEW_URLS: Array<[string, string]> = [
+        ['Agent Management', `https://www.gravitee.io/platform/ai-agent-management?${CROSS_SELL}&utm_content=agent-management`],
+        ['API Management', `https://www.gravitee.io/platform/api-management?${CROSS_SELL}&utm_content=apim`],
+        ['Event Stream Management', `https://www.gravitee.io/platform/kafka-gateway?${CROSS_SELL}&utm_content=kafkagateway`],
+        ['Authorization Management', `https://www.gravitee.io/platform/authorization-management?${CROSS_SELL}&utm_content=auth-management`],
+        ['Edge Management', 'https://documentation.gravitee.io/edge-management/get-started/edge-management-overview'],
+        ['Identity and Access Management', `https://www.gravitee.io/platform/ai-identity-access-management?${CROSS_SELL}&utm_content=iam`],
+    ];
+
+    beforeEach(() => {
+        resetAllStores();
+        seedBootstrap();
+        seedEnvironments();
+    });
+
+    function LocationProbe() {
+        return <span data-testid="location">{useLocation().pathname}</span>;
+    }
+
+    function renderShellWith(moduleIds: readonly string[], path = '/environments/env-1/home') {
+        const modules: GammaModule[] = moduleIds.map(id => ({
+            id,
+            name: `${id} plugin`,
+            version: '1.0.0',
+            remoteName: id,
+            exposedModule: 'Module',
+        }));
+        render(
+            <MemoryRouter initialEntries={[path]}>
+                <Routes>
+                    <Route path="/environments/:envHrid" element={<ShellLayout modules={modules} />}>
+                        <Route path="*" element={<LocationProbe />} />
+                    </Route>
+                </Routes>
+            </MemoryRouter>,
+        );
+    }
+
+    async function openAppSwitcher(activeAppLabel = 'Home') {
+        const user = userEvent.setup();
+        await user.click(screen.getByRole('button', { name: activeAppLabel }));
+        await screen.findByRole('menu');
+        return user;
+    }
+
+    function overviewHref(label: string): string | null | undefined {
+        return screen
+            .getByRole('menuitem', { name: `${label}, opens its overview in a new tab` })
+            .closest('a')
+            ?.getAttribute('href');
+    }
+
+    function itemTexts(container: HTMLElement): string[] {
+        return within(container)
+            .getAllByRole('menuitem')
+            .map(item => item.textContent ?? '');
+    }
+
+    it('should list the products the organization has under Your products, and the others under More from Gravitee', async () => {
+        renderShellWith(['platform', 'aihub']);
+
+        await openAppSwitcher();
+
+        const yours = screen.getByRole('group', { name: 'Your products' });
+        expect(itemTexts(yours)).toEqual(['AI Gateway', 'Platform Management'].map(label => expect.stringMatching(`^${label}`)));
+        const more = screen.getByRole('group', { name: 'More from Gravitee' });
+        expect(itemTexts(more)).toEqual(
+            [
+                'Agent Management',
+                'API Management',
+                'Event Stream Management',
+                'Authorization Management',
+                'Developer Portals',
+                'Edge Management',
+                'Identity and Access Management',
+            ].map(label => expect.stringMatching(`^${label}`)),
+        );
+    });
+
+    describe('with AI Gateway alone', () => {
+        const license = { tier: 'ai-gateway-free', packs: [], features: [] };
+
+        afterEach(() => act(() => licenseService.setLicense(null)));
+
+        it('should offer only the products with an overview page of their own', async () => {
+            licenseService.setLicense(license);
+            renderShellWith(['aihub'], '/environments/env-1/aihub');
+
+            await openAppSwitcher('AI Gateway');
+
+            expect(itemTexts(screen.getByRole('group', { name: 'More from Gravitee' }))).toEqual(
+                ['Agent Management', 'API Management', 'Event Stream Management', 'Authorization Management', 'Edge Management'].map(
+                    label => expect.stringMatching(`^${label}`),
+                ),
+            );
+        });
+
+        it.each([
+            ['ai-gateway-free', 'Free'],
+            ['ai-gateway-team', 'Team'],
+        ])('should show the plan of the %s tier beside AI Gateway, and leave Home out', async (tier, plan) => {
+            licenseService.setLicense({ ...license, tier });
+            renderShellWith(['aihub'], '/environments/env-1/aihub');
+
+            await openAppSwitcher('AI Gateway');
+
+            expect(within(screen.getByRole('menuitem', { name: /^AI Gateway/ })).getByText(plan)).toBeTruthy();
+            expect(screen.queryByRole('menuitem', { name: /^Home/ })).toBeNull();
+        });
+
+        it('should still name Home while one of its pages is open', async () => {
+            licenseService.setLicense(license);
+            renderShellWith(['aihub']);
+
+            expect(screen.getByRole('button', { name: 'Home' })).toBeTruthy();
+        });
+    });
+
+    it('should show no plan on another tier', async () => {
+        renderShellWith(['aihub', 'platform'], '/environments/env-1/aihub');
+
+        await openAppSwitcher('AI Gateway');
+
+        expect(screen.getByRole('menuitem', { name: /^AI Gateway/ }).textContent).not.toMatch(/Free|Team/);
+    });
+
+    it('should keep Home pinned above both sections', async () => {
+        renderShellWith(['platform', 'aihub']);
+
+        await openAppSwitcher();
+
+        const home = screen.getByRole('menuitem', { name: /^Home/ });
+        const yours = screen.getByRole('group', { name: 'Your products' });
+        expect(yours.contains(home)).toBe(false);
+        expect(home.compareDocumentPosition(yours) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('should describe AI Gateway by its product tagline', async () => {
+        renderShellWith(['platform', 'aihub']);
+
+        await openAppSwitcher();
+
+        expect(screen.getByRole('menuitem', { name: /^AI Gateway/ }).textContent).toContain(
+            'One endpoint for models and MCP tools, with access and budgets',
+        );
+    });
+
+    it('should show AI Gateway with an icon of its own, not the one of a module the console does not know', async () => {
+        renderShellWith(['aihub', 'zeta']);
+
+        await openAppSwitcher();
+
+        const iconOf = (name: RegExp) => screen.getByRole('menuitem', { name }).querySelector('svg')?.outerHTML;
+        expect(iconOf(/^AI Gateway/)).toBeDefined();
+        expect(iconOf(/^AI Gateway/)).not.toBe(iconOf(/^zeta plugin/));
+    });
+
+    it('should open a product the organization does not have on its overview, in a new tab', async () => {
+        renderShellWith(['platform', 'aihub']);
+
+        await openAppSwitcher();
+
+        const link = screen.getByRole('menuitem', { name: 'Agent Management, opens its overview in a new tab' }).closest('a');
+        expect(link?.getAttribute('target')).toBe('_blank');
+        expect(link?.getAttribute('rel')).toContain('noopener');
+        expect(screen.getByRole('group', { name: 'More from Gravitee' }).textContent).not.toMatch(/upgrade/i);
+    });
+
+    it.each(OVERVIEW_URLS)('should link %s to its overview page', async (label, url) => {
+        renderShellWith(['platform', 'aihub'], '/environments/env-1/aihub');
+
+        await openAppSwitcher('AI Gateway');
+
+        expect(overviewHref(label)).toBe(url);
+    });
+
+    it.each([
+        ['/environments/env-1/platform', 'Platform Management', 'platform'],
+        ['/environments/env-1/home', 'Home', 'gamma-console'],
+    ])('should credit a click on an overview link from %s to the app the user is in', async (path, activeAppLabel, source) => {
+        renderShellWith(['platform', 'aihub'], path);
+
+        await openAppSwitcher(activeAppLabel);
+
+        const crossSell = `utm_campaign=61447086-AI%20Hub%20Product%20Cross-sell&utm_source=${source}&utm_medium=product`;
+        expect(overviewHref('API Management')).toBe(`https://www.gravitee.io/platform/api-management?${crossSell}&utm_content=apim`);
+        expect(overviewHref('Identity and Access Management')).toBe(
+            `https://www.gravitee.io/platform/ai-identity-access-management?${crossSell}&utm_content=iam`,
+        );
+        expect(overviewHref('Edge Management')).toBe(
+            'https://documentation.gravitee.io/edge-management/get-started/edge-management-overview',
+        );
+    });
+
+    it.each(['AI Gateway', 'Developer Portals', 'Platform Management'])(
+        'should still offer %s, which has no overview page of its own, linking to the Gravitee website',
+        async label => {
+            renderShellWith(['apim']);
+
+            await openAppSwitcher();
+
+            expect(
+                screen
+                    .getByRole('menuitem', { name: `${label}, opens its overview in a new tab` })
+                    .closest('a')
+                    ?.getAttribute('href'),
+            ).toBe('https://www.gravitee.io');
+        },
+    );
+
+    it('should describe Identity and Access Management, which has no module, by its tagline', async () => {
+        renderShellWith(['platform', 'aihub']);
+
+        await openAppSwitcher();
+
+        expect(screen.getByRole('menuitem', { name: /^Identity and Access Management/ }).textContent).toContain(
+            'Sign-in and access for people and AI agents',
+        );
+    });
+
+    it('should show Identity and Access Management with an icon of its own, not the one of a module the console does not know', async () => {
+        renderShellWith(['aihub', 'zeta']);
+
+        await openAppSwitcher();
+
+        const iconOf = (name: RegExp) => screen.getByRole('menuitem', { name }).querySelector('svg')?.outerHTML;
+        expect(iconOf(/^Identity and Access Management/)).toBeDefined();
+        expect(iconOf(/^Identity and Access Management/)).not.toBe(iconOf(/^zeta plugin/));
+    });
+
+    it('should offer the products with no overview page of their own, when they are the only ones the organization does not have', async () => {
+        renderShellWith(['aihub', 'aim', 'apim', 'esm', 'authz']);
+
+        await openAppSwitcher();
+
+        expect(itemTexts(screen.getByRole('group', { name: 'More from Gravitee' }))).toEqual(
+            ['Developer Portals', 'Edge Management', 'Platform Management', 'Identity and Access Management'].map(label =>
+                expect.stringMatching(`^${label}`),
+            ),
+        );
+    });
+
+    it('should open a product the organization has in the console', async () => {
+        renderShellWith(['platform', 'aihub']);
+
+        const user = await openAppSwitcher();
+        const aiGateway = screen.getByRole('menuitem', { name: /^AI Gateway/ });
+        expect(aiGateway.closest('a')?.getAttribute('href')).toBe('/environments/env-1/aihub');
+        await user.click(aiGateway);
+
+        await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/environments/env-1/aihub'));
+    });
+
+    it('should show no sections when the organization has every product', async () => {
+        renderShellWith(EVERY_PRODUCT);
+
+        await openAppSwitcher();
+
+        expect(screen.queryByText('Your products')).toBeNull();
+        expect(screen.queryByText('More from Gravitee')).toBeNull();
+        expect(screen.queryByRole('menuitem', { name: /opens its overview in a new tab/ })).toBeNull();
+        expect(screen.getAllByRole('menuitem')).toHaveLength(EVERY_PRODUCT.length + 1);
+    });
+
+    it('should offer no other product, and show no sections, when the installation turns product links off', async () => {
+        seedBootstrap({ productLinksEnabled: false });
+        renderShellWith(['platform', 'aihub']);
+
+        await openAppSwitcher();
+
+        expect(screen.queryByText('Your products')).toBeNull();
+        expect(screen.queryByText('More from Gravitee')).toBeNull();
+        expect(screen.queryByRole('menuitem', { name: /Identity and Access Management/ })).toBeNull();
+        expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(
+            ['Home', 'AI Gateway', 'Platform Management'].map(label => expect.stringMatching(`^${label}`)),
+        );
+    });
+
+    it.each<ModuleListStatus>(['pending', 'failed'])(
+        'should list only the modules the console has, without sections, while the module list is %s',
+        async listStatus => {
+            useModulesStore.setState({ listStatus });
+            renderShellWith(['apim']);
+
+            await openAppSwitcher();
+
+            expect(screen.queryByText('More from Gravitee')).toBeNull();
+            expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(
+                ['Home', 'API Management'].map(label => expect.stringMatching(`^${label}`)),
+            );
+        },
+    );
+});
+
+>>>>>>> 7753a95 (feat(gamma): list only the modules the organization's license covers (DR-337))
 describe('ShellLayout with Account Management', () => {
     const MODULES_WITH_CLOUD: GammaModule[] = [
         { id: 'apim', name: 'API Management', version: '1.0.0', remoteName: 'apim', exposedModule: 'Module' },
