@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.gravitee.rest.api.model.BaseApplicationEntity;
+import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -41,6 +42,14 @@ class ApplicationCrudServiceInMemoryTest {
         givenAnApplicationIn("env-b");
 
         assertThatThrownBy(() -> service.findById(APP_ID, "env-a")).isInstanceOf(ApplicationNotFoundException.class);
+    }
+
+    @Test
+    void should_not_find_an_application_of_another_environment_with_an_execution_context() {
+        givenAnApplicationIn("env-b");
+        var executionContext = new ExecutionContext("org", "env-a");
+
+        assertThatThrownBy(() -> service.findById(executionContext, APP_ID)).isInstanceOf(ApplicationNotFoundException.class);
     }
 
     @Test
