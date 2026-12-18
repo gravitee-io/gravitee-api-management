@@ -233,6 +233,27 @@ class ApiMessageLogsMapperTest {
         }
 
         @Test
+        void should_map_any_additional_separately_from_additional() {
+            SearchMessageLogsParam param = createParam();
+            param.setAdditional(new String[] { "keyword_webhook_app-id;app-1" });
+            param.setAnyAdditional(new String[] { "int_webhook_resp-status;500,502", "bool_webhook_discarded;true" });
+
+            SearchMessageLogsFilters filters = mapper.map(param);
+
+            assertThat(filters.additional()).containsOnlyKeys("keyword_webhook_app-id");
+            assertThat(filters.anyAdditional()).containsOnlyKeys("int_webhook_resp-status", "bool_webhook_discarded");
+            assertThat(filters.anyAdditional().get("int_webhook_resp-status")).containsExactly("500", "502");
+            assertThat(filters.anyAdditional().get("bool_webhook_discarded")).containsExactly("true");
+        }
+
+        @Test
+        void should_map_null_any_additional() {
+            SearchMessageLogsFilters filters = mapper.map(createParam());
+
+            assertThat(filters.anyAdditional()).isNull();
+        }
+
+        @Test
         void should_map_with_null_additional() {
             SearchMessageLogsParam param = createParam();
             param.setAdditional(null);

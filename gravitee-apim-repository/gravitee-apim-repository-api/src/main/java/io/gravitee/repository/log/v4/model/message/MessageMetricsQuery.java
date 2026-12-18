@@ -42,6 +42,7 @@ public class MessageMetricsQuery {
         long from,
         long to,
         Map<String, List<String>> additional,
+        Map<String, List<String>> anyAdditional,
         Boolean requiresAdditional
     ) {}
 }

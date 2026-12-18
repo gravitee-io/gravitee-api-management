@@ -2970,6 +2970,9 @@ paths:
                 - $ref: "#/components/parameters/requestIdParam"
                 - $ref: "#/components/parameters/from"
                 - $ref: "#/components/parameters/to"
+                - $ref: "#/components/parameters/messageLogsAdditional"
+                - $ref: "#/components/parameters/messageLogsAnyAdditional"
+                - $ref: "#/components/parameters/messageLogsRequiresAdditional"
             tags:
                 - API Analytics
             summary: Get API Messages logs
@@ -10519,6 +10522,42 @@ components:
             description: Operation to filter on. If unset, no filtering is applied.
             schema:
                 $ref: "#/components/schemas/MessageOperation"
+        messageLogsAdditional:
+            name: additional
+            in: query
+            description: |-
+                Additional metric to filter on, as `fieldName;value1,value2`: the entry matches when the field holds one of the values.
+                Repeat the parameter to filter on several fields: an entry must match every one of them.
+                If unset, no filtering is applied.
+            explode: true
+            schema:
+                type: array
+                items:
+                    type: string
+                example:
+                    - int_webhook_resp-status;500,502
+                    - keyword_webhook_app-id;my-app
+        messageLogsAnyAdditional:
+            name: anyAdditional
+            in: query
+            description: |-
+                Additional metrics to filter on, same `fieldName;value1,value2` format as `additional`, but an entry matches when at least one of these clauses matches.
+                The group is combined with every other filter, `additional` included.
+                If unset, no filtering is applied.
+            explode: true
+            schema:
+                type: array
+                items:
+                    type: string
+                example:
+                    - int_webhook_resp-status;500
+                    - bool_webhook_discarded;true
+        messageLogsRequiresAdditional:
+            name: requiresAdditional
+            in: query
+            description: When true, only returns entries that carry additional metrics. If unset, no filtering is applied.
+            schema:
+                type: boolean
         apisSearchExpandsParam:
             name: expands
             in: query

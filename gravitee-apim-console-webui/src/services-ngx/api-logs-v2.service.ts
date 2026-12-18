@@ -77,6 +77,10 @@ export class ApiLogsV2Service {
     return httpParams.append('additional', `${field};${value}`);
   }
 
+  private appendAnyAdditionalFilter(httpParams: HttpParams, field: string, value: string): HttpParams {
+    return httpParams.append('anyAdditional', `${field};${value}`);
+  }
+
   searchErrorKeys(apiId: string, from?: number, to?: number): Observable<string[]> {
     let params = new HttpParams();
     if (from) params = params.set('from', from);
@@ -96,6 +100,7 @@ export class ApiLogsV2Service {
       perPage?: number;
       applicationIds?: string[];
       statuses?: number[];
+      discarded?: boolean;
       callbackUrls?: string[];
       requiresAdditional?: boolean;
     },
@@ -119,9 +124,15 @@ export class ApiLogsV2Service {
       httpParams = this.appendAdditionalFilter(httpParams, 'keyword_webhook_app-id', applicationIdValues);
     }
 
-    if (params?.statuses && params.statuses.length > 0) {
-      const statusValues = params.statuses.map(String).join(',');
+    const statusValues = params?.statuses?.length ? params.statuses.map(String).join(',') : undefined;
+    if (statusValues && params?.discarded) {
+      // "500 or discarded": a discarded message has no 500, so ANDing both clauses would find nothing.
+      httpParams = this.appendAnyAdditionalFilter(httpParams, 'int_webhook_resp-status', statusValues);
+      httpParams = this.appendAnyAdditionalFilter(httpParams, 'bool_webhook_discarded', 'true');
+    } else if (statusValues) {
       httpParams = this.appendAdditionalFilter(httpParams, 'int_webhook_resp-status', statusValues);
+    } else if (params?.discarded) {
+      httpParams = this.appendAdditionalFilter(httpParams, 'bool_webhook_discarded', 'true');
     }
 
     if (params?.callbackUrls && params.callbackUrls.length > 0) {

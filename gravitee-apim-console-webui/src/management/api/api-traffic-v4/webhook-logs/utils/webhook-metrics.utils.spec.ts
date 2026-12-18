@@ -17,6 +17,26 @@
 import { extractWebhookAdditionalMetrics } from './webhook-metrics.utils';
 
 describe('extractWebhookAdditionalMetrics', () => {
+  describe('bool_webhook_discarded parsing', () => {
+    it('should read true when the gateway discarded the message', () => {
+      const result = extractWebhookAdditionalMetrics({ bool_webhook_discarded: true, 'int_webhook_resp-status': '0' });
+
+      expect(result.bool_webhook_discarded).toBe(true);
+    });
+
+    it('should read false when the gateway delivered the message', () => {
+      const result = extractWebhookAdditionalMetrics({ bool_webhook_discarded: false, 'int_webhook_resp-status': '200' });
+
+      expect(result.bool_webhook_discarded).toBe(false);
+    });
+
+    it('should leave it undefined when an older gateway does not send it', () => {
+      const result = extractWebhookAdditionalMetrics({ 'int_webhook_resp-status': '200' });
+
+      expect(result.bool_webhook_discarded).toBeUndefined();
+    });
+  });
+
   describe('bool_webhook_dlq parsing', () => {
     it('should parse boolean true to true', () => {
       const input = {

@@ -1062,8 +1062,8 @@ public class MetricsElasticsearchRepositoryTest extends AbstractElasticsearchRep
                     .build()
             );
             assertThat(result).isNotNull();
-            assertThat(result.total()).isEqualTo(6);
-            assertThat(result.data()).hasSize(6);
+            assertThat(result.total()).isEqualTo(9);
+            assertThat(result.data()).hasSize(9);
         }
 
         @Test
@@ -1088,8 +1088,8 @@ public class MetricsElasticsearchRepositoryTest extends AbstractElasticsearchRep
                 MessageMetricsQuery.builder().filter(MessageMetricsQuery.Filter.builder().build()).page(1).size(20).build()
             );
             assertThat(result).isNotNull();
-            assertThat(result.total()).isEqualTo(10);
-            assertThat(result.data()).hasSize(10);
+            assertThat(result.total()).isEqualTo(13);
+            assertThat(result.data()).hasSize(13);
         }
 
         @Test
@@ -1112,6 +1112,66 @@ public class MetricsElasticsearchRepositoryTest extends AbstractElasticsearchRep
             assertThat(result).isNotNull();
             assertThat(result.total()).isZero();
             assertThat(result.data()).isEmpty();
+        }
+    }
+
+    @Nested
+    class SearchWebhookMessageMetricsByStatusOrDiscarded {
+
+        private static final String WEBHOOK_API = "webhook-discarded-api-001";
+
+        @Test
+        void should_find_only_discarded_messages() {
+            assertThat(requestIds(Map.of("bool_webhook_discarded", List.of("true")), null)).containsExactly("discarded-msg-001");
+        }
+
+        @Test
+        void should_find_messages_matching_the_status_only_as_before() {
+            assertThat(requestIds(Map.of("int_webhook_resp-status", List.of("500")), null)).containsExactly("failed-msg-001");
+        }
+
+        @Test
+        void should_find_no_message_when_status_and_discarded_must_both_match() {
+            assertThat(
+                requestIds(Map.of("int_webhook_resp-status", List.of("500"), "bool_webhook_discarded", List.of("true")), null)
+            ).isEmpty();
+        }
+
+        @Test
+        void should_find_messages_matching_the_status_or_discarded() {
+            assertThat(
+                requestIds(null, Map.of("int_webhook_resp-status", List.of("500"), "bool_webhook_discarded", List.of("true")))
+            ).containsExactly("failed-msg-001", "discarded-msg-001");
+        }
+
+        @Test
+        void should_still_and_the_other_filters_with_the_status_or_discarded_group() {
+            var anyOf = Map.of("int_webhook_resp-status", List.of("500"), "bool_webhook_discarded", List.of("true"));
+
+            assertThat(requestIds(Map.of("keyword_webhook_app-id", List.of("app-1")), anyOf)).containsExactly(
+                "failed-msg-001",
+                "discarded-msg-001"
+            );
+            assertThat(requestIds(Map.of("keyword_webhook_app-id", List.of("app-2")), anyOf)).isEmpty();
+        }
+
+        private List<String> requestIds(Map<String, List<String>> additional, Map<String, List<String>> anyAdditional) {
+            var result = metricsV4Repository.searchMessageMetrics(
+                queryContext,
+                MessageMetricsQuery.builder()
+                    .filter(
+                        MessageMetricsQuery.Filter.builder()
+                            .apiId(WEBHOOK_API)
+                            .connectorId("webhook")
+                            .additional(additional)
+                            .anyAdditional(anyAdditional)
+                            .build()
+                    )
+                    .page(1)
+                    .size(10)
+                    .build()
+            );
+            return result.data().stream().map(MessageMetrics::getRequestId).toList();
         }
     }
 

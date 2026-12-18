@@ -81,6 +81,11 @@ export function extractWebhookAdditionalMetrics(additionalMetrics: {
     metrics.bool_webhook_dlq = boolWebhookDlq;
   }
 
+  const boolWebhookDiscarded = additionalMetrics['bool_webhook_discarded'];
+  if (typeof boolWebhookDiscarded === 'boolean') {
+    metrics.bool_webhook_discarded = boolWebhookDiscarded;
+  }
+
   return metrics;
 }
 

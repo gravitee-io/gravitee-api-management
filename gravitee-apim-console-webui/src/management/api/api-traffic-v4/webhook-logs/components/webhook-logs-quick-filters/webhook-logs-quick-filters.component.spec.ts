@@ -82,6 +82,58 @@ describe('WebhookLogsQuickFiltersComponent', () => {
     });
   });
 
+  describe('Discarded status', () => {
+    it('should offer Discarded first in the status filter', () => {
+      const statusSelectTrigger: HTMLElement = fixture.nativeElement.querySelector(
+        'mat-select[aria-label="Filter by HTTP Status"] .mat-mdc-select-trigger',
+      );
+      statusSelectTrigger.click();
+      fixture.detectChanges();
+
+      const options = document.querySelectorAll('.quick-filters__status-panel mat-option');
+      expect(options[0].textContent?.trim()).toBe('Discarded');
+    });
+
+    it('should emit discarded alongside the selected status codes', () => {
+      const filtersSpy = jest.spyOn(component.filtersChanged, 'emit');
+
+      component.quickFiltersForm.setValue({ statuses: ['discarded', '500'], applications: [], period: NONE_PERIOD });
+
+      expect(filtersSpy).toHaveBeenLastCalledWith({ statuses: [500], discarded: true, applications: undefined });
+    });
+
+    it('should emit discarded alone without status codes', () => {
+      const filtersSpy = jest.spyOn(component.filtersChanged, 'emit');
+
+      component.quickFiltersForm.setValue({ statuses: ['discarded'], applications: [], period: NONE_PERIOD });
+
+      expect(filtersSpy).toHaveBeenLastCalledWith({ statuses: undefined, discarded: true, applications: undefined });
+    });
+
+    it('should select Discarded when the initial values ask for it', () => {
+      const newFixture = TestBed.createComponent(WebhookLogsQuickFiltersComponent);
+      newFixture.componentInstance.initialValues = { statuses: [500], discarded: true };
+      newFixture.detectChanges();
+
+      expect(newFixture.componentInstance.quickFiltersForm.controls.statuses.value).toEqual(['500', 'discarded']);
+    });
+
+    it('should show a Discarded chip that removes the filter', () => {
+      const filtersSpy = jest.spyOn(component.filtersChanged, 'emit');
+      component.quickFiltersForm.setValue({ statuses: ['discarded', '500'], applications: [], period: NONE_PERIOD });
+      fixture.detectChanges();
+
+      const chip: HTMLElement = fixture.nativeElement.querySelector('[data-testid="discarded-filter-chip"]');
+      expect(chip.textContent).toContain('Discarded');
+
+      chip.querySelector<HTMLElement>('[matChipRemove]')!.click();
+      fixture.detectChanges();
+
+      expect(filtersSpy).toHaveBeenLastCalledWith({ statuses: [500], discarded: undefined, applications: undefined });
+      expect(fixture.nativeElement.querySelector('[data-testid="discarded-filter-chip"]')).toBeNull();
+    });
+  });
+
   it('should emit active period when selection changes', () => {
     const filtersSpy = jest.spyOn(component.filtersChanged, 'emit');
     const nonDefaultPeriod = component.periods.find(period => period.value !== NONE_PERIOD.value)!;

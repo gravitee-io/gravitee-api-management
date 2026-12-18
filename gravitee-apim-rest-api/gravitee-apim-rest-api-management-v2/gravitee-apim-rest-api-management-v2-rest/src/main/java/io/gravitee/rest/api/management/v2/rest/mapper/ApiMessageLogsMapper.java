@@ -62,6 +62,7 @@ public interface ApiMessageLogsMapper {
      * @return the SearchMessageLogsFilters
      */
     @Mapping(target = "additional", expression = "java(mapAdditionalParams(searchMessageMetricsParam.getAdditional()))")
+    @Mapping(target = "anyAdditional", expression = "java(mapAdditionalParams(searchMessageMetricsParam.getAnyAdditional()))")
     SearchMessageLogsFilters map(SearchMessageLogsParam searchMessageMetricsParam);
 
     /**
