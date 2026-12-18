@@ -26,6 +26,7 @@ import io.gravitee.repository.management.model.AlertTrigger;
 import io.gravitee.rest.api.model.alert.AlertReferenceType;
 import io.gravitee.rest.api.model.alert.NewAlertTriggerEntity;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.AlertConditionsUnsupportedException;
 import io.gravitee.rest.api.service.exceptions.AlertNotFoundException;
 import io.gravitee.rest.api.service.exceptions.AlertTemplateInvalidException;
 import java.util.List;
@@ -94,6 +95,21 @@ public class AlertService_ApplyDefaultsTest extends AlertServiceTest {
         );
 
         verify(apiRepository, never()).searchIds(anyList(), any(Pageable.class), any());
+        verify(alertTriggerRepository, never()).create(any());
+    }
+
+    @Test
+    public void must_reject_applying_template_mixing_window_based_condition_with_others()
+        throws TechnicalException, JsonProcessingException {
+        final NewAlertTriggerEntity template = getNewAlertTriggerEntity(true);
+        template.setConditions(conditions(List.of(THRESHOLD_CONDITION, AGGREGATION_CONDITION)));
+
+        when(alertTriggerRepository.findById(template.getId())).thenReturn(Optional.of(getAlertTriggerFromNew(template)));
+
+        assertThrows(AlertConditionsUnsupportedException.class, () ->
+            alertService.applyDefaults(executionContext, template.getId(), AlertReferenceType.API)
+        );
+
         verify(alertTriggerRepository, never()).create(any());
     }
 
