@@ -124,6 +124,7 @@ public record FilterSpec(
         NATIVE_TOPIC,
         NATIVE_OPERATION,
         URI,
+        ENDPOINT,
         ENTRYPOINT,
         ERROR_KEY,
         REQUEST_ID,

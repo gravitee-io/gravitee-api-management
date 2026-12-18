@@ -34,9 +34,11 @@ import io.gravitee.rest.api.portal.rest.model.CustomInterval;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Objects;
+import org.mapstruct.AfterMapping;
 import org.mapstruct.BeanMapping;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+import org.mapstruct.MappingTarget;
 import org.mapstruct.Named;
 import org.mapstruct.factory.Mappers;
 
@@ -76,11 +78,33 @@ public interface PortalAnalyticsDashboardMapper {
 
     AnalyticsMetricRequest map(DashboardWidget.MetricRequest metric);
 
+    @AfterMapping
+    default void dropFiltersThePortalCannotRepresent(@MappingTarget AnalyticsWidgetRequest request) {
+        if (request.getFilters() == null) {
+            return;
+        }
+        request.setFilters(request.getFilters().stream().filter(Objects::nonNull).toList());
+    }
+
+    @AfterMapping
+    default void dropFiltersThePortalCannotRepresent(@MappingTarget AnalyticsMetricRequest metric) {
+        if (metric.getFilters() == null) {
+            return;
+        }
+        metric.setFilters(metric.getFilters().stream().filter(Objects::nonNull).toList());
+    }
+
     default AnalyticsFilter map(DashboardWidget.Filter filter) {
-        if (filter == null || filter.getOperator() == null) {
+        if (filter == null || filter.getOperator() == null || filter.getName() == null) {
             return null;
         }
-        var name = AnalyticsFilterName.fromValue(filter.getName());
+        final AnalyticsFilterName name;
+        try {
+            name = AnalyticsFilterName.fromValue(filter.getName());
+        } catch (IllegalArgumentException ignored) {
+            // Portal OpenAPI omits names such as ENDPOINT and USER; skip so one dashboard cannot break the list.
+            return null;
+        }
         var wrapper = new AnalyticsFilter();
         switch (filter.getOperator()) {
             case "EQ" -> wrapper.setActualInstance(
@@ -100,7 +124,10 @@ public interface PortalAnalyticsDashboardMapper {
                     new AnalyticsNumberFilter().name(name).operator(AnalyticsFilterOperator.fromValue(filter.getOperator())).value(num)
                 );
             }
-            default -> throw new IllegalArgumentException("Unsupported filter operator: " + filter.getOperator());
+            default -> {
+                // STARTS_WITH / EXISTS / NOT_EXISTS are Management-only today; skip rather than fail the list page.
+                return null;
+            }
         }
         return wrapper;
     }
