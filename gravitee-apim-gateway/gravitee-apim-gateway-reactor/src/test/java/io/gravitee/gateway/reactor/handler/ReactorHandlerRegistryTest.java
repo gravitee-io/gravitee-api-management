@@ -993,6 +993,8 @@ public class ReactorHandlerRegistryTest {
             deploy(cover, createReactorHandler("gw.example.com", "/"));
             reactorHandlerRegistry.remove(cover);
 
+            assertThat(withHost()).isEmpty();
+            assertThat(withoutHost()).isEmpty();
             deploy(api("victim"), createReactorHandler("/echo"));
 
             assertThat(warnings()).isEmpty();
@@ -1006,6 +1008,8 @@ public class ReactorHandlerRegistryTest {
             when(reactorHandlerFactoryManager.create(cover)).thenReturn(List.of(redeployed));
             reactorHandlerRegistry.update(cover);
 
+            assertThat(withHost()).containsExactly(cover);
+            assertThat(withoutHost()).isEmpty();
             deploy(api("victim"), createReactorHandler("/echo"));
 
             assertThat(warnings())
@@ -1021,6 +1025,8 @@ public class ReactorHandlerRegistryTest {
             when(reactorHandlerFactoryManager.create(cover)).thenReturn(List.of(redeployed));
             reactorHandlerRegistry.update(cover);
 
+            assertThat(withHost()).isEmpty();
+            assertThat(withoutHost()).containsExactly(cover);
             deploy(api("victim"), createReactorHandler("/echo"));
 
             assertThat(warnings()).isEmpty();
@@ -1031,6 +1037,8 @@ public class ReactorHandlerRegistryTest {
             deploy(api("cover"), createReactorHandler("gw.example.com", "/"));
             reactorHandlerRegistry.clear();
 
+            assertThat(withHost()).isEmpty();
+            assertThat(withoutHost()).isEmpty();
             deploy(api("victim"), createReactorHandler("/echo"));
 
             assertThat(warnings()).isEmpty();
@@ -1038,7 +1046,10 @@ public class ReactorHandlerRegistryTest {
 
         @Test
         void should_compare_an_api_holding_both_kinds_of_acceptors_from_both_sides() {
-            deploy(api("mixed"), createReactorHandler(new DefaultHttpAcceptor("gw.example.com", "/"), new DefaultHttpAcceptor("/mixed")));
+            var mixed = api("mixed");
+            deploy(mixed, createReactorHandler(new DefaultHttpAcceptor("gw.example.com", "/"), new DefaultHttpAcceptor("/mixed")));
+            assertThat(withHost()).containsExactly(mixed);
+            assertThat(withoutHost()).containsExactly(mixed);
 
             deploy(api("victim"), createReactorHandler("/echo"));
             deploy(api("cover"), createReactorHandler("other.example.com", "/"));
@@ -1047,6 +1058,19 @@ public class ReactorHandlerRegistryTest {
                 .hasSize(2)
                 .anySatisfy(message -> assertThat(message).contains("mixed", "victim"))
                 .anySatisfy(message -> assertThat(message).contains("cover", "mixed"));
+        }
+
+        private List<Object> withHost() {
+            return indexedReactables("withHost");
+        }
+
+        private List<Object> withoutHost() {
+            return indexedReactables("withoutHost");
+        }
+
+        /** The scan skips reactables gone from the registry, so only the sets themselves show a missed clean-up. */
+        private List<Object> indexedReactables(String field) {
+            return new ArrayList<>((Collection<?>) assertThat(reactorHandlerRegistry).extracting(field).actual());
         }
 
         private AccessPointHttpAcceptor accessPointAcceptor(String path, String... accessPointHosts) {
