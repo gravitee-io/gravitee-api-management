@@ -1,8 +1,8 @@
 apiVersion: v1
 name: apim
 # Also update CHANGELOG.md
-version: 4.13.24
-appVersion: 4.13.24
+version: 4.13.25
+appVersion: 4.13.25
 description: Official Gravitee.io Helm chart for API Management
 home: https://gravitee.io
 sources:
@@ -29,6 +29,4 @@ annotations:
   ###########
   # "changes" must be the last section in this file, because a CI job clean it after each release
   ###########
-  artifacthub.io/changes: |
-    - kind: fixed
-      description: "Set the Gamma console base href as `GAMMA_CONSOLE_BASE_HREF`, which the `gamma-ui` image reads, instead of `GAMMA_BASE_HREF`, so the console loads under the `gammaUi` ingress or httpRoute path (APIM-17167)"
+  artifacthub.io/changes: 
