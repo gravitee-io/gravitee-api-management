@@ -46,10 +46,13 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.junit.jupiter.MockitoExtension;
 
+@ExtendWith(MockitoExtension.class)
 class AlertService_ApplicationNotificationsTest extends AlertServiceTest {
 
     private static final String SAVED_EMAIL =
@@ -57,6 +60,7 @@ class AlertService_ApplicationNotificationsTest extends AlertServiceTest {
 
     @BeforeEach
     void enableAlerting() throws Exception {
+        setup();
         lenient()
             .when(parameterService.findAsBoolean(executionContext, Key.ALERT_ENABLED, ParameterReferenceType.ORGANIZATION))
             .thenReturn(true);

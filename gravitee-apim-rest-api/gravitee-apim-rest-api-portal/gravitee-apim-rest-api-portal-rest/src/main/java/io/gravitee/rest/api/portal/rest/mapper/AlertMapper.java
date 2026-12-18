@@ -19,20 +19,7 @@ import static java.util.Collections.singletonList;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-<<<<<<< HEAD
-<<<<<<< HEAD
 import io.gravitee.alert.api.condition.*;
-=======
-import com.fasterxml.jackson.databind.ObjectWriter;
-=======
->>>>>>> b42eae9 (fix(rest-api): send application alert notifications as saved)
-import io.gravitee.alert.api.condition.AggregationCondition;
-import io.gravitee.alert.api.condition.Condition;
-import io.gravitee.alert.api.condition.Filter;
-import io.gravitee.alert.api.condition.RateCondition;
-import io.gravitee.alert.api.condition.StringCondition;
-import io.gravitee.alert.api.condition.ThresholdRangeCondition;
->>>>>>> 512a008 (fix(rest-api): align alert notification properties with the documentation)
 import io.gravitee.common.http.HttpHeader;
 import io.gravitee.common.http.HttpHeaders;
 import io.gravitee.common.http.MediaType;

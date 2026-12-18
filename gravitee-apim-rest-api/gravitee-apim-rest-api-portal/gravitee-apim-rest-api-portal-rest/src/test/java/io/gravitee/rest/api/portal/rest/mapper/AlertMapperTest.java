@@ -33,18 +33,8 @@ import io.gravitee.rest.api.portal.rest.model.*;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-<<<<<<< HEAD
 import org.junit.Before;
 import org.junit.Test;
-=======
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-<<<<<<< HEAD
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
->>>>>>> 512a008 (fix(rest-api): align alert notification properties with the documentation)
-=======
->>>>>>> b42eae9 (fix(rest-api): send application alert notifications as saved)
 
 /**
  * @author Yann TAVERNIER (yann.tavernier at graviteesource.com)
