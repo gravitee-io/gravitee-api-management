@@ -127,6 +127,26 @@ public class MembershipRepositoryTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
+    public void should_find_by_reference_id_containing_a_quote() throws TechnicalException {
+        var referenceId = "partner's-api";
+        var membership = new Membership(
+            "quoted_user1",
+            "user1",
+            MembershipMemberType.USER,
+            referenceId,
+            MembershipReferenceType.API,
+            "API_OWNER"
+        );
+        membership.setCreatedAt(new Date());
+        membership.setUpdatedAt(new Date());
+        membershipRepository.create(membership);
+
+        List<Membership> memberships = membershipRepository.findByReferenceIdAndReferenceType(referenceId, MembershipReferenceType.API);
+
+        assertThat(memberships).extracting(Membership::getId).containsExactly("quoted_user1");
+    }
+
+    @Test
     public void shouldFindMembersApis() throws TechnicalException {
         Set<Membership> memberships = membershipRepository.findByMemberIdsAndMemberTypeAndReferenceType(
             List.of("user2", "user3"),
