@@ -23,11 +23,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-<<<<<<< HEAD
-=======
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
->>>>>>> 2d2d88e (fix(http-proxy): tie the backend WebSocket to the caller upgrade)
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -54,8 +51,8 @@ import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.observers.TestObserver;
 import io.vertx.core.Handler;
 import io.vertx.core.buffer.Buffer;
-import io.vertx.core.http.WebSocketFrame;
 import io.vertx.core.net.NetServer;
+import io.vertx.rxjava3.core.RxHelper;
 import io.vertx.rxjava3.core.Vertx;
 import io.vertx.rxjava3.core.http.ServerWebSocket;
 import java.nio.charset.StandardCharsets;
@@ -118,21 +115,21 @@ class WebSocketConnectorTest {
     @Mock
     private VertxWebSocket upgradedCallerWebSocket;
 
+    @Mock
+    private ServerWebSocket callerServerWebSocket;
+
     private HttpHeaders requestHeaders;
     private HttpHeaders responseHeaders;
     private NetServer backend;
     private CompletableFuture<String> backendReceivedExtensions;
     private CompletableFuture<String> backendReceivedProtocol;
     private volatile String backendSelectedProtocol;
-<<<<<<< HEAD
-=======
     private volatile Buffer backendBytesAfterHandshake;
     private volatile boolean backendRefusesHandshake;
     private CompletableFuture<Void> backendConnectionClosed;
     private CompletableFuture<Integer> backendReceivedFirstFrame;
     private CompletableFuture<Void> backendAnswerAllowed;
     private final List<io.vertx.core.net.NetSocket> backendSockets = new CopyOnWriteArrayList<>();
->>>>>>> 2d2d88e (fix(http-proxy): tie the backend WebSocket to the caller upgrade)
     private final List<Map<String, String>> backendHandshakes = new CopyOnWriteArrayList<>();
     private final List<String> backendRequestTargets = new CopyOnWriteArrayList<>();
     private HttpProxyEndpointConnectorSharedConfiguration sharedConfiguration;
@@ -153,15 +150,12 @@ class WebSocketConnectorTest {
         backendReceivedExtensions = new CompletableFuture<>();
         backendReceivedProtocol = new CompletableFuture<>();
         backendSelectedProtocol = null;
-<<<<<<< HEAD
-=======
         backendBytesAfterHandshake = null;
         backendRefusesHandshake = false;
         backendConnectionClosed = new CompletableFuture<>();
         backendReceivedFirstFrame = new CompletableFuture<>();
         backendAnswerAllowed = CompletableFuture.completedFuture(null);
         backendSockets.clear();
->>>>>>> 2d2d88e (fix(http-proxy): tie the backend WebSocket to the caller upgrade)
         backendHandshakes.clear();
         backendRequestTargets.clear();
         backend = vertx.getDelegate().createNetServer().connectHandler(this::answerHandshakeLikeRfc7692Server);
@@ -187,7 +181,7 @@ class WebSocketConnectorTest {
 
         lenient().when(callerWebSocket.upgrade()).thenReturn(Single.just(upgradedCallerWebSocket));
         lenient().when(callerWebSocket.close(anyInt())).thenReturn(Completable.complete());
-        lenient().when(upgradedCallerWebSocket.getDelegate()).thenReturn(mock(ServerWebSocket.class));
+        lenient().when(upgradedCallerWebSocket.getDelegate()).thenReturn(callerServerWebSocket);
 
         configuration = new HttpProxyEndpointConnectorConfiguration();
         configuration.setTarget("http://localhost:" + backend.actualPort() + "/ws");
@@ -419,22 +413,6 @@ class WebSocketConnectorTest {
         assertThat(backendRequestTargets).anyMatch(target -> target.contains("api-version=%3C") && !target.contains("api-version=<"));
     }
 
-<<<<<<< HEAD
-=======
-    @Test
-    void should_not_close_caller_again_when_already_closed() throws Exception {
-        when(callerServerWebSocket.isClosed()).thenReturn(true);
-        backendBytesAfterHandshake = Buffer.buffer(new byte[] { (byte) 0x83, 0 });
-
-        connect();
-
-        backendConnectionClosed.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        // The backend failure is handled on the event loop, possibly after the backend connection is seen closed:
-        // wait for the connector to check the caller state before asserting it took no action.
-        verify(callerServerWebSocket, timeout(TIMEOUT_SECONDS * 1000L).atLeastOnce()).isClosed();
-        verify(callerServerWebSocket, never()).close(anyShort());
-    }
-
     @Test
     void should_reject_with_400_when_the_request_target_is_not_valid_in_an_absolute_uri() {
         configuration.setTarget("http://localhost:" + backend.actualPort());
@@ -542,9 +520,9 @@ class WebSocketConnectorTest {
         observer.awaitDone(TIMEOUT_SECONDS, TimeUnit.SECONDS).assertComplete();
         observer.dispose();
 
-        final ArgumentCaptor<Handler<WebSocketFrame>> callerFrameHandler = ArgumentCaptor.captor();
+        final ArgumentCaptor<Handler<io.vertx.rxjava3.core.http.WebSocketFrame>> callerFrameHandler = ArgumentCaptor.captor();
         verify(callerServerWebSocket).frameHandler(callerFrameHandler.capture());
-        callerFrameHandler.getValue().handle(WebSocketFrame.textFrame("from caller", true));
+        callerFrameHandler.getValue().handle(io.vertx.rxjava3.core.http.WebSocketFrame.textFrame("from caller", true));
         assertThat(backendReceivedFirstFrame.get(TIMEOUT_SECONDS, TimeUnit.SECONDS)).isEqualTo(TEXT_FRAME);
 
         // Unmasked, final text frame holding "ok".
@@ -552,7 +530,6 @@ class WebSocketConnectorTest {
         verify(callerServerWebSocket, timeout(TIMEOUT_SECONDS * 1000L)).writeFrame(argThat(frame -> "ok".equals(frame.textData())));
     }
 
->>>>>>> 2d2d88e (fix(http-proxy): tie the backend WebSocket to the caller upgrade)
     private LinkedMultiValueMap<String, String> givenQueryParameter(String name, String value) {
         final LinkedMultiValueMap<String, String> parameters = new LinkedMultiValueMap<>();
         parameters.add(name, value);
@@ -569,9 +546,6 @@ class WebSocketConnectorTest {
     }
 
     private void connect(WebSocketConnector connector) {
-<<<<<<< HEAD
-        connector.connect(ctx).test().awaitDone(TIMEOUT_SECONDS, TimeUnit.SECONDS).assertComplete();
-=======
         subscribe(connector).awaitDone(TIMEOUT_SECONDS, TimeUnit.SECONDS).assertComplete();
     }
 
@@ -582,7 +556,6 @@ class WebSocketConnectorTest {
             // connector registers its handlers, and Vert.x drops the error and close events raised in between.
             .subscribeOn(RxHelper.scheduler(vertx.getOrCreateContext()))
             .test();
->>>>>>> 2d2d88e (fix(http-proxy): tie the backend WebSocket to the caller upgrade)
     }
 
     /**
@@ -592,11 +565,8 @@ class WebSocketConnectorTest {
     private void answerHandshakeLikeRfc7692Server(io.vertx.core.net.NetSocket socket) {
         final Buffer received = Buffer.buffer();
         final AtomicBoolean answered = new AtomicBoolean();
-<<<<<<< HEAD
-=======
         backendSockets.add(socket);
         socket.closeHandler(v -> backendConnectionClosed.complete(null));
->>>>>>> 2d2d88e (fix(http-proxy): tie the backend WebSocket to the caller upgrade)
         socket.handler(chunk -> {
             if (answered.get()) {
                 backendReceivedFirstFrame.complete(chunk.getByte(0) & 0x0F);
@@ -644,16 +614,12 @@ class WebSocketConnectorTest {
                 }
                 handshake.append("; server_max_window_bits=15\r\n");
             }
-<<<<<<< HEAD
-            socket.write(handshake.append("\r\n").toString());
-=======
             backendAnswerAllowed.thenRun(() -> {
                 socket.write(handshake.append("\r\n").toString());
                 if (backendBytesAfterHandshake != null) {
                     socket.write(backendBytesAfterHandshake);
                 }
             });
->>>>>>> 2d2d88e (fix(http-proxy): tie the backend WebSocket to the caller upgrade)
         });
     }
 

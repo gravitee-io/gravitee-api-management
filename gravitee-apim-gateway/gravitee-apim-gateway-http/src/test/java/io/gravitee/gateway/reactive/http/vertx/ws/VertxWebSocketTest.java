@@ -31,11 +31,8 @@ import io.reactivex.rxjava3.subscribers.TestSubscriber;
 import io.vertx.core.Handler;
 import io.vertx.core.http.HttpClosedException;
 import io.vertx.core.http.WebSocketFrameType;
-<<<<<<< HEAD
-import io.vertx.rxjava3.core.buffer.Buffer;
-=======
 import io.vertx.core.http.impl.HttpServerConnection;
->>>>>>> 16e67b4 (fix(gateway): end the WebSocket upgrade with the client connection)
+import io.vertx.rxjava3.core.buffer.Buffer;
 import io.vertx.rxjava3.core.http.HttpServerRequest;
 import io.vertx.rxjava3.core.http.ServerWebSocket;
 import io.vertx.rxjava3.core.http.WebSocketFrame;
