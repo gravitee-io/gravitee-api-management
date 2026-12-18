@@ -103,11 +103,10 @@ public class JdbcMembershipRepository extends JdbcAbstractCrudRepository<Members
         LOGGER.debug("JdbcMembershipRepository.findByReferenceIdAndReferenceType({}, {})", referenceId, referenceType);
         try {
             return jdbcTemplate.query(
-                """
-                %s
-                where reference_type = '%s' and reference_id = '%s'
-                """.formatted(getOrm().getSelectAllSql(), referenceType.name(), referenceId),
-                getOrm().getRowMapper()
+                getOrm().getSelectAllSql() + " where reference_type = ? and reference_id = ?",
+                getOrm().getRowMapper(),
+                referenceType.name(),
+                referenceId
             );
         } catch (final Exception ex) {
             LOGGER.error("Failed to find memberships for refId: {}/{}", referenceId, referenceType, ex);
