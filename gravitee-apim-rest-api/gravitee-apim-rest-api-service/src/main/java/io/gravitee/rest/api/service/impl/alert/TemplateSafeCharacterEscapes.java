@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.gravitee.rest.api.portal.rest.mapper;
+package io.gravitee.rest.api.service.impl.alert;
 
 import com.fasterxml.jackson.core.SerializableString;
 import com.fasterxml.jackson.core.io.CharacterEscapes;
@@ -25,14 +25,14 @@ import java.util.stream.Collectors;
 /**
  * Writes {@code $ # < [} as JSON unicode escapes. The receiver of the JSON document reads the original characters.
  */
-class TemplateSafeCharacterEscapes extends CharacterEscapes {
+public class TemplateSafeCharacterEscapes extends CharacterEscapes {
 
     private static final String TEMPLATE_OPENING_CHARACTERS = "$#<[";
 
     private final int[] asciiEscapes;
     private final Map<Integer, SerializableString> escapeSequences;
 
-    TemplateSafeCharacterEscapes() {
+    public TemplateSafeCharacterEscapes() {
         asciiEscapes = CharacterEscapes.standardAsciiEscapesForJSON();
         TEMPLATE_OPENING_CHARACTERS.chars().forEach(character -> asciiEscapes[character] = CharacterEscapes.ESCAPE_CUSTOM);
         escapeSequences = TEMPLATE_OPENING_CHARACTERS.chars()
