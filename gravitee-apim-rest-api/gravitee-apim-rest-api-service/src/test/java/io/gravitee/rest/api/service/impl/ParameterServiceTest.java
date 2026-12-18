@@ -816,20 +816,39 @@ public class ParameterServiceTest {
 
     @Test
     public void shouldFindAsBooleanDefaultValue() throws TechnicalException {
-        when(parameterRepository.findById(PORTAL_USERCREATION_ENABLED.key(), "DEFAULT", ParameterReferenceType.ENVIRONMENT)).thenReturn(
+        when(parameterRepository.findById(PORTAL_SUPPORT_ENABLED.key(), "DEFAULT", ParameterReferenceType.ENVIRONMENT)).thenReturn(empty());
+        when(parameterRepository.findById(PORTAL_SUPPORT_ENABLED.key(), "DEFAULT_ORG", ParameterReferenceType.ORGANIZATION)).thenReturn(
             empty()
         );
-        when(
-            parameterRepository.findById(PORTAL_USERCREATION_ENABLED.key(), "DEFAULT_ORG", ParameterReferenceType.ORGANIZATION)
-        ).thenReturn(empty());
         EnvironmentEntity defaultEnv = new EnvironmentEntity();
         defaultEnv.setOrganizationId("DEFAULT_ORG");
         when(environmentService.findById("DEFAULT")).thenReturn(defaultEnv);
         assertTrue(
             parameterService.findAsBoolean(
                 GraviteeContext.getExecutionContext(),
-                PORTAL_USERCREATION_ENABLED,
+                PORTAL_SUPPORT_ENABLED,
                 io.gravitee.rest.api.model.parameters.ParameterReferenceType.ENVIRONMENT
+            )
+        );
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = Key.class,
+        names = {
+            "CONSOLE_USERCREATION_ENABLED",
+            "CONSOLE_USERCREATION_AUTOMATICVALIDATION_ENABLED",
+            "PORTAL_USERCREATION_ENABLED",
+            "PORTAL_USERCREATION_AUTOMATICVALIDATION_ENABLED",
+        }
+    )
+    public void should_keep_user_registration_closed_when_no_value_is_configured(Key key) {
+        assertFalse(
+            parameterService.findAsBoolean(
+                GraviteeContext.getExecutionContext(),
+                key,
+                "DEFAULT_ORG",
+                io.gravitee.rest.api.model.parameters.ParameterReferenceType.ORGANIZATION
             )
         );
     }
