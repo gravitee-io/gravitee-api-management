@@ -19,6 +19,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import fixtures.core.model.ApiFixtures;
 import fixtures.core.model.AuditInfoFixtures;
 import fixtures.core.model.IntegrationApiFixtures;
@@ -36,14 +40,17 @@ import io.gravitee.apim.core.integration.exception.IntegrationAgentRefusedExcept
 import io.gravitee.apim.core.integration.exception.IntegrationNotFoundException;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
+import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.license.domain_service.LicenseDomainService;
 import io.gravitee.node.api.license.LicenseManager;
+import io.reactivex.rxjava3.core.Single;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 class DiscoveryUseCaseTest {
 
@@ -102,7 +109,50 @@ class DiscoveryUseCaseTest {
         );
         integrationAgent.initWith(List.of(IntegrationApiFixtures.anIntegrationApiForIntegration(INTEGRATION_ID)));
 
-        usecase.execute(new DiscoveryUseCase.Input(INTEGRATION_ID, AUDIT_INFO)).test().assertError(IntegrationAgentRefusedException.class);
+        var errors = errorsOf(() ->
+            usecase
+                .execute(new DiscoveryUseCase.Input(INTEGRATION_ID, AUDIT_INFO))
+                .test()
+                .assertError(IntegrationAgentRefusedException.class)
+        );
+
+        assertThat(errors).isEmpty();
+    }
+
+    @Test
+    void should_log_an_error_when_the_discovery_fails() {
+        integrationCrudService.initWith(List.of(IntegrationFixture.anApiIntegration(ENV_ID)));
+        var failingAgent = mock(IntegrationAgent.class);
+        when(failingAgent.discoverApis(INTEGRATION_ID)).thenReturn(Single.error(new IllegalStateException("Agent unreachable")));
+        var failingUsecase = new DiscoveryUseCase(
+            failingAgent,
+            new LicenseDomainService(new LicenseCrudServiceInMemory(), licenseManager),
+            apiQueryService,
+            integrationCrudService
+        );
+
+        var errors = errorsOf(() ->
+            failingUsecase.execute(new DiscoveryUseCase.Input(INTEGRATION_ID, AUDIT_INFO)).test().assertError(IllegalStateException.class)
+        );
+
+        assertThat(errors).singleElement().asString().contains("Error during discovery on integration " + INTEGRATION_ID);
+    }
+
+    private static List<String> errorsOf(Runnable action) {
+        var logger = (Logger) LoggerFactory.getLogger(DiscoveryUseCase.class);
+        var appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            action.run();
+        } finally {
+            logger.detachAppender(appender);
+        }
+        return appender.list
+            .stream()
+            .filter(event -> event.getLevel() == Level.ERROR)
+            .map(ILoggingEvent::getFormattedMessage)
+            .toList();
     }
 
     @Test
