@@ -55,10 +55,10 @@ public enum Key {
         Boolean.FALSE.toString(),
         new HashSet<>(Arrays.asList(ENVIRONMENT, ORGANIZATION, SYSTEM))
     ),
-    PORTAL_USERCREATION_ENABLED("portal.userCreation.enabled", "true", new HashSet<>(Arrays.asList(ENVIRONMENT, ORGANIZATION, SYSTEM))),
+    PORTAL_USERCREATION_ENABLED("portal.userCreation.enabled", "false", new HashSet<>(Arrays.asList(ENVIRONMENT, ORGANIZATION, SYSTEM))),
     PORTAL_USERCREATION_AUTOMATICVALIDATION_ENABLED(
         "portal.userCreation.automaticValidation.enabled",
-        "true",
+        "false",
         new HashSet<>(Arrays.asList(ENVIRONMENT, ORGANIZATION, SYSTEM))
     ),
     PORTAL_ANALYTICS_ENABLED(
@@ -413,10 +413,10 @@ public enum Key {
         new HashSet<>(Arrays.asList(ORGANIZATION, SYSTEM))
     ),
     CONSOLE_HTTP_CORS_MAX_AGE("http.api.management.cors.max-age", "1728000", new HashSet<>(Arrays.asList(ORGANIZATION, SYSTEM))),
-    CONSOLE_USERCREATION_ENABLED("console.userCreation.enabled", "true", new HashSet<>(Arrays.asList(ORGANIZATION, SYSTEM))),
+    CONSOLE_USERCREATION_ENABLED("console.userCreation.enabled", "false", new HashSet<>(Arrays.asList(ORGANIZATION, SYSTEM))),
     CONSOLE_USERCREATION_AUTOMATICVALIDATION_ENABLED(
         "console.userCreation.automaticValidation.enabled",
-        "true",
+        "false",
         new HashSet<>(Arrays.asList(ORGANIZATION, SYSTEM))
     ),
     CONSOLE_SUPPORT_ENABLED("console.support.enabled", "true", new HashSet<>(Arrays.asList(ORGANIZATION, SYSTEM))),
