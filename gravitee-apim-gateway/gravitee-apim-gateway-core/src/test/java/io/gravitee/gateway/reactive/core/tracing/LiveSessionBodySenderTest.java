@@ -405,6 +405,22 @@ class LiveSessionBodySenderTest {
         }
 
         @Test
+        void should_mask_the_whole_body_with_a_rule_without_value_pattern() {
+            // Given
+            collector.answerAll(200);
+            var body = cut.newBody();
+            body.add(Buffer.buffer("{\"password\":"));
+            body.add(Buffer.buffer("\"made-up\"}"));
+
+            // When
+            cut.send(log("body-1", LiveSessionBodyLog.Side.RESPONSE, rules("http.response.body", null)), body);
+
+            // Then
+            assertThat(onlyLog().body()).isEqualTo("[REDACTED]");
+            awaitIdle();
+        }
+
+        @Test
         void should_mask_a_request_body_with_the_rules_of_the_request() {
             // Given
             collector.answerAll(200);
