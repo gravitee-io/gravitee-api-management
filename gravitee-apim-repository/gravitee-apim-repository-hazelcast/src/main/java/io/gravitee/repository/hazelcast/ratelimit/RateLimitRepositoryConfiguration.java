@@ -20,7 +20,9 @@ import com.hazelcast.config.FileSystemXmlConfig;
 import com.hazelcast.config.FileSystemYamlConfig;
 import com.hazelcast.core.Hazelcast;
 import com.hazelcast.core.HazelcastInstance;
+import com.hazelcast.instance.BuildInfoProvider;
 import com.hazelcast.spi.properties.ClusterProperty;
+import com.hazelcast.version.Version;
 import io.gravitee.repository.ratelimit.api.RateLimitRepository;
 import io.gravitee.repository.ratelimit.api.TokenBucketRateLimitRepository;
 import io.gravitee.repository.ratelimit.model.RateLimit;
@@ -49,9 +51,21 @@ public class RateLimitRepositoryConfiguration {
     @Value("${ratelimit.hazelcast.instance-name:gio-apim-ratelimit-hz}")
     private String hazelcastInstanceName;
 
+    /**
+     * Hazelcast open source rejects a member whose minor version differs from the cluster's, so a
+     * rolling update that bumps Hazelcast could never complete. Appending the Hazelcast major and
+     * minor version to the cluster name makes new members form their own cluster instead.
+     */
+    @Value("${ratelimit.hazelcast.cluster-name-versioning:true}")
+    private boolean hazelcastClusterNameVersioning;
+
     @Bean(destroyMethod = "shutdown")
     public HazelcastInstance ratelimitHazelcastInstance() throws FileNotFoundException {
         Config config = fromFilePath(hazelcastConfigFilePath);
+        if (hazelcastClusterNameVersioning) {
+            Version hzVersion = Version.of(BuildInfoProvider.getBuildInfo().getVersion());
+            config.setClusterName(config.getClusterName() + "-hz" + hzVersion.getMajor() + hzVersion.getMinor());
+        }
         config.setProperty(ClusterProperty.LOGGING_TYPE.getName(), "slf4j");
         config.setProperty(ClusterProperty.SHUTDOWNHOOK_ENABLED.getName(), "false");
         config.setProperty(ClusterProperty.HEALTH_MONITORING_LEVEL.getName(), "OFF");
