@@ -50,6 +50,7 @@ import io.gravitee.rest.api.model.application.ApplicationSettings;
 import io.gravitee.rest.api.model.application.OAuthClientSettings;
 import io.gravitee.rest.api.model.application.SimpleApplicationSettings;
 import io.gravitee.rest.api.model.application.TlsSettings;
+import io.gravitee.rest.api.model.clientcertificate.CreateClientCertificate;
 import io.gravitee.rest.api.model.configuration.application.ApplicationGrantTypeEntity;
 import io.gravitee.rest.api.model.configuration.application.ApplicationTypeEntity;
 import io.gravitee.rest.api.model.parameters.Key;
@@ -73,6 +74,7 @@ import io.gravitee.rest.api.service.exceptions.ClientCertificateEmptyException;
 import io.gravitee.rest.api.service.exceptions.ClientCertificateInvalidException;
 import io.gravitee.rest.api.service.exceptions.ClientIdAlreadyExistsException;
 import io.gravitee.rest.api.service.exceptions.InvalidApplicationApiKeyModeException;
+import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.impl.configuration.application.registration.client.register.ClientRegistrationResponse;
 import java.util.Arrays;
 import java.util.Collections;
@@ -785,5 +787,55 @@ public class ApplicationService_CreateTest {
                 );
         }
         verify(applicationRepository, never()).create(any());
+    }
+
+    @Test
+    public void should_not_store_certificates_when_the_application_insert_fails() throws TechnicalException {
+        when(newApplication.getSettings()).thenReturn(settingsWithCertificates("cert-1", "cert-2"));
+        when(newApplication.getName()).thenReturn(APPLICATION_NAME);
+        when(groupService.findByEvent(eq(GraviteeContext.getCurrentEnvironment()), any())).thenReturn(Collections.emptySet());
+        when(applicationConverter.toApplication(any(NewApplicationEntity.class))).thenCallRealMethod();
+        when(applicationRepository.create(any())).thenThrow(new TechnicalException("insert failed"));
+
+        ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        assertThatThrownBy(() -> applicationService.create(executionContext, newApplication, USER_NAME)).isInstanceOf(
+            TechnicalManagementException.class
+        );
+        verify(clientCertificateCrudService, never()).create(any(), any());
+    }
+
+    @Test
+    public void should_not_insert_the_application_when_a_certificate_is_invalid() throws TechnicalException {
+        when(newApplication.getSettings()).thenReturn(settingsWithCertificates("cert-1", "cert-2"));
+        when(newApplication.getName()).thenReturn(APPLICATION_NAME);
+        when(groupService.findByEvent(eq(GraviteeContext.getCurrentEnvironment()), any())).thenReturn(Collections.emptySet());
+        when(applicationConverter.toApplication(any(NewApplicationEntity.class))).thenCallRealMethod();
+        when(clientCertificateValidationDomainService.validateForCreation(any(), any()))
+            .thenReturn(VALID_CERT_INFO)
+            .thenThrow(new ClientCertificateAuthorityException());
+
+        ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        assertThatThrownBy(() -> applicationService.create(executionContext, newApplication, USER_NAME)).isInstanceOf(
+            ClientCertificateAuthorityException.class
+        );
+        verify(applicationRepository, never()).create(any());
+        verify(clientCertificateCrudService, never()).create(any(), any());
+    }
+
+    private static ApplicationSettings settingsWithCertificates(String... certificateNames) {
+        ApplicationSettings settings = new ApplicationSettings();
+        SimpleApplicationSettings clientSettings = new SimpleApplicationSettings();
+        clientSettings.setClientId(CLIENT_ID);
+        settings.setApp(clientSettings);
+        settings.setTls(
+            TlsSettings.builder()
+                .clientCertificates(
+                    Arrays.stream(certificateNames)
+                        .map(name -> new CreateClientCertificate(name, null, null, VALID_PEM))
+                        .toList()
+                )
+                .build()
+        );
+        return settings;
     }
 }

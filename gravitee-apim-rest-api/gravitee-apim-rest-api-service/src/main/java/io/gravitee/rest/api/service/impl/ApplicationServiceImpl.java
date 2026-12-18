@@ -575,18 +575,24 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
         try {
             application.setEnvironmentId(executionContext.getEnvironmentId());
 
-            // Create client certificates if provided
-            for (var cert : clientCertificates) {
-                var certToCreate = new ClientCertificate(
-                    cert.name() != null ? cert.name() : application.getName(),
-                    cert.certificate(),
-                    cert.startsAt(),
-                    cert.endsAt()
-                );
-                clientCertificateCrudService.create(application.getId(), validateAndEnrich(certToCreate, executionContext));
-            }
+            // Every certificate is checked before anything is written, and written only once the application exists
+            var certificatesToCreate = clientCertificates
+                .stream()
+                .map(cert ->
+                    validateAndEnrich(
+                        new ClientCertificate(
+                            cert.name() != null ? cert.name() : application.getName(),
+                            cert.certificate(),
+                            cert.startsAt(),
+                            cert.endsAt()
+                        ),
+                        executionContext
+                    )
+                )
+                .toList();
 
             Application createdApplication = applicationRepository.create(application);
+            certificatesToCreate.forEach(cert -> clientCertificateCrudService.create(createdApplication.getId(), cert));
 
             // Audit
             createAuditLog(executionContext, APPLICATION_CREATED, createdApplication.getCreatedAt(), null, createdApplication);
