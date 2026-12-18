@@ -5,6 +5,7 @@ import {
   assertPreReleaseIsIntended,
   branchOfLine,
   confirm,
+  getPreReleaseKind,
   getReleaseBranch,
   isDryRun,
   isWithDistribution,
@@ -262,6 +263,16 @@ describe('parseArguments', () => {
     assert.equal(parsed['with-distribution'], true);
   });
 
+  it('does not let --beta or --rc swallow the line that follows it', () => {
+    process.argv = ['node', 'cli.js', 'steps/prepare_pre_release.mjs', '--beta', '4.15', '--rc'];
+
+    const parsed = parseArguments();
+
+    assert.deepEqual(parsed._, ['4.15']);
+    assert.equal(parsed.beta, true);
+    assert.equal(parsed.rc, true);
+  });
+
   it('leaves out the arguments meant for zx itself', () => {
     process.argv = ['node', 'cli.js', '--quiet', 'steps/prepare_core_release.mjs', '4.14'];
 
@@ -286,6 +297,49 @@ describe('isWithDistribution', () => {
     globalThis.argv = { _: ['4.14'] };
 
     assert.equal(isWithDistribution(), false);
+  });
+});
+
+describe('getPreReleaseKind', () => {
+  const realArgv = globalThis.argv;
+  const realChalk = globalThis.chalk;
+  const realLog = console.log;
+  const realExit = process.exit;
+
+  function stub(args) {
+    globalThis.argv = { _: ['4.15'], ...args };
+    globalThis.chalk = { red: (s) => s };
+    console.log = () => {};
+    process.exit = (code) => {
+      throw new Error(`exit ${code}`);
+    };
+  }
+
+  afterEach(() => {
+    globalThis.argv = realArgv;
+    globalThis.chalk = realChalk;
+    console.log = realLog;
+    process.exit = realExit;
+  });
+
+  it('is an alpha by default', () => {
+    stub({});
+
+    assert.equal(getPreReleaseKind(), 'alpha');
+  });
+
+  it('is a beta or an RC when asked', () => {
+    stub({ beta: true });
+    assert.equal(getPreReleaseKind(), 'beta');
+
+    stub({ rc: true });
+    assert.equal(getPreReleaseKind(), 'rc');
+  });
+
+  it('refuses two kinds at once', () => {
+    stub({ beta: true, rc: true });
+
+    assert.throws(() => getPreReleaseKind(), /exit 1/);
   });
 });
 

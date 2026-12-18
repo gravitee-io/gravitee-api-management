@@ -16,9 +16,15 @@ echo "CIRCLECI_TOKEN=<your token>" > .env   # https://app.circleci.com/settings/
 | the core and the distribution | `yarn prepare_core_and_distribution_release 4.13` |
 | the core only | `yarn prepare_core_release 4.13` |
 | the distribution only | `yarn prepare_distribution_release 4.13` |
-| an alpha, beta or RC | the same commands with `--pre-release`, on a line whose poms carry the qualifier (see **Pre-release** below) |
+| an alpha, beta or RC | the same commands with `--pre-release`, once the line is in one (see **Pre-release** below) |
 | `4.12` and older | `yarn prepare_core_and_distribution_release 4.12` |
-| an urgent fix | a patch, as above: hotfixes are suspended (see below) |
+| an urgent fix | a patch, as above: hotfixes are temporarily suspended (see below) |
+
+| I want to move a line | Command |
+| --- | --- |
+| into an alpha | `yarn prepare_pre_release 4.15` |
+| on to a beta, or an RC | `yarn prepare_pre_release 4.15 --beta`, `--rc` |
+| out of its pre-release, before its first final release | `yarn prepare_final_release 4.15` |
 
 You name the **line** (`4.13` or `4.13.x`), never a version: the version is read from the poms of that branch and printed before the confirmation.
 
@@ -27,6 +33,7 @@ You name the **line** (`4.13` or `4.13.x`), never a version: the version is read
 | `--dry-run` | Pushes disarmed: rehearses the commit, the tag and the bump. Spell it exactly, a near miss is refused. |
 | `--pre-release` | Required for `-alpha.N`, `-beta.N`, `-rc.N`… Refused on a final version. |
 | `--with-distribution` | `prepare_core_release` only; the combined command passes it. |
+| `--beta`, `--rc` | `prepare_pre_release` only; an alpha without them. |
 
 ## What happens
 
@@ -60,13 +67,13 @@ command ─ checks ─ POST ─▶ prepare pipeline: commit X · tag · bump to 
 
 ## Recipes
 
-**New line** (after the code freeze, see [code-freeze/README.md](code-freeze/README.md)): it pins a SNAPSHOT core, so the first release on it is a core release. `prepare_distribution_release <line> --dry-run` tells you whether it is ready.
+**New line** (after the code freeze, see [code-freeze/README.md](code-freeze/README.md)): it stays on `<revision>-SNAPSHOT` and pins a SNAPSHOT core, so the first release on it is a core release. `prepare_distribution_release <line> --dry-run` tells you whether it is ready.
 
-**Pre-release**: set `<sha1>-alpha.1</sha1>` in the pom, release with `--pre-release`.
+**Pre-release**: `yarn prepare_pre_release 4.15` sets `-alpha.1` in each pom still on its `X.Y.0`, and moves what names their version with them: the chart, the portal spec, a pin still on a SNAPSHOT. It commits on a temporary checkout of `4.15.x`, shows the diff, asks, and pushes — from your machine, not CI, so only those allowed to bypass the branch protection can. `--dry-run` stops before the push. Then release with `--pre-release`: each release moves `.N` on by itself.
 
-**Back to a final release**: `<sha1>-alpha.N</sha1>` → `<sha1/>` in `pom.xml` **and** `gravitee-apim-distribution/pom.xml`; drop the qualifier from `version` and `appVersion` in `helm/Chart.yaml`.
+**Back to a final release**: `yarn prepare_final_release 4.15` clears the qualifier of both poms, the chart and the portal spec, the same way. Then release without `--pre-release`.
 
-**Hotfixes are suspended** until [BX-394](https://gravitee.atlassian.net/browse/BX-394): NextGen only takes final versions, and a hotfix ships the distribution alone, so a fix in the core would not reach anyone. `prepare_hotfix`, and any release of a `-hotfix.N` version, are refused. Release a patch from the support line instead.
+**Hotfixes are temporarily suspended** until [BX-394](https://gravitee.atlassian.net/browse/BX-394): NextGen only takes final versions, and a hotfix ships the distribution alone, so a fix in the core would not reach anyone. `prepare_hotfix`, and any release of a `-hotfix.N` version, are refused. Release a patch from the support line instead.
 
 **A release that stopped halfway**: *Rerun from failed* also replays everything downstream, and no step is idempotent (Docker retag, uploads, chart). To replay one job only:
 
