@@ -42,8 +42,14 @@ public class ApplicationCrudServiceInMemory implements ApplicationCrudService, I
         return storage
             .stream()
             .filter(application -> applicationId.equals(application.getId()))
+            .filter(application -> isIn(application, environmentId))
             .findFirst()
             .orElseThrow(() -> new ApplicationNotFoundException(applicationId));
+    }
+
+    /** As the real store does; an application stored without an environment is found in any. */
+    private static boolean isIn(BaseApplicationEntity application, String environmentId) {
+        return environmentId == null || application.getEnvironmentId() == null || environmentId.equals(application.getEnvironmentId());
     }
 
     @Override
