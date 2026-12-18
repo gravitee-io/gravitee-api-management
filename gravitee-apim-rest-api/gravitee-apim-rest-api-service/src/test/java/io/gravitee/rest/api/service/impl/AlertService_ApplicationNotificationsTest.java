@@ -5,7 +5,7 @@
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
  *
- *         http://www.apache.org/licenses/LICENSE-2.0
+ *     http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing, software
  * distributed under the License is distributed on an "AS IS" BASIS,
@@ -40,6 +40,7 @@ import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.service.notification.AlertHook;
 import io.gravitee.rest.api.service.notification.HookScope;
 import java.io.StringWriter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -136,6 +137,44 @@ class AlertService_ApplicationNotificationsTest extends AlertServiceTest {
         assertThat(configuration(sent)).isEqualTo(objectMapper.readTree(saved));
     }
 
+    @Test
+    void should_send_the_numbers_of_a_webhook_body_as_saved() throws Exception {
+        String savedBody = "{\"amount\":0.1000000000000000055511151231257827,\"total\":10.0,\"count\":12345678901234567890}";
+
+        Notification sent = singleSent(createApplicationAlert(ApplicationAlertServiceImpl.STATUS_ALERT, webhook(savedBody)));
+
+        assertThat(render(configuration(sent).get("body").asText())).isEqualTo(savedBody);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "null", "\"\"", "\"  \"" })
+    void should_send_a_webhook_whose_body_is_empty(String body) throws Exception {
+        String saved = "{\"method\":\"HEAD\",\"url\":\"https://example.com/hook\",\"headers\":[],\"body\":" + body + "}";
+
+        Notification sent = singleSent(
+            createApplicationAlert(ApplicationAlertServiceImpl.STATUS_ALERT, notification("webhook-notifier", saved))
+        );
+
+        assertThat(configuration(sent)).isEqualTo(objectMapper.readTree(saved));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "5", "{}", "[]", "true" })
+    void should_not_send_a_webhook_whose_body_is_not_text(String body) throws Exception {
+        String saved = "{\"method\":\"POST\",\"url\":\"https://example.com/hook\",\"headers\":[],\"body\":" + body + "}";
+
+        assertThat(
+            sentNotifications(createApplicationAlert(ApplicationAlertServiceImpl.STATUS_ALERT, notification("webhook-notifier", saved)))
+        ).isEmpty();
+    }
+
+    @Test
+    void should_not_send_a_webhook_without_configuration() throws Exception {
+        assertThat(
+            sentNotifications(createApplicationAlert(ApplicationAlertServiceImpl.STATUS_ALERT, notification("webhook-notifier", null)))
+        ).isEmpty();
+    }
+
     @ParameterizedTest
     @ValueSource(strings = { "Owner: ${api.primaryOwner.email}", "{\"description\":\"d\"} ${api.primaryOwner.email}", "{\"description\":" })
     void should_not_send_a_webhook_whose_body_is_not_json(String body) throws Exception {
@@ -174,6 +213,62 @@ class AlertService_ApplicationNotificationsTest extends AlertServiceTest {
     @Test
     void should_not_send_the_default_email_without_an_alert_template() throws Exception {
         assertThat(sentNotifications(createApplicationAlert("API", notification("default-email", SAVED_EMAIL)))).isEmpty();
+    }
+
+    @Test
+    void should_send_the_default_email_only_to_the_saved_recipients_without_template_characters() throws Exception {
+        String saved =
+            "{\"from\":\"from@example.com\",\"to\":\"one@example.com, ${api.primaryOwner.email};two@example.com #{1} <#if true>a</#if> [=api.name] x$y@example.com\"}";
+
+        Notification sent = singleSent(
+            createApplicationAlert(ApplicationAlertServiceImpl.STATUS_ALERT, notification("default-email", saved))
+        );
+
+        assertThat(configuration(sent).get("to").asText()).isEqualTo("one@example.com,two@example.com");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "${api.primaryOwner.email}", "#{1}", "<#if true>a</#if>", "[=api.name]", " ", "" })
+    void should_not_send_the_default_email_when_no_saved_recipient_is_left(String to) throws Exception {
+        String saved = objectMapper.writeValueAsString(Map.of("from", "from@example.com", "to", to));
+
+        assertThat(
+            sentNotifications(createApplicationAlert(ApplicationAlertServiceImpl.STATUS_ALERT, notification("default-email", saved)))
+        ).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "${api.primaryOwner.email}@example.com", "#{1}@example.com", "<#if true>a</#if>", "[=api.name]" })
+    void should_not_send_the_default_email_when_the_saved_sender_has_template_characters(String from) throws Exception {
+        String saved = objectMapper.writeValueAsString(Map.of("from", from, "to", "saved@example.com"));
+
+        assertThat(
+            sentNotifications(createApplicationAlert(ApplicationAlertServiceImpl.STATUS_ALERT, notification("default-email", saved)))
+        ).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "[]", "\"saved@example.com\"", "null" })
+    void should_not_send_an_unreadable_default_email(String configuration) throws Exception {
+        assertThat(
+            sentNotifications(
+                createApplicationAlert(ApplicationAlertServiceImpl.STATUS_ALERT, notification("default-email", configuration))
+            )
+        ).isEmpty();
+    }
+
+    @Test
+    void should_ignore_a_missing_notification() throws Exception {
+        List<Notification> notifications = new ArrayList<>();
+        notifications.add(null);
+        notifications.add(notification("default-email", SAVED_EMAIL));
+        NewAlertTriggerEntity alert = createApplicationAlert(
+            ApplicationAlertServiceImpl.STATUS_ALERT,
+            notification("default-email", SAVED_EMAIL)
+        );
+        alert.setNotifications(notifications);
+
+        assertThat(sentNotifications(alert)).extracting(Notification::getType).containsExactly("email-notifier");
     }
 
     @Test
