@@ -848,6 +848,20 @@ public class ApplicationService_CreateTest {
         assertThatThrownBy(() -> applicationService.create(executionContext, newApplication, USER_NAME))
             .isSameAs(storeFailure)
             .hasSuppressedException(deleteFailure);
+        verify(clientCertificateCrudService).deleteByApplicationId("app-id");
+    }
+
+    @Test
+    public void should_return_the_storage_error_when_the_stored_certificates_cannot_be_deleted() throws TechnicalException {
+        var storeFailure = givenAnApplicationWhoseSecondCertificateIsNotStored();
+        var deleteFailure = new TechnicalManagementException("delete failed");
+        doThrow(deleteFailure).when(clientCertificateCrudService).deleteByApplicationId("app-id");
+
+        ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        assertThatThrownBy(() -> applicationService.create(executionContext, newApplication, USER_NAME))
+            .isSameAs(storeFailure)
+            .hasSuppressedException(deleteFailure);
+        verify(applicationRepository).delete("app-id");
     }
 
     private TechnicalManagementException givenAnApplicationWhoseSecondCertificateIsNotStored() throws TechnicalException {
