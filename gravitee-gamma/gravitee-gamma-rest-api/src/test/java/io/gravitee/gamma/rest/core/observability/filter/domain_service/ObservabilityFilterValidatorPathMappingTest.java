@@ -56,13 +56,10 @@ class ObservabilityFilterValidatorPathMappingTest {
     }
 
     @Test
-    void should_refuse_a_path_mapping_on_the_logs() {
+    void should_accept_a_path_mapping_on_the_logs() {
         var conditions = List.of(new FilterCondition("HTTP_PATH_MAPPING", FilterOperator.EQ, List.of("/charges/:chargeId")));
 
-        assertThatThrownBy(() -> validator.validate(conditions, Signal.LOGS))
-            .isInstanceOf(UnsupportedObservabilityFilterException.class)
-            .extracting("technicalCode")
-            .isEqualTo("observability.filter.signal_mismatch");
+        assertThatCode(() -> validator.validate(conditions, Signal.LOGS)).doesNotThrowAnyException();
     }
 
     @Test

@@ -268,6 +268,12 @@ public class MetricsQuery {
         }
 
         /**
+         * Built-in request dimensions, by catalog name, all ANDed. The search resolves each name to the field
+         * the analytics query reads and matches the values exactly.
+         */
+        private List<DimensionCondition> dimensions;
+
+        /**
          * A condition on an additional metric field; its values are written as the request gave them and read with the
          * field's value type.
          */
@@ -276,6 +282,15 @@ public class MetricsQuery {
                 Objects.requireNonNull(field, "An additional metric condition needs a field");
                 Objects.requireNonNull(operator, "An additional metric condition needs an operator");
                 values = List.copyOf(Objects.requireNonNull(values, "An additional metric condition needs values"));
+            }
+        }
+
+        /** One catalog dimension and the values to match exactly. Only {@link Operator#EQ} and {@link Operator#IN} apply. */
+        public record DimensionCondition(String name, Operator operator, List<String> values) {
+            public DimensionCondition {
+                Objects.requireNonNull(name, "A dimension condition needs a name");
+                Objects.requireNonNull(operator, "A dimension condition needs an operator");
+                values = List.copyOf(Objects.requireNonNull(values, "A dimension condition needs values"));
             }
         }
 
