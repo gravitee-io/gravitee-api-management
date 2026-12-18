@@ -24,11 +24,13 @@ import static org.mockito.Mockito.mock;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.gravitee.alert.api.condition.Condition;
 import io.gravitee.alert.api.condition.StringCondition;
 import io.gravitee.alert.api.trigger.Dampening;
 import io.gravitee.alert.api.trigger.Trigger.Severity;
 import io.gravitee.alert.api.trigger.TriggerProvider;
 import io.gravitee.apim.core.installation.domain_service.InstallationTypeDomainService;
+import io.gravitee.definition.jackson.datatype.GraviteeMapper;
 import io.gravitee.node.api.configuration.Configuration;
 import io.gravitee.notifier.api.Notification;
 import io.gravitee.plugin.alert.AlertTriggerProviderManager;
@@ -50,6 +52,7 @@ import io.gravitee.rest.api.service.*;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.converter.AlertTriggerConverter;
 import io.gravitee.rest.api.service.notification.NotificationTemplateService;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.UUID;
@@ -68,6 +71,14 @@ public class AlertServiceTest {
 
     private static final String RATE_CONDITION_WITHOUT_COMPARISON =
         "[{\"operator\":\"GT\",\"threshold\":2.0,\"duration\":5,\"timeUnit\":\"MINUTES\",\"sampleSize\":1,\"type\":\"RATE\"}]";
+
+    protected static final String THRESHOLD_CONDITION =
+        "{\"type\":\"THRESHOLD\",\"property\":\"response.response_time\",\"operator\":\"GT\",\"threshold\":100}";
+    protected static final String AGGREGATION_CONDITION =
+        "{\"type\":\"AGGREGATION\",\"function\":\"AVG\",\"property\":\"response.response_time\",\"operator\":\"GT\",\"threshold\":100,\"duration\":5,\"timeUnit\":\"MINUTES\"}";
+    protected static final String RATE_CONDITION =
+        "{\"type\":\"RATE\",\"operator\":\"GT\",\"threshold\":2,\"duration\":5,\"timeUnit\":\"MINUTES\",\"comparison\":{\"type\":\"THRESHOLD\",\"property\":\"response.status\",\"operator\":\"GTE\",\"threshold\":500}}";
+    protected static final String MISSING_DATA_CONDITION = "{\"type\":\"MISSING_DATA\",\"duration\":5,\"timeUnit\":\"MINUTES\"}";
 
     protected final ObjectMapper objectMapper = new ObjectMapper();
     protected final AlertTriggerConverter alertTriggerConverter = new AlertTriggerConverter(objectMapper);
@@ -239,6 +250,15 @@ public class AlertServiceTest {
         alert.setFilters(List.of(StringCondition.equals("apiId", UUID.randomUUID().toString()).build()));
         alert.setDampening(Dampening.strictCount(1));
         return alert;
+    }
+
+    protected static List<Condition> conditions(List<String> jsonConditions) throws JsonProcessingException {
+        final GraviteeMapper mapper = new GraviteeMapper();
+        final List<Condition> conditions = new ArrayList<>();
+        for (String jsonCondition : jsonConditions) {
+            conditions.add(mapper.readValue(jsonCondition, Condition.class));
+        }
+        return conditions;
     }
 
     protected AlertTrigger getAlertTriggerFromNew(NewAlertTriggerEntity alertEntity) throws JsonProcessingException {

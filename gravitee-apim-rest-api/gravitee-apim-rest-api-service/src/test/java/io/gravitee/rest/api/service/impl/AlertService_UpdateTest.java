@@ -35,6 +35,7 @@ import io.gravitee.rest.api.model.notification.NotificationTemplateEntity;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.service.exceptions.AlertConditionInvalidException;
+import io.gravitee.rest.api.service.exceptions.AlertConditionsUnsupportedException;
 import io.gravitee.rest.api.service.exceptions.AlertNotFoundException;
 import io.gravitee.rest.api.service.exceptions.AlertUnavailableException;
 import io.gravitee.rest.api.service.exceptions.NodeAlertNotAllowedInCloudException;
@@ -243,6 +244,37 @@ public class AlertService_UpdateTest extends AlertServiceTest {
         assertThrows(AlertConditionInvalidException.class, () -> alertService.update(executionContext, updateAlertTriggerEntity));
 
         verify(alertTriggerRepository, never()).update(any());
+    }
+
+    @Test
+    public void update_should_reject_enabled_alert_mixing_window_based_condition_with_others()
+        throws TechnicalException, JsonProcessingException {
+        mockAlertSetting(true);
+
+        final UpdateAlertTriggerEntity updateAlertTriggerEntity = getUpdateAlertTriggerEntity();
+        updateAlertTriggerEntity.setConditions(conditions(List.of(THRESHOLD_CONDITION, AGGREGATION_CONDITION)));
+
+        assertThrows(AlertConditionsUnsupportedException.class, () -> alertService.update(executionContext, updateAlertTriggerEntity));
+
+        verify(alertTriggerRepository, never()).update(any());
+    }
+
+    @Test
+    public void update_should_save_disabled_alert_mixing_window_based_condition_with_others()
+        throws TechnicalException, JsonProcessingException {
+        mockAlertSetting(true);
+
+        final UpdateAlertTriggerEntity updateAlertTriggerEntity = getUpdateAlertTriggerEntity();
+        updateAlertTriggerEntity.setConditions(conditions(List.of(THRESHOLD_CONDITION, AGGREGATION_CONDITION)));
+        updateAlertTriggerEntity.setEnabled(false);
+        final AlertTrigger alertTrigger = getAlertTriggerFromUpdate(updateAlertTriggerEntity);
+
+        when(alertTriggerRepository.findById(updateAlertTriggerEntity.getId())).thenReturn(Optional.of(alertTrigger));
+        when(alertTriggerRepository.update(any(AlertTrigger.class))).thenReturn(alertTrigger);
+
+        alertService.update(executionContext, updateAlertTriggerEntity);
+
+        verify(alertTriggerRepository).update(argThat(alert -> !alert.isEnabled()));
     }
 
     private void mockAlertSetting(boolean enabled) {
