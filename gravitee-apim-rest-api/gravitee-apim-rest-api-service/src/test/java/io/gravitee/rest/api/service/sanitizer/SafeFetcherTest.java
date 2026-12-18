@@ -18,8 +18,10 @@ package io.gravitee.rest.api.service.sanitizer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.gravitee.fetcher.api.DestinationForbiddenException;
 import io.gravitee.fetcher.api.Fetcher;
 import io.gravitee.fetcher.api.FetcherConfiguration;
+import io.gravitee.fetcher.api.FetcherException;
 import io.gravitee.fetcher.api.FilesFetcher;
 import io.gravitee.fetcher.api.Resource;
 import io.gravitee.rest.api.service.exceptions.UrlForbiddenException;
@@ -83,6 +85,32 @@ class SafeFetcherTest {
         assertThat(SafeFetcher.wrap(new RecordingFetcher("https://203.0.113.10"), PRIVATE_FORBIDDEN)).isNotInstanceOf(FilesFetcher.class);
     }
 
+    @Test
+    void should_report_a_destination_the_fetcher_refused_like_one_refused_before_fetching() {
+        var delegate = new RecordingFetcher("https://203.0.113.10/docs") {
+            @Override
+            public Resource fetch() throws FetcherException {
+                throw new DestinationForbiddenException("A redirect target is not allowed", null);
+            }
+        };
+
+        assertThatThrownBy(() -> SafeFetcher.wrap(delegate, PRIVATE_FORBIDDEN).fetch()).isInstanceOf(UrlForbiddenException.class);
+    }
+
+    @Test
+    void should_report_a_destination_refused_while_listing_files_like_one_refused_before_fetching() {
+        var delegate = new RecordingFilesFetcher("https://203.0.113.10/docs") {
+            @Override
+            public String[] files() throws FetcherException {
+                throw new DestinationForbiddenException("A redirect target is not allowed", null);
+            }
+        };
+
+        assertThatThrownBy(() -> ((FilesFetcher) SafeFetcher.wrap(delegate, PRIVATE_FORBIDDEN)).files()).isInstanceOf(
+            UrlForbiddenException.class
+        );
+    }
+
     public static class UrlConfiguration implements FetcherConfiguration {
 
         public String url;
@@ -102,7 +130,7 @@ class SafeFetcherTest {
         }
 
         @Override
-        public Resource fetch() {
+        public Resource fetch() throws FetcherException {
             calls++;
             return new Resource();
         }
@@ -120,7 +148,7 @@ class SafeFetcherTest {
         }
 
         @Override
-        public String[] files() {
+        public String[] files() throws FetcherException {
             calls++;
             return new String[0];
         }

@@ -15,15 +15,20 @@
  */
 package io.gravitee.rest.api.service.sanitizer;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.gravitee.fetcher.api.DestinationForbiddenException;
+import io.gravitee.fetcher.api.FetcherException;
 import io.gravitee.rest.api.service.exceptions.UrlForbiddenException;
 import java.net.InetAddress;
+import java.net.URI;
 import java.net.UnknownHostException;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -126,6 +131,76 @@ class FetcherDestinationPolicyTest {
             }
             return resolved;
         });
+    }
+
+    /** What a fetcher plugin asks before it connects: the configured URL or a redirect target. */
+    @Nested
+    class DestinationResolution {
+
+        @Test
+        void should_return_the_address_it_checked() throws Exception {
+            var policy = privateForbiddenResolving("bitbucket.example", "203.0.113.10");
+
+            assertThat(policy.resolve(URI.create("https://bitbucket.example/2.0/repositories")).getHostAddress()).isEqualTo("203.0.113.10");
+        }
+
+        @Test
+        void should_resolve_the_host_only_once() throws Exception {
+            var resolutions = new AtomicInteger();
+            var policy = new FetcherDestinationPolicy(List.of(), false, host -> {
+                resolutions.incrementAndGet();
+                return new InetAddress[] { InetAddress.getByAddress(host, new byte[] { (byte) 203, 0, 113, 10 }) };
+            });
+
+            policy.resolve(URI.create("https://bitbucket.example/2.0"));
+
+            assertThat(resolutions).hasValue(1);
+        }
+
+        @Test
+        void should_refuse_a_host_with_one_public_and_one_private_address() {
+            var policy = privateForbiddenResolving("bitbucket.example", "203.0.113.10", "10.0.0.1");
+
+            assertThatThrownBy(() -> policy.resolve(URI.create("https://bitbucket.example/2.0"))).isInstanceOf(
+                DestinationForbiddenException.class
+            );
+        }
+
+        @Test
+        void should_return_a_private_address_when_the_administrator_allows_them() throws Exception {
+            assertThat(PRIVATE_ALLOWED.resolve(URI.create(LOOPBACK_URL)).isLoopbackAddress()).isTrue();
+        }
+
+        @Test
+        void should_refuse_a_destination_outside_the_whitelist_even_when_private_is_allowed() {
+            var policy = new FetcherDestinationPolicy(List.of("https://docs.allowed.example/"), true);
+
+            assertThatThrownBy(() -> policy.resolve(URI.create(LOOPBACK_URL))).isInstanceOf(DestinationForbiddenException.class);
+        }
+
+        @Test
+        void should_return_the_address_of_a_whitelisted_destination() throws Exception {
+            var policy = new FetcherDestinationPolicy(List.of("http://127.0.0.1:18083/"), false);
+
+            assertThat(policy.resolve(URI.create(LOOPBACK_URL)).isLoopbackAddress()).isTrue();
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "file:///etc/passwd", "ftp://203.0.113.10/docs", "http:/docs" })
+        void should_refuse_a_destination_that_is_not_a_network_location(String destination) {
+            assertThatThrownBy(() -> PRIVATE_ALLOWED.resolve(URI.create(destination))).isInstanceOf(DestinationForbiddenException.class);
+        }
+
+        @Test
+        void should_fail_without_refusing_when_the_host_does_not_resolve() {
+            var policy = new FetcherDestinationPolicy(List.of(), true, host -> {
+                throw new UnknownHostException(host);
+            });
+
+            assertThatThrownBy(() -> policy.resolve(URI.create("https://unresolvable.invalid/docs")))
+                .isInstanceOf(FetcherException.class)
+                .isNotInstanceOf(DestinationForbiddenException.class);
+        }
     }
 
     @Nested

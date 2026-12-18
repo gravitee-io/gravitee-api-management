@@ -17,7 +17,10 @@ package io.gravitee.rest.api.service.sanitizer;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.gravitee.fetcher.api.DestinationForbiddenException;
+import io.gravitee.fetcher.api.DestinationPolicy;
 import io.gravitee.fetcher.api.FetcherConfiguration;
+import io.gravitee.fetcher.api.FetcherException;
 import io.gravitee.rest.api.fetcher.FetcherConfigurationAddress;
 import io.gravitee.rest.api.service.exceptions.UrlForbiddenException;
 import io.gravitee.rest.api.service.spring.ImportConfiguration;
@@ -44,7 +47,7 @@ import java.util.regex.Pattern;
  *     link-local, wildcard or multicast address is refused.</li>
  * </ul>
  */
-public final class FetcherDestinationPolicy {
+public final class FetcherDestinationPolicy implements DestinationPolicy {
 
     private static final Set<String> NETWORK_SCHEMES = Set.of("http", "https", "ssh", "git");
 
@@ -129,6 +132,38 @@ public final class FetcherDestinationPolicy {
         }
     }
 
+    /**
+     * The host is resolved once and every address is checked; the one returned is the one the fetcher connects to.
+     */
+    @Override
+    public InetAddress resolve(URI destination) throws FetcherException {
+        var address = destination.toString();
+        final String host;
+        try {
+            UrlSanitizerUtils.checkUrlForbiddenCharacters(address);
+            host = hostOf(address);
+        } catch (UrlForbiddenException e) {
+            throw forbidden();
+        }
+        if (!whitelist.isEmpty() && !UrlSanitizerUtils.isWhitelisted(address, whitelist)) {
+            throw forbidden();
+        }
+        final InetAddress[] addresses;
+        try {
+            addresses = hostResolver.resolve(host);
+        } catch (UnknownHostException e) {
+            throw new FetcherException("The host of the destination cannot be resolved", null);
+        }
+        if (whitelist.isEmpty() && !allowPrivate && anyPrivate(addresses)) {
+            throw forbidden();
+        }
+        return addresses[0];
+    }
+
+    private static DestinationForbiddenException forbidden() {
+        return new DestinationForbiddenException(new UrlForbiddenException().getMessage(), null);
+    }
+
     private static String hostOf(String address) {
         if (!address.contains("://")) {
             Matcher scpAddress = SCP_ADDRESS.matcher(address);
@@ -164,16 +199,20 @@ public final class FetcherDestinationPolicy {
      */
     private boolean isPrivateHost(String host) {
         try {
-            for (InetAddress address : hostResolver.resolve(host)) {
-                if (UrlSanitizerUtils.isPrivate(address)) {
-                    return true;
-                }
-            }
-            return false;
+            return anyPrivate(hostResolver.resolve(host));
         } catch (UnknownHostException e) {
             // An address that cannot be resolved here cannot be shown to be public
             return true;
         }
+    }
+
+    private static boolean anyPrivate(InetAddress[] addresses) {
+        for (InetAddress address : addresses) {
+            if (UrlSanitizerUtils.isPrivate(address)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @FunctionalInterface
