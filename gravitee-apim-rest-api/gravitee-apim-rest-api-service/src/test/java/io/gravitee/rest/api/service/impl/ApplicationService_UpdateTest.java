@@ -2075,6 +2075,7 @@ public class ApplicationService_UpdateTest {
         }
     )
     void should_not_update_with_an_unsupported_picture_or_background(String image) throws TechnicalException {
+        when(applicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(existingApplication));
         when(updateApplication.getSettings()).thenReturn(ApplicationSettings.builder().app(new SimpleApplicationSettings()).build());
         when(updateApplication.getPicture()).thenReturn(image);
         when(updateApplication.getBackground()).thenReturn(image);
@@ -2085,5 +2086,61 @@ public class ApplicationService_UpdateTest {
                 "Invalid application picture: unsupported image media type, Invalid application background: unsupported image media type"
             );
         verify(applicationRepository, never()).update(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+            "data:image/svg+xml;base64,Y29udGVudA==", "data:image/x-icon;base64,AAABAAEAAQEAAAEAIAA=", "data:image/webp;base64,UklGRg==",
+        }
+    )
+    void should_update_when_a_stored_picture_and_background_are_sent_back_unchanged(String storedImage) throws TechnicalException {
+        givenAnUpdatableApplication();
+        when(existingApplication.getPicture()).thenReturn(storedImage);
+        when(existingApplication.getBackground()).thenReturn(storedImage);
+        when(updateApplication.getPicture()).thenReturn(storedImage);
+        when(updateApplication.getBackground()).thenReturn(storedImage);
+
+        applicationService.update(GraviteeContext.getExecutionContext(), APPLICATION_ID, updateApplication);
+
+        verify(applicationRepository).update(
+            argThat(application -> storedImage.equals(application.getPicture()) && storedImage.equals(application.getBackground()))
+        );
+    }
+
+    @Test
+    void should_refuse_an_unsupported_background_sent_with_an_unchanged_stored_picture() throws TechnicalException {
+        var storedImage = "data:image/svg+xml;base64,Y29udGVudA==";
+        when(applicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(existingApplication));
+        when(existingApplication.getPicture()).thenReturn(storedImage);
+        when(updateApplication.getSettings()).thenReturn(ApplicationSettings.builder().app(new SimpleApplicationSettings()).build());
+        when(updateApplication.getPicture()).thenReturn(storedImage);
+        when(updateApplication.getBackground()).thenReturn(storedImage);
+
+        assertThatThrownBy(() -> applicationService.update(GraviteeContext.getExecutionContext(), APPLICATION_ID, updateApplication))
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessage("Invalid application background: unsupported image media type");
+        verify(applicationRepository, never()).update(any());
+    }
+
+    private void givenAnUpdatableApplication() throws TechnicalException {
+        when(applicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(existingApplication));
+        when(configService.getConsoleConfig(GraviteeContext.getExecutionContext())).thenReturn(getConsoleConfigEntity(false));
+        when(existingApplication.getStatus()).thenReturn(ApplicationStatus.ACTIVE);
+        when(existingApplication.getType()).thenReturn(ApplicationType.SIMPLE);
+        when(existingApplication.getApiKeyMode()).thenReturn(ApiKeyMode.UNSPECIFIED);
+        when(updateApplication.getSettings()).thenReturn(ApplicationSettings.builder().app(new SimpleApplicationSettings()).build());
+        when(updateApplication.getName()).thenReturn(APPLICATION_NAME);
+
+        final Application updatedApplication = mock(Application.class);
+        when(updatedApplication.getName()).thenReturn(APPLICATION_NAME);
+        when(updatedApplication.getStatus()).thenReturn(ApplicationStatus.ACTIVE);
+        when(updatedApplication.getType()).thenReturn(ApplicationType.SIMPLE);
+        when(updatedApplication.getApiKeyMode()).thenReturn(ApiKeyMode.UNSPECIFIED);
+        when(applicationRepository.update(any())).thenReturn(updatedApplication);
+
+        when(roleService.findPrimaryOwnerRoleByOrganization(any(), any())).thenReturn(mock(RoleEntity.class));
+        when(membershipService.getMembershipsByReferencesAndRole(any(), any(), any())).thenReturn(Collections.singleton(getPrimaryOwner()));
+        when(applicationConverter.toApplication(any(UpdateApplicationEntity.class))).thenCallRealMethod();
     }
 }
