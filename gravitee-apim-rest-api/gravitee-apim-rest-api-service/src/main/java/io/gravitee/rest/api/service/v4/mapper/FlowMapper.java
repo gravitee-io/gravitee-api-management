@@ -79,6 +79,9 @@ public class FlowMapper {
         definitionFlow.setEntrypointConnect(
             repositoryFlow.getEntrypointConnect().stream().map(this::toDefinition).collect(Collectors.toList())
         );
+        definitionFlow.setAuthenticatedConnect(
+            repositoryFlow.getAuthenticatedConnect().stream().map(this::toDefinition).collect(Collectors.toList())
+        );
         definitionFlow.setTags(repositoryFlow.getTags());
         return definitionFlow;
     }

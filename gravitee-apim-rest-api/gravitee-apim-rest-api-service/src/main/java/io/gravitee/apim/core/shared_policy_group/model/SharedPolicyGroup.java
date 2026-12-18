@@ -147,7 +147,9 @@ public class SharedPolicyGroup {
             case RESPONSE -> io.gravitee.definition.model.v4.sharedpolicygroup.SharedPolicyGroup.Phase.RESPONSE;
             case PUBLISH -> io.gravitee.definition.model.v4.sharedpolicygroup.SharedPolicyGroup.Phase.MESSAGE_REQUEST;
             case SUBSCRIBE -> io.gravitee.definition.model.v4.sharedpolicygroup.SharedPolicyGroup.Phase.MESSAGE_RESPONSE;
-            case ENTRYPOINT_CONNECT, INTERACT -> throw new IllegalArgumentException("Unsupported shared policy group phase: " + phase);
+            case ENTRYPOINT_CONNECT, AUTHENTICATED_CONNECT, INTERACT -> throw new IllegalArgumentException(
+                "Unsupported shared policy group phase: " + phase
+            );
         };
     }
 

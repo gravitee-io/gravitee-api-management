@@ -105,3 +105,69 @@ describe('ApisGuard.denyNativeApi', () => {
     expect(router.url).toEqual('/DEFAULT/apis/api-1/v4/alerts');
   }));
 });
+
+describe('ApisGuard.denyMqttApi', () => {
+  let httpTestingController: HttpTestingController;
+  let router: Router;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: Constants, useValue: CONSTANTS_TESTING },
+        provideRouter([
+          {
+            path: ':envHrid',
+            children: [
+              {
+                path: 'apis',
+                children: [
+                  { path: 'managed-in-esm/:apiId', component: BlankComponent },
+                  {
+                    path: ':apiId',
+                    canActivate: [ApisGuard.denyMqttApi],
+                    children: [
+                      { path: '', component: BlankComponent },
+                      { path: 'plans', component: BlankComponent },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ]),
+      ],
+    });
+    httpTestingController = TestBed.inject(HttpTestingController);
+    router = TestBed.inject(Router);
+    TestBed.createComponent(RootComponent).detectChanges();
+  });
+
+  afterEach(() => httpTestingController.verify());
+
+  function navigateToPlans(api: Record<string, unknown>): void {
+    router.navigateByUrl('/DEFAULT/apis/api-1/plans');
+    tick();
+    httpTestingController.expectOne(`${CONSTANTS_TESTING.env.v2BaseURL}/apis/api-1`).flush({ id: 'api-1', ...api });
+    tick();
+  }
+
+  it('sends an MQTT API to the page saying it is managed in Event Stream Management', fakeAsync(() => {
+    navigateToPlans({ definitionVersion: 'V4', type: 'NATIVE', listeners: [{ type: 'MQTT', host: 'sensors' }] });
+
+    expect(router.url).toEqual('/DEFAULT/apis/managed-in-esm/api-1');
+  }));
+
+  it('lets a Kafka native API through', fakeAsync(() => {
+    navigateToPlans({ definitionVersion: 'V4', type: 'NATIVE', listeners: [{ type: 'KAFKA', host: 'orders', port: 9092 }] });
+
+    expect(router.url).toEqual('/DEFAULT/apis/api-1/plans');
+  }));
+
+  it('lets a V2 API through', fakeAsync(() => {
+    navigateToPlans({ definitionVersion: 'V2' });
+
+    expect(router.url).toEqual('/DEFAULT/apis/api-1/plans');
+  }));
+});

@@ -61,6 +61,7 @@ public class SharedPolicyGroupIdHelper {
         CollectionUtils.stream(flowV4.getPublish()).forEach(s -> addSharedPolicyGroupIdFromHrid(s, audit));
         CollectionUtils.stream(flowV4.getInteract()).forEach(s -> addSharedPolicyGroupIdFromHrid(s, audit));
         CollectionUtils.stream(flowV4.getEntrypointConnect()).forEach(s -> addSharedPolicyGroupIdFromHrid(s, audit));
+        CollectionUtils.stream(flowV4.getAuthenticatedConnect()).forEach(s -> addSharedPolicyGroupIdFromHrid(s, audit));
     }
 
     private static void addSharedPolicyGroupIdFromHrid(StepV4 stepV4, AuditInfo auditInfo) {
@@ -121,6 +122,7 @@ public class SharedPolicyGroupIdHelper {
         CollectionUtils.stream(flowV4.getSubscribe()).forEach(s -> replaceSharedPolicyGroupIdWithHrid(s, hridOfCrossId));
         CollectionUtils.stream(flowV4.getPublish()).forEach(s -> replaceSharedPolicyGroupIdWithHrid(s, hridOfCrossId));
         CollectionUtils.stream(flowV4.getEntrypointConnect()).forEach(s -> replaceSharedPolicyGroupIdWithHrid(s, hridOfCrossId));
+        CollectionUtils.stream(flowV4.getAuthenticatedConnect()).forEach(s -> replaceSharedPolicyGroupIdWithHrid(s, hridOfCrossId));
         CollectionUtils.stream(flowV4.getInteract()).forEach(s -> replaceSharedPolicyGroupIdWithHrid(s, hridOfCrossId));
     }
 
@@ -130,6 +132,7 @@ public class SharedPolicyGroupIdHelper {
         CollectionUtils.stream(flowV4.getSubscribe()).forEach(SharedPolicyGroupIdHelper::addHRID);
         CollectionUtils.stream(flowV4.getPublish()).forEach(SharedPolicyGroupIdHelper::addHRID);
         CollectionUtils.stream(flowV4.getEntrypointConnect()).forEach(SharedPolicyGroupIdHelper::addHRID);
+        CollectionUtils.stream(flowV4.getAuthenticatedConnect()).forEach(SharedPolicyGroupIdHelper::addHRID);
         CollectionUtils.stream(flowV4.getInteract()).forEach(SharedPolicyGroupIdHelper::addHRID);
     }
 

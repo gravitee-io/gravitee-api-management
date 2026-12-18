@@ -26,6 +26,7 @@ import io.gravitee.rest.api.service.v4.PolicyPluginService;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -92,6 +93,34 @@ public class PolicyValidationDomainServiceLegacyWrapper implements PolicyValidat
 
         if (!policyNamesUnexpected.isEmpty()) {
             throw new UnexpectedPoliciesException(policyNamesUnexpected, apiType.name(), phase.name());
+        }
+    }
+
+    @Override
+    public void validatePoliciesFlowPhase(
+        List<String> policyIds,
+        io.gravitee.apim.core.plugin.model.ApiProtocolType protocol,
+        FlowPhase phase
+    ) throws UnexpectedPoliciesException {
+        var restProtocol = ApiProtocolType.valueOf(protocol.name());
+        Map<String, PolicyPluginEntity> policiesMap = policyPluginService
+            .findAll()
+            .stream()
+            .collect(Collectors.toMap(PolicyPluginEntity::getId, Function.identity()));
+
+        List<String> policyNamesUnexpected = policyIds
+            .stream()
+            .map(policiesMap::get)
+            .filter(Objects::nonNull)
+            .filter(policy -> {
+                var phases = policy.getFlowPhaseCompatibility(restProtocol);
+                return phases == null || phases.stream().noneMatch(p -> p.name().equals(phase.name()));
+            })
+            .map(PolicyPluginEntity::getName)
+            .toList();
+
+        if (!policyNamesUnexpected.isEmpty()) {
+            throw UnexpectedPoliciesException.forProtocol(policyNamesUnexpected, protocol.name(), phase.name());
         }
     }
 }

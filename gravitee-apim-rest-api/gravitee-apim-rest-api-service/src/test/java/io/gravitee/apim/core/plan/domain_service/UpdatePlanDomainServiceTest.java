@@ -17,6 +17,7 @@ package io.gravitee.apim.core.plan.domain_service;
 
 import static fixtures.core.model.ApiFixtures.aMessageApiV4;
 import static fixtures.core.model.ApiFixtures.aNativeApi;
+import static fixtures.core.model.ApiFixtures.aNativeMqttApi;
 import static fixtures.core.model.ApiFixtures.aProxyApiV4;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -48,6 +49,7 @@ import io.gravitee.apim.core.event.crud_service.EventCrudService;
 import io.gravitee.apim.core.event.crud_service.EventLatestCrudService;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.flow.domain_service.FlowValidationDomainService;
+import io.gravitee.apim.core.flow.exception.InvalidFlowException;
 import io.gravitee.apim.core.plan.exception.UnauthorizedPlanSecurityTypeException;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.policy.domain_service.PolicyValidationDomainService;
@@ -57,6 +59,8 @@ import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.v4.flow.Flow;
 import io.gravitee.definition.model.v4.flow.selector.ChannelSelector;
 import io.gravitee.definition.model.v4.flow.selector.HttpSelector;
+import io.gravitee.definition.model.v4.flow.step.Step;
+import io.gravitee.definition.model.v4.nativeapi.NativeFlow;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
 import io.gravitee.repository.management.model.Parameter;
 import io.gravitee.repository.management.model.ParameterReferenceType;
@@ -214,6 +218,23 @@ class UpdatePlanDomainServiceTest {
 
             // Then
             assertThat(throwable).isInstanceOf(UnauthorizedPlanSecurityTypeException.class);
+        }
+
+        @Test
+        void should_refuse_entrypoint_connect_steps_on_a_plan_flow_of_an_mqtt_api() {
+            // Given
+            var mqttApi = aNativeMqttApi().toBuilder().id(API_ID).build();
+            var plan = givenExistingPlan(PlanFixtures.NativeV4.aKeyless().toBuilder().id("mqtt-plan").apiId(API_ID).build());
+            var flow = NativeFlow.builder()
+                .name("plan")
+                .entrypointConnect(List.of(Step.builder().policy("ip-filtering").configuration("{}").build()))
+                .build();
+
+            // When
+            var throwable = Assertions.catchThrowable(() -> service.update(plan, List.of(flow), Map.of(), mqttApi, AUDIT_INFO));
+
+            // Then
+            assertThat(throwable).isInstanceOf(InvalidFlowException.class).hasMessageContaining("not available on the plans of MQTT APIs");
         }
 
         @Test

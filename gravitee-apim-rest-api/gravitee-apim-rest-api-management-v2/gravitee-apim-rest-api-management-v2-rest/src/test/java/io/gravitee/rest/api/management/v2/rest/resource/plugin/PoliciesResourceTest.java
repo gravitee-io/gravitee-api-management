@@ -180,6 +180,8 @@ class PoliciesResourceTest extends AbstractResourceTest {
                             Set.of(FlowPhase.PUBLISH),
                             ApiProtocolType.NATIVE_KAFKA,
                             Set.of(FlowPhase.REQUEST, FlowPhase.RESPONSE, FlowPhase.PUBLISH),
+                            ApiProtocolType.NATIVE_MQTT,
+                            Set.of(FlowPhase.ENTRYPOINT_CONNECT, FlowPhase.SUBSCRIBE),
                             ApiProtocolType.MCP_PROXY,
                             Set.of(FlowPhase.REQUEST, FlowPhase.RESPONSE),
                             ApiProtocolType.LLM_PROXY,
@@ -225,6 +227,12 @@ class PoliciesResourceTest extends AbstractResourceTest {
                                 io.gravitee.rest.api.management.v2.rest.model.FlowPhase.REQUEST,
                                 io.gravitee.rest.api.management.v2.rest.model.FlowPhase.RESPONSE,
                                 io.gravitee.rest.api.management.v2.rest.model.FlowPhase.PUBLISH
+                            )
+                        )
+                        .NATIVE_MQTT(
+                            Set.of(
+                                io.gravitee.rest.api.management.v2.rest.model.FlowPhase.ENTRYPOINT_CONNECT,
+                                io.gravitee.rest.api.management.v2.rest.model.FlowPhase.SUBSCRIBE
                             )
                         )
                         .MCP_PROXY(

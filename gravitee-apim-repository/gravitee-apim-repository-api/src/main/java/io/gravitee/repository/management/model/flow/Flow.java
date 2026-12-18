@@ -109,6 +109,10 @@ public class Flow {
      * Flow entrypoint connect steps (Native APIs)
      */
     private List<FlowStep> entrypointConnect = new ArrayList<>();
+    /**
+     * Flow authenticated connect steps (Native APIs)
+     */
+    private List<FlowStep> authenticatedConnect = new ArrayList<>();
 
     /**
      * Path operator
@@ -166,6 +170,7 @@ public class Flow {
         this.subscribe = other.subscribe;
         this.publish = other.publish;
         this.entrypointConnect = other.entrypointConnect;
+        this.authenticatedConnect = other.authenticatedConnect;
         this.path = other.path;
         this.operator = other.operator;
         this.methods = other.methods;

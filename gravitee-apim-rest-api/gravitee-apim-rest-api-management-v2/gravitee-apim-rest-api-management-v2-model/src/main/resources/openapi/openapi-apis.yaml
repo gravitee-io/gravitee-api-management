@@ -5442,6 +5442,20 @@ components:
                     type: array
                     items:
                         type: string
+                listenerTypes:
+                    type: array
+                    description: Only the v4 APIs having at least one listener of one of these types.
+                    items:
+                        $ref: "#/components/schemas/ListenerType"
+                    example:
+                        - MQTT
+                excludedListenerTypes:
+                    type: array
+                    description: Leaves out the v4 APIs having a listener of one of these types.
+                    items:
+                        $ref: "#/components/schemas/ListenerType"
+                    example:
+                        - MQTT
                 statuses:
                     type: array
                     items:
@@ -5907,6 +5921,11 @@ components:
                     description: Flow step used for NATIVE APIs entrypoint connect phase
                     items:
                         $ref: "#/components/schemas/StepV4"
+                authenticatedConnect:
+                    type: array
+                    description: Flow step used for NATIVE MQTT APIs, once the client is authenticated by the plan security
+                    items:
+                        $ref: "#/components/schemas/StepV4"
                 interact:
                     type: array
                     description: Flow step used for NATIVE APIs
@@ -6172,6 +6191,7 @@ components:
                 - $ref: "#/components/schemas/SubscriptionListener"
                 - $ref: "#/components/schemas/TcpListener"
                 - $ref: "#/components/schemas/KafkaListener"
+                - $ref: "#/components/schemas/MqttListener"
             discriminator:
                 propertyName: type
                 mapping:
@@ -6179,6 +6199,7 @@ components:
                     TCP: "#/components/schemas/TcpListener"
                     SUBSCRIPTION: "#/components/schemas/SubscriptionListener"
                     KAFKA: "#/components/schemas/KafkaListener"
+                    MQTT: "#/components/schemas/MqttListener"
         BaseListener:
             type: object
             required:
@@ -6202,6 +6223,7 @@ components:
                     TCP: "#/components/schemas/TcpListener"
                     SUBSCRIPTION: "#/components/schemas/SubscriptionListener"
                     KAFKA: "#/components/schemas/KafkaListener"
+                    MQTT: "#/components/schemas/MqttListener"
         ListenerType:
             type: string
             description: Listener type.
@@ -6211,6 +6233,7 @@ components:
                 - SUBSCRIPTION
                 - TCP
                 - KAFKA
+                - MQTT
         LoadBalancer:
             type: object
             properties:
@@ -7649,6 +7672,21 @@ components:
                           minimum: 0
                           description: The port of the listener
                           example: 8080
+                  required:
+                      - "host"
+        MqttListener:
+            title: "MqttListener"
+            required:
+                - type
+            allOf:
+                - $ref: "#/components/schemas/BaseListener"
+                - type: object
+                  properties:
+                      host:
+                          description: >-
+                              The host prefix the gateway MQTT server routes on, matched against the TLS SNI.
+                              The client connects to {host}.{domain} on the port of the gateway MQTT server.
+                          type: string
                   required:
                       - "host"
         VerifyApiPaths:

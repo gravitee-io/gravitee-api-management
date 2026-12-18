@@ -96,6 +96,14 @@ spec:
       name: {{ printf "%s-%s" (.Values.gateway.name | trunc 53 | trimSuffix "-") "kafka" }}
     {{- end }}
     {{- end }}
+    {{- if hasKey .Values.gateway "mqtt" }}
+    {{- if and .Values.gateway.mqtt.enabled ((.Values.gateway.services.mqtt | default dict).enabled) }}
+    - port: {{ .Values.gateway.services.mqtt.service.externalPort }}
+      targetPort: {{ .Values.gateway.services.mqtt.service.internalPort }}
+      protocol: TCP
+      name: {{ printf "%s-%s" (.Values.gateway.name | trunc 53 | trimSuffix "-") "mqtt" }}
+    {{- end }}
+    {{- end }}
     {{- if .Values.gateway.services.bridge.enabled }}
     - port: {{ .Values.gateway.services.bridge.service.externalPort }}
       targetPort: {{ .Values.gateway.services.bridge.service.internalPort }}

@@ -332,6 +332,7 @@ components:
                 - http-proxy
                 - http-message
                 - native-kafka
+                - native-mqtt
                 - mcp-proxy
                 - llm-proxy
                 - a2a-proxy
@@ -450,5 +451,5 @@ components:
                 - message
                 - http_status
             example:
-                message: "Invalid flow. Expected one of [http-proxy, http-message, native-kafka, mcp-proxy, llm-proxy, a2a-proxy, guardrail]."
+                message: "Invalid flow. Expected one of [http-proxy, http-message, native-kafka, native-mqtt, mcp-proxy, llm-proxy, a2a-proxy, guardrail]."
                 http_status: 400

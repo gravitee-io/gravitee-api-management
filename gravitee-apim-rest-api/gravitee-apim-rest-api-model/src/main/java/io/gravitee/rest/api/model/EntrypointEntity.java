@@ -91,5 +91,6 @@ public class EntrypointEntity {
         HTTP,
         TCP,
         KAFKA,
+        MQTT,
     }
 }

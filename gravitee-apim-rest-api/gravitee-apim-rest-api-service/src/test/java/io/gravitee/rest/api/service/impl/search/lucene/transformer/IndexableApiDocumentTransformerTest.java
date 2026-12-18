@@ -31,6 +31,7 @@ import static io.gravitee.rest.api.service.impl.search.lucene.transformer.ApiDoc
 import static io.gravitee.rest.api.service.impl.search.lucene.transformer.ApiDocumentTransformer.FIELD_LABELS;
 import static io.gravitee.rest.api.service.impl.search.lucene.transformer.ApiDocumentTransformer.FIELD_LABELS_LOWERCASE;
 import static io.gravitee.rest.api.service.impl.search.lucene.transformer.ApiDocumentTransformer.FIELD_LABELS_SPLIT;
+import static io.gravitee.rest.api.service.impl.search.lucene.transformer.ApiDocumentTransformer.FIELD_LISTENER_TYPE;
 import static io.gravitee.rest.api.service.impl.search.lucene.transformer.ApiDocumentTransformer.FIELD_METADATA;
 import static io.gravitee.rest.api.service.impl.search.lucene.transformer.ApiDocumentTransformer.FIELD_METADATA_SPLIT;
 import static io.gravitee.rest.api.service.impl.search.lucene.transformer.ApiDocumentTransformer.FIELD_NAME;
@@ -182,6 +183,27 @@ public class IndexableApiDocumentTransformerTest {
 
             // null allowedInApiProducts is normalized to false so the API remains findable by allowedInApiProducts=false
             softly.assertThat(result.getField(FIELD_ALLOW_IN_API_PRODUCTS).stringValue()).isEqualTo("false");
+        });
+    }
+
+    @Test
+    void should_index_the_listener_type_and_host_of_an_mqtt_api() {
+        var result = cut.transform(new IndexableApi(ApiFixtures.aNativeMqttApi(), PRIMARY_OWNER, Map.of(), Set.of()));
+
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(result.getFields(FIELD_LISTENER_TYPE)).extracting(IndexableField::stringValue).containsExactly("MQTT");
+            softly.assertThat(result.getFields(FIELD_HOSTS)).extracting(IndexableField::stringValue).containsExactly("native.mqtt");
+        });
+    }
+
+    @Test
+    void should_index_the_listener_types_of_kafka_and_http_apis() {
+        var kafka = cut.transform(new IndexableApi(ApiFixtures.aNativeApi(), PRIMARY_OWNER, Map.of(), Set.of()));
+        var http = cut.transform(new IndexableApi(ApiFixtures.aProxyApiV4(), PRIMARY_OWNER, Map.of(), Set.of()));
+
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(kafka.getFields(FIELD_LISTENER_TYPE)).extracting(IndexableField::stringValue).containsExactly("KAFKA");
+            softly.assertThat(http.getFields(FIELD_LISTENER_TYPE)).extracting(IndexableField::stringValue).containsExactly("HTTP");
         });
     }
 

@@ -25,6 +25,7 @@ import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.endpointgroup.service.EndpointGroupServices;
 import io.gravitee.definition.model.v4.endpointgroup.service.EndpointServices;
+import io.gravitee.definition.model.v4.listener.AbstractListener;
 import io.gravitee.definition.model.v4.listener.ListenerType;
 import io.gravitee.definition.model.v4.listener.http.HttpListener;
 import io.gravitee.definition.model.v4.service.Service;
@@ -106,6 +107,7 @@ public class ApiDocumentTransformer implements DocumentTransformer<GenericApiEnt
     public static final String FIELD_DEFINITION_VERSION = "definition_version";
     public static final String FIELD_API_TYPE = "api_type";
     public static final String FIELD_API_TYPE_SORTED = "api_type_sorted";
+    public static final String FIELD_LISTENER_TYPE = "listener_type";
     public static final Pattern SPECIAL_CHARS = Pattern.compile("[|\\-+!(){}^\"~*?:&\\/]");
     public static final String FIELD_ORIGIN = "origin";
     public static final String FIELD_HAS_HEALTH_CHECK = "has_health_check";
@@ -165,6 +167,7 @@ public class ApiDocumentTransformer implements DocumentTransformer<GenericApiEnt
         }
 
         clusterUses(api).forEach(crossId -> doc.add(new StringField(FIELD_CLUSTERS, crossId, NO)));
+        listenerTypes(api).forEach(listenerType -> doc.add(new StringField(FIELD_LISTENER_TYPE, listenerType, NO)));
 
         if (api.getReferenceId() != null) {
             doc.add(new StringField(FIELD_REFERENCE_TYPE, api.getReferenceType(), Field.Store.NO));
@@ -285,6 +288,17 @@ public class ApiDocumentTransformer implements DocumentTransformer<GenericApiEnt
             case ApiEntity v2 -> apiService.hasHealthCheckEnabled(v2, false);
             default -> false;
         };
+    }
+
+    private static Set<String> listenerTypes(GenericApiEntity api) {
+        List<? extends AbstractListener<?>> listeners = switch (api) {
+            case NativeApiEntity nativeApi -> nativeApi.getListeners();
+            case io.gravitee.rest.api.model.v4.api.ApiEntity v4 -> v4.getListeners();
+            default -> null;
+        };
+        return stream(listeners)
+            .map(listener -> listener.getType().name())
+            .collect(Collectors.toSet());
     }
 
     private Set<String> clusterUses(GenericApiEntity api) {

@@ -22,20 +22,25 @@ import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.cluster.domain_service.ClusterBoundApisQueryService;
 import io.gravitee.apim.core.exception.TechnicalDomainException;
 import io.gravitee.apim.core.search.model.IndexableApi;
+import io.gravitee.definition.model.ApiDefinition;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.services.healthcheck.HealthCheckService;
 import io.gravitee.definition.model.v4.ApiType;
+import io.gravitee.definition.model.v4.listener.AbstractListener;
 import io.gravitee.definition.model.v4.listener.ListenerType;
 import io.gravitee.definition.model.v4.listener.http.HttpListener;
 import io.gravitee.definition.model.v4.nativeapi.NativeApi;
 import io.gravitee.definition.model.v4.nativeapi.kafka.KafkaListener;
+import io.gravitee.definition.model.v4.nativeapi.mqtt.MqttListener;
 import io.gravitee.rest.api.model.search.Indexable;
 import io.gravitee.rest.api.service.impl.search.lucene.DocumentTransformer;
 import io.gravitee.rest.api.service.impl.search.lucene.utils.LuceneTransformerUtils;
 import java.text.CollationKey;
 import java.text.Collator;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.lucene.document.Document;
 import org.apache.lucene.document.Field;
@@ -193,6 +198,7 @@ public class IndexableApiDocumentTransformer implements DocumentTransformer<Inde
             case NativeApi v4NativeApi -> transformV4ApiNativeListeners(doc, v4NativeApi);
             default -> {}
         }
+        listenerTypes(apiDefinitionV4).forEach(listenerType -> doc.add(new StringField(FIELD_LISTENER_TYPE, listenerType, Field.Store.NO)));
 
         ClusterBoundApisQueryService.clusterCrossIds(ClusterBoundApisQueryService.clusterUses(api.getApi(), OBJECT_MAPPER)).forEach(
             crossId -> doc.add(new StringField(FIELD_CLUSTERS, crossId, Field.Store.NO))
@@ -240,12 +246,29 @@ public class IndexableApiDocumentTransformer implements DocumentTransformer<Inde
         if (apiDefinitionV4 != null && apiDefinitionV4.getListeners() != null) {
             apiDefinitionV4
                 .getListeners()
-                .stream()
-                .filter(listener -> listener.getType() == ListenerType.KAFKA)
                 .forEach(listener -> {
-                    if (listener instanceof KafkaListener kafkaListener) appendHost(doc, kafkaListener.getHost());
+                    switch (listener) {
+                        case KafkaListener kafkaListener -> appendHost(doc, kafkaListener.getHost());
+                        case MqttListener mqttListener -> appendHost(doc, mqttListener.getHost());
+                        default -> {}
+                    }
                 });
         }
+    }
+
+    private static Set<String> listenerTypes(ApiDefinition apiDefinition) {
+        List<? extends AbstractListener<?>> listeners = switch (apiDefinition) {
+            case io.gravitee.definition.model.v4.Api v4Api -> v4Api.getListeners();
+            case NativeApi nativeApi -> nativeApi.getListeners();
+            case null, default -> null;
+        };
+        if (listeners == null) {
+            return Set.of();
+        }
+        return listeners
+            .stream()
+            .map(listener -> listener.getType().name())
+            .collect(Collectors.toSet());
     }
 
     private void appendPath(final Document doc, final int[] pathIndex, final String path) {

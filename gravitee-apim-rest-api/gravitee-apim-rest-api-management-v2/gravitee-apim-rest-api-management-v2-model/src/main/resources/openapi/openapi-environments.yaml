@@ -3601,6 +3601,7 @@ components:
       example: REQUEST
       enum:
         - ENTRYPOINT_CONNECT
+        - AUTHENTICATED_CONNECT
         - REQUEST
         - RESPONSE
         - INTERACT

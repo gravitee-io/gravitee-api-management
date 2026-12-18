@@ -241,7 +241,7 @@ public class FlowChain implements Hookable<ChainHook> {
         final List<Step> steps = switch (phase) {
             case REQUEST -> flow.getRequest();
             case RESPONSE -> flow.getResponse();
-            case MESSAGE_REQUEST, MESSAGE_RESPONSE, ENTRYPOINT_CONNECT -> null;
+            case MESSAGE_REQUEST, MESSAGE_RESPONSE, ENTRYPOINT_CONNECT, AUTHENTICATED_CONNECT -> null;
         };
         if (steps == null || steps.isEmpty()) {
             return;

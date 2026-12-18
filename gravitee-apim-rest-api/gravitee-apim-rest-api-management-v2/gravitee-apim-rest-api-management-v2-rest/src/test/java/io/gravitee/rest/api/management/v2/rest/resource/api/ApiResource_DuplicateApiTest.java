@@ -43,6 +43,7 @@ import io.gravitee.definition.model.v4.nativeapi.NativeEndpoint;
 import io.gravitee.definition.model.v4.nativeapi.NativeEndpointGroup;
 import io.gravitee.definition.model.v4.nativeapi.NativeEntrypoint;
 import io.gravitee.definition.model.v4.nativeapi.kafka.KafkaListener;
+import io.gravitee.definition.model.v4.nativeapi.mqtt.MqttListener;
 import io.gravitee.definition.model.v4.property.Property;
 import io.gravitee.rest.api.management.v2.rest.mapper.DuplicateApiMapper;
 import io.gravitee.rest.api.management.v2.rest.model.ApiV2;
@@ -61,6 +62,7 @@ import jakarta.ws.rs.core.Response;
 import java.util.List;
 import java.util.Set;
 import org.assertj.core.api.SoftAssertions;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -78,6 +80,12 @@ class ApiResource_DuplicateApiTest extends ApiResourceTest {
     @Override
     protected String contextPath() {
         return "/environments/" + ENVIRONMENT + "/apis/" + API + "/_duplicate";
+    }
+
+    @AfterEach
+    void resetImportApiDefinitionUseCase() {
+        // the shared context does not reset this mock between tests; ApiResourceTest resets exportApiUseCase
+        reset(importApiDefinitionUseCase);
     }
 
     @Test
@@ -168,6 +176,70 @@ class ApiResource_DuplicateApiTest extends ApiResourceTest {
         assertThat(error.getMessage()).isEqualTo("Cannot find a host for Kafka Listener");
 
         verifyNoInteractions(exportApiUseCase, importApiDefinitionUseCase);
+    }
+
+    @Test
+    void should_return_400_when_duplicating_an_mqtt_api_without_a_host() {
+        var apiEntity = ApiFixtures.aModelNativeApiV4()
+            .toBuilder()
+            .id(API)
+            .listeners(List.of(MqttListener.builder().host("sensors").build()))
+            .build();
+        when(apiSearchServiceV4.findGenericById(GraviteeContext.getExecutionContext(), API, true, true, true)).thenReturn(apiEntity);
+
+        final Response response = rootTarget().request().post(Entity.json(new DuplicateApiOptions().filteredFields(Set.of())));
+
+        assertThat(response.getStatus()).isEqualTo(BAD_REQUEST_400);
+        assertThat(response.readEntity(Error.class).getMessage()).isEqualTo("Cannot find a host for MQTT Listener");
+        verifyNoInteractions(exportApiUseCase, importApiDefinitionUseCase);
+    }
+
+    @Test
+    void should_rehost_the_mqtt_listener_of_a_duplicated_native_api() {
+        var apiEntity = ApiFixtures.aModelNativeApiV4().toBuilder().id(API).build();
+        when(apiSearchServiceV4.findGenericById(GraviteeContext.getExecutionContext(), API, true, true, true)).thenReturn(apiEntity);
+        var sourceDescriptor = ApiDescriptor.Native.builder()
+            .id(API)
+            .name("source name")
+            .apiVersion("1.0")
+            .listeners(
+                List.of(
+                    MqttListener.builder()
+                        .host("sensors")
+                        .entrypoints(List.of(NativeEntrypoint.builder().type("native-mqtt").configuration("{}").build()))
+                        .build()
+                )
+            )
+            .endpointGroups(
+                List.of(
+                    NativeEndpointGroup.builder()
+                        .name("default-group")
+                        .type("native-mqtt")
+                        .endpoints(List.of(NativeEndpoint.builder().name("default").type("native-mqtt").configuration("{}").build()))
+                        .build()
+                )
+            )
+            .build();
+        when(exportApiUseCase.execute(any())).thenReturn(
+            new ExportApiUseCase.Output(GraviteeDefinition.from(sourceDescriptor, null, null, null, Set.of(), null, null, null))
+        );
+        when(importApiDefinitionUseCase.execute(any())).thenReturn(
+            new ImportApiDefinitionUseCase.Output(ApiWithFlows.builder().id("duplicate").build())
+        );
+        when(apiSearchServiceV4.findGenericById(GraviteeContext.getExecutionContext(), "duplicate", true, true, true)).thenReturn(
+            ApiFixtures.aModelNativeApiV4().toBuilder().id("duplicate").build()
+        );
+
+        final Response response = rootTarget()
+            .request()
+            .post(Entity.json(new DuplicateApiOptions().host("sensors-copy").filteredFields(Set.of())));
+
+        assertThat(response.getStatus()).isEqualTo(OK_200);
+        var captor = ArgumentCaptor.forClass(ImportApiDefinitionUseCase.Input.class);
+        verify(importApiDefinitionUseCase).execute(captor.capture());
+        var listener = captor.getValue().importDefinition().getApiExport().getListeners().getFirst();
+        assertThat(listener).isInstanceOf(MqttListener.class);
+        assertThat(((MqttListener) listener).getHost()).isEqualTo("sensors-copy");
     }
 
     @Nested

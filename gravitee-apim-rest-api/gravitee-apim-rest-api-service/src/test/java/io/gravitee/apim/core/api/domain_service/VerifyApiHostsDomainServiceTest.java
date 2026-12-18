@@ -17,6 +17,7 @@ package io.gravitee.apim.core.api.domain_service;
 
 import static fixtures.core.model.ApiFixtures.aMessageApiV4;
 import static fixtures.core.model.ApiFixtures.aNativeApi;
+import static fixtures.core.model.ApiFixtures.aNativeMqttApi;
 import static fixtures.core.model.ApiFixtures.aProxyApiV4;
 import static fixtures.core.model.ApiFixtures.aTcpApiV4;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,6 +36,7 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -52,6 +54,7 @@ class VerifyApiHostsDomainServiceTest {
     private static final Api V4_HTTP_API_2 = aProxyApiV4().toBuilder().id("http-1").environmentId(ENVIRONMENT_ID).build();
     private static final Api V4_MESSAGE_API = aMessageApiV4().toBuilder().id("message-1").environmentId(ENVIRONMENT_ID).build();
     private static final Api V4_NATIVE_KAFKA_API = aNativeApi().toBuilder().id("native-1").environmentId(ENVIRONMENT_ID).build();
+    private static final Api V4_NATIVE_MQTT_API = aNativeMqttApi().toBuilder().id("native-mqtt-1").environmentId(ENVIRONMENT_ID).build();
 
     private final ApiQueryServiceInMemory apiQueryService = new ApiQueryServiceInMemory();
     private VerifyApiHostsDomainService verifyApiHostsDomainService;
@@ -59,7 +62,9 @@ class VerifyApiHostsDomainServiceTest {
     @BeforeEach
     void setUp() {
         verifyApiHostsDomainService = new VerifyApiHostsDomainService(apiQueryService);
-        apiQueryService.initWith(List.of(V4_TCP_API_1, V4_TCP_API_2, V4_HTTP_API_2, V4_MESSAGE_API, V4_NATIVE_KAFKA_API));
+        apiQueryService.initWith(
+            List.of(V4_TCP_API_1, V4_TCP_API_2, V4_HTTP_API_2, V4_MESSAGE_API, V4_NATIVE_KAFKA_API, V4_NATIVE_MQTT_API)
+        );
     }
 
     @AfterEach
@@ -97,6 +102,29 @@ class VerifyApiHostsDomainServiceTest {
         assertThatThrownBy(() -> verifyApiHostsDomainService.checkApiHosts(ENVIRONMENT_ID, API_ID, hosts, null))
             .isInstanceOf(HostAlreadyExistsException.class)
             .hasMessage("Hosts [native.kafka] already exists");
+    }
+
+    @Test
+    void should_throw_hosts_already_exist_exception_when_kafka_host_is_used_by_an_mqtt_api() {
+        var hosts = List.of("native.mqtt");
+        assertThatThrownBy(() -> verifyApiHostsDomainService.checkApiHosts(ENVIRONMENT_ID, API_ID, hosts, ListenerType.KAFKA))
+            .isInstanceOf(HostAlreadyExistsException.class)
+            .hasMessage("Hosts [native.mqtt] already exists");
+    }
+
+    @Test
+    void should_throw_hosts_already_exist_exception_when_mqtt_host_is_used_by_a_kafka_api() {
+        var hosts = List.of("native.kafka");
+        assertThatThrownBy(() -> verifyApiHostsDomainService.checkApiHosts(ENVIRONMENT_ID, API_ID, hosts, ListenerType.MQTT))
+            .isInstanceOf(HostAlreadyExistsException.class)
+            .hasMessage("Hosts [native.kafka] already exists");
+    }
+
+    @Test
+    void should_accept_the_host_of_the_mqtt_api_being_updated() {
+        var result = verifyApiHostsDomainService.checkApiHosts(ENVIRONMENT_ID, "native-mqtt-1", List.of("native.mqtt"), ListenerType.MQTT);
+
+        assertThat(result).isTrue();
     }
 
     @Test
@@ -144,11 +172,12 @@ class VerifyApiHostsDomainServiceTest {
             .hasMessage("The first segment must be less than 50 characters.");
     }
 
-    @Test
-    void should_allow_long_first_segment_for_non_kafka_listeners() {
+    @ParameterizedTest
+    @EnumSource(value = ListenerType.class, names = { "TCP", "MQTT" })
+    void should_allow_long_first_segment_for_non_kafka_listeners(ListenerType listenerType) {
         var hosts = List.of("a-valid-sub-host-a-valid-sub-host-a-valid-sub-host.dev");
 
-        var result = verifyApiHostsDomainService.checkApiHosts(ENVIRONMENT_ID, API_ID, hosts, ListenerType.TCP);
+        var result = verifyApiHostsDomainService.checkApiHosts(ENVIRONMENT_ID, API_ID, hosts, listenerType);
 
         assertThat(result).isTrue();
     }

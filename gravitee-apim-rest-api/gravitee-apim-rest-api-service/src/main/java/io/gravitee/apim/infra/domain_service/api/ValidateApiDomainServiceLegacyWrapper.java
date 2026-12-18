@@ -273,7 +273,13 @@ public class ValidateApiDomainServiceLegacyWrapper implements ValidateApiDomainS
         apiDefinition.setEndpointGroups(endpointGroupsValidationService.validateAndSanitizeNativeV4(apiDefinition.getEndpointGroups()));
 
         // Validate and clean flows
-        apiDefinition.setFlows(flowValidationDomainService.validateAndSanitizeNativeV4(apiDefinition.getFlows()));
+        apiDefinition.setFlows(
+            flowValidationDomainService.validateAndSanitizeNativeV4(
+                apiDefinition.getFlows(),
+                apiDefinition,
+                FlowValidationDomainService.NativeFlowLevel.API
+            )
+        );
 
         apiDefinition.setAnalytics(validateAndSanitizeAnalytics(apiDefinition.getAnalytics()));
 

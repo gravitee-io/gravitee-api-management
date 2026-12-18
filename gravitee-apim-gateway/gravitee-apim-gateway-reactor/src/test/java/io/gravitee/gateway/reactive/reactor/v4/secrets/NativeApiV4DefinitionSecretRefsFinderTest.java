@@ -136,10 +136,12 @@ class NativeApiV4DefinitionSecretRefsFinderTest {
         String planPublishFlowConfig = "plan flow publish config";
         String planSubscribeFlowConfig = "plan flow subscribe config";
         String planEntrypointConnectFlowConfig = "plan flow entrypoint connect config";
+        String planAuthenticatedConnectFlowConfig = "plan flow authenticated connect config";
         String planInteractFlowConfig = "plan flow interact config";
         String definitionPublishFlowConfig = "definition flow publish config";
         String definitionSubscribeFlowConfig = "definition flow subscribe config";
         String definitionEntrypointConnectFlowConfig = "definition flow entrypoint connect config";
+        String definitionAuthenticatedConnectFlowConfig = "definition flow authenticated connect config";
         String definitionInteractFlowConfig = "definition flow interact config";
         String planSecurityConfig = "plan security config";
         String endpointGroupSharedConfig = "endpoint group shared config";
@@ -151,10 +153,12 @@ class NativeApiV4DefinitionSecretRefsFinderTest {
         expectedConfigs.add(planPublishFlowConfig);
         expectedConfigs.add(planSubscribeFlowConfig);
         expectedConfigs.add(planEntrypointConnectFlowConfig);
+        expectedConfigs.add(planAuthenticatedConnectFlowConfig);
         expectedConfigs.add(planInteractFlowConfig);
         expectedConfigs.add(definitionPublishFlowConfig);
         expectedConfigs.add(definitionSubscribeFlowConfig);
         expectedConfigs.add(definitionEntrypointConnectFlowConfig);
+        expectedConfigs.add(definitionAuthenticatedConnectFlowConfig);
         expectedConfigs.add(definitionInteractFlowConfig);
         expectedConfigs.add(planSecurityConfig);
         expectedConfigs.add(endpointGroupSharedConfig);
@@ -167,10 +171,12 @@ class NativeApiV4DefinitionSecretRefsFinderTest {
         String planPublishFlowPolicy = "plan flow publish policy";
         String planSubscribeFlowPolicy = "plan flow subscribe policy";
         String planEntrypointConnectFlowPolicy = "plan flow entrypoint connect policy";
+        String planAuthenticatedConnectFlowPolicy = "plan flow authenticated connect policy";
         String planInteractFlowPolicy = "plan flow interact policy";
         String definitionPublishFlowPolicy = "definition flow publish policy";
         String definitionSubscribeFlowPolicy = "definition flow subscribe policy";
         String definitionEntrypointConnectFlowPolicy = "definition flow entrypoint connect policy";
+        String definitionAuthenticatedConnectFlowPolicy = "definition flow authenticated connect policy";
         String definitionInteractFlowPolicy = "definition flow interact policy";
         String planSecurityType = "plan security type";
         String endpointGroupType = "endpoint group type";
@@ -181,10 +187,12 @@ class NativeApiV4DefinitionSecretRefsFinderTest {
         expectedLocations.add(planPublishFlowPolicy);
         expectedLocations.add(planSubscribeFlowPolicy);
         expectedLocations.add(planEntrypointConnectFlowPolicy);
+        expectedLocations.add(planAuthenticatedConnectFlowPolicy);
         expectedLocations.add(planInteractFlowPolicy);
         expectedLocations.add(definitionPublishFlowPolicy);
         expectedLocations.add(definitionSubscribeFlowPolicy);
         expectedLocations.add(definitionEntrypointConnectFlowPolicy);
+        expectedLocations.add(definitionAuthenticatedConnectFlowPolicy);
         expectedLocations.add(definitionInteractFlowPolicy);
         expectedLocations.add(planSecurityType);
         expectedLocations.add(endpointGroupType);
@@ -214,11 +222,13 @@ class NativeApiV4DefinitionSecretRefsFinderTest {
         planFlow.setPublish(List.of(newStep(planPublishFlowConfig, planPublishFlowPolicy)));
         planFlow.setSubscribe(List.of(newStep(planSubscribeFlowConfig, planSubscribeFlowPolicy)));
         planFlow.setEntrypointConnect(List.of(newStep(planEntrypointConnectFlowConfig, planEntrypointConnectFlowPolicy)));
+        planFlow.setAuthenticatedConnect(List.of(newStep(planAuthenticatedConnectFlowConfig, planAuthenticatedConnectFlowPolicy)));
         planFlow.setInteract(List.of(newStep(planInteractFlowConfig, planInteractFlowPolicy)));
         plan.setFlows(List.of(planFlow));
         api.setPlans(List.of(plan));
         NativeFlow flow = new NativeFlow();
         flow.setEntrypointConnect(List.of(newStep(definitionEntrypointConnectFlowConfig, definitionEntrypointConnectFlowPolicy)));
+        flow.setAuthenticatedConnect(List.of(newStep(definitionAuthenticatedConnectFlowConfig, definitionAuthenticatedConnectFlowPolicy)));
         flow.setInteract(List.of(newStep(definitionInteractFlowConfig, definitionInteractFlowPolicy)));
         flow.setPublish(List.of(newStep(definitionPublishFlowConfig, definitionPublishFlowPolicy)));
         flow.setSubscribe(List.of(newStep(definitionSubscribeFlowConfig, definitionSubscribeFlowPolicy)));
@@ -268,6 +278,9 @@ class NativeApiV4DefinitionSecretRefsFinderTest {
         assertThat(api.getPlans().get(0).getFlows().get(0).getEntrypointConnect().get(0).getConfiguration()).isEqualTo(
             processed(planEntrypointConnectFlowConfig)
         );
+        assertThat(api.getPlans().get(0).getFlows().get(0).getAuthenticatedConnect().get(0).getConfiguration()).isEqualTo(
+            processed(planAuthenticatedConnectFlowConfig)
+        );
         assertThat(api.getPlans().get(0).getFlows().get(0).getInteract().get(0).getConfiguration()).isEqualTo(
             processed(planInteractFlowConfig)
         );
@@ -275,6 +288,9 @@ class NativeApiV4DefinitionSecretRefsFinderTest {
         assertThat(api.getFlows().get(0).getSubscribe().get(0).getConfiguration()).isEqualTo(processed(definitionSubscribeFlowConfig));
         assertThat(api.getFlows().get(0).getEntrypointConnect().get(0).getConfiguration()).isEqualTo(
             processed(definitionEntrypointConnectFlowConfig)
+        );
+        assertThat(api.getFlows().get(0).getAuthenticatedConnect().get(0).getConfiguration()).isEqualTo(
+            processed(definitionAuthenticatedConnectFlowConfig)
         );
         assertThat(api.getFlows().get(0).getInteract().get(0).getConfiguration()).isEqualTo(processed(definitionInteractFlowConfig));
         assertThat(api.getEndpointGroups().get(0).getSharedConfiguration()).isEqualTo(processed(endpointGroupSharedConfig));

@@ -103,6 +103,54 @@ tests:
           path: spec.template.spec.containers[0].readinessProbe.httpGet.path
           value: /_node/health?probes=http-server
 
+  - it: Check the probes name mqtt-server when the MQTT server is enabled
+    template: gateway/gateway-deployment.yaml
+    set:
+      gateway:
+        mqtt:
+          enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /_node/health?probes=http-server,mqtt-server
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /_node/health?probes=http-server,mqtt-server
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.httpGet.path
+          value: /_node/health?probes=http-server,sync-process,mqtt-server
+
+  - it: Check readinessProbe names mqtt-readiness when the MQTT readiness check is enabled
+    template: gateway/gateway-deployment.yaml
+    set:
+      gateway:
+        kafka:
+          enabled: true
+        mqtt:
+          enabled: true
+          readiness:
+            enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /_node/health?probes=http-server,kafka-server,mqtt-server,mqtt-readiness
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.httpGet.path
+          value: /_node/health?probes=http-server,kafka-server,mqtt-server
+
+  - it: Check the probes do not name mqtt-server when the MQTT server is disabled
+    template: gateway/gateway-deployment.yaml
+    set:
+      gateway:
+        mqtt:
+          enabled: false
+          readiness:
+            enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].readinessProbe.httpGet.path
+          value: /_node/health?probes=http-server
+
   - it: Check default livenessProbe
     template: gateway/gateway-deployment.yaml
     asserts:

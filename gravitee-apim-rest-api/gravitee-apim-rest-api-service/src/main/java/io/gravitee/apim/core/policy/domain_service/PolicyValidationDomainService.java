@@ -15,6 +15,7 @@
  */
 package io.gravitee.apim.core.policy.domain_service;
 
+import io.gravitee.apim.core.plugin.model.ApiProtocolType;
 import io.gravitee.apim.core.plugin.model.FlowPhase;
 import io.gravitee.apim.core.policy.exception.UnexpectedPoliciesException;
 import io.gravitee.definition.model.v4.ApiType;
@@ -24,4 +25,9 @@ public interface PolicyValidationDomainService {
     String validateAndSanitizeConfiguration(String policyName, String configuration);
 
     void validatePoliciesFlowPhase(List<String> policyIds, ApiType apiType, FlowPhase phase) throws UnexpectedPoliciesException;
+
+    /**
+     * Refuses the installed policies not declaring the phase for the protocol; policies not installed are left out.
+     */
+    void validatePoliciesFlowPhase(List<String> policyIds, ApiProtocolType protocol, FlowPhase phase) throws UnexpectedPoliciesException;
 }

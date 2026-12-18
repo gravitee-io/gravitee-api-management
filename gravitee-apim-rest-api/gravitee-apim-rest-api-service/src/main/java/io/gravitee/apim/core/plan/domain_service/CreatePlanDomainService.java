@@ -115,7 +115,11 @@ public class CreatePlanDomainService {
     private PlanWithFlows createNativeV4ApiPlan(Plan plan, List<NativeFlow> flows, Api api, AuditInfo auditInfo) {
         validatePortRoutingIfConfigured(plan, api, auditInfo);
 
-        var sanitizedFlows = flowValidationDomainService.validateAndSanitizeNativeV4(flows);
+        var sanitizedFlows = flowValidationDomainService.validateAndSanitizeNativeV4(
+            flows,
+            api.getApiDefinitionNativeV4(),
+            FlowValidationDomainService.NativeFlowLevel.PLAN
+        );
         var createdPlan = planCrudService.create(
             plan
                 .toBuilder()

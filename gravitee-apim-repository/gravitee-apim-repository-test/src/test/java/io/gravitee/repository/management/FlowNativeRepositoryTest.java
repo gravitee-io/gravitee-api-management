@@ -59,7 +59,10 @@ public class FlowNativeRepositoryTest extends AbstractManagementRepositoryTest {
         assertEquals(0, flow.getRequest().size());
         assertEquals(0, flow.getResponse().size());
         assertEquals(1, flow.getEntrypointConnect().size());
+        assertEquals(1, flow.getAuthenticatedConnect().size());
         assertEquals(1, flow.getInteract().size());
+        assertEquals("mqtt-acl", flow.getAuthenticatedConnect().get(0).getPolicy());
+        assertEquals("{#context.attributes['user'] != null}", flow.getAuthenticatedConnect().get(0).getCondition());
 
         assertEquals("{#request.headers != null}", flow.getEntrypointConnect().get(0).getCondition());
         assertEquals("{#message.content != null}", flow.getEntrypointConnect().get(0).getMessageCondition());
@@ -84,6 +87,13 @@ public class FlowNativeRepositoryTest extends AbstractManagementRepositoryTest {
         entrypointConnectStep.setCondition("entrypoint-connect-condition");
         entrypointConnectStep.setOrder(1);
         flow.setEntrypointConnect(List.of(entrypointConnectStep));
+
+        FlowStep authenticatedConnectStep = new FlowStep();
+        authenticatedConnectStep.setName("authenticated-connect-step");
+        authenticatedConnectStep.setPolicy("mqtt-acl");
+        authenticatedConnectStep.setCondition("authenticated-connect-condition");
+        authenticatedConnectStep.setOrder(1);
+        flow.setAuthenticatedConnect(List.of(authenticatedConnectStep));
 
         FlowStep publishStep = new FlowStep();
         publishStep.setName("publish-step");
@@ -126,6 +136,8 @@ public class FlowNativeRepositoryTest extends AbstractManagementRepositoryTest {
         assertEquals(flow.getTags(), flowCreated.getTags());
         assertEquals(flow.getOrder(), flowCreated.getOrder());
         assertEquals(flow.getEntrypointConnect().get(0).getCondition(), flowCreated.getEntrypointConnect().get(0).getCondition());
+        assertEquals(flow.getAuthenticatedConnect().get(0).getCondition(), flowCreated.getAuthenticatedConnect().get(0).getCondition());
+        assertEquals(flow.getAuthenticatedConnect().get(0).getPolicy(), flowCreated.getAuthenticatedConnect().get(0).getPolicy());
         assertEquals(flow.getPublish().get(0).getCondition(), flowCreated.getPublish().get(0).getCondition());
         assertEquals(flow.getSubscribe().get(0).getCondition(), flowCreated.getSubscribe().get(0).getCondition());
         assertEquals(flow.getInteract().get(0).getCondition(), flowCreated.getInteract().get(0).getCondition());
