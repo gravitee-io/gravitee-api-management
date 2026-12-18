@@ -227,22 +227,27 @@ public class MigrateApiUseCase {
     }
 
     private void storeMigration(Input input, Migration migration, Api api) {
-        if (
+        boolean dynamicPropertiesEnabled =
             migration.api().getApiDefinitionValue() instanceof io.gravitee.definition.model.v4.Api v4 &&
             v4.getServices() != null &&
             v4.getServices().getDynamicProperty() != null &&
-            v4.getServices().getDynamicProperty().isEnabled()
-        ) {
+            v4.getServices().getDynamicProperty().isEnabled();
+        // The V2 dynamic properties service ignores events for a V4 API, so they must be stopped before the update.
+        if (dynamicPropertiesEnabled) {
             apiStateService.stopV2DynamicProperties(input.apiId());
         }
-        var upgraded = apiCrudService.update(migration.api());
-        if (
-            migration.api().getApiDefinitionValue() instanceof io.gravitee.definition.model.v4.Api v4 &&
-            v4.getServices() != null &&
-            v4.getServices().getDynamicProperty() != null &&
-            v4.getServices().getDynamicProperty().isEnabled()
-        ) {
-            apiStateService.startV4DynamicProperties(input.apiId());
+        Api upgraded;
+        try {
+            upgraded = apiCrudService.update(migration.api());
+        } catch (RuntimeException e) {
+            if (dynamicPropertiesEnabled) {
+                try {
+                    apiStateService.startV2DynamicProperties(input.apiId());
+                } catch (RuntimeException restartFailure) {
+                    e.addSuppressed(restartFailure);
+                }
+            }
+            throw e;
         }
         var apiPrimaryOwner = apiPrimaryOwnerDomainService.getApiPrimaryOwner(input.auditInfo().organizationId(), input.apiId());
 
@@ -269,6 +274,11 @@ public class MigrateApiUseCase {
                 case Migration.ReferencedFlow.Plan planFlows -> flowCrudService.savePlanFlows(planFlows.id(), planFlows.flows());
                 case Migration.ReferencedFlow.Api apiFlows -> flowCrudService.saveApiFlows(apiFlows.id(), apiFlows.flows());
             }
+        }
+
+        // Started last: a failure here must not leave the API migrated without its audit, index, plans or flows.
+        if (dynamicPropertiesEnabled) {
+            apiStateService.startV4DynamicProperties(input.apiId());
         }
     }
 }
