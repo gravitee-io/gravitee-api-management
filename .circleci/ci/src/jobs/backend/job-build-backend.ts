@@ -24,7 +24,7 @@ import {
 } from '../../commands';
 import { config } from '../../config';
 import { CircleCIEnvironment } from '../../pipelines';
-import { computeApimVersion, mavenParallelism, pinsPublishedCore } from '../../utils';
+import { computeApimVersion, isSupportBranchOrMaster, mavenParallelism, pinsPublishedCore } from '../../utils';
 import { assemblesPinnedCore } from '../../workflows/groups/changed-files';
 
 export class BuildBackendJob {
@@ -54,11 +54,16 @@ export class BuildBackendJob {
     const coreVersion = pinnedCore ? '' : ` -Dapim.core.version=${computeApimVersion(environment)}`;
     const buildsCore = !pinnedCore || !pinsPublishedCore(environment);
 
+    // Javadoc only fails on what a release would trip on (Lombok, doclint), at half the cost of the
+    // core build. A release starts from master or a support branch, whose push pipeline builds here:
+    // generating it there catches the failure before the release does.
+    const javadoc = isSupportBranchOrMaster(environment.branch) ? ' -DwithJavadoc' : '';
+
     const coreBuild: Command[] = buildsCore
       ? [
           new commands.Run({
             name: 'Build core',
-            command: `mvn -s ${config.maven.settingsFile} clean install --no-transfer-progress --update-snapshots -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=false ${mavenParallelism('large')} -P all-modules -DwithJavadoc`,
+            command: `mvn -s ${config.maven.settingsFile} clean install --no-transfer-progress --update-snapshots -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=false ${mavenParallelism('large')} -P all-modules${javadoc}`,
             environment: {
               BUILD_ID: environment.buildId,
               BUILD_NUMBER: environment.buildNum,
@@ -103,7 +108,7 @@ export class BuildBackendJob {
         // release when it is not built.
         // -nsu so a published snapshot cannot take its place.
         name: 'Build distribution',
-        command: `mvn -s ${config.maven.settingsFile} -f gravitee-apim-distribution/pom.xml clean install --no-transfer-progress -nsu -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=false ${mavenParallelism('large')} -Dbundle=dev -Pintegration-tests-modules${coreVersion} -DwithJavadoc`,
+        command: `mvn -s ${config.maven.settingsFile} -f gravitee-apim-distribution/pom.xml clean install --no-transfer-progress -nsu -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=false ${mavenParallelism('large')} -Dbundle=dev -Pintegration-tests-modules${coreVersion}${javadoc}`,
         environment: {
           MAVEN_OPTS: '-Xmx2048m',
         },
