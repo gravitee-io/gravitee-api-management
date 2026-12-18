@@ -16,6 +16,7 @@
 package io.gravitee.rest.api.service.impl;
 
 import static io.gravitee.repository.management.model.Application.METADATA_CLIENT_ID;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -29,6 +30,7 @@ import static org.mockito.Mockito.when;
 
 import io.gravitee.apim.core.application.domain_service.ValidateApplicationImagesDomainService;
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService;
+import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateRequestCrudService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService.CertificateInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
@@ -58,10 +60,13 @@ import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.model.permissions.RoleScope;
 import io.gravitee.rest.api.model.permissions.SystemRole;
+import io.gravitee.rest.api.service.ApiKeyService;
+import io.gravitee.rest.api.service.ApplicationAlertService;
 import io.gravitee.rest.api.service.AuditService;
 import io.gravitee.rest.api.service.GroupService;
 import io.gravitee.rest.api.service.MembershipService;
 import io.gravitee.rest.api.service.ParameterService;
+import io.gravitee.rest.api.service.SubscriptionService;
 import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
@@ -85,6 +90,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import lombok.SneakyThrows;
 import org.assertj.core.api.Assertions;
@@ -153,6 +159,18 @@ public class ApplicationService_CreateTest {
 
     @Mock
     private ClientCertificateCrudService clientCertificateCrudService;
+
+    @Mock
+    private SubscriptionService subscriptionService;
+
+    @Mock
+    private ApiKeyService apiKeyService;
+
+    @Mock
+    private ApplicationAlertService applicationAlertService;
+
+    @Mock
+    private ClientCertificateRequestCrudService clientCertificateRequestCrudService;
 
     @Mock
     private ClientCertificateValidationDomainService clientCertificateValidationDomainService;
@@ -857,18 +875,11 @@ public class ApplicationService_CreateTest {
     }
 
     @Test
-    public void should_keep_the_new_application_with_its_owner_when_storing_a_certificate_fails() throws TechnicalException {
-        when(newApplication.getSettings()).thenReturn(settingsWithCertificates("cert-1", "cert-2"));
-        when(newApplication.getName()).thenReturn(APPLICATION_NAME);
-        when(groupService.findByEvent(eq(GraviteeContext.getCurrentEnvironment()), any())).thenReturn(Collections.emptySet());
-        when(applicationConverter.toApplication(any(NewApplicationEntity.class))).thenCallRealMethod();
-        when(application.getId()).thenReturn("app-id");
-        when(applicationRepository.create(any())).thenReturn(application);
-        ExecutionContext executionContext = GraviteeContext.getExecutionContext();
-        when(userService.findById(executionContext, USER_NAME)).thenReturn(mock(UserEntity.class));
-        var storeFailure = new TechnicalManagementException("certificate not stored");
-        when(clientCertificateCrudService.create(eq("app-id"), any())).thenReturn(null).thenThrow(storeFailure);
+    public void should_keep_an_application_created_with_a_given_id_when_storing_a_certificate_fails() throws TechnicalException {
+        var storeFailure = givenAnApplicationWhoseSecondCertificateIsNotStored();
+        when(newApplication.getId()).thenReturn("app-id");
 
+        ExecutionContext executionContext = GraviteeContext.getExecutionContext();
         assertThatThrownBy(() -> applicationService.create(executionContext, newApplication, USER_NAME)).isSameAs(storeFailure);
         verify(membershipService).addRoleToMemberOnReference(
             executionContext,
@@ -876,8 +887,45 @@ public class ApplicationService_CreateTest {
             new MembershipService.MembershipMember(USER_NAME, null, MembershipMemberType.USER),
             new MembershipService.MembershipRole(RoleScope.APPLICATION, SystemRole.PRIMARY_OWNER.name())
         );
-        verify(applicationRepository, never()).delete(any());
+        verify(applicationRepository, never()).update(any());
         verify(clientCertificateCrudService, never()).deleteByApplicationId(any());
+    }
+
+    @Test
+    public void should_archive_an_application_created_with_a_generated_id_when_storing_a_certificate_fails() throws TechnicalException {
+        var storeFailure = givenAnApplicationWhoseSecondCertificateIsNotStored();
+        when(applicationRepository.findById("app-id")).thenReturn(Optional.of(application));
+
+        ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        assertThatThrownBy(() -> applicationService.create(executionContext, newApplication, USER_NAME)).isSameAs(storeFailure);
+        verify(application).setStatus(ApplicationStatus.ARCHIVED);
+        verify(applicationRepository).update(application);
+        verify(clientCertificateCrudService).deleteByApplicationId("app-id");
+    }
+
+    @Test
+    public void should_return_the_storage_error_when_the_application_cannot_be_archived() throws TechnicalException {
+        var storeFailure = givenAnApplicationWhoseSecondCertificateIsNotStored();
+        var archiveFailure = new TechnicalException("archive failed");
+        when(applicationRepository.findById("app-id")).thenThrow(archiveFailure);
+
+        ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        assertThatThrownBy(() -> applicationService.create(executionContext, newApplication, USER_NAME))
+            .isSameAs(storeFailure)
+            .satisfies(error -> assertThat(error.getSuppressed()).singleElement().extracting(Throwable::getCause).isSameAs(archiveFailure));
+    }
+
+    private TechnicalManagementException givenAnApplicationWhoseSecondCertificateIsNotStored() throws TechnicalException {
+        when(newApplication.getSettings()).thenReturn(settingsWithCertificates("cert-1", "cert-2"));
+        when(newApplication.getName()).thenReturn(APPLICATION_NAME);
+        when(groupService.findByEvent(eq(GraviteeContext.getCurrentEnvironment()), any())).thenReturn(Collections.emptySet());
+        when(applicationConverter.toApplication(any(NewApplicationEntity.class))).thenCallRealMethod();
+        when(application.getId()).thenReturn("app-id");
+        when(applicationRepository.create(any())).thenReturn(application);
+        when(userService.findById(GraviteeContext.getExecutionContext(), USER_NAME)).thenReturn(mock(UserEntity.class));
+        var storeFailure = new TechnicalManagementException("certificate not stored");
+        when(clientCertificateCrudService.create(eq("app-id"), any())).thenReturn(null).thenThrow(storeFailure);
+        return storeFailure;
     }
 
     private static ApplicationSettings settingsWithCertificates(String... certificateNames) {
