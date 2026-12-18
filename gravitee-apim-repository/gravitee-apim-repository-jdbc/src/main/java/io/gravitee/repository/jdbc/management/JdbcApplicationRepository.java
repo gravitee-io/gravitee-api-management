@@ -245,18 +245,6 @@ public class JdbcApplicationRepository extends JdbcAbstractCrudRepository<Applic
         }
     }
 
-    @Override
-    public void delete(String id) throws TechnicalException {
-        log.debug("JdbcApplicationRepository.delete({})", id);
-        try {
-            jdbcTemplate.update("delete from " + APPLICATION_GROUPS + " where application_id = ?", id);
-            jdbcTemplate.update("delete from " + APPLICATION_METADATA + " where application_id = ?", id);
-            jdbcTemplate.update(getOrm().getDeleteSql(), id);
-        } catch (final Exception ex) {
-            throw new TechnicalException("Failed to delete application [" + id + "]", ex);
-        }
-    }
-
     private class Rm implements RowMapper<Application> {
 
         @Override
