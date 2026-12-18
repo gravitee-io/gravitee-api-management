@@ -405,6 +405,36 @@ class LiveSessionBodySenderTest {
         }
 
         @Test
+        void should_mask_a_request_body_with_the_rules_of_the_request() {
+            // Given
+            collector.answerAll(200);
+            var rules = rules("http.request.body", "\"password\":\"(?<redact>[^\"]+)\"");
+            var body = cut.newBody();
+            body.add(Buffer.buffer("{\"password\":\"made-up\"}"));
+
+            // When
+            cut.send(log("body-1", LiveSessionBodyLog.Side.REQUEST, rules), body);
+
+            // Then
+            assertThat(onlyLog().body()).isEqualTo("{\"password\":\"[REDACTED]\"}");
+            awaitIdle();
+        }
+
+        @Test
+        void should_not_apply_the_rules_of_the_response_to_the_request() {
+            // Given
+            collector.answerAll(200);
+            var body = cut.newBody();
+            body.add(Buffer.buffer("made-up"));
+
+            // When
+            cut.send(log("body-1", LiveSessionBodyLog.Side.REQUEST, rules("http.response.body", null)), body);
+
+            // Then
+            assertThat(onlyLog().body()).isEqualTo("made-up");
+        }
+
+        @Test
         void should_not_send_a_body_a_rule_fails_on() {
             // Given: a repeated group exhausts the stack on a long value
             collector.answerAll(200);
@@ -604,6 +634,20 @@ class LiveSessionBodySenderTest {
     }
 
     private LiveSessionBodyLog log(final String id, final Long declaredSize, final Charset charset, final RedactionConfig rules) {
+        return log(id, LiveSessionBodyLog.Side.RESPONSE, declaredSize, charset, rules);
+    }
+
+    private LiveSessionBodyLog log(final String id, final LiveSessionBodyLog.Side side, final RedactionConfig rules) {
+        return log(id, side, null, StandardCharsets.UTF_8, rules);
+    }
+
+    private LiveSessionBodyLog log(
+        final String id,
+        final LiveSessionBodyLog.Side side,
+        final Long declaredSize,
+        final Charset charset,
+        final RedactionConfig rules
+    ) {
         var resource = openTelemetryFactory.createResource(
             "instance",
             "gateway",
@@ -613,7 +657,7 @@ class LiveSessionBodySenderTest {
             rules
         );
         var origin = new LiveSessionBodyLog.Origin(resource, openTelemetryFactory.createRedactor(rules), "api-1", "env-1");
-        return new LiveSessionBodyLog(origin, id, LiveSessionBodyLog.Side.RESPONSE, TRACE_ID, SPAN_ID, charset, declaredSize);
+        return new LiveSessionBodyLog(origin, id, side, TRACE_ID, SPAN_ID, charset, declaredSize);
     }
 
     private static RedactionConfig rules(final String name, final String valuePattern) {
