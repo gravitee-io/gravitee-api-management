@@ -214,14 +214,6 @@ jobs:
       - cmd-install-yarn
       - cmd-azure-artifacts-token
       - run:
-          name: Build core
-          command: mvn -s .gravitee.settings.xml clean install --no-transfer-progress --update-snapshots -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=false -T 8 -P all-modules -DwithJavadoc
-          environment:
-            BUILD_ID: "1234"
-            BUILD_NUMBER: "1234"
-            GIT_COMMIT: 784ff35ca
-            MAVEN_OPTS: -Xmx2048m
-      - run:
           name: Build distribution
           command: mvn -s .gravitee.settings.xml -f gravitee-apim-distribution/pom.xml clean install --no-transfer-progress -nsu -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=false -T 8 -Dbundle=dev -Pintegration-tests-modules -DwithJavadoc
           environment:
@@ -233,20 +225,11 @@ jobs:
             - ~/.m2/repository/io/gravitee/gamma
           key: gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
           when: on_success
-      - run:
-          name: Archive the compiled rest-api classes
-          command: tar -cf /tmp/rest-api-classes.tar ./gravitee-apim-rest-api/*/target/classes ./gravitee-apim-rest-api/*/target/test-classes ./gravitee-apim-rest-api/*/*/target/classes ./gravitee-apim-rest-api/*/*/target/test-classes
-      - save_cache:
-          paths:
-            - /tmp/rest-api-classes.tar
-          key: gravitee-api-management-v16-rest-api-classes-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
-          when: on_success
       - cmd-save-maven-job-cache:
           jobName: job-build
       - persist_to_workspace:
           root: ./
           paths:
-            - ./gravitee-apim-rest-api/gravitee-apim-rest-api-management/gravitee-apim-rest-api-management-rest/target/classes/console-openapi.*
             - ./gravitee-apim-distribution/gravitee-apim-distribution-standalone/gravitee-apim-distribution-standalone-rest-api/target/distribution
             - ./gravitee-apim-distribution/gravitee-apim-distribution-standalone/gravitee-apim-distribution-standalone-gateway/target/distribution
   job-check-graphene-versions:

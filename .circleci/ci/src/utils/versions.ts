@@ -111,6 +111,16 @@ export function corePin(environment: CircleCIEnvironment): string {
 }
 
 /**
+ * Whether the distribution pins a core taken from the feed rather than the one in the tree.
+ *
+ * A support branch pins a release, master the snapshot of its own core, which only a build of the
+ * tree produces: a snapshot on the feed may be older than the branch.
+ */
+export function pinsPublishedCore(environment: CircleCIEnvironment): boolean {
+  return !corePin(environment).endsWith('-SNAPSHOT');
+}
+
+/**
  * The product version, read from the distribution pom beside the root one.
  *
  * This is the number users know, the one the images and the bundle carry. The root pom holds the
