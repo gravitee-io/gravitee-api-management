@@ -1150,7 +1150,8 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
     /**
      * The provider's agent identifies what it grants and revokes with some keys of a federated subscription metadata, so
      * these keys keep their stored value. Once the provider has granted the access, the values the API publisher approved
-     * are kept as stored too: the consumer cannot change them, and they are not sanitized again.
+     * are kept as stored too: the consumer cannot change them, and they are not sanitized again. Until then, an absent or
+     * empty metadata leaves the stored one unchanged, as on the API publisher side.
      */
     private Map<String, String> federatedMetadataAfterConsumerUpdate(
         GenericPlanEntity plan,
@@ -1161,6 +1162,9 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             if (!sameMetadata(requestedMetadata, subscription.getMetadata())) {
                 throw new SubscriptionMetadataNotUpdatableException(subscription.getId());
             }
+            return subscription.getMetadata();
+        }
+        if (requestedMetadata == null || requestedMetadata.isEmpty()) {
             return subscription.getMetadata();
         }
         return subscriptionValidationService.mergeFederatedMetadata(plan, requestedMetadata, subscription.getMetadata());
