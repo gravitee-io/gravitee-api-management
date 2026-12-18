@@ -20,6 +20,37 @@ import { AbstractTestJob } from './abstract-job-test';
 import { CircleCIEnvironment } from '../../pipelines';
 import { mavenParallelism } from '../../utils';
 
+const REST_API = 'gravitee-apim-rest-api';
+const EXCLUDED_MODULES = ['.', `${REST_API}/gravitee-apim-rest-api-kafka-explorer`];
+const ISOLATED_MODULES: Record<string, string> = {
+  service: `${REST_API}/gravitee-apim-rest-api-service`,
+  'management-v2-rest': `${REST_API}/gravitee-apim-rest-api-management-v2/gravitee-apim-rest-api-management-v2-rest`,
+  'management-rest': `${REST_API}/gravitee-apim-rest-api-management/gravitee-apim-rest-api-management-rest`,
+  'portal-rest': `${REST_API}/gravitee-apim-rest-api-portal/gravitee-apim-rest-api-portal-rest`,
+};
+
+function restApiTestsCommand(): string {
+  const maven = `mvn --fail-fast -s ${config.maven.settingsFile} dependency:properties jacoco:prepare-agent surefire:test --no-transfer-progress -Drest-api-modules -nsu`;
+  const others = [...EXCLUDED_MODULES, ...Object.values(ISOLATED_MODULES)].map((module) => `!${module}`).join(',');
+  const groups = [
+    ...Object.entries(ISOLATED_MODULES).map(([name, module]) => `run ${name} -pl '${module}'`),
+    `run others -pl '${others}' ${mavenParallelism('large')}`,
+  ];
+  return `pids=()
+run() {
+  local name=$1
+  shift
+  (set -o pipefail; ${maven} "$@" 2>&1 | awk -v prefix="[$name] " '{ print prefix $0; fflush() }') &
+  pids+=($!)
+}
+${groups.join('\n')}
+status=0
+for pid in "\${pids[@]}"; do
+  wait "$pid" || status=1
+done
+exit $status`;
+}
+
 export class TestRestApiJob extends AbstractTestJob {
   public static create(dynamicConfig: Config, environment: CircleCIEnvironment) {
     return super.create(
@@ -53,8 +84,13 @@ export class TestRestApiJob extends AbstractTestJob {
           // -pl '!.' drops the aggregator from the reactor. It is the one pom with no gravitee-apim-parent
           // above it, so the jacoco prefix does not resolve there and Maven would either fail outright or
           // reach for the latest release instead of the version the build pins.
+          //
+          // One reactor would start a module's tests only once those of every module it depends on have
+          // finished, and nothing here needs them to: the classes are compiled and installed already.
+          // The longest modules therefore run in reactors of their own, side by side, and read their
+          // dependencies from the local repository.
           name: `Run Rest API tests`,
-          command: `mvn --fail-fast -s ${config.maven.settingsFile} dependency:properties jacoco:prepare-agent surefire:test --no-transfer-progress -Drest-api-modules -pl '!.,!gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer' -nsu ${mavenParallelism('large')}`,
+          command: restApiTestsCommand(),
         }),
         new commands.Run({
           // report-aggregate is bound to the test phase, which no longer runs, so it is invoked here --

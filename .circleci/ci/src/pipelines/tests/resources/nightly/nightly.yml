@@ -438,7 +438,24 @@ jobs:
           command: tar -xf /tmp/rest-api-classes.tar
       - run:
           name: Run Rest API tests
-          command: mvn --fail-fast -s .gravitee.settings.xml dependency:properties jacoco:prepare-agent surefire:test --no-transfer-progress -Drest-api-modules -pl '!.,!gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer' -nsu -T 8
+          command: |-
+            pids=()
+            run() {
+              local name=$1
+              shift
+              (set -o pipefail; mvn --fail-fast -s .gravitee.settings.xml dependency:properties jacoco:prepare-agent surefire:test --no-transfer-progress -Drest-api-modules -nsu "$@" 2>&1 | awk -v prefix="[$name] " '{ print prefix $0; fflush() }') &
+              pids+=($!)
+            }
+            run service -pl 'gravitee-apim-rest-api/gravitee-apim-rest-api-service'
+            run management-v2-rest -pl 'gravitee-apim-rest-api/gravitee-apim-rest-api-management-v2/gravitee-apim-rest-api-management-v2-rest'
+            run management-rest -pl 'gravitee-apim-rest-api/gravitee-apim-rest-api-management/gravitee-apim-rest-api-management-rest'
+            run portal-rest -pl 'gravitee-apim-rest-api/gravitee-apim-rest-api-portal/gravitee-apim-rest-api-portal-rest'
+            run others -pl '!.,!gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer,!gravitee-apim-rest-api/gravitee-apim-rest-api-service,!gravitee-apim-rest-api/gravitee-apim-rest-api-management-v2/gravitee-apim-rest-api-management-v2-rest,!gravitee-apim-rest-api/gravitee-apim-rest-api-management/gravitee-apim-rest-api-management-rest,!gravitee-apim-rest-api/gravitee-apim-rest-api-portal/gravitee-apim-rest-api-portal-rest' -T 8
+            status=0
+            for pid in "${pids[@]}"; do
+              wait "$pid" || status=1
+            done
+            exit $status
       - run:
           name: Aggregate coverage
           command: mvn -s .gravitee.settings.xml org.jacoco:jacoco-maven-plugin:report-aggregate --no-transfer-progress -Drest-api-modules -pl '!.,!gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer' -nsu
