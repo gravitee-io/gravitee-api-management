@@ -40,6 +40,7 @@ import io.gravitee.rest.api.model.alert.NewAlertTriggerEntity;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.service.exceptions.AlertConditionInvalidException;
+import io.gravitee.rest.api.service.exceptions.AlertConditionsUnsupportedException;
 import io.gravitee.rest.api.service.exceptions.AlertUnavailableException;
 import io.gravitee.rest.api.service.exceptions.NodeAlertNotAllowedInCloudException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
@@ -226,6 +227,52 @@ public class AlertService_CreateTest extends AlertServiceTest {
     @Test
     public void must_reject_null_condition_and_persist_nothing() throws Exception {
         mustRejectUnreadableConditionAndPersistNothing("null");
+    }
+
+    @Test
+    public void must_reject_alert_mixing_window_based_condition_with_others_and_persist_nothing() throws Exception {
+        when(parameterService.findAsBoolean(executionContext, Key.ALERT_ENABLED, ParameterReferenceType.ORGANIZATION)).thenReturn(true);
+        when(alertTriggerProviderManager.findAll()).thenReturn(List.of(mock(TriggerProvider.class)));
+
+        for (List<String> mixedConditions : List.of(
+            List.of(THRESHOLD_CONDITION, AGGREGATION_CONDITION),
+            List.of(THRESHOLD_CONDITION, RATE_CONDITION),
+            List.of(THRESHOLD_CONDITION, MISSING_DATA_CONDITION),
+            List.of(AGGREGATION_CONDITION, AGGREGATION_CONDITION)
+        )) {
+            for (boolean enabled : new boolean[] { true, false }) {
+                final NewAlertTriggerEntity alert = getNewAlertTriggerEntity();
+                alert.setEnabled(enabled);
+                alert.setConditions(conditions(mixedConditions));
+
+                AlertConditionsUnsupportedException exception = assertThrows(AlertConditionsUnsupportedException.class, () ->
+                    alertService.create(executionContext, alert)
+                );
+                assertEquals(400, exception.getHttpStatusCode());
+                assertEquals("alert.conditions.unsupported", exception.getTechnicalCode());
+            }
+        }
+
+        verify(alertTriggerRepository, never()).create(any());
+    }
+
+    @Test
+    public void must_create_enabled_alert_with_supported_conditions() throws Exception {
+        when(parameterService.findAsBoolean(executionContext, Key.ALERT_ENABLED, ParameterReferenceType.ORGANIZATION)).thenReturn(true);
+        when(alertTriggerProviderManager.findAll()).thenReturn(List.of(mock(TriggerProvider.class)));
+        when(alertTriggerRepository.create(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        for (List<String> supportedConditions : List.of(
+            List.of(AGGREGATION_CONDITION),
+            List.of(THRESHOLD_CONDITION, THRESHOLD_CONDITION)
+        )) {
+            final NewAlertTriggerEntity alert = getNewAlertTriggerEntity();
+            alert.setConditions(conditions(supportedConditions));
+
+            alertService.create(executionContext, alert);
+        }
+
+        verify(alertTriggerRepository, times(2)).create(any());
     }
 
     private void mustRejectUnreadableConditionAndPersistNothing(String condition) throws Exception {
