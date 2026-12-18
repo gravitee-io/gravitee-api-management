@@ -148,6 +148,8 @@ import org.springframework.core.env.ConfigurableEnvironment;
 @ExtendWith(MockitoExtension.class)
 class ConfigServiceTest {
 
+    private static final String INHERITED_FROM = "noreply@platform.example";
+
     @InjectMocks
     private ConfigServiceImpl configService = new ConfigServiceImpl();
 
@@ -1306,6 +1308,100 @@ class ConfigServiceTest {
             "Example <noreply@example.com>",
             "DEFAULT",
             ParameterReferenceType.ENVIRONMENT
+        );
+    }
+
+    @Test
+    void should_not_store_the_inherited_from_that_an_environment_save_sends_back() {
+        stubStoredSenderSettings(Map.of(EMAIL_FROM.key(), singletonList(INHERITED_FROM)));
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getEmail().setFrom(INHERITED_FROM);
+        settings.getPortal().setUrl("ACME");
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verify(mockParameterService, never()).save(any(ExecutionContext.class), eq(EMAIL_FROM), nullable(String.class), any(), any());
+        verify(mockParameterService).save(
+            GraviteeContext.getExecutionContext(),
+            PORTAL_URL,
+            "ACME",
+            "DEFAULT",
+            ParameterReferenceType.ENVIRONMENT
+        );
+    }
+
+    @Test
+    void should_not_store_the_inherited_from_that_an_organization_save_sends_back() {
+        stubStoredSenderSettings(Map.of(EMAIL_FROM.key(), singletonList(INHERITED_FROM)), ParameterReferenceType.ORGANIZATION);
+        ConsoleSettingsEntity settings = new ConsoleSettingsEntity();
+        settings.getEmail().setFrom(INHERITED_FROM);
+        settings.getAlert().setEnabled(true);
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verify(mockParameterService, never()).save(any(ExecutionContext.class), eq(EMAIL_FROM), nullable(String.class), any(), any());
+        verify(mockParameterService).save(
+            GraviteeContext.getExecutionContext(),
+            ALERT_ENABLED,
+            "true",
+            "DEFAULT",
+            ParameterReferenceType.ORGANIZATION
+        );
+    }
+
+    @Test
+    void should_store_a_from_that_differs_from_the_inherited_one() {
+        stubStoredSenderSettings(Map.of(EMAIL_FROM.key(), singletonList(INHERITED_FROM)));
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getEmail().setFrom("noreply@environment.example");
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verify(mockParameterService).save(
+            GraviteeContext.getExecutionContext(),
+            EMAIL_FROM,
+            "noreply@environment.example",
+            "DEFAULT",
+            ParameterReferenceType.ENVIRONMENT
+        );
+    }
+
+    @Test
+    void should_keep_saving_a_from_already_stored_at_this_level() {
+        stubStoredSenderSettings(Map.of(EMAIL_FROM.key(), singletonList("noreply@environment.example")));
+        lenient().when(mockParameterService.existsOnScope(EMAIL_FROM, "DEFAULT", ParameterReferenceType.ENVIRONMENT)).thenReturn(true);
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getEmail().setFrom("noreply@environment.example");
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verify(mockParameterService).save(
+            GraviteeContext.getExecutionContext(),
+            EMAIL_FROM,
+            "noreply@environment.example",
+            "DEFAULT",
+            ParameterReferenceType.ENVIRONMENT
+        );
+    }
+
+    @Test
+    void should_keep_saving_a_from_already_stored_at_the_organization() {
+        stubStoredSenderSettings(
+            Map.of(EMAIL_FROM.key(), singletonList("noreply@organization.example")),
+            ParameterReferenceType.ORGANIZATION
+        );
+        lenient().when(mockParameterService.existsOnScope(EMAIL_FROM, "DEFAULT", ParameterReferenceType.ORGANIZATION)).thenReturn(true);
+        ConsoleSettingsEntity settings = new ConsoleSettingsEntity();
+        settings.getEmail().setFrom("noreply@organization.example");
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verify(mockParameterService).save(
+            GraviteeContext.getExecutionContext(),
+            EMAIL_FROM,
+            "noreply@organization.example",
+            "DEFAULT",
+            ParameterReferenceType.ORGANIZATION
         );
     }
 

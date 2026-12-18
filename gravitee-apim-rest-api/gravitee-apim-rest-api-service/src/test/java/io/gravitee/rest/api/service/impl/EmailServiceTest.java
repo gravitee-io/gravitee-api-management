@@ -48,8 +48,10 @@ import jakarta.activation.DataSource;
 import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 import java.io.File;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.apache.commons.mail2.jakarta.util.MimeMessageParser;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -62,6 +64,10 @@ import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.env.MutablePropertySources;
+import org.springframework.core.env.PropertySourcesPropertyResolver;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
@@ -931,7 +937,32 @@ public class EmailServiceTest {
             platformDefaultFrom
         );
 
-        assertThat(warnings).extracting(ILoggingEvent::getFormattedMessage).singleElement().asString().contains("email.from");
+        assertThat(warnings)
+            .extracting(ILoggingEvent::getFormattedMessage)
+            .singleElement()
+            .asString()
+            .contains("email.from", "email.default_from");
+    }
+
+    @Test
+    public void should_take_the_platform_default_from_from_email_default_from_when_email_from_is_unset() {
+        assertThat(resolvePlatformDefaultFrom(Map.of("email.default_from", "noreply@platform.example"))).isEqualTo(
+            "noreply@platform.example"
+        );
+    }
+
+    @Test
+    public void should_take_the_platform_default_from_from_email_from_when_both_are_set() {
+        assertThat(
+            resolvePlatformDefaultFrom(
+                Map.of("email.from", "noreply@installation.example", "email.default_from", "noreply@platform.example")
+            )
+        ).isEqualTo("noreply@installation.example");
+    }
+
+    @Test
+    public void should_have_no_platform_default_from_when_neither_is_set() {
+        assertThat(resolvePlatformDefaultFrom(Map.of())).isEmpty();
     }
 
     @Test
@@ -1086,6 +1117,21 @@ public class EmailServiceTest {
             .stream()
             .filter(event -> event.getLevel() == Level.WARN)
             .toList();
+    }
+
+    // Resolves the resolver's platform default From placeholder the way Spring injects it from gravitee.yml.
+    private static String resolvePlatformDefaultFrom(Map<String, Object> properties) {
+        String placeholder = Arrays.stream(SesTenantResolver.class.getConstructors())
+            .flatMap(constructor -> Arrays.stream(constructor.getParameters()))
+            .map(parameter -> parameter.getAnnotation(Value.class))
+            .filter(Objects::nonNull)
+            .map(Value::value)
+            .filter(value -> value.startsWith("${email.from"))
+            .findFirst()
+            .orElseThrow();
+        MutablePropertySources propertySources = new MutablePropertySources();
+        propertySources.addFirst(new MapPropertySource("gravitee.yml", properties));
+        return new PropertySourcesPropertyResolver(propertySources).resolvePlaceholders(placeholder);
     }
 
     private static String sesTenantOf(MimeMessage message) throws Exception {
