@@ -496,11 +496,8 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
         }
 
         Application application = applicationConverter.toApplication(newApplicationEntity);
-        if (newApplicationEntity.getId() != null && !newApplicationEntity.getId().isEmpty()) {
-            application.setId(newApplicationEntity.getId());
-        } else {
-            application.setId(UuidString.generateRandom());
-        }
+        boolean hasGivenId = StringUtils.isNotEmpty(newApplicationEntity.getId());
+        application.setId(hasGivenId ? newApplicationEntity.getId() : UuidString.generateRandom());
         application.setStatus(ApplicationStatus.ACTIVE);
         metadata.forEach((key, value) -> application.getMetadata().put(key, value));
 
@@ -518,7 +515,7 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
         application.setCreatedAt(new Date());
         application.setUpdatedAt(application.getCreatedAt());
 
-        return createApplicationForEnvironment(executionContext, userId, application, clientCertificates);
+        return createApplicationForEnvironment(executionContext, userId, application, clientCertificates, hasGivenId);
     }
 
     private static List<CreateClientCertificate> getClientCertificates(String appName, ApplicationSettings settings) {
@@ -570,7 +567,8 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
         final ExecutionContext executionContext,
         String userId,
         Application application,
-        List<CreateClientCertificate> clientCertificates
+        List<CreateClientCertificate> clientCertificates,
+        boolean hasGivenId
     ) {
         try {
             application.setEnvironmentId(executionContext.getEnvironmentId());
@@ -617,7 +615,14 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
             }
 
             // Last, so that a failure leaves a complete application, which a later import or update gives the missing certificates
-            certificatesToCreate.forEach(cert -> clientCertificateCrudService.create(createdApplication.getId(), cert));
+            try {
+                certificatesToCreate.forEach(cert -> clientCertificateCrudService.create(createdApplication.getId(), cert));
+            } catch (RuntimeException storeFailure) {
+                if (!hasGivenId) {
+                    archiveAfter(storeFailure, executionContext, createdApplication.getId());
+                }
+                throw storeFailure;
+            }
 
             return convert(executionContext, createdApplication, userEntity, true);
         } catch (DuplicateKeyException ex) {
@@ -632,6 +637,16 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
                     executionContext.getEnvironmentId(),
                 ex
             );
+        }
+    }
+
+    /** A retry without a given id creates another application, which the first one, left active, would duplicate or refuse. */
+    private void archiveAfter(RuntimeException storeFailure, ExecutionContext executionContext, String applicationId) {
+        try {
+            archive(executionContext, applicationId);
+        } catch (RuntimeException archiveFailure) {
+            storeFailure.addSuppressed(archiveFailure);
+            log.error("Application [{}] stays active without all its certificates: archiving it failed", applicationId, storeFailure);
         }
     }
 
