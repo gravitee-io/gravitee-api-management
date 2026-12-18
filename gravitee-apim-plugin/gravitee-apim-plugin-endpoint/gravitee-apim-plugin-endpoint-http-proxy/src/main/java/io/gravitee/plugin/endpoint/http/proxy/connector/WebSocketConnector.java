@@ -41,9 +41,9 @@ import io.reactivex.rxjava3.core.Single;
 import io.vertx.core.http.RequestOptions;
 import io.vertx.core.http.UpgradeRejectedException;
 import io.vertx.core.http.WebSocketConnectOptions;
+import io.vertx.rxjava3.core.http.HttpClient;
 import io.vertx.rxjava3.core.http.ServerWebSocket;
 import io.vertx.rxjava3.core.http.WebSocket;
-import io.vertx.rxjava3.core.http.WebSocketClient;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Arrays;
@@ -67,15 +67,8 @@ public class WebSocketConnector extends HttpConnector {
     // Fragment of the Netty client handshake error raised when the backend selects no sub protocol.
     private static final String NO_SUB_PROTOCOL_SELECTED_MESSAGE = "Actual: null";
 
-<<<<<<< HEAD
-=======
     private static final String PLACEHOLDER_ORIGIN = "http://localhost:80";
 
-    protected final HttpProxyEndpointConnectorConfiguration configuration;
-    protected final HttpProxyEndpointConnectorSharedConfiguration sharedConfiguration;
-    protected final WebSocketClientFactory webSocketClientFactory;
-
->>>>>>> 2d2d88e (fix(http-proxy): tie the backend WebSocket to the caller upgrade)
     public WebSocketConnector(
         final HttpProxyEndpointConnectorConfiguration configuration,
         final HttpProxyEndpointConnectorSharedConfiguration sharedConfiguration,
@@ -118,7 +111,7 @@ public class WebSocketConnector extends HttpConnector {
             }
 
             if (!hasValidHeaders(options)) {
-                ctx.withLogger(log).debug("Rejecting WebSocket upgrade to {}: a request header is not valid", LoggableUri.of(endpointUri));
+                log.debug("Rejecting WebSocket upgrade to {}: a request header is not valid", LoggableUri.of(endpointUri));
                 return ctx.interruptWith(
                     new ExecutionFailure(HttpStatusCode.BAD_REQUEST_400)
                         .key(HTTP_PROXY_WEBSOCKET_INVALID_HEADERS)
@@ -256,32 +249,14 @@ public class WebSocketConnector extends HttpConnector {
         final WebSocketConnectOptions webSocketConnectOptions,
         final BackendWebSocket backend
     ) {
-<<<<<<< HEAD
         final var client = httpClientFactory.getOrBuildHttpClient(ctx, configuration, sharedConfiguration);
-        return client
-            .rxWebSocket(webSocketConnectOptions)
-            .onErrorResumeNext(throwable -> {
-                final boolean subProtocolsDeclared =
-                    webSocketConnectOptions.getSubProtocols() != null && !webSocketConnectOptions.getSubProtocols().isEmpty();
-                if (subProtocolsDeclared && isNoSubProtocolSelected(throwable)) {
-                    // Same options minus the declared sub protocols: the caller's header is still relayed as a plain header
-                    // and the extension offer stays stripped.
-                    log.debug("Backend selected no sub protocol, retrying the WebSocket handshake without declaring them");
-                    final WebSocketConnectOptions withoutSubProtocols = new WebSocketConnectOptions(webSocketConnectOptions);
-                    withoutSubProtocols.setSubProtocols(null);
-                    return client.rxWebSocket(withoutSubProtocols);
-                }
-                return Single.error(throwable);
-            });
-=======
-        final WebSocketClient client = webSocketClientFactory.getOrBuildWebSocketClient(ctx, configuration, sharedConfiguration);
         return openWebSocket(client, webSocketConnectOptions, backend).onErrorResumeNext(throwable -> {
             final boolean subProtocolsDeclared =
                 webSocketConnectOptions.getSubProtocols() != null && !webSocketConnectOptions.getSubProtocols().isEmpty();
             if (subProtocolsDeclared && isNoSubProtocolSelected(throwable)) {
                 // Same options minus the declared sub protocols: the caller's header is still relayed as a plain header
                 // and the extension offer stays stripped.
-                ctx.withLogger(log).debug("Backend selected no sub protocol, retrying the WebSocket handshake without declaring them");
+                log.debug("Backend selected no sub protocol, retrying the WebSocket handshake without declaring them");
                 final WebSocketConnectOptions withoutSubProtocols = new WebSocketConnectOptions(webSocketConnectOptions);
                 withoutSubProtocols.setSubProtocols(null);
                 return openWebSocket(client, withoutSubProtocols, backend);
@@ -293,9 +268,8 @@ public class WebSocketConnector extends HttpConnector {
     /**
      * The cached connection outlives a cancelled subscription, so {@code backend} always receives the WebSocket.
      */
-    private static Single<WebSocket> openWebSocket(WebSocketClient client, WebSocketConnectOptions options, BackendWebSocket backend) {
-        return client.rxConnect(options).doOnSuccess(backend::opened).cache();
->>>>>>> 2d2d88e (fix(http-proxy): tie the backend WebSocket to the caller upgrade)
+    private static Single<WebSocket> openWebSocket(HttpClient client, WebSocketConnectOptions options, BackendWebSocket backend) {
+        return client.rxWebSocket(options).doOnSuccess(backend::opened).cache();
     }
 
     private static boolean isNoSubProtocolSelected(Throwable throwable) {
