@@ -931,6 +931,8 @@ services:
 #      protocol: grpc
 #      # Where the live sessions send the bodies they capture, one log per body: the full URL, path included. It is always
 #      # OTLP over HTTP, whatever the protocol above. Without it, the live sessions capture no body.
+#      # It carries whole request and response bodies, unmasked unless a redaction rule applies: when the collector is not
+#      # local, use https. The exporter's ssl, headers and proxy settings apply to it as they do to the traces.
 #      logsEndpoint: http://localhost:4318/v1/logs
 #    tracing:
 #      v2:
