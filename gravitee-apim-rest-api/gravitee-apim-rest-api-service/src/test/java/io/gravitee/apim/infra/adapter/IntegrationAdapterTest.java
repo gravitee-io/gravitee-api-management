@@ -18,11 +18,14 @@ package io.gravitee.apim.infra.adapter;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
 
+import fixtures.core.model.ApiFixtures;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.integration.model.ProductPlanSetting;
+import io.gravitee.apim.core.plan.model.factory.PlanModelFactory;
 import io.gravitee.integration.api.model.Api;
 import io.gravitee.integration.api.model.Metadata;
+import io.gravitee.integration.api.model.Plan;
 import io.gravitee.integration.api.model.PlanSecurityType;
 import io.gravitee.repository.management.model.integration.IntegrationAgentState;
 import java.util.List;
@@ -82,5 +85,29 @@ class IntegrationAdapterTest {
         assertThat(integration.agentState().productPlanSettings()).containsExactly(
             entry("evtapiprod-7qx2l", new ProductPlanSetting(List.of(IntegrationApi.PlanType.OAUTH2), ProductPlanSetting.Source.UNKNOWN))
         );
+    }
+
+    @Test
+    void should_carry_the_stable_id_of_a_provider_plan_to_the_federated_plan() {
+        var source = Api.builder()
+            .plans(List.of(new Plan("plan-v2", "Product 1", null, PlanSecurityType.OAUTH2, List.of(), "product-1")))
+            .build();
+
+        var plan = IntegrationAdapter.INSTANCE.map(source, "integration-id").plans().get(0);
+
+        assertThat(plan.stableId()).isEqualTo("product-1");
+        assertThat(
+            PlanModelFactory.fromIntegration(plan, ApiFixtures.aFederatedApi()).getFederatedPlanDefinition().getStableId()
+        ).isEqualTo("product-1");
+    }
+
+    @Test
+    void should_have_no_stable_id_when_the_agent_sends_none() {
+        var source = Api.builder().plans(List.of(new Plan("plan-v1", "Product 1", null, PlanSecurityType.OAUTH2, List.of()))).build();
+
+        var plan = IntegrationAdapter.INSTANCE.map(source, "integration-id").plans().get(0);
+
+        assertThat(plan.stableId()).isNull();
+        assertThat(PlanModelFactory.fromIntegration(plan, ApiFixtures.aFederatedApi()).getFederatedPlanDefinition().getStableId()).isNull();
     }
 }

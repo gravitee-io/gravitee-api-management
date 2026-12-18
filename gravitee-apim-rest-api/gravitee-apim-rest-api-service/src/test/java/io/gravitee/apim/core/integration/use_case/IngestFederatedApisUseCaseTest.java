@@ -1545,6 +1545,26 @@ class IngestFederatedApisUseCaseTest {
         }
 
         @Test
+        void should_not_let_a_plan_sent_with_an_unsupported_type_follow_a_new_plan() {
+            givenAnIngestJob(INGEST_JOB);
+            givenAnExistingIngestedApi();
+            givenExistingPlans(aFederatedPlan("plan-v1", "product-1"));
+            subscriptionCrudService.initWith(List.of(anAcceptedSubscriptionOn("plan-v1")));
+
+            ingest(
+                new IntegrationApi.Plan("plan-v1", "Plan plan-v1", null, null, List.of(), "product-1"),
+                aPlanOfProvider("plan-v2", "product-1", "Product 1 v2")
+            );
+
+            assertThat(planCrudService.storage())
+                .extracting(Plan::getId, plan -> plan.getFederatedPlanDefinition().getProviderId())
+                .containsExactlyInAnyOrder(tuple(API_ID + "plan-v1", "plan-v1"), tuple(API_ID + "plan-v2", "plan-v2"));
+            assertThat(subscriptionCrudService.storage())
+                .extracting(SubscriptionEntity::getPlanId, SubscriptionEntity::getStatus)
+                .containsExactly(tuple(API_ID + "plan-v1", SubscriptionEntity.Status.ACCEPTED));
+        }
+
+        @Test
         void should_close_subscriptions_in_gravitee_only_when_the_provider_replaces_a_plan() {
             // Given
             givenAnIngestJob(INGEST_JOB);
