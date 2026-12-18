@@ -1,5 +1,5 @@
 {
-    "extends": ["github>gravitee-io/renovate-config","github>gravitee-io/renovate-config:automerge-patch","config:js-app"],
+    "extends": ["github>gravitee-io/renovate-config","config:js-app"],
     // Every x.y.x branch is a supported line: a new one is picked up when it is cut, and deleting it at end of support takes it out.
     "baseBranchPatterns": ["$default", "/^\\d+\\.\\d+\\.x$/"],
     "circleci": {
@@ -111,6 +111,14 @@
             "registryUrls": ["https://pkgs.dev.azure.com/graviteeio/packages/_packaging/gravitee/maven/v1"]
         },
         {
+            // The symmetric case: third-party artifacts are not on the Azure feed, which has no upstream,
+            // so looking them up there first only adds a not-found per artifact and per branch.
+            // io.confluent is published outside Central and keeps the default registries.
+            "matchDatasources": ["maven"],
+            "matchPackageNames": ["!com.graviteesource{/,}**", "!io.gravitee{/,}**", "!io.confluent{/,}**"],
+            "registryUrls": ["https://repo.maven.apache.org/maven2"]
+        },
+        {
             // A prerelease stays on its own channel. Moving from alpha to beta, or out of a
             // prerelease altogether, is a decision about the release line rather than a dependency
             // update — it is taken once, by hand, when the line itself moves. matchCurrentVersion
@@ -126,6 +134,32 @@
             "matchPackageNames": ["com.graviteesource{/,}**", "io.gravitee{/,}**"],
             "matchCurrentVersion": "/-beta\\./",
             "allowedVersions": "/-beta\\./"
+        },
+        {
+            "description": "Renovate never merges here, the shared preset's branch automerge included: every merge it makes restarts its whole job, which outruns the Mend time limit.",
+            "automerge": false
+        },
+        {
+            "description": "Mergify merges patch pull requests once the CI is green (see .mergify.yml). They stay out of the PR limits, as they need no more than an approval.",
+            "matchUpdateTypes": ["patch"],
+            // The gbuddy pin waits for its regeneration workflow and a review. Critical dependencies from the BOM review go in this list too, negated.
+            "matchDepNames": ["!@gravitee-io/gbuddy"],
+            "addLabels": ["renovate-automerge"],
+            "prConcurrentLimit": 0,
+            "prHourlyLimit": 0
+        },
+        {
+            "description": "Mergify also merges the minor updates of test and build dependencies, which the shared preset used to merge without a review.",
+            "matchUpdateTypes": ["minor"],
+            "matchDepTypes": ["provided", "test", "build", "import", "parent"],
+            "addLabels": ["renovate-automerge"]
+        },
+        {
+            "description": "A third-party patch is proposed only once it is three days old, so that a compromised release can be pulled before it is merged without a review.",
+            "matchUpdateTypes": ["patch"],
+            // The Azure feed gives no release date: Gravitee artifacts would wait forever under the default minimumReleaseAgeBehaviour.
+            "matchPackageNames": ["!com.graviteesource{/,}**", "!io.gravitee{/,}**"],
+            "minimumReleaseAge": "3 days"
         },
         {
             "description": "The gbuddy pin pull request opens at once, so the update workflow can report on it, and does not wait behind the shared limit on Renovate branches.",
@@ -145,6 +179,18 @@
             "description": "Support branches only take patch updates, security fixes included; minor and major updates stay on master.",
             "matchBaseBranches": ["/^\\d+\\.\\d+\\.x$/"],
             "matchUpdateTypes": ["minor", "major"],
+            "enabled": false
+        },
+        {
+            "description": "Support branches leave tests and build tooling alone, as they ship nothing to users. Matched before the lookup, so Renovate skips looking them up.",
+            "matchBaseBranches": ["/^\\d+\\.\\d+\\.x$/"],
+            "matchDepTypes": ["test", "build", "devDependencies"],
+            "enabled": false
+        },
+        {
+            "description": "Support branches keep the version ranges and tags they were released with.",
+            "matchBaseBranches": ["/^\\d+\\.\\d+\\.x$/"],
+            "matchUpdateTypes": ["pin", "digest", "pinDigest"],
             "enabled": false
         },
         {

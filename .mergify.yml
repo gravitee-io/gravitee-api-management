@@ -132,3 +132,20 @@ pull_request_rules:
                   ----
                   {{ cherry_pick_error }}
               title: "[aihub] {{ title }}"
+    # Renovate labels the updates Mergify may merge and never merges itself: each of its merges restarts its whole job.
+    - name: Merge approved Renovate updates once the CI is green
+      conditions:
+          - author=renovate[bot]
+          - label=renovate-automerge
+          - or:
+              - base=master
+              - base~=^\d+\.\d+\.x$
+          - "check-success=ci/circleci: Validate workflow status"
+          - -conflict
+          - -draft
+          - "#changes-requested-reviews-by=0"
+          # The approval satisfies the code owner review the rulesets require; Mergify has no bypass on them.
+          - "#approved-reviews-by>=1"
+      actions:
+          merge:
+              method: rebase
