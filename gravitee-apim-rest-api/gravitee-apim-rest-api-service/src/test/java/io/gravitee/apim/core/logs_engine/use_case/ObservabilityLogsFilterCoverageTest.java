@@ -252,6 +252,7 @@ class ObservabilityLogsFilterCoverageTest {
             case IN -> new Filter(new ArrayFilter(name, Operator.IN, List.of(value)));
             case GTE, LTE -> new Filter(new NumericFilter(name, Operator.valueOf(operator.name()), Integer.valueOf(value)));
             case EQ, CONTAINS, STARTS_WITH -> new Filter(new StringFilter(name, Operator.valueOf(operator.name()), value));
+            case EXISTS, NOT_EXISTS -> throw new IllegalStateException(operator + " is not advertised on a logs filter of this catalog");
         };
     }
 

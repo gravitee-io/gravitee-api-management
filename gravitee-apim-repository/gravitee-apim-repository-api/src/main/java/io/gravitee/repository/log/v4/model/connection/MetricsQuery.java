@@ -81,6 +81,8 @@ public class MetricsQuery {
         private Set<String> transactionIds;
         private String uri;
         private String endpoint;
+        /** Set when the caller asks whether the backend URI is present. Combined with {@link #endpoint} by AND. */
+        private EndpointPresence endpointPresence;
         private List<ResponseTimeRange> responseTimeRanges;
         private Set<String> errorKeys;
         private Set<String> users;
@@ -98,6 +100,12 @@ public class MetricsQuery {
         private Set<String> tenants;
         /** Conditions on the {@code additional-metrics} map of the v4 metrics documents, all ANDed. */
         private List<AdditionalMetricCondition> additionalMetrics;
+
+        /** Whether the backend URI field is present. A prefix uses {@link #endpoint} instead. */
+        public enum EndpointPresence {
+            EXISTS,
+            NOT_EXISTS,
+        }
 
         /**
          * How {@link #endpoint} is matched. A static target omits the default port and dynamic routing writes it, so a

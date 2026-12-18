@@ -638,6 +638,24 @@ class ConnectionLogsCrudServiceImplTest {
             assertThat(metricsQuery().getFilter().getUri()).isNull();
             assertThat(metricsQuery().getFilter().getEndpoint()).isEqualTo("https://backend.example.com");
         }
+
+        @Test
+        void should_pass_whether_a_backend_was_reached_to_the_metrics_search() throws AnalyticsException {
+            bodyMatches(new ConnectionLogRequestIds(List.of("r-1"), true));
+            metricsFound(new LogResponse<>(1, List.of(Metrics.builder().requestId("r-1").build())));
+
+            search(
+                SearchLogsFilters.builder()
+                    .from(0L)
+                    .to(1L)
+                    .bodyText("needle")
+                    .endpointPresence(SearchLogsFilters.EndpointPresence.EXISTS)
+                    .build(),
+                new PageableImpl(1, 10)
+            );
+
+            assertThat(metricsQuery().getFilter().getEndpointPresence()).isEqualTo(MetricsQuery.Filter.EndpointPresence.EXISTS);
+        }
     }
 
     @Nested
