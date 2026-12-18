@@ -37,6 +37,7 @@ import io.vertx.core.dns.AddressResolverOptions;
 import io.vertx.junit5.VertxTestContext;
 import io.vertx.rxjava3.core.Vertx;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import lombok.SneakyThrows;
 import org.junit.jupiter.api.Test;
@@ -72,6 +73,8 @@ class TcpGatewayWebsocketIntegrationTest extends AbstractWebsocketGatewayTest {
         var serverConnected = testContext.checkpoint();
         var serverMessageSent = testContext.checkpoint();
         var serverMessageChecked = testContext.checkpoint();
+        // testContext completes only after this method returns, so it cannot be awaited here.
+        var pingPongExchanged = new CountDownLatch(2);
 
         // simple websocket answering PONG when sent "PING"
         websocketServerHandler = serverWebSocket -> {
@@ -82,7 +85,10 @@ class TcpGatewayWebsocketIntegrationTest extends AbstractWebsocketGatewayTest {
                     testContext.verify(() -> assertThat(frame.textData()).isEqualTo("PING"));
                     serverWebSocket
                         .writeTextMessage("PONG")
-                        .doOnComplete(serverMessageSent::flag)
+                        .doOnComplete(() -> {
+                            serverMessageSent.flag();
+                            pingPongExchanged.countDown();
+                        })
                         .doOnError(testContext::failNow)
                         .subscribe();
                 }
@@ -115,7 +121,7 @@ class TcpGatewayWebsocketIntegrationTest extends AbstractWebsocketGatewayTest {
                 // Given that a websocket is deployed
                 // When calling the TCP proxy with an Api pointing to the websocket
                 // Then we should expect a normal bidirectional websocket call
-                webSocketClient
+                var clientWebSocket = webSocketClient
                     // path is not used by the TCP api, so it can be whatever we want
                     .connect("myapi.tcp.local", "/a-random-path")
                     .doOnSuccess(webSocket -> {
@@ -124,17 +130,17 @@ class TcpGatewayWebsocketIntegrationTest extends AbstractWebsocketGatewayTest {
                             if (frame.isText()) {
                                 testContext.verify(() -> assertThat(frame.textData()).isEqualTo("PONG"));
                                 serverMessageChecked.flag();
+                                pingPongExchanged.countDown();
                             }
                         });
                         webSocket.writeTextMessage("PING").doOnError(testContext::failNow).subscribe();
                     })
-                    .doOnError(testContext::failNow)
-                    .test()
-                    .awaitDone(5, TimeUnit.SECONDS);
+                    .timeout(5, TimeUnit.SECONDS)
+                    .blockingGet();
 
-                // Wait for the full PING-PONG exchange to complete before closing the Vert.x instance.
-                // awaitDone() only waits for the connect() Single to emit; the frame exchange is async.
-                testContext.awaitCompletion(5, TimeUnit.SECONDS);
+                assertThat(pingPongExchanged.await(5, TimeUnit.SECONDS)).as("PING/PONG exchanged").isTrue();
+                // Closing the client Vert.x with the WebSocket still open closes it forcibly and fails the test.
+                clientWebSocket.close().blockingAwait();
             } finally {
                 clientVertx.close().blockingAwait();
             }
