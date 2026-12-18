@@ -16,21 +16,22 @@
 import '@gravitee/gamma-lib-observability/styles';
 import '@gravitee/graphene-charts/lineage/styles.css';
 import { CapabilityProvider } from '@gravitee/gamma-lib-observability';
+import { ExportProvider } from '@gravitee/gamma-lib-observability/export';
 import { useEnvironment, useHasFeature } from '@gravitee/gamma-modules-sdk';
 import { useModuleRouting } from '@gravitee/gamma-modules-sdk/routing';
+import { getPrimaryHrid } from '@gravitee/gamma-ui-shared/environment';
 import { useEnvironmentId, useObservabilityBaseUrl } from '@gravitee/gamma-ui-shared/observability';
 import { SidebarNavigation, useLayoutConfig, type NavGroup } from '@gravitee/graphene-core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 
-import { ApimToaster } from './ApimToaster';
 import { detailPageOwnsBreadcrumbs, moduleShellLayout } from './detailPageOwnsBreadcrumbs';
 import { OnboardingProvider, OnboardingTourHost } from './onboarding';
 import { useModuleBreadcrumbs } from './useModuleBreadcrumbs';
 import { useModuleNavigation } from './useModuleNavigation';
 import { NAV_GROUPS } from '../config/navigation';
-import { PERMISSIVE_CAPABILITIES, observability } from '../config/observability';
+import { PERMISSIVE_CAPABILITIES, observabilityFor } from '../config/observability';
 import { APIM_ROUTE_CONFIG, getActiveNavKey } from '../config/routes';
 import { ApiProductDetailLayout, ApiProductIndexRedirect } from '../features/api-products/components';
 import { ApiProductsPage } from '../features/api-products/pages/ApiProductsPage';
@@ -152,6 +153,8 @@ function ObservabilitySection() {
     const { baseUrl, isLoading: baseUrlLoading, isError, error } = useObservabilityBaseUrl();
     const loadTracingApis = useMemo(() => createTracingApiPaginatedLoader(environmentId), [environmentId]);
     const consoleBasePath = useMemo(() => HOST_ENV_ROOT_RE.exec(pathname)?.[0] ?? '', [pathname]);
+    const environmentHrid = env ? getPrimaryHrid(env) : environmentId;
+    const observability = useMemo(() => observabilityFor(environmentHrid), [environmentHrid]);
 
     const awaitingHostEnv = HOST_ENV_PATH_RE.test(pathname) && !env;
     if (isError && error) throw error;
@@ -173,131 +176,134 @@ function ObservabilitySection() {
 
 /** Route tree for this module: mounted under the host router when federated, or under the local dev root for standalone. */
 export function AppRoutes() {
+    const environmentId = useEnvironmentId();
     return (
         <QueryClientProvider client={queryClient}>
             <OnboardingProvider>
-                <ApimToaster />
                 <OnboardingTourHostConnected />
-                <Routes>
-                    <Route element={<ModuleLayout />}>
-                        <Route index element={<QuickStartPage />} />
-                        <Route path="quick-start" element={<QuickStartPage />} />
-                        <Route path="apis">
-                            <Route index element={<ApisPage />} />
-                            <Route path="new" element={<CreateApiGate />}>
-                                <Route index element={<CreateApiProxyPage />} />
-                                <Route path="scratch" element={<ScratchWizardPage />} />
-                                <Route path="template/:id" element={<TemplateWizardPage />} />
-                                <Route path="import/:format" element={<ImportApiPage />} />
+                {/* Above the routes, so an export keeps running between the module's pages; keyed, so another environment starts afresh. */}
+                <ExportProvider key={environmentId}>
+                    <Routes>
+                        <Route element={<ModuleLayout />}>
+                            <Route index element={<QuickStartPage />} />
+                            <Route path="quick-start" element={<QuickStartPage />} />
+                            <Route path="apis">
+                                <Route index element={<ApisPage />} />
+                                <Route path="new" element={<CreateApiGate />}>
+                                    <Route index element={<CreateApiProxyPage />} />
+                                    <Route path="scratch" element={<ScratchWizardPage />} />
+                                    <Route path="template/:id" element={<TemplateWizardPage />} />
+                                    <Route path="import/:format" element={<ImportApiPage />} />
+                                </Route>
+                                <Route path=":apiId" element={<ApiDetailLayout />}>
+                                    <Route index element={<ApiDetailIndexRedirect />} />
+                                    <Route path="overview" element={<ApiDetailOverviewPage />} />
+                                    <Route path="general" element={<ApiGeneralPage />} />
+                                    <Route path="properties">
+                                        <Route index element={<ApiPropertiesPage />} />
+                                        <Route path="dynamic" element={<ApiDynamicPropertiesPage />} />
+                                    </Route>
+                                    <Route path="resources">
+                                        <Route index element={<ApiResourcesPage />} />
+                                        <Route path="new" element={<ApiResourceWizardPage />} />
+                                        <Route path=":resourceName/edit" element={<ApiResourceWizardPage />} />
+                                    </Route>
+                                    <Route path="notifications">
+                                        <Route index element={<ApiNotificationsPage />} />
+                                        <Route path="new" element={<ApiNotificationFormPage />} />
+                                        <Route path=":notificationKey" element={<ApiNotificationFormPage />} />
+                                    </Route>
+                                    <Route path="api-score" element={<ApiScoringPage />} />
+                                    <Route path="entrypoints" element={<ApiEntrypointsPage />} />
+                                    <Route path="cors" element={<ApiCorsPage />} />
+                                    <Route path="path-mappings" element={<ApiPathMappingsPage />} />
+                                    <Route path="metadata" element={<ApiMetadataPage />} />
+                                    <Route path="response-templates">
+                                        <Route index element={<ApiResponseTemplatesPage />} />
+                                        <Route path="new" element={<ApiResponseTemplateFormPage />} />
+                                        <Route path=":templateKey/:contentType" element={<ApiResponseTemplateFormPage />} />
+                                    </Route>
+                                    <Route path="endpoints">
+                                        <Route index element={<Navigate to="list" replace />} />
+                                        <Route path="list" element={<ApiEndpointsPage />} />
+                                        <Route path="failover" element={<ApiFailoverPage />} />
+                                        <Route path="health-check-dashboard" element={<ApiHealthCheckDashboardPage />} />
+                                    </Route>
+                                    <Route path="reporter-settings" element={<ApiReporterSettingsPage />} />
+                                    <Route path="policy-studio" element={<PolicyStudioPage />} />
+                                    <Route path="documentation">
+                                        <Route index element={<ApiDocumentationPage />} />
+                                        <Route path=":pageId/edit" element={<ApiDocumentationEditPage />} />
+                                    </Route>
+                                    <Route path="plans">
+                                        <Route index element={<ApiPlansPage />} />
+                                        <Route path="new/:securityType" element={<ApiPlanFormPage />} />
+                                        <Route path=":planId" element={<ApiPlanFormPage />} />
+                                    </Route>
+                                    <Route path="consumers">
+                                        <Route index element={<ApiConsumersPage />} />
+                                        <Route path=":subscriptionId" element={<ApiConsumerDetailPage />} />
+                                    </Route>
+                                    <Route path="broadcasts" element={<ApiBroadcastsPage />} />
+                                    <Route path="user-permissions" element={<UserPermissionsPage />} />
+                                    <Route path="alerts">
+                                        <Route index element={<ApiAlertsPage />} />
+                                        <Route path="new" element={<AlertFormPage />} />
+                                        <Route path=":alertId" element={<AlertFormPage />} />
+                                    </Route>
+                                    <Route path="audit-logs" element={<AuditLogsPage />} />
+                                    <Route path="deployment">
+                                        <Route index element={<Navigate to="configuration" replace />} />
+                                        <Route path="configuration" element={<DeploymentConfigurationPage />} />
+                                        <Route path="history" element={<DeploymentHistoryPage />} />
+                                    </Route>
+                                    <Route path="*" element={<ApiDetailIndexRedirect />} />
+                                </Route>
                             </Route>
-                            <Route path=":apiId" element={<ApiDetailLayout />}>
-                                <Route index element={<ApiDetailIndexRedirect />} />
-                                <Route path="overview" element={<ApiDetailOverviewPage />} />
-                                <Route path="general" element={<ApiGeneralPage />} />
-                                <Route path="properties">
-                                    <Route index element={<ApiPropertiesPage />} />
-                                    <Route path="dynamic" element={<ApiDynamicPropertiesPage />} />
+                            <Route
+                                path="api-products"
+                                element={
+                                    <RequireFeatureLicense feature={ApimLicenseFeature.API_PRODUCTS}>
+                                        <Outlet />
+                                    </RequireFeatureLicense>
+                                }
+                            >
+                                <Route index element={<ApiProductsPage />} />
+                                <Route path="new" element={<CreateApiProductPage />} />
+                                <Route path=":productId" element={<ApiProductDetailLayout />}>
+                                    <Route index element={<ApiProductIndexRedirect />} />
+                                    <Route path="overview" element={<ApiProductOverviewPage />} />
+                                    <Route path="general" element={<ApiProductGeneralPage />} />
+                                    <Route path="apis" element={<ApiProductApisPage />} />
+                                    <Route path="plans">
+                                        <Route index element={<ApiProductPlansPage />} />
+                                        <Route path="new/:securityType" element={<ApiProductPlanFormPage />} />
+                                        <Route path=":planId" element={<ApiProductPlanFormPage />} />
+                                    </Route>
+                                    <Route path="policy-studio" element={<ApiProductPolicyStudioPage />} />
+                                    <Route path="consumers">
+                                        <Route index element={<ApiProductConsumersPage />} />
+                                        <Route path=":subscriptionId" element={<ApiProductConsumerDetailPage />} />
+                                    </Route>
+                                    <Route path="user-permissions" element={<ApiProductUserPermissionsPage />} />
+                                    <Route path="resources">
+                                        <Route index element={<ApiProductResourcesPage />} />
+                                        <Route path="new" element={<ApiProductResourceWizardPage />} />
+                                        <Route path=":resourceName/edit" element={<ApiProductResourceWizardPage />} />
+                                    </Route>
+                                    <Route path="deployment">
+                                        <Route index element={<Navigate to="configuration" replace />} />
+                                        <Route path="configuration" element={<ApiProductDeploymentConfigurationPage />} />
+                                    </Route>
+                                    <Route path="*" element={<ApiProductIndexRedirect />} />
                                 </Route>
-                                <Route path="resources">
-                                    <Route index element={<ApiResourcesPage />} />
-                                    <Route path="new" element={<ApiResourceWizardPage />} />
-                                    <Route path=":resourceName/edit" element={<ApiResourceWizardPage />} />
-                                </Route>
-                                <Route path="notifications">
-                                    <Route index element={<ApiNotificationsPage />} />
-                                    <Route path="new" element={<ApiNotificationFormPage />} />
-                                    <Route path=":notificationKey" element={<ApiNotificationFormPage />} />
-                                </Route>
-                                <Route path="api-score" element={<ApiScoringPage />} />
-                                <Route path="entrypoints" element={<ApiEntrypointsPage />} />
-                                <Route path="cors" element={<ApiCorsPage />} />
-                                <Route path="path-mappings" element={<ApiPathMappingsPage />} />
-                                <Route path="metadata" element={<ApiMetadataPage />} />
-                                <Route path="response-templates">
-                                    <Route index element={<ApiResponseTemplatesPage />} />
-                                    <Route path="new" element={<ApiResponseTemplateFormPage />} />
-                                    <Route path=":templateKey/:contentType" element={<ApiResponseTemplateFormPage />} />
-                                </Route>
-                                <Route path="endpoints">
-                                    <Route index element={<Navigate to="list" replace />} />
-                                    <Route path="list" element={<ApiEndpointsPage />} />
-                                    <Route path="failover" element={<ApiFailoverPage />} />
-                                    <Route path="health-check-dashboard" element={<ApiHealthCheckDashboardPage />} />
-                                </Route>
-                                <Route path="reporter-settings" element={<ApiReporterSettingsPage />} />
-                                <Route path="policy-studio" element={<PolicyStudioPage />} />
-                                <Route path="documentation">
-                                    <Route index element={<ApiDocumentationPage />} />
-                                    <Route path=":pageId/edit" element={<ApiDocumentationEditPage />} />
-                                </Route>
-                                <Route path="plans">
-                                    <Route index element={<ApiPlansPage />} />
-                                    <Route path="new/:securityType" element={<ApiPlanFormPage />} />
-                                    <Route path=":planId" element={<ApiPlanFormPage />} />
-                                </Route>
-                                <Route path="consumers">
-                                    <Route index element={<ApiConsumersPage />} />
-                                    <Route path=":subscriptionId" element={<ApiConsumerDetailPage />} />
-                                </Route>
-                                <Route path="broadcasts" element={<ApiBroadcastsPage />} />
-                                <Route path="user-permissions" element={<UserPermissionsPage />} />
-                                <Route path="alerts">
-                                    <Route index element={<ApiAlertsPage />} />
-                                    <Route path="new" element={<AlertFormPage />} />
-                                    <Route path=":alertId" element={<AlertFormPage />} />
-                                </Route>
-                                <Route path="audit-logs" element={<AuditLogsPage />} />
-                                <Route path="deployment">
-                                    <Route index element={<Navigate to="configuration" replace />} />
-                                    <Route path="configuration" element={<DeploymentConfigurationPage />} />
-                                    <Route path="history" element={<DeploymentHistoryPage />} />
-                                </Route>
-                                <Route path="*" element={<ApiDetailIndexRedirect />} />
                             </Route>
+                            {/* Analytics is out of scope for now; restore this route (and the dashboard tile) when the feature is ready. */}
+                            <Route path="settings" element={<SettingsPage />} />
+                            <Route path="observe/*" element={<ObservabilitySection />} />
                         </Route>
-                        <Route
-                            path="api-products"
-                            element={
-                                <RequireFeatureLicense feature={ApimLicenseFeature.API_PRODUCTS}>
-                                    <Outlet />
-                                </RequireFeatureLicense>
-                            }
-                        >
-                            <Route index element={<ApiProductsPage />} />
-                            <Route path="new" element={<CreateApiProductPage />} />
-                            <Route path=":productId" element={<ApiProductDetailLayout />}>
-                                <Route index element={<ApiProductIndexRedirect />} />
-                                <Route path="overview" element={<ApiProductOverviewPage />} />
-                                <Route path="general" element={<ApiProductGeneralPage />} />
-                                <Route path="apis" element={<ApiProductApisPage />} />
-                                <Route path="plans">
-                                    <Route index element={<ApiProductPlansPage />} />
-                                    <Route path="new/:securityType" element={<ApiProductPlanFormPage />} />
-                                    <Route path=":planId" element={<ApiProductPlanFormPage />} />
-                                </Route>
-                                <Route path="policy-studio" element={<ApiProductPolicyStudioPage />} />
-                                <Route path="consumers">
-                                    <Route index element={<ApiProductConsumersPage />} />
-                                    <Route path=":subscriptionId" element={<ApiProductConsumerDetailPage />} />
-                                </Route>
-                                <Route path="user-permissions" element={<ApiProductUserPermissionsPage />} />
-                                <Route path="resources">
-                                    <Route index element={<ApiProductResourcesPage />} />
-                                    <Route path="new" element={<ApiProductResourceWizardPage />} />
-                                    <Route path=":resourceName/edit" element={<ApiProductResourceWizardPage />} />
-                                </Route>
-                                <Route path="deployment">
-                                    <Route index element={<Navigate to="configuration" replace />} />
-                                    <Route path="configuration" element={<ApiProductDeploymentConfigurationPage />} />
-                                </Route>
-                                <Route path="*" element={<ApiProductIndexRedirect />} />
-                            </Route>
-                        </Route>
-                        {/* Analytics is out of scope for now; restore this route (and the dashboard tile) when the feature is ready. */}
-                        <Route path="settings" element={<SettingsPage />} />
-                        <Route path="observe/*" element={<ObservabilitySection />} />
-                    </Route>
-                </Routes>
+                    </Routes>
+                </ExportProvider>
             </OnboardingProvider>
         </QueryClientProvider>
     );

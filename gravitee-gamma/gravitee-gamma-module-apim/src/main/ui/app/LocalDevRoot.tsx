@@ -16,6 +16,7 @@
 import { LayoutSlotsProvider } from '@gravitee/graphene-core';
 import { BrowserRouter } from 'react-router-dom';
 
+import { ApimToaster } from './ApimToaster';
 import { AppRoutes } from './AppRoutes';
 import { LocalDevShell } from './LocalDevShell';
 
@@ -25,6 +26,7 @@ export default function LocalDevRoot() {
         <BrowserRouter>
             <LayoutSlotsProvider>
                 <LocalDevShell>
+                    <ApimToaster />
                     <AppRoutes />
                 </LocalDevShell>
             </LayoutSlotsProvider>
