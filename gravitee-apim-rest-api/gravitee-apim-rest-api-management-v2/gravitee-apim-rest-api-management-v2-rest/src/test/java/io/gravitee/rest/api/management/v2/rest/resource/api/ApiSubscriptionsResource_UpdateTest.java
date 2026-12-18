@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.management.v2.rest.resource.api;
 
+import static io.gravitee.common.http.HttpStatusCode.BAD_REQUEST_400;
 import static io.gravitee.common.http.HttpStatusCode.FORBIDDEN_403;
 import static io.gravitee.common.http.HttpStatusCode.NOT_FOUND_404;
 import static io.gravitee.common.http.HttpStatusCode.OK_200;
@@ -33,6 +34,7 @@ import io.gravitee.rest.api.model.UpdateSubscriptionEntity;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotFoundException;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
@@ -125,5 +127,26 @@ public class ApiSubscriptionsResource_UpdateTest extends AbstractApiSubscription
                 return true;
             })
         );
+    }
+
+    @Test
+    public void should_return_400_when_a_webhook_retry_condition_is_not_valid_el() {
+        final SubscriptionEntity subscriptionEntity = SubscriptionFixtures.aSubscriptionEntity()
+            .toBuilder()
+            .id(SUBSCRIPTION)
+            .referenceId(API)
+            .referenceType("API")
+            .plan(PLAN)
+            .build();
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(subscriptionEntity);
+        when(subscriptionService.update(eq(GraviteeContext.getExecutionContext()), any(UpdateSubscriptionEntity.class))).thenThrow(
+            new InvalidDataException("retry.retryCondition is not a valid EL expression")
+        );
+
+        final Response response = rootTarget().request().put(Entity.json(SubscriptionFixtures.anUpdateSubscription()));
+        assertEquals(BAD_REQUEST_400, response.getStatus());
+
+        final Error error = response.readEntity(Error.class);
+        assertEquals("retry.retryCondition is not a valid EL expression", error.getMessage());
     }
 }

@@ -17,6 +17,9 @@ package io.gravitee.rest.api.service.v4.impl.validation;
 
 import static java.util.Optional.ofNullable;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.apim.core.api.crud_service.ApiCrudService;
 import io.gravitee.apim.core.subscription_form.domain_service.SubscriptionFormElResolverDomainService;
 import io.gravitee.apim.core.subscription_form.domain_service.SubscriptionFormResolutionDomainService;
@@ -26,12 +29,14 @@ import io.gravitee.apim.core.subscription_form.model.SubscriptionForm;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.federation.FederatedApi;
 import io.gravitee.definition.model.v4.plan.PlanMode;
+import io.gravitee.el.spel.SpelExpressionParser;
 import io.gravitee.integration.api.model.Subscription;
 import io.gravitee.rest.api.model.NewSubscriptionEntity;
 import io.gravitee.rest.api.model.SubscriptionConfigurationEntity;
 import io.gravitee.rest.api.model.UpdateSubscriptionConfigurationEntity;
 import io.gravitee.rest.api.model.UpdateSubscriptionEntity;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
+import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import io.gravitee.rest.api.service.impl.TransactionalService;
 import io.gravitee.rest.api.service.v4.EntrypointConnectorPluginService;
 import io.gravitee.rest.api.service.v4.exception.SubscriptionEntrypointIdMissingException;
@@ -46,6 +51,7 @@ import java.util.Optional;
 import java.util.Set;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
+import org.springframework.expression.ParseException;
 import org.springframework.stereotype.Component;
 
 /**
@@ -62,6 +68,11 @@ public class SubscriptionValidationServiceImpl extends TransactionalService impl
     private final SubscriptionFormResolutionDomainService subscriptionFormResolutionDomainService;
     private final SubscriptionFormElResolverDomainService subscriptionFormElResolver;
     private final ApiCrudService apiCrudService;
+
+    private static final String WEBHOOK_ENTRYPOINT_ID = "webhook";
+    private static final List<String> WEBHOOK_RETRY_CONDITIONS = List.of("validityCondition", "retryCondition");
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private final SpelExpressionParser expressionParser = new SpelExpressionParser();
 
     /**
      * Keys the federation contract and the federation agents use to identify what a provider grants and revokes. The keys
@@ -265,7 +276,36 @@ public class SubscriptionValidationServiceImpl extends TransactionalService impl
                     configuration.getEntrypointConfiguration()
                 )
             );
+            if (WEBHOOK_ENTRYPOINT_ID.equals(configuration.getEntrypointId())) {
+                validateWebhookRetryConditions(configuration.getEntrypointConfiguration());
+            }
         }
         return configuration;
+    }
+
+    /**
+     * Rejects a webhook retry condition that does not parse, which would otherwise only show as a gateway warning at
+     * delivery time. Parsed, never evaluated: whether its paths exist is only known for a real message.
+     */
+    private void validateWebhookRetryConditions(final String entrypointConfiguration) {
+        if (entrypointConfiguration == null) {
+            return;
+        }
+        JsonNode retry;
+        try {
+            retry = OBJECT_MAPPER.readTree(entrypointConfiguration).path("retry");
+        } catch (JsonProcessingException e) {
+            throw new InvalidDataException("Invalid webhook subscription configuration", e);
+        }
+        for (String field : WEBHOOK_RETRY_CONDITIONS) {
+            JsonNode condition = retry.path(field);
+            if (condition.isTextual() && !condition.asText().isBlank()) {
+                try {
+                    expressionParser.parseExpression(condition.asText());
+                } catch (ParseException e) {
+                    throw new InvalidDataException("retry." + field + " is not a valid EL expression: " + e.getMessage(), e);
+                }
+            }
+        }
     }
 }

@@ -57,6 +57,7 @@ import io.gravitee.rest.api.service.ApiKeyService;
 import io.gravitee.rest.api.service.ApplicationService;
 import io.gravitee.rest.api.service.SubscriptionService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import io.gravitee.rest.api.service.v4.PlanSearchService;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.client.WebTarget;
@@ -247,6 +248,25 @@ public class ApiSubscriptionsResourceTest extends AbstractResourceTest {
                 .asError()
                 .hasHttpStatus(BAD_REQUEST_400)
                 .hasMessage("You are not allowed to provide a custom API Key");
+        }
+
+        @Test
+        public void should_return_400_when_a_webhook_retry_condition_is_not_valid_el() {
+            final CreateSubscription createSubscription = SubscriptionFixtures.aCreateSubscription()
+                .applicationId(APPLICATION)
+                .planId(PLAN)
+                .customApiKey(null);
+            when(subscriptionService.create(eq(GraviteeContext.getExecutionContext()), any(NewSubscriptionEntity.class), any())).thenThrow(
+                new InvalidDataException("retry.validityCondition is not a valid EL expression")
+            );
+
+            final Response response = target.request().post(Entity.json(createSubscription));
+
+            assertThat(response)
+                .hasStatus(BAD_REQUEST_400)
+                .asError()
+                .hasHttpStatus(BAD_REQUEST_400)
+                .hasMessage("retry.validityCondition is not a valid EL expression");
         }
 
         @Test
