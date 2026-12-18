@@ -16,11 +16,12 @@
 import { Component, DestroyRef, Input, OnInit } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatDialog } from '@angular/material/dialog';
+import { isNil } from 'lodash';
 import { catchError, combineLatest, switchMap, tap } from 'rxjs';
 import { of } from 'rxjs/internal/observable/of';
 
 import { Plan } from '../../../../entities/plan/plan';
-import { Subscription, UpdateSubscription } from '../../../../entities/subscription';
+import { RetryConfiguration, Subscription, UpdateSubscription } from '../../../../entities/subscription';
 import { PlanService } from '../../../../services/plan.service';
 import { SubscriptionService } from '../../../../services/subscription.service';
 import { LoaderComponent } from '../../../loader/loader.component';
@@ -139,11 +140,22 @@ export class ConfigureConsumerComponent implements OnInit {
           ...consumerConfiguration.entrypointConfiguration,
           callbackUrl: updatedValues.consumerConfiguration.callbackUrl,
           headers: updatedValues.consumerConfiguration.headers ?? [],
-          retry: updatedValues.consumerConfiguration.retry,
+          retry: this.toUpdatedRetry(consumerConfiguration.entrypointConfiguration.retry, updatedValues.consumerConfiguration.retry),
           ssl: updatedValues.consumerConfiguration.ssl,
           auth: updatedValues.consumerConfiguration.auth,
         },
       },
+    };
+  }
+
+  // Starts from the saved retry so that fields this form does not edit, set through the Console or the Management API, are kept.
+  // The retry form sends null for a cleared condition: it overrides the saved one, then is left out.
+  private toUpdatedRetry(savedRetry: RetryConfiguration | undefined, formRetry: RetryConfiguration): RetryConfiguration {
+    const { validityCondition, retryCondition, ...retry } = { ...savedRetry, ...formRetry };
+    return {
+      ...retry,
+      ...(isNil(validityCondition) ? {} : { validityCondition }),
+      ...(isNil(retryCondition) ? {} : { retryCondition }),
     };
   }
 

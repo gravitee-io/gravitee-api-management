@@ -70,9 +70,16 @@ export class ConsumerConfigurationRetryComponent implements ControlValueAccessor
   defaultRetryOption: RetryOptionsType = 'No Retry';
   retryForm: RetryFormType = new FormGroup({
     retryOption: new FormControl<RetryOptionsType>(this.defaultRetryOption, { validators: [Validators.required], nonNullable: true }),
+    validityCondition: new FormControl<string | null>(null),
+    retryCondition: new FormControl<string | null>(null),
   });
   retryOptions = RetryOptions;
   retryStrategies = RetryStrategies;
+  // Same help texts and examples as the webhook entrypoint's subscription schema (definitions.retry.properties).
+  validityConditionExample = `{#jsonPath(#message.content, '$.ValueDate') == T(java.time.LocalDate).now(T(java.time.ZonedDateTime).parse('2000-01-01T00:00+01:00[Europe/Zurich]').getZone()).toString()}`;
+  validityConditionHint = $localize`:@@consumerConfigurationRetryValidityConditionHint:Optional. An Expression Language condition checked before the first attempt, right after each failed attempt and before each retry. When it is false, the message is discarded: it is not sent again, it is not published to the DLQ and it never stops the subscription. Leave it empty to deliver every message as before. Applies with every retry strategy, including No Retry. Only #message and the EL functions such as #jsonPath are available. Examples. Same business day in Zurich, from $.ValueDate: ${this.validityConditionExample}:example: Less than 24 hours old, from the ISO-8601 timestamp $.CreatedAt: {T(java.time.temporal.ChronoUnit).MINUTES.between(T(java.time.ZonedDateTime).parse(#jsonPath(#message.content, '$.CreatedAt')), T(java.time.ZonedDateTime).now()) < 1440} Less than 24 hours since it was published (Kafka record timestamp, or the time the gateway received it): {T(System).currentTimeMillis() - #message.metadata['sourceTimestamp'] < 86400000} Notes: LocalDate.now() without a zone uses the gateway's time zone, often UTC in containers. A JSON path that does not exist yields null: compared with ==, as in the first example, the condition is false and every message is discarded (check the gateway's INFO line 'Webhook validity condition discarded ...'); passed to a method, as ZonedDateTime.parse in the second example, the condition fails and the message is treated as valid. isAfter, isBefore and compareTo on ZonedDateTime are not allowed in the EL: use ChronoUnit.between.`;
+  retryConditionExample = `{#webhookResponse.status >= 500 or #webhookResponse.status == 404}`;
+  retryConditionHint = $localize`:@@consumerConfigurationRetryRetryConditionHint:Optional. An Expression Language condition evaluated after each attempt answered with an HTTP status other than 2xx and 401: true retries the attempt, false makes it final. Leave it empty to keep the default rule (5xx retried, other statuses not). Ignored with No Retry. Connection errors and timeouts are always retried. Available: #message, #webhookResponse.status and #webhookResponse.headers (header name, case-insensitive, to its list of values), plus the EL functions; the response body is not. Example, also retry a 404 during a redeploy: ${this.retryConditionExample}:example: Warning: false on a 5xx ends it as a 5xx with no attempt left does: with interrupt on server error on (the default), the subscription stops.`;
   private destroyRef = inject(DestroyRef);
 
   constructor() {
@@ -92,7 +99,14 @@ export class ConsumerConfigurationRetryComponent implements ControlValueAccessor
       return;
     }
 
-    this.retryForm.controls.retryOption.setValue(value.retryOption ?? this.defaultRetryOption, { emitEvent: false });
+    this.retryForm.patchValue(
+      {
+        retryOption: value.retryOption ?? this.defaultRetryOption,
+        validityCondition: value.validityCondition ?? null,
+        retryCondition: value.retryCondition ?? null,
+      },
+      { emitEvent: false },
+    );
     this.updateFormControls();
     if (value.retryOption !== this.defaultRetryOption) {
       this.retryForm.patchValue(
@@ -154,7 +168,13 @@ export class ConsumerConfigurationRetryComponent implements ControlValueAccessor
       maxAttempts: values.maxAttempts ?? null,
       initialDelaySeconds: values.initialDelaySeconds ?? null,
       maxDelaySeconds: values.maxDelaySeconds ?? null,
+      validityCondition: this.toCondition(values.validityCondition),
+      retryCondition: this.toCondition(values.retryCondition),
     };
+  }
+
+  private toCondition(condition: string | null | undefined): string | null {
+    return condition?.trim() || null;
   }
 
   private _onTouched: () => void = () => ({});
