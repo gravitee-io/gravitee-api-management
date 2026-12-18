@@ -23,8 +23,13 @@ import static io.gravitee.rest.api.service.impl.AbstractService.convert;
 import static java.util.Comparator.comparing;
 import static java.util.stream.Collectors.toList;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
+import com.fasterxml.jackson.databind.ObjectWriter;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.gravitee.alert.api.condition.ComparisonBasedAccumulatorCondition;
 import io.gravitee.alert.api.condition.Condition;
 import io.gravitee.alert.api.condition.Filter;
@@ -60,6 +65,7 @@ import io.gravitee.rest.api.model.alert.AlertTriggerEntity;
 import io.gravitee.rest.api.model.alert.NewAlertTriggerEntity;
 import io.gravitee.rest.api.model.alert.UpdateAlertTriggerEntity;
 import io.gravitee.rest.api.model.common.PageableImpl;
+import io.gravitee.rest.api.model.notification.NotificationTemplateEntity;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.model.settings.ConsoleConfigEntity;
@@ -83,6 +89,10 @@ import io.gravitee.rest.api.service.exceptions.NodeAlertNotAllowedInCloudExcepti
 import io.gravitee.rest.api.service.exceptions.PlanNotFoundException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.impl.alert.EmailNotifierConfiguration;
+import io.gravitee.rest.api.service.impl.alert.TemplateSafeCharacterEscapes;
+import io.gravitee.rest.api.service.notification.AlertHook;
+import io.gravitee.rest.api.service.notification.HookScope;
+import io.gravitee.rest.api.service.notification.NotificationTemplateService;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.AbstractMap;
@@ -155,6 +165,14 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
 
     private final EnvironmentService environmentService;
     private final ConfigService configService;
+<<<<<<< HEAD
+=======
+    private final OrganizationService organizationService;
+    private final InstallationTypeDomainService installationTypeDomainService;
+    private final NotificationTemplateService notificationTemplateService;
+    private final ObjectReader webhookBodyReader;
+    private final ObjectWriter webhookBodyWriter;
+>>>>>>> b42eae9 (fix(rest-api): send application alert notifications as saved)
 
     @Autowired
     public AlertServiceImpl(
@@ -171,7 +189,14 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
         @Lazy ApiRepository apiRepository,
         AlertTriggerConverter alertTriggerConverter,
         EnvironmentService environmentService,
+<<<<<<< HEAD
         ConfigService configService
+=======
+        ConfigService configService,
+        @Lazy OrganizationService organizationService,
+        InstallationTypeDomainService installationTypeDomainService,
+        @Lazy NotificationTemplateService notificationTemplateService
+>>>>>>> b42eae9 (fix(rest-api): send application alert notifications as saved)
     ) {
         this.configuration = configuration;
         this.mapper = mapper;
@@ -187,6 +212,14 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
         this.alertTriggerConverter = alertTriggerConverter;
         this.environmentService = environmentService;
         this.configService = configService;
+<<<<<<< HEAD
+=======
+        this.organizationService = organizationService;
+        this.installationTypeDomainService = installationTypeDomainService;
+        this.notificationTemplateService = notificationTemplateService;
+        this.webhookBodyReader = mapper.readerFor(JsonNode.class).with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+        this.webhookBodyWriter = mapper.writer(new TemplateSafeCharacterEscapes());
+>>>>>>> b42eae9 (fix(rest-api): send application alert notifications as saved)
     }
 
     @Override
@@ -568,6 +601,11 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
             trigger.setNotifications(notifications);
         }
 
+        if (referenceType == APPLICATION) {
+            notifications = toApplicationNotifications(executionContext, trigger, notifications);
+            trigger.setNotifications(notifications);
+        }
+
         // Set the email notifier configuration in case
         notifications.forEach(notification -> {
             if (NotifierServiceImpl.DEFAULT_EMAIL_NOTIFIER_ID.equalsIgnoreCase(notification.getType())) {
@@ -588,7 +626,133 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
         } else if (referenceType == AlertReferenceType.ENVIRONMENT) {
             EnvironmentEntity environment = environmentService.findById(referenceId);
             filters.add(stringMatchesCondition(ENVIRONMENT, environment.getId()));
+<<<<<<< HEAD
             filters.add(stringMatchesCondition(ORGANIZATION, environment.getOrganizationId()));
+=======
+            filters.add(
+                stringMatchesCondition(
+                    ORGANIZATION,
+                    installationTypeDomainService.isMultiTenant()
+                        ? organizationPattern(environment.getOrganizationId(), cockpitIds)
+                        : environment.getOrganizationId()
+                )
+            );
+        }
+    }
+
+    /**
+     * An application alert sends the default email, with the organization's alert template, and the webhook with its
+     * body as saved. It sends no other notification.
+     */
+    private List<Notification> toApplicationNotifications(
+        final ExecutionContext executionContext,
+        final AlertTriggerEntity trigger,
+        final List<Notification> notifications
+    ) {
+        List<Notification> sent = new ArrayList<>();
+        for (Notification notification : notifications) {
+            if (notification == null) {
+                continue;
+            }
+            boolean kept = false;
+            if (NotifierServiceImpl.DEFAULT_EMAIL_NOTIFIER_ID.equalsIgnoreCase(notification.getType())) {
+                kept = applyAlertTemplate(executionContext, trigger, notification);
+            } else if (ApplicationAlertServiceImpl.DEFAULT_WEBHOOK_NOTIFIER.equals(notification.getType())) {
+                kept = keepWebhookBodyAsSaved(trigger, notification);
+            }
+            if (kept) {
+                sent.add(notification);
+            }
+        }
+        return sent;
+    }
+
+    private boolean applyAlertTemplate(
+        final ExecutionContext executionContext,
+        final AlertTriggerEntity trigger,
+        final Notification notification
+    ) {
+        Optional<NotificationTemplateEntity> template = findAlertTemplate(executionContext.getOrganizationId(), trigger.getType());
+        if (template.isEmpty()) {
+            log.warn("No email template for the type of application alert [{}], its email is not sent", trigger.getId());
+            return false;
+        }
+        try {
+            JsonNode saved = mapper.readTree(notification.getConfiguration());
+            ObjectNode configuration = mapper.createObjectNode();
+            configuration.put("from", saved.path("from").asText());
+            configuration.put("to", saved.path("to").asText());
+            configuration.put("subject", template.get().getTitle());
+            configuration.put("body", template.get().getContent());
+            notification.setConfiguration(mapper.writeValueAsString(configuration));
+            return true;
+        } catch (JsonProcessingException | IllegalArgumentException e) {
+            log.warn("Unreadable email notification of application alert [{}], it is not sent", trigger.getId());
+            return false;
+        }
+    }
+
+    private Optional<NotificationTemplateEntity> findAlertTemplate(final String organizationId, final String alertType) {
+        final AlertHook hook;
+        if (ApplicationAlertServiceImpl.STATUS_ALERT.equals(alertType)) {
+            hook = AlertHook.CONSUMER_HTTP_STATUS;
+        } else if (ApplicationAlertServiceImpl.RESPONSE_TIME_ALERT.equals(alertType)) {
+            hook = AlertHook.CONSUMER_RESPONSE_TIME;
+        } else {
+            return Optional.empty();
+        }
+        return notificationTemplateService
+            .findByHookAndScope(organizationId, hook.name(), HookScope.TEMPLATES_FOR_ALERT.name())
+            .stream()
+            .findFirst();
+    }
+
+    /**
+     * The webhook notifier evaluates its body as a template. A JSON body is written again with the template characters
+     * escaped, so the receiver gets the values as saved. Any other body is not sent.
+     */
+    private boolean keepWebhookBodyAsSaved(final AlertTriggerEntity trigger, final Notification notification) {
+        try {
+            if (!(mapper.readTree(notification.getConfiguration()) instanceof ObjectNode configuration)) {
+                log.warn("Unreadable webhook notification of application alert [{}], it is not sent", trigger.getId());
+                return false;
+            }
+            JsonNode body = configuration.get("body");
+            if (body == null || body.isNull() || (body.isTextual() && body.asText().isBlank())) {
+                return true;
+            }
+            if (!body.isTextual()) {
+                log.warn("Webhook body of application alert [{}] is not JSON, it is not sent", trigger.getId());
+                return false;
+            }
+            configuration.put("body", webhookBodyWriter.writeValueAsString(webhookBodyReader.readTree(body.asText())));
+            notification.setConfiguration(mapper.writeValueAsString(configuration));
+            return true;
+        } catch (JsonProcessingException | IllegalArgumentException e) {
+            log.warn("Webhook body of application alert [{}] is not JSON, it is not sent", trigger.getId());
+            return false;
+        }
+    }
+
+    /**
+     * On a multi-tenant installation, events can carry the organization's Cockpit id instead of its APIM id, so the
+     * organization pattern accepts both. Cockpit ids are looked up once per organization through {@code cockpitIds}.
+     */
+    private String organizationPattern(String organizationId, Map<String, Optional<String>> cockpitIds) {
+        String cockpitId = cockpitIds.computeIfAbsent(organizationId, this::findCockpitId).orElse(null);
+        if (cockpitId == null || cockpitId.isBlank() || cockpitId.equals(organizationId)) {
+            return Pattern.quote(organizationId);
+        }
+        return "(?:" + Pattern.quote(organizationId) + "|" + Pattern.quote(cockpitId) + ")";
+    }
+
+    private Optional<String> findCockpitId(String organizationId) {
+        try {
+            return Optional.ofNullable(organizationService.findById(organizationId).getCockpitId());
+        } catch (OrganizationNotFoundException e) {
+            log.warn("Organization [{}] not found, its alerts only match its APIM id", organizationId);
+            return Optional.empty();
+>>>>>>> b42eae9 (fix(rest-api): send application alert notifications as saved)
         }
     }
 
