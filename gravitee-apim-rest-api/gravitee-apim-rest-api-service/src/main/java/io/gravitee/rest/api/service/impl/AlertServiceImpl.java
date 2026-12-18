@@ -490,7 +490,7 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
 
             for (AlertTriggerEntity alert : defaultAlerts) {
                 if (mixesWindowBasedCondition(alert)) {
-                    log.warn(
+                    LOGGER.warn(
                         "Default alert [{}] is not created for {} [{}]: it mixes an aggregation, rate or missing-data condition with other conditions",
                         alert.getId(),
                         referenceType,
@@ -857,9 +857,9 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
                             var message =
                                 "Alert [{}] is not synchronized with the alerting system: it mixes an aggregation, rate or missing-data condition with other conditions";
                             if (alertTriggerEntity.isEnabled()) {
-                                log.warn(message, alertTriggerEntity.getId());
+                                LOGGER.warn(message, alertTriggerEntity.getId());
                             } else {
-                                log.debug(message, alertTriggerEntity.getId());
+                                LOGGER.debug(message, alertTriggerEntity.getId());
                             }
                             return;
                         }
