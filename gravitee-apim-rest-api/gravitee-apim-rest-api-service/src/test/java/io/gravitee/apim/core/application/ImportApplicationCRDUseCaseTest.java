@@ -19,7 +19,12 @@ import static io.gravitee.apim.core.member.model.SystemRole.PRIMARY_OWNER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 
 import fixtures.core.model.AuditInfoFixtures;
@@ -47,6 +52,7 @@ import io.gravitee.apim.core.member.model.crd.MemberCRD;
 import io.gravitee.apim.core.membership.model.Role;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.apim.core.user.model.IdpSource;
+import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.apim.infra.domain_service.application.ValidateApplicationImagesDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.application.ValidateApplicationSettingsDomainServiceImpl;
 import io.gravitee.apim.infra.domain_service.application_certificates.ClientCertificateValidationDomainServiceImpl;
@@ -60,6 +66,7 @@ import io.gravitee.rest.api.model.application.ApplicationSettings;
 import io.gravitee.rest.api.model.application.SimpleApplicationSettings;
 import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.common.UuidString;
+import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import io.gravitee.rest.api.service.impl.configuration.application.ApplicationTypeServiceImpl;
 import java.time.Clock;
@@ -106,9 +113,20 @@ class ImportApplicationCRDUseCaseTest {
     private static final String MEMBER_SOURCE_ID_1 = "mem1@email.com";
     private static final String MEMBER_SOURCE_ID_2 = "mem2@email.com";
 
-    private final ApplicationCrudServiceInMemory applicationCrudService = new ApplicationCrudServiceInMemory();
-    private final ImportApplicationCRDDomainServiceInMemory importApplicationCRDDomainService =
-        new ImportApplicationCRDDomainServiceInMemory();
+    // Finds an application only in the environment asked for, as the real store does; one stored without an environment is found in any
+    private final ApplicationCrudServiceInMemory applicationCrudService = new ApplicationCrudServiceInMemory() {
+        @Override
+        public BaseApplicationEntity findById(String applicationId, String environmentId) {
+            var application = super.findById(applicationId, environmentId);
+            if (environmentId != null && application.getEnvironmentId() != null && !environmentId.equals(application.getEnvironmentId())) {
+                throw new ApplicationNotFoundException(applicationId);
+            }
+            return application;
+        }
+    };
+    private final ImportApplicationCRDDomainServiceInMemory importApplicationCRDDomainService = spy(
+        new ImportApplicationCRDDomainServiceInMemory()
+    );
     private final ApplicationMetadataCrudServiceInMemory applicationMetadataCrudService = new ApplicationMetadataCrudServiceInMemory();
     private final ApplicationMetadataQueryServiceInMemory applicationMetadataQueryService = new ApplicationMetadataQueryServiceInMemory();
     private final UserDomainServiceInMemory userDomainService = new UserDomainServiceInMemory();
@@ -417,6 +435,68 @@ class ImportApplicationCRDUseCaseTest {
 
             assertThat(dryRun.execute(input).status().getErrors()).isNull();
             assertThatNoException().isThrownBy(() -> useCase.execute(input));
+        }
+    }
+
+    @Nested
+    class DryRunParity {
+
+        @Test
+        void should_refuse_an_application_id_already_used_as_the_import_does() {
+            var stored = anApplicationCRD();
+            stored.setEnvironmentId("environment-2");
+            applicationCrudService.initWith(List.of(stored));
+
+            assertRefusedAsByTheImport(anApplicationCRD(), "Application id [" + APP_ID + "] is already used.");
+        }
+
+        @Test
+        void should_update_an_application_of_the_environment_as_the_import_does() {
+            var stored = anApplicationCRD();
+            stored.setEnvironmentId(ENVIRONMENT_ID);
+            applicationCrudService.initWith(List.of(stored));
+            var crd = anApplicationCRD();
+            crd.setDescription("updated");
+
+            assertAcceptedAsByTheImport(crd);
+            assertThat(importApplicationCRDDomainService.storage()).extracting(BaseApplicationEntity::getDescription).contains("updated");
+            verify(importApplicationCRDDomainService).update(eq(APP_ID), any(), any());
+            verify(importApplicationCRDDomainService, never()).create(any(), any());
+        }
+
+        @Test
+        void should_create_an_application_whose_id_is_not_used_as_the_import_does() {
+            var crd = anApplicationCRD();
+            crd.setId(UuidString.generateRandom());
+
+            assertAcceptedAsByTheImport(crd);
+            verify(importApplicationCRDDomainService).create(any(), any());
+            verify(importApplicationCRDDomainService, never()).update(any(), any(), any());
+        }
+
+        private void assertAcceptedAsByTheImport(ApplicationCRDSpec crd) {
+            var dryRunErrors = crdValidator
+                .validateAndSanitize(new ValidateApplicationCRDDomainService.Input(AUDIT_INFO, crd))
+                .severe()
+                .orElseGet(List::of);
+            var importError = catchThrowable(() -> useCase.execute(new ImportApplicationCRDUseCase.Input(AUDIT_INFO, crd)));
+
+            assertThat(dryRunErrors).isEmpty();
+            assertThat(importError).isNull();
+        }
+
+        private void assertRefusedAsByTheImport(ApplicationCRDSpec crd, String refusal) {
+            var dryRunErrors = crdValidator
+                .validateAndSanitize(new ValidateApplicationCRDDomainService.Input(AUDIT_INFO, crd))
+                .severe()
+                .orElseGet(List::of)
+                .stream()
+                .map(Validator.Error::getMessage)
+                .toList();
+            var importError = catchThrowable(() -> useCase.execute(new ImportApplicationCRDUseCase.Input(AUDIT_INFO, crd)));
+
+            assertThat(dryRunErrors).containsExactly(refusal);
+            assertThat(importError).isInstanceOf(ValidationDomainException.class).hasMessageContaining(refusal);
         }
     }
 
