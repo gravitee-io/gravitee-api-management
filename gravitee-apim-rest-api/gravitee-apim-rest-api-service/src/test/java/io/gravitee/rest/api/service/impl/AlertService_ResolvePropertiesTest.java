@@ -27,10 +27,19 @@ import io.gravitee.rest.api.service.exceptions.PlanNotFoundException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.junit.jupiter.MockitoExtension;
 
+@ExtendWith(MockitoExtension.class)
 class AlertService_ResolvePropertiesTest extends AlertServiceTest {
+
+    @BeforeEach
+    void setUpAlertService() throws Exception {
+        setup();
+    }
 
     @Test
     void should_resolve_only_documented_api_properties() throws Exception {

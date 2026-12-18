@@ -108,6 +108,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.CustomLog;
 import org.springframework.beans.factory.InitializingBean;
@@ -170,14 +171,9 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
 
     private final EnvironmentService environmentService;
     private final ConfigService configService;
-<<<<<<< HEAD
-=======
-    private final OrganizationService organizationService;
-    private final InstallationTypeDomainService installationTypeDomainService;
     private final NotificationTemplateService notificationTemplateService;
     private final ObjectReader webhookBodyReader;
     private final ObjectWriter webhookBodyWriter;
->>>>>>> b42eae9 (fix(rest-api): send application alert notifications as saved)
 
     @Autowired
     public AlertServiceImpl(
@@ -194,14 +190,8 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
         @Lazy ApiRepository apiRepository,
         AlertTriggerConverter alertTriggerConverter,
         EnvironmentService environmentService,
-<<<<<<< HEAD
-        ConfigService configService
-=======
         ConfigService configService,
-        @Lazy OrganizationService organizationService,
-        InstallationTypeDomainService installationTypeDomainService,
         @Lazy NotificationTemplateService notificationTemplateService
->>>>>>> b42eae9 (fix(rest-api): send application alert notifications as saved)
     ) {
         this.configuration = configuration;
         this.mapper = mapper;
@@ -217,17 +207,12 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
         this.alertTriggerConverter = alertTriggerConverter;
         this.environmentService = environmentService;
         this.configService = configService;
-<<<<<<< HEAD
-=======
-        this.organizationService = organizationService;
-        this.installationTypeDomainService = installationTypeDomainService;
         this.notificationTemplateService = notificationTemplateService;
         this.webhookBodyReader = mapper
             .readerFor(JsonNode.class)
             .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
             .without(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES);
         this.webhookBodyWriter = mapper.writer(new TemplateSafeCharacterEscapes());
->>>>>>> b42eae9 (fix(rest-api): send application alert notifications as saved)
     }
 
     @Override
@@ -635,17 +620,7 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
         } else if (referenceType == AlertReferenceType.ENVIRONMENT) {
             EnvironmentEntity environment = environmentService.findById(referenceId);
             filters.add(stringMatchesCondition(ENVIRONMENT, environment.getId()));
-<<<<<<< HEAD
             filters.add(stringMatchesCondition(ORGANIZATION, environment.getOrganizationId()));
-=======
-            filters.add(
-                stringMatchesCondition(
-                    ORGANIZATION,
-                    installationTypeDomainService.isMultiTenant()
-                        ? organizationPattern(environment.getOrganizationId(), cockpitIds)
-                        : environment.getOrganizationId()
-                )
-            );
         }
     }
 
@@ -763,28 +738,6 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
 
     private static void logWebhookBodyNotJson(final AlertTriggerEntity trigger) {
         log.warn("Webhook body of application alert [{}] is not JSON, it is not sent", trigger.getId());
-    }
-
-    /**
-     * On a multi-tenant installation, events can carry the organization's Cockpit id instead of its APIM id, so the
-     * organization pattern accepts both. Cockpit ids are looked up once per organization through {@code cockpitIds}.
-     */
-    private String organizationPattern(String organizationId, Map<String, Optional<String>> cockpitIds) {
-        String cockpitId = cockpitIds.computeIfAbsent(organizationId, this::findCockpitId).orElse(null);
-        if (cockpitId == null || cockpitId.isBlank() || cockpitId.equals(organizationId)) {
-            return Pattern.quote(organizationId);
-        }
-        return "(?:" + Pattern.quote(organizationId) + "|" + Pattern.quote(cockpitId) + ")";
-    }
-
-    private Optional<String> findCockpitId(String organizationId) {
-        try {
-            return Optional.ofNullable(organizationService.findById(organizationId).getCockpitId());
-        } catch (OrganizationNotFoundException e) {
-            log.warn("Organization [{}] not found, its alerts only match its APIM id", organizationId);
-            return Optional.empty();
->>>>>>> b42eae9 (fix(rest-api): send application alert notifications as saved)
-        }
     }
 
     private void setDefaultEmailNotifier(final ExecutionContext executionContext, Notification notification) {
