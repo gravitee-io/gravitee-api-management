@@ -286,6 +286,65 @@ public abstract class AbstractCloudAuthenticationResourceTest extends AbstractRe
     }
 
     @Test
+    public void shouldCarryLogoutUrlIntoSessionCookie() {
+        UserEntity userEntity = mockUserEntity();
+
+        String jwt = this.generateJWT(
+            userEntity.getId(),
+            ORGANIZATION_ID,
+            ENVIRONMENT_ID,
+            "audience",
+            null,
+            null,
+            "gamma_console",
+            Map.of(JWTHelper.Claims.GCAT, "Bearer cockpit-session-token", JWTHelper.Claims.LOGOUT_URL, "https://ai-hub.gravitee.io/logout")
+        );
+        when(userService.findBySource(ORGANIZATION_ID, "cockpit", userEntity.getId(), true)).thenReturn(userEntity);
+        when(authoritiesProvider.retrieveAuthorities(userEntity.getId(), ORGANIZATION_ID, ENVIRONMENT_ID)).thenReturn(Set.of());
+        when(installationAccessQueryService.getGammaUrl(ORGANIZATION_ID)).thenReturn("http://localhost:4200");
+        final Response response = rootTarget(PATH).queryParam("token", jwt).request().get();
+        assertEquals(HttpStatusCode.SEE_OTHER_303, response.getStatus());
+        assertEquals("https://ai-hub.gravitee.io/logout", sessionCookieJwt().getClaim(JWTHelper.Claims.LOGOUT_URL).asString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {
+            "javascript:alert(document.cookie)", "http://ai-hub.gravitee.io/logout", "https://", "https:///logout", "", " ", "not a url",
+        }
+    )
+    public void shouldLeaveOutALogoutUrlThatIsNotAnHttpsUrl(String logoutUrl) {
+        assertLogoutUrlLeftOutOfSessionCookie(logoutUrl);
+    }
+
+    @Test
+    public void shouldLeaveOutALogoutUrlThatIsNotAString() {
+        assertLogoutUrlLeftOutOfSessionCookie(42);
+    }
+
+    private void assertLogoutUrlLeftOutOfSessionCookie(Object logoutUrl) {
+        UserEntity userEntity = mockUserEntity();
+
+        String jwt = this.generateJWT(
+            userEntity.getId(),
+            ORGANIZATION_ID,
+            ENVIRONMENT_ID,
+            "audience",
+            null,
+            null,
+            "gamma_console",
+            Map.of(JWTHelper.Claims.GCAT, "Bearer cockpit-session-token", JWTHelper.Claims.LOGOUT_URL, logoutUrl)
+        );
+        when(userService.findBySource(ORGANIZATION_ID, "cockpit", userEntity.getId(), true)).thenReturn(userEntity);
+        when(authoritiesProvider.retrieveAuthorities(userEntity.getId(), ORGANIZATION_ID, ENVIRONMENT_ID)).thenReturn(Set.of());
+        when(installationAccessQueryService.getGammaUrl(ORGANIZATION_ID)).thenReturn("http://localhost:4200");
+        final Response response = rootTarget(PATH).queryParam("token", jwt).request().get();
+        assertEquals(HttpStatusCode.SEE_OTHER_303, response.getStatus());
+        assertNull(sessionCookieJwt().getClaim(JWTHelper.Claims.LOGOUT_URL).asString());
+        assertEquals("Bearer cockpit-session-token", sessionCookieJwt().getClaim(JWTHelper.Claims.GCAT).asString());
+    }
+
+    @Test
     public void shouldNotAddGcatToSessionCookieWhenCockpitTokenHasNone() {
         UserEntity userEntity = mockUserEntity();
 
@@ -296,6 +355,7 @@ public abstract class AbstractCloudAuthenticationResourceTest extends AbstractRe
         final Response response = rootTarget(PATH).queryParam("token", jwt).request().get();
         assertEquals(HttpStatusCode.SEE_OTHER_303, response.getStatus());
         assertNull(sessionCookieJwt().getClaim(JWTHelper.Claims.GCAT).asString());
+        assertNull(sessionCookieJwt().getClaim(JWTHelper.Claims.LOGOUT_URL).asString());
     }
 
     @Test
