@@ -166,6 +166,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.stream.Stream;
 import org.apache.commons.lang3.time.FastDateFormat;
 import org.assertj.core.api.Assertions;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -174,7 +175,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -3303,6 +3306,33 @@ public class SubscriptionServiceTest {
 
         verify(subscriptionRepository).update(
             argThat(sub -> sub.getStatus() == PENDING && Map.of("airport", "KSFO", "planId", "provider-plan").equals(sub.getMetadata()))
+        );
+    }
+
+    static Stream<Arguments> pendingOrRejectedStatusesWithoutMetadata() {
+        return Stream.of(Subscription.Status.PENDING, Subscription.Status.REJECTED).flatMap(status ->
+            Stream.of(Arguments.of(status, null), Arguments.of(status, Map.of()))
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("pendingOrRejectedStatusesWithoutMetadata")
+    public void should_keep_the_metadata_of_a_pending_or_rejected_federated_subscription_updated_without_metadata(
+        Subscription.Status status,
+        Map<String, String> metadata
+    ) throws TechnicalException {
+        givenASubscriptionOnAManualPlan(DefinitionVersion.FEDERATED, status, Map.of("airport", "KABQ", "planId", "provider-plan"));
+        when(subscriptionRepository.update(any())).thenAnswer(returnsFirstArg());
+
+        UpdateSubscriptionConfigurationEntity updateSubscriptionConfigurationEntity = new UpdateSubscriptionConfigurationEntity();
+        updateSubscriptionConfigurationEntity.setSubscriptionId(SUBSCRIPTION_ID);
+        updateSubscriptionConfigurationEntity.setMetadata(metadata);
+        updateSubscriptionConfigurationEntity.setUpdateMetadata(true);
+
+        subscriptionService.update(GraviteeContext.getExecutionContext(), updateSubscriptionConfigurationEntity);
+
+        verify(subscriptionRepository).update(
+            argThat(sub -> sub.getStatus() == PENDING && Map.of("airport", "KABQ", "planId", "provider-plan").equals(sub.getMetadata()))
         );
     }
 
