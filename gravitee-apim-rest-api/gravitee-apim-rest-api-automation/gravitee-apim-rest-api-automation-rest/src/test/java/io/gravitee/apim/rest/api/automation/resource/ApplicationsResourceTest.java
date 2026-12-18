@@ -355,7 +355,6 @@ class ApplicationsResourceTest extends AbstractResourceTest {
                 mock(ACCEPT),
                 mock(ACCEPT),
                 mock(ACCEPT),
-                mock(ACCEPT),
                 applicationCrudService,
                 membersDomainService
             );
