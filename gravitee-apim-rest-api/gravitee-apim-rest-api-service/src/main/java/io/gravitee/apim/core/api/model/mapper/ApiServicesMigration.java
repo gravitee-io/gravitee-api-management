@@ -18,6 +18,8 @@ package io.gravitee.apim.core.api.model.mapper;
 import static io.gravitee.apim.core.api.model.utils.MigrationResult.State.IMPOSSIBLE;
 import static io.gravitee.apim.core.utils.CollectionUtils.size;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.gravitee.apim.core.api.model.utils.MigrationResult;
@@ -169,6 +171,14 @@ public final class ApiServicesMigration {
             if (
                 v2dynamicPropertyService.getConfiguration() instanceof HttpDynamicPropertyProviderConfiguration httpDPProviderConfiguration
             ) {
+                if (v2dynamicPropertyService.isEnabled() && !isJoltSpecification(httpDPProviderConfiguration.getSpecification())) {
+                    return migrationResult.addIssue(
+                        new MigrationResult.Issue(
+                            MigrationWarnings.DYNAMIC_PROPERTY_INVALID_TRANSFORMATION,
+                            MigrationResult.State.IMPOSSIBLE
+                        )
+                    );
+                }
                 configNode.set(
                     "headers",
                     jsonMapper.valueToTree(
@@ -192,6 +202,28 @@ public final class ApiServicesMigration {
             service.setConfiguration(configNode.toString());
             return service;
         });
+    }
+
+    // The gateway builds its JOLT mapper from this specification when dynamic properties start, and fails unless it is a
+    // non-empty JSON array of operations.
+    private boolean isJoltSpecification(String specification) {
+        if (StringUtils.isEmpty(specification)) {
+            return false;
+        }
+        try {
+            JsonNode operations = jsonMapper.readTree(specification);
+            if (!operations.isArray() || operations.isEmpty()) {
+                return false;
+            }
+            for (JsonNode operation : operations) {
+                if (!operation.isObject() || !operation.has("operation")) {
+                    return false;
+                }
+            }
+            return true;
+        } catch (JsonProcessingException e) {
+            return false;
+        }
     }
 
     private static MigrationResult<Service> mapServiceDiscovery(EndpointDiscoveryService discoveryService) {

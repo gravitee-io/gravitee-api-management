@@ -63,6 +63,9 @@ public final class MigrationWarnings {
     public static final String SERVICE_DISCOVERY_LIMITATION =
         "Service discovery configuration can be migrated, but the configuration page will not be available in the V4 API";
 
+    public static final String DYNAMIC_PROPERTY_INVALID_TRANSFORMATION =
+        "Unable to migrate the API as the Dynamic Properties transformation is not a valid JOLT specification (a JSON array of operations). Fix the transformation or disable Dynamic Properties, then migrate again";
+
     public static final String DYNAMIC_PROPERTY_HTTP_ONLY =
         "Unable to migrate the API as Dynamic properties configuration only supports HTTP provider";
 
