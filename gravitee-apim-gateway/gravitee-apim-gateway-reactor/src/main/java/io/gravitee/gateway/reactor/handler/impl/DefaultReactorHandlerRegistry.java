@@ -97,7 +97,7 @@ public class DefaultReactorHandlerRegistry implements ReactorHandlerRegistry {
         reactables.compute(reactable, (key, previous) -> {
             var copy = previous == null ? new ArrayList<ReactableAcceptors>() : new ArrayList<>(previous);
             copy.add(new ReactableAcceptors(handler, handlerAcceptors));
-            index(key, copy);
+            index(key, handlerAcceptors);
             return copy;
         });
 
@@ -118,19 +118,10 @@ public class DefaultReactorHandlerRegistry implements ReactorHandlerRegistry {
         newHttpAcceptors.forEach(candidate -> {
             var overlapped = new ArrayList<String>();
             for (Reactable other : hasHost(candidate) ? withoutHost : withHost) {
+                // Null only while a concurrent claim() or register() of that reactable is in flight.
                 var otherReactableAcceptors = reactables.get(other);
-                if (other.equals(reactable) || otherReactableAcceptors == null) {
-                    continue;
-                }
-                for (ReactableAcceptors reactableAcceptors : otherReactableAcceptors) {
-                    for (Acceptor<?> acceptor : reactableAcceptors.acceptors) {
-                        if (acceptor instanceof HttpAcceptor existing && overlapAcrossHost(candidate, existing)) {
-                            var described = describe(other, existing);
-                            if (warnedOverlaps.add(pairKey(describe(reactable, candidate), described))) {
-                                overlapped.add(described);
-                            }
-                        }
-                    }
+                if (!other.equals(reactable) && otherReactableAcceptors != null) {
+                    collectOverlaps(reactable, candidate, other, otherReactableAcceptors, overlapped);
                 }
             }
             if (!overlapped.isEmpty()) {
@@ -139,30 +130,34 @@ public class DefaultReactorHandlerRegistry implements ReactorHandlerRegistry {
         });
     }
 
-    /** Called inside a compute() on {@link #reactables}, with the reactable's acceptor list as it is being stored. */
-    private void index(Reactable reactable, List<ReactableAcceptors> current) {
-        boolean anyWithHost = false;
-        boolean anyWithoutHost = false;
-        for (ReactableAcceptors reactableAcceptors : current) {
+    private void collectOverlaps(
+        Reactable reactable,
+        HttpAcceptor candidate,
+        Reactable other,
+        List<ReactableAcceptors> otherReactableAcceptors,
+        List<String> overlapped
+    ) {
+        for (ReactableAcceptors reactableAcceptors : otherReactableAcceptors) {
             for (Acceptor<?> acceptor : reactableAcceptors.acceptors) {
-                if (acceptor instanceof HttpAcceptor httpAcceptor) {
-                    if (hasHost(httpAcceptor)) {
-                        anyWithHost = true;
-                    } else {
-                        anyWithoutHost = true;
+                if (acceptor instanceof HttpAcceptor existing && overlapAcrossHost(candidate, existing)) {
+                    var described = describe(other, existing);
+                    if (warnedOverlaps.add(pairKey(describe(reactable, candidate), described))) {
+                        overlapped.add(described);
                     }
                 }
             }
         }
-        if (anyWithHost) {
-            withHost.add(reactable);
-        } else {
-            withHost.remove(reactable);
-        }
-        if (anyWithoutHost) {
-            withoutHost.add(reactable);
-        } else {
-            withoutHost.remove(reactable);
+    }
+
+    /**
+     * Called inside the compute() of {@link #register}. A reactable's acceptors only grow until {@link #claim} drops
+     * its entry, and with it its place in both sets, so this only ever adds.
+     */
+    private void index(Reactable reactable, List<Acceptor<?>> handlerAcceptors) {
+        for (Acceptor<?> acceptor : handlerAcceptors) {
+            if (acceptor instanceof HttpAcceptor httpAcceptor) {
+                (hasHost(httpAcceptor) ? withHost : withoutHost).add(reactable);
+            }
         }
     }
 
