@@ -77,12 +77,6 @@ public interface ApiMapper {
     @Mapping(target = "consoleNotificationConfiguration", source = "consoleNotification")
     ApiCRDSpec apiV4SpecToApiCRDSpec(LegacyAPIV4Spec apiV4Spec);
 
-    default ApiV4State apiV4SpecToApiV4State(ApiV4Spec apiV4Spec, String id, String crossId, String organizationId, String environmentId) {
-        var state = new ApiV4State(id, environmentId, organizationId, null, crossId);
-        mapApiSpecToState(apiV4Spec, state);
-        return state;
-    }
-
     @Mapping(target = "selectors", expression = "java(mapApiV4SpecSelectors(flowV4))")
     io.gravitee.rest.api.management.v2.rest.model.FlowV4 map(FlowV4 flowV4);
 

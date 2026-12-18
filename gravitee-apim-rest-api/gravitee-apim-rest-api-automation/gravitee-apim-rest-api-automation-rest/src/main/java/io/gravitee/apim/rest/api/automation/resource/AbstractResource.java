@@ -62,6 +62,16 @@ public abstract class AbstractResource {
     }
 
     /**
+     * Refuses a write by a caller who cannot read what it writes: the write answers the object as stored, which is what
+     * the GET answers, and the GET needs READ.
+     */
+    protected void requireRead(RolePermission permission, String referenceId) {
+        if (!hasPermission(GraviteeContext.getExecutionContext(), permission, referenceId, RolePermissionAction.READ)) {
+            throw new MissingPermissionException(permission, RolePermissionAction.READ, referenceId);
+        }
+    }
+
+    /**
      * @param existingId the id of the object the import targets, or {@code null} when it does not exist yet
      * @see CreateOrUpdateAuthorization#require
      */

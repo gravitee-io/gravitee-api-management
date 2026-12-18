@@ -18,15 +18,18 @@ package io.gravitee.apim.rest.api.automation.resource;
 import static io.gravitee.rest.api.model.permissions.RolePermission.APPLICATION_DEFINITION;
 import static io.gravitee.rest.api.model.permissions.RolePermission.ENVIRONMENT_APPLICATION;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
+import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.apim.core.application.domain_service.ValidateApplicationCRDDomainService;
 import io.gravitee.apim.core.application.model.crd.ApplicationCRDStatus;
 import io.gravitee.apim.core.application.use_case.ImportApplicationCRDUseCase;
@@ -34,15 +37,30 @@ import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.apim.rest.api.automation.model.ApplicationState;
 import io.gravitee.apim.rest.api.automation.resource.base.AbstractResourceTest;
 import io.gravitee.repository.management.model.ApplicationStatus;
+import io.gravitee.rest.api.model.ApplicationEntity;
+import io.gravitee.rest.api.model.ApplicationMetadataEntity;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
+import io.gravitee.rest.api.model.MemberEntity;
+import io.gravitee.rest.api.model.MembershipMemberType;
+import io.gravitee.rest.api.model.MembershipReferenceType;
+import io.gravitee.rest.api.model.MetadataFormat;
+import io.gravitee.rest.api.model.PrimaryOwnerEntity;
+import io.gravitee.rest.api.model.RoleEntity;
+import io.gravitee.rest.api.model.UserEntity;
+import io.gravitee.rest.api.service.UserService;
+import io.gravitee.rest.api.service.common.ExecutionContext;
+import io.gravitee.rest.api.service.common.HRIDToUUID;
+import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.container.ContainerRequestFilter;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.SecurityContext;
 import java.security.Principal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.assertj.core.api.SoftAssertions;
 import org.glassfish.jersey.server.ResourceConfig;
 import org.junit.jupiter.api.AfterEach;
@@ -58,11 +76,21 @@ class ApplicationsResourceTest extends AbstractResourceTest {
 
     private static final String ORGANIZATION_ADMIN_HEADER = "X-Test-Organization-Admin";
 
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private static final String PRIMARY_OWNER_ID = "primary-owner";
+
     @Inject
     private ImportApplicationCRDUseCase importApplicationCRDUseCase;
 
     @Inject
     private ValidateApplicationCRDDomainService validateApplicationCRDDomainService;
+
+    @Inject
+    private UserService userService;
+
+    // The application the import stored last, read back by the answer of a PUT and by a GET
+    private ApplicationEntity storedApplication;
 
     @Override
     protected void decorate(ResourceConfig resourceConfig) {
@@ -84,7 +112,71 @@ class ApplicationsResourceTest extends AbstractResourceTest {
         reset(importApplicationCRDUseCase);
         reset(validateApplicationCRDDomainService);
         reset(permissionService);
+        reset(applicationService, membershipService, userService);
         applicationCrudService.reset();
+        applicationMetadataQueryService.reset();
+        storedApplication = null;
+    }
+
+    /**
+     * Answers like the import: stores the application of the input under the status' id, so that a read finds it.
+     */
+    private ImportApplicationCRDUseCase.Output storeTheApplication(ImportApplicationCRDUseCase.Input input, ApplicationCRDStatus status) {
+        var crd = input.crd();
+        storedApplication = ApplicationEntity.builder()
+            .id(status.getId())
+            .hrid(crd.getHrid())
+            .name(crd.getName())
+            .description(crd.getDescription())
+            .domain(crd.getDomain())
+            .primaryOwner(PrimaryOwnerEntity.builder().id(PRIMARY_OWNER_ID).build())
+            .build();
+        return new ImportApplicationCRDUseCase.Output(status);
+    }
+
+    private void givenTheImportStores(ApplicationCRDStatus status) {
+        doAnswer(call -> storeTheApplication(call.getArgument(0, ImportApplicationCRDUseCase.Input.class), status))
+            .when(importApplicationCRDUseCase)
+            .execute(any(ImportApplicationCRDUseCase.Input.class));
+        doAnswer(call -> {
+            String id = call.getArgument(1);
+            if (storedApplication == null || !storedApplication.getId().equals(id)) {
+                throw new ApplicationNotFoundException(id);
+            }
+            return storedApplication;
+        })
+            .when(applicationService)
+            .findById(any(), any());
+    }
+
+    // A member the request does not send, as one added in the Console
+    private void givenStoredMember(String applicationId, String userId, String sourceId) {
+        var member = MemberEntity.builder()
+            .id(userId)
+            .type(MembershipMemberType.USER)
+            .referenceType(MembershipReferenceType.APPLICATION)
+            .referenceId(applicationId)
+            .roles(List.of(RoleEntity.builder().name("USER").build()))
+            .build();
+        when(
+            membershipService.getMembersByReferenceAndRole(any(), eq(MembershipReferenceType.APPLICATION), eq(applicationId), any())
+        ).thenReturn(Set.of(member));
+        var user = new UserEntity();
+        user.setId(userId);
+        user.setSource("gravitee");
+        user.setSourceId(sourceId);
+        when(userService.findByIds(any(), eq(Set.of(userId)))).thenReturn(Set.of(user));
+    }
+
+    // Metadata as APIM stores it: with the key it derives from the name
+    private void givenStoredMetadata(String applicationId, String name) {
+        var metadata = new ApplicationMetadataEntity();
+        metadata.setApplicationId(applicationId);
+        metadata.setKey(name.replace(' ', '-'));
+        metadata.setName(name);
+        metadata.setFormat(MetadataFormat.STRING);
+        metadata.setValue("");
+        applicationMetadataQueryService.initWith(new ArrayList<>(List.of(metadata)));
     }
 
     @Nested
@@ -92,11 +184,67 @@ class ApplicationsResourceTest extends AbstractResourceTest {
 
         @BeforeEach
         void setUp() {
-            when(importApplicationCRDUseCase.execute(any(ImportApplicationCRDUseCase.Input.class))).thenReturn(
-                new ImportApplicationCRDUseCase.Output(
-                    ApplicationCRDStatus.builder().id("application-id").organizationId(ORGANIZATION).environmentId(ENVIRONMENT).build()
-                )
+            givenTheImportStores(
+                ApplicationCRDStatus.builder().id("application-id").organizationId(ORGANIZATION).environmentId(ENVIRONMENT).build()
             );
+        }
+
+        @Test
+        void should_answer_the_application_as_stored_which_a_get_reads_back() throws Exception {
+            var applicationId = HRIDToUUID.application()
+                .context(new ExecutionContext(ORGANIZATION, ENVIRONMENT))
+                .hrid("application-hrid")
+                .id();
+            givenTheImportStores(
+                ApplicationCRDStatus.builder().id(applicationId).organizationId(ORGANIZATION).environmentId(ENVIRONMENT).build()
+            );
+            givenStoredMember(applicationId, "user-admin", "admin");
+            givenStoredMetadata(applicationId, "test metadata 1");
+
+            String put;
+            try (
+                var response = rootTarget()
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("application-with-hrid.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                put = response.readEntity(String.class);
+            }
+            String get;
+            try (var response = rootTarget().path("application-hrid").request().get()) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                get = response.readEntity(String.class);
+            }
+
+            assertThat(JSON.readTree(put)).isEqualTo(JSON.readTree(get));
+            var state = JSON.readValue(put, ApplicationState.class);
+            SoftAssertions.assertSoftly(soft -> {
+                soft
+                    .assertThat(state.getMembers())
+                    .singleElement()
+                    .satisfies(m -> assertThat(m.getSourceId()).isEqualTo("admin"));
+                soft
+                    .assertThat(state.getMetadata())
+                    .singleElement()
+                    .satisfies(m -> assertThat(m.getKey()).isEqualTo("test-metadata-1"));
+            });
+        }
+
+        @Test
+        void should_answer_the_import_errors_with_the_stored_application() {
+            givenTheImportStores(
+                ApplicationCRDStatus.builder()
+                    .id("application-id")
+                    .organizationId(ORGANIZATION)
+                    .environmentId(ENVIRONMENT)
+                    .errors(new ApplicationCRDStatus.Errors(List.of(), List.of("unknown group")))
+                    .build()
+            );
+
+            var state = expectEntity("application-with-hrid.json");
+
+            assertThat(state.getErrors().getWarning()).isEqualTo(List.of("unknown group"));
         }
 
         @Test
@@ -129,14 +277,16 @@ class ApplicationsResourceTest extends AbstractResourceTest {
         void should_return_state_from_guid() {
             when(importApplicationCRDUseCase.execute(any(ImportApplicationCRDUseCase.Input.class))).thenAnswer(call -> {
                 ImportApplicationCRDUseCase.Input input = call.getArgument(0, ImportApplicationCRDUseCase.Input.class);
-                return new ImportApplicationCRDUseCase.Output(
+                return storeTheApplication(
+                    input,
                     ApplicationCRDStatus.builder().id(input.crd().getId()).organizationId(ORGANIZATION).environmentId(ENVIRONMENT).build()
                 );
             });
 
             var state = expectEntity("application-with-uuid.json", false, true);
             SoftAssertions.assertSoftly(soft -> {
-                soft.assertThat(state.getHrid()).isEqualTo("application-id");
+                // The answer is the stored application, whose hrid the import leaves as it was: here none, as before the Automation API
+                soft.assertThat(state.getHrid()).isNull();
                 soft.assertThat(state.getId()).isEqualTo("application-id");
                 soft.assertThat(state.getOrganizationId()).isEqualTo(ORGANIZATION);
                 soft.assertThat(state.getEnvironmentId()).isEqualTo(ENVIRONMENT);
@@ -183,10 +333,8 @@ class ApplicationsResourceTest extends AbstractResourceTest {
 
         @BeforeEach
         void setUp() {
-            when(importApplicationCRDUseCase.execute(any(ImportApplicationCRDUseCase.Input.class))).thenReturn(
-                new ImportApplicationCRDUseCase.Output(
-                    ApplicationCRDStatus.builder().id("application-id").organizationId(ORGANIZATION).environmentId(ENVIRONMENT).build()
-                )
+            givenTheImportStores(
+                ApplicationCRDStatus.builder().id("application-id").organizationId(ORGANIZATION).environmentId(ENVIRONMENT).build()
             );
             when(validateApplicationCRDDomainService.validateAndSanitize(any(ValidateApplicationCRDDomainService.Input.class))).thenAnswer(
                 call -> Validator.Result.ofValue(call.getArgument(0))
@@ -238,10 +386,8 @@ class ApplicationsResourceTest extends AbstractResourceTest {
 
         @BeforeEach
         void setUp() {
-            when(importApplicationCRDUseCase.execute(any(ImportApplicationCRDUseCase.Input.class))).thenReturn(
-                new ImportApplicationCRDUseCase.Output(
-                    ApplicationCRDStatus.builder().id(APPLICATION_ID).organizationId(ORGANIZATION).environmentId(ENVIRONMENT).build()
-                )
+            givenTheImportStores(
+                ApplicationCRDStatus.builder().id(APPLICATION_ID).organizationId(ORGANIZATION).environmentId(ENVIRONMENT).build()
             );
             when(validateApplicationCRDDomainService.validateAndSanitize(any(ValidateApplicationCRDDomainService.Input.class))).thenAnswer(
                 call -> Validator.Result.ofValue(call.getArgument(0))
@@ -297,6 +443,32 @@ class ApplicationsResourceTest extends AbstractResourceTest {
 
             assertThat(put(false, false)).isEqualTo(403);
             verify(importApplicationCRDUseCase, never()).execute(any());
+        }
+
+        @Test
+        void should_return_403_when_the_caller_cannot_read_the_existing_application() {
+            givenApplication(ApplicationStatus.ACTIVE);
+            when(permissionService.hasPermission(any(), eq(APPLICATION_DEFINITION), eq(APPLICATION_ID), eq(READ))).thenReturn(false);
+
+            assertThat(put(false, false)).isEqualTo(403);
+            verify(importApplicationCRDUseCase, never()).execute(any());
+        }
+
+        @Test
+        void should_return_403_on_dry_run_when_the_caller_cannot_read_the_existing_application() {
+            givenApplication(ApplicationStatus.ACTIVE);
+            when(permissionService.hasPermission(any(), eq(APPLICATION_DEFINITION), eq(APPLICATION_ID), eq(READ))).thenReturn(false);
+
+            assertThat(put(true, false)).isEqualTo(403);
+            verify(validateApplicationCRDDomainService, never()).validateAndSanitize(any());
+        }
+
+        @Test
+        void should_create_a_new_application_without_read_on_it() {
+            when(permissionService.hasPermission(any(), eq(APPLICATION_DEFINITION), any(), eq(READ))).thenReturn(false);
+
+            assertThat(put(false, false)).isEqualTo(200);
+            verify(importApplicationCRDUseCase).execute(any());
         }
 
         @Test

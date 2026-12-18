@@ -17,22 +17,28 @@ package io.gravitee.apim.rest.api.automation.resource;
 
 import static io.gravitee.rest.api.model.permissions.RolePermission.ENVIRONMENT_PORTAL;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
+import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import inmemory.PortalListingCrudServiceInMemory;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.portal.model.PortalId;
+import io.gravitee.apim.core.portal.model.PortalVisibility;
 import io.gravitee.apim.core.portal_listing.model.PortalListing;
+import io.gravitee.apim.core.portal_listing.model.PortalListingApiEntry;
 import io.gravitee.apim.core.portal_listing.model.PortalListingId;
 import io.gravitee.apim.core.portal_listing.use_case.CreateOrUpdatePortalListingUseCase;
+import io.gravitee.apim.core.portal_listing.use_case.GetPortalListingUseCase;
 import io.gravitee.apim.core.portal_listing.use_case.ValidatePortalListingUseCase;
 import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.apim.rest.api.automation.model.PortalListingState;
@@ -49,10 +55,14 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class PortalListingsResourceTest extends AbstractResourceTest {
 
     private static final String PORTAL_HRID = "default-portal";
+
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     @Inject
     private CreateOrUpdatePortalListingUseCase createOrUpdatePortalListingUseCase;
@@ -61,11 +71,30 @@ class PortalListingsResourceTest extends AbstractResourceTest {
     private ValidatePortalListingUseCase validatePortalListingUseCase;
 
     @Inject
+    private GetPortalListingUseCase getPortalListingUseCase;
+
+    @Inject
     private PortalListingCrudServiceInMemory portalListingCrudService;
+
+    @BeforeEach
+    void givenTheWriteStoresTheListing() {
+        when(createOrUpdatePortalListingUseCase.execute(any())).thenAnswer(call -> {
+            var input = call.getArgument(0, CreateOrUpdatePortalListingUseCase.Input.class);
+            // APIM resolves the visibility the request leaves out: the stored listing holds it, the request does not.
+            var apis = input
+                .apis()
+                .stream()
+                .map(api -> new PortalListingApiEntry(api.apiHrid(), api.location(), api.order(), PortalVisibility.PUBLIC))
+                .toList();
+            var stored = PortalListing.of(input.listingId(), ENVIRONMENT, ORGANIZATION, input.portalId(), apis);
+            when(getPortalListingUseCase.execute(any())).thenReturn(new GetPortalListingUseCase.Output(stored));
+            return new CreateOrUpdatePortalListingUseCase.Output(input.listingId(), List.of());
+        });
+    }
 
     @AfterEach
     void tearDown() {
-        reset(createOrUpdatePortalListingUseCase, validatePortalListingUseCase);
+        reset(createOrUpdatePortalListingUseCase, validatePortalListingUseCase, getPortalListingUseCase, permissionService);
     }
 
     @Override
@@ -154,10 +183,6 @@ class PortalListingsResourceTest extends AbstractResourceTest {
 
         @Test
         void should_create_or_update_portal_listing() {
-            when(createOrUpdatePortalListingUseCase.execute(any())).thenReturn(
-                new CreateOrUpdatePortalListingUseCase.Output(PortalListingId.of("00000000-0000-0000-0000-0000000000b1"), List.of())
-            );
-
             try (
                 var response = rootTarget()
                     .request()
@@ -169,7 +194,7 @@ class PortalListingsResourceTest extends AbstractResourceTest {
 
                 var state = response.readEntity(PortalListingState.class);
                 SoftAssertions.assertSoftly(soft -> {
-                    soft.assertThat(state.getId()).isEqualTo("00000000-0000-0000-0000-0000000000b1");
+                    soft.assertThat(state.getId()).isEqualTo(listingId().toString());
                     soft.assertThat(state.getHrid()).isEqualTo("default-listing");
                     soft.assertThat(state.getPortalHrid()).isEqualTo(PORTAL_HRID);
                     soft.assertThat(state.getEnvironmentId()).isEqualTo(ENVIRONMENT);
@@ -180,10 +205,34 @@ class PortalListingsResourceTest extends AbstractResourceTest {
         }
 
         @Test
-        void should_return_400_when_validation_severe_error_raised() {
-            when(createOrUpdatePortalListingUseCase.execute(any())).thenThrow(
-                new ValidationDomainException("apis[0].location must start with '/'")
+        void should_answer_the_listing_as_stored_which_a_get_reads_back() throws Exception {
+            String put;
+            try (
+                var response = rootTarget()
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("portal-listing.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                put = response.readEntity(String.class);
+            }
+            String get;
+            try (var response = rootTarget().path("default-listing").request().get()) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                get = response.readEntity(String.class);
+            }
+
+            assertThat(JSON.readTree(put)).isEqualTo(JSON.readTree(get));
+            assertThat(JSON.readValue(put, PortalListingState.class).getApis()).allSatisfy(api ->
+                assertThat(api.getVisibility()).hasToString("PUBLIC")
             );
+        }
+
+        @Test
+        void should_return_400_when_validation_severe_error_raised() {
+            doThrow(new ValidationDomainException("apis[0].location must start with '/'"))
+                .when(createOrUpdatePortalListingUseCase)
+                .execute(any());
 
             try (
                 var response = rootTarget()
@@ -194,6 +243,16 @@ class PortalListingsResourceTest extends AbstractResourceTest {
                 assertThat(response.getStatus()).isEqualTo(400);
             }
         }
+    }
+
+    private static PortalListingId listingId() {
+        return PortalListingId.of(
+            HRIDToUUID.portalListing()
+                .context(new ExecutionContext(ORGANIZATION, ENVIRONMENT))
+                .portal(PORTAL_HRID)
+                .hrid("default-listing")
+                .id()
+        );
     }
 
     @Nested
@@ -207,9 +266,9 @@ class PortalListingsResourceTest extends AbstractResourceTest {
 
         @BeforeEach
         void setUp() {
-            var output = new CreateOrUpdatePortalListingUseCase.Output(listingId, List.of());
-            when(createOrUpdatePortalListingUseCase.execute(any())).thenReturn(output);
-            when(validatePortalListingUseCase.execute(any())).thenReturn(output);
+            when(validatePortalListingUseCase.execute(any())).thenReturn(
+                new CreateOrUpdatePortalListingUseCase.Output(listingId, List.of())
+            );
         }
 
         @AfterEach
@@ -259,6 +318,16 @@ class PortalListingsResourceTest extends AbstractResourceTest {
 
             assertThat(put(false)).isEqualTo(403);
             verify(createOrUpdatePortalListingUseCase, never()).execute(any());
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = { false, true })
+        void should_return_403_when_the_caller_cannot_read_portals(boolean dryRun) {
+            deny(READ);
+
+            assertThat(put(dryRun)).isEqualTo(403);
+            verify(createOrUpdatePortalListingUseCase, never()).execute(any());
+            verify(validatePortalListingUseCase, never()).execute(any());
         }
 
         private void deny(RolePermissionAction action) {

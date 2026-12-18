@@ -17,6 +17,7 @@ package io.gravitee.apim.rest.api.automation.resource;
 
 import static io.gravitee.rest.api.model.permissions.RolePermission.API_DOCUMENTATION;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
+import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -26,6 +27,7 @@ import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import inmemory.PortalNavigationItemsCrudServiceInMemory;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.portal.model.PortalArea;
@@ -34,6 +36,7 @@ import io.gravitee.apim.core.portal_page.model.NavigationItemReference;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItemId;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationLink;
 import io.gravitee.apim.core.portal_page.use_case.CreateOrUpdateApiLinkUseCase;
+import io.gravitee.apim.core.portal_page.use_case.GetApiLinkUseCase;
 import io.gravitee.apim.core.portal_page.use_case.ValidateApiLinkUseCase;
 import io.gravitee.apim.rest.api.automation.resource.base.AbstractResourceTest;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
@@ -46,10 +49,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ApiLinksResourceTest extends AbstractResourceTest {
 
     private static final String API_HRID = "pets-api";
+    private static final ObjectMapper JSON = new ObjectMapper();
     private static final AuditInfo AUDIT_INFO = AuditInfo.builder().organizationId(ORGANIZATION).environmentId(ENVIRONMENT).build();
     private static final String API_ID = HRIDToUUID.api().context(AUDIT_INFO).hrid(API_HRID).id();
     private static final PortalNavigationItemId LINK_ID = PortalNavigationItemId.forApiLink(AUDIT_INFO, API_ID, "external-docs");
@@ -63,9 +69,12 @@ class ApiLinksResourceTest extends AbstractResourceTest {
     @Inject
     private PortalNavigationItemsCrudServiceInMemory portalNavigationItemsCrudService;
 
+    @Inject
+    private GetApiLinkUseCase getApiLinkUseCase;
+
     @AfterEach
     void tearDown() {
-        reset(createOrUpdateApiLinkUseCase, validateApiLinkUseCase);
+        reset(createOrUpdateApiLinkUseCase, validateApiLinkUseCase, getApiLinkUseCase, permissionService);
     }
 
     @Override
@@ -87,6 +96,37 @@ class ApiLinksResourceTest extends AbstractResourceTest {
             .published(true)
             .visibility(PortalVisibility.PUBLIC)
             .build();
+    }
+
+    @Nested
+    class StoredAnswer {
+
+        @BeforeEach
+        void setUp() {
+            when(createOrUpdateApiLinkUseCase.execute(any())).thenReturn(
+                new CreateOrUpdateApiLinkUseCase.Output(aPersistedLink(), List.of())
+            );
+        }
+
+        @Test
+        void should_answer_the_link_as_stored_which_a_get_reads_back() throws Exception {
+            when(getApiLinkUseCase.execute(any())).thenReturn(new GetApiLinkUseCase.Output(aPersistedLink()));
+
+            String put;
+            try (
+                var response = rootTarget().request().accept(MediaType.APPLICATION_JSON_TYPE).put(Entity.json(readJSON("api-link.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                put = response.readEntity(String.class);
+            }
+            String get;
+            try (var response = rootTarget().path("external-docs").request().get()) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                get = response.readEntity(String.class);
+            }
+
+            assertThat(JSON.readTree(put)).isEqualTo(JSON.readTree(get));
+        }
     }
 
     @Nested
@@ -156,6 +196,16 @@ class ApiLinksResourceTest extends AbstractResourceTest {
 
             assertThat(put(false, true)).isEqualTo(403);
             verify(createOrUpdateApiLinkUseCase, never()).execute(any());
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = { false, true })
+        void should_return_403_when_the_caller_cannot_read_the_api_documentation(boolean dryRun) {
+            deny(READ);
+
+            assertThat(put(dryRun)).isEqualTo(403);
+            verify(createOrUpdateApiLinkUseCase, never()).execute(any());
+            verify(validateApiLinkUseCase, never()).execute(any());
         }
 
         private void deny(RolePermissionAction action) {

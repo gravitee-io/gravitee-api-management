@@ -87,6 +87,7 @@ public class PortalDocumentationsResource extends AbstractResource {
                 .map(content -> content.getId().toString())
                 .orElse(null)
         );
+        requireRead(RolePermission.ENVIRONMENT_PORTAL, auditInfo.environmentId());
 
         var input = new CreateOrUpdatePortalDocumentationUseCase.Input(
             auditInfo,
@@ -102,6 +103,13 @@ public class PortalDocumentationsResource extends AbstractResource {
         );
         var output = dryRun ? validatePortalDocumentationUseCase.execute(input) : createOrUpdatePortalDocumentationUseCase.execute(input);
 
+        // The dry run stores nothing: it answers its request.
+        if (!dryRun) {
+            // Built like the GET, so that clients keep the answer as the stored state without calling APIM again.
+            return Response.ok(
+                getPortalDocumentationResource().storedState(auditInfo, output.id(), spec.getHrid(), portalHrid, output.errors())
+            ).build();
+        }
         return Response.ok(
             PortalDocumentationMapper.INSTANCE.toDocumentationState(
                 spec,

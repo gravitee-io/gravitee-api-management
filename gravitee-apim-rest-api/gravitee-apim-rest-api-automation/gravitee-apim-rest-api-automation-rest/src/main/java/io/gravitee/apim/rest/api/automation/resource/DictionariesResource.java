@@ -22,6 +22,7 @@ import io.gravitee.apim.core.dictionary.domain_service.DictionaryAutomationDomai
 import io.gravitee.apim.core.dictionary.domain_service.ValidateDictionaryDomainService;
 import io.gravitee.apim.core.dictionary.use_case.CreateOrUpdateDictionaryUseCase;
 import io.gravitee.apim.core.dictionary.use_case.ValidateDictionaryUseCase;
+import io.gravitee.apim.rest.api.automation.exception.HRIDNotFoundException;
 import io.gravitee.apim.rest.api.automation.mapper.DictionaryMapper;
 import io.gravitee.apim.rest.api.automation.model.DictionarySpec;
 import io.gravitee.common.http.MediaType;
@@ -74,11 +75,13 @@ public class DictionariesResource extends AbstractResource {
     @Consumes(MediaType.APPLICATION_JSON)
     @Permissions({ @Permission(value = RolePermission.ENVIRONMENT_DICTIONARY, acls = { CREATE, UPDATE }) })
     public Response createOrUpdate(@Valid @NotNull DictionarySpec spec, @QueryParam("dryRun") boolean dryRun) {
+        var executionContext = GraviteeContext.getExecutionContext();
+        requireRead(RolePermission.ENVIRONMENT_DICTIONARY, executionContext.getEnvironmentId());
+
         var dictionary = DictionaryMapper.INSTANCE.toDictionary(spec);
         validateDictionaryDomainService.validate(dictionary);
 
         dictionary.setId(HRIDToUUID.dictionary().context(getAuditInfo()).hrid(spec.getHrid()).id());
-        var executionContext = GraviteeContext.getExecutionContext();
         requireCreateOrUpdate(
             RolePermission.ENVIRONMENT_DICTIONARY,
             RolePermission.ENVIRONMENT_DICTIONARY,
@@ -94,6 +97,10 @@ public class DictionariesResource extends AbstractResource {
 
         var result = createOrUpdateDictionaryCRDUseCase.execute(input);
 
-        return Response.ok(DictionaryMapper.INSTANCE.toDictionaryState(result.dictionary(), executionContext)).build();
+        // Answer the dictionary as stored, read back like the GET, so that clients compare the answer with a later GET as is.
+        var state = getDictionaryResource()
+            .storedState(executionContext, result.dictionary().getId())
+            .orElseThrow(() -> new HRIDNotFoundException(spec.getHrid()));
+        return Response.ok(state).build();
     }
 }

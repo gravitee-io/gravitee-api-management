@@ -88,6 +88,7 @@ public class ApiSubscriptionsResource extends AbstractResource {
         var auditInfo = buildAuditInfo(executionContext, userDetails);
 
         var apiId = ApiIdResolver.authorizedApiId(requestContext);
+        requireRead(RolePermission.API_SUBSCRIPTION, apiId);
 
         // Legacy mode means 'Hrid' fields contains GUID from GKO Status
         // that were preexisting in the kube cluster
@@ -131,7 +132,18 @@ public class ApiSubscriptionsResource extends AbstractResource {
             .execute(new ImportSubscriptionCRDUseCase.Input(auditInfo, subscriptionCRDSpec.getReferenceId(), subscriptionCRDSpec))
             .status();
 
-        return Response.ok(SubscriptionMapper.INSTANCE.subscriptionSpecAndStatusToSubscriptionState(apiHrid, spec, status)).build();
+        // Answer the subscription as stored, built like the GET, so that clients can keep it as the stored state without a GET:
+        // dates as APIM stores them and, like the GET, no API keys. The import's errors are kept.
+        return Response.ok(
+            getSubscriptionResource().storedState(
+                executionContext,
+                apiHrid,
+                apiId,
+                status.getId(),
+                hridContainsUUID ? null : spec.getHrid(),
+                SubscriptionMapper.INSTANCE.toErrors(status.getErrors())
+            )
+        ).build();
     }
 
     private static List<ApiKeyCRDSpec> toApiKeyCRDSpecs(List<ApiKeySpec> apiKeys) {

@@ -75,6 +75,7 @@ public class PortalThemesResource extends AbstractResource {
                 .map(Theme::getId)
                 .orElse(null)
         );
+        requireRead(RolePermission.ENVIRONMENT_THEME, auditInfo.environmentId());
         var input = new ValidateThemeDomainService.Input(
             auditInfo,
             spec.getHrid(),

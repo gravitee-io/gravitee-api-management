@@ -25,7 +25,6 @@ import io.gravitee.apim.core.api.model.crd.ApiCRDSpec;
 import io.gravitee.apim.core.api.model.crd.ApiCRDStatus;
 import io.gravitee.apim.core.api.use_case.ImportApiCRDUseCase;
 import io.gravitee.apim.core.exception.ValidationDomainException;
-import io.gravitee.apim.core.shared_policy_group.crud_service.SharedPolicyGroupCrudService;
 import io.gravitee.apim.core.utils.CollectionUtils;
 import io.gravitee.apim.rest.api.automation.helpers.CrdIdHelper;
 import io.gravitee.apim.rest.api.automation.helpers.SharedPolicyGroupIdHelper;
@@ -66,9 +65,6 @@ public class ApisResource extends AbstractResource {
 
     @Inject
     private ApiCRDTargetDomainService apiCRDTargetDomainService;
-
-    @Inject
-    private SharedPolicyGroupCrudService sharedPolicyGroupCrudService;
 
     @Context
     private ResourceContext resourceContext;
@@ -138,14 +134,16 @@ public class ApisResource extends AbstractResource {
 
         ApiCRDStatus apiCRDStatus = importApiCRDUseCase.execute(new ImportApiCRDUseCase.Input(auditInfo, apiCRDSpec)).status();
 
-        SharedPolicyGroupIdHelper.replaceSharedPolicyGroupIdWithHrid(spec, sharedPolicyGroupCrudService, executionContext);
-        return Response.ok(ApiMapper.INSTANCE.apiV4SpecAndStatusToApiV4State(spec, apiCRDStatus)).build();
+        // The import rewrites some values (listener paths, CORS headers): answer what it stored, so clients need no GET
+        return Response.ok(getApiResource().exportState(apiCRDStatus.getId(), false, apiCRDStatus.getErrors())).build();
     }
 
     private void authorizeImport(ApiCRDSpec spec, String environmentId) {
         // The same lookup as the import: authorize against the API it would update
         var existing = apiCRDTargetDomainService.findExistingApi(environmentId, spec);
         requireCreateOrUpdate(RolePermission.ENVIRONMENT_API, RolePermission.API_DEFINITION, existing.map(Api::getId).orElse(null));
+        // A new API is read by its creator, its primary owner
+        existing.ifPresent(api -> requireRead(RolePermission.API_DEFINITION, api.getId()));
         // An update replaces the stored plans with the ones of the spec, so it needs the full plans, like the CRD export
         existing.ifPresent(api -> checkCanReadFullPlan(GraviteeContext.getExecutionContext(), api.getId()));
     }

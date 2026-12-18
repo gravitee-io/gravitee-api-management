@@ -83,6 +83,7 @@ public class PortalLinksResource extends AbstractResource {
             RolePermission.ENVIRONMENT_PORTAL,
             portalNavigationItemsQueryService.findByIdAndEnvironmentId(auditInfo.environmentId(), linkId) == null ? null : linkId.toString()
         );
+        requireRead(RolePermission.ENVIRONMENT_PORTAL, auditInfo.environmentId());
 
         var input = new CreateOrUpdatePortalLinkUseCase.Input(
             auditInfo,
@@ -98,10 +99,13 @@ public class PortalLinksResource extends AbstractResource {
 
         // A dry run never has a link() (ValidatePortalLinkUseCase never persists), and a failed real apply
         // has none either, so both fall back to echoing the submitted spec; a successful apply reports
-        // what was actually persisted, not what was submitted.
-        var state = output.link() != null
-            ? PortalLinkMapper.INSTANCE.toPortalLinkState(output.link(), spec.getHrid(), output.errors(), portalHrid)
-            : PortalLinkMapper.INSTANCE.toPortalLinkState(spec, linkId.toString(), output.errors(), auditInfo, portalHrid);
+        // what was actually persisted, not what was submitted, as a GET reads it.
+        if (output.link() != null) {
+            return Response.ok(
+                PortalLinkMapper.INSTANCE.toPortalLinkState(output.link(), spec.getHrid(), output.errors(), portalHrid)
+            ).build();
+        }
+        var state = PortalLinkMapper.INSTANCE.toPortalLinkState(spec, linkId.toString(), output.errors(), auditInfo, portalHrid);
 
         // A dry run is a preview: severe findings are its payload, so it always answers 200.
         // A real apply that produced severe errors persisted nothing — it must not report success.

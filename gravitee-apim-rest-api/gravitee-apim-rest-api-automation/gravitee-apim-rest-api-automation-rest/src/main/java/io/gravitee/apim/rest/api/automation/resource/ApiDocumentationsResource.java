@@ -90,6 +90,7 @@ public class ApiDocumentationsResource extends AbstractResource {
         var existing = portalPageContentQueryService.findById(documentationId);
         ApiDocumentationOwnership.requireOwnedBy(existing, apiId, spec.getHrid());
         requireCreateOrUpdateOn(RolePermission.API_DOCUMENTATION, apiId, existing.isPresent());
+        requireRead(RolePermission.API_DOCUMENTATION, apiId);
 
         var input = new CreateOrUpdateApiDocumentationUseCase.Input(
             auditInfo,
@@ -104,6 +105,13 @@ public class ApiDocumentationsResource extends AbstractResource {
         );
         var output = dryRun ? validateApiDocumentationUseCase.execute(input) : createOrUpdateApiDocumentationUseCase.execute(input);
 
+        // The dry run stores nothing: it answers its request.
+        if (!dryRun) {
+            // Built like the GET, so that clients keep the answer as the stored state without calling APIM again.
+            return Response.ok(
+                getApiDocumentationResource().storedState(auditInfo, output.id(), spec.getHrid(), apiHrid, output.errors())
+            ).build();
+        }
         return Response.ok(
             ApiDocumentationMapper.INSTANCE.toDocumentationState(
                 spec,

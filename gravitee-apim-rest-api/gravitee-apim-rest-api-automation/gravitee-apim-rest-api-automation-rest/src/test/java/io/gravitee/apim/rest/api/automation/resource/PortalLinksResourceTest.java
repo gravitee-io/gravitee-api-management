@@ -17,6 +17,7 @@ package io.gravitee.apim.rest.api.automation.resource;
 
 import static io.gravitee.rest.api.model.permissions.RolePermission.ENVIRONMENT_PORTAL;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
+import static io.gravitee.rest.api.model.permissions.RolePermissionAction.READ;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -27,6 +28,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import inmemory.PortalNavigationItemsCrudServiceInMemory;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.portal.model.PortalArea;
@@ -36,6 +38,7 @@ import io.gravitee.apim.core.portal_page.model.NavigationItemReference;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItemId;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationLink;
 import io.gravitee.apim.core.portal_page.use_case.CreateOrUpdatePortalLinkUseCase;
+import io.gravitee.apim.core.portal_page.use_case.GetPortalLinkUseCase;
 import io.gravitee.apim.core.portal_page.use_case.ValidatePortalLinkUseCase;
 import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.apim.rest.api.automation.model.PortalLinkSpec;
@@ -54,11 +57,14 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class PortalLinksResourceTest extends AbstractResourceTest {
 
     private static final String PORTAL_HRID = "default-portal";
+    private static final ObjectMapper JSON = new ObjectMapper();
     private static final AuditInfo AUDIT_INFO = AuditInfo.builder().organizationId(ORGANIZATION).environmentId(ENVIRONMENT).build();
     private static final PortalId PORTAL_ID = PortalId.of(HRIDToUUID.portal().context(AUDIT_INFO).hrid(PORTAL_HRID).id());
     private static final PortalNavigationItemId LINK_ID = PortalNavigationItemId.forPortalLink(
@@ -76,9 +82,12 @@ class PortalLinksResourceTest extends AbstractResourceTest {
     @Inject
     private PortalNavigationItemsCrudServiceInMemory portalNavigationItemsCrudService;
 
+    @Inject
+    private GetPortalLinkUseCase getPortalLinkUseCase;
+
     @AfterEach
     void tearDown() {
-        reset(createOrUpdatePortalLinkUseCase, validatePortalLinkUseCase);
+        reset(createOrUpdatePortalLinkUseCase, validatePortalLinkUseCase, getPortalLinkUseCase, permissionService);
     }
 
     @Override
@@ -200,6 +209,40 @@ class PortalLinksResourceTest extends AbstractResourceTest {
             }
         }
 
+        @Nested
+        class StoredAnswer {
+
+            @BeforeEach
+            void setUp() {
+                when(createOrUpdatePortalLinkUseCase.execute(any())).thenReturn(
+                    new CreateOrUpdatePortalLinkUseCase.Output(aPersistedLink("External Docs"), List.of())
+                );
+            }
+
+            @Test
+            void should_answer_the_link_as_stored_which_a_get_reads_back() throws Exception {
+                when(getPortalLinkUseCase.execute(any())).thenReturn(new GetPortalLinkUseCase.Output(aPersistedLink("External Docs")));
+
+                String put;
+                try (
+                    var response = rootTarget()
+                        .request()
+                        .accept(MediaType.APPLICATION_JSON_TYPE)
+                        .put(Entity.json(readJSON("portal-link.json")))
+                ) {
+                    assertThat(response.getStatus()).isEqualTo(200);
+                    put = response.readEntity(String.class);
+                }
+                String get;
+                try (var response = rootTarget().path("external-docs").request().get()) {
+                    assertThat(response.getStatus()).isEqualTo(200);
+                    get = response.readEntity(String.class);
+                }
+
+                assertThat(JSON.readTree(put)).isEqualTo(JSON.readTree(get));
+            }
+        }
+
         @Test
         void should_return_400_with_severe_errors_when_apply_fails_validation() {
             when(createOrUpdatePortalLinkUseCase.execute(any())).thenReturn(
@@ -297,6 +340,16 @@ class PortalLinksResourceTest extends AbstractResourceTest {
 
             assertThat(put(false)).isEqualTo(403);
             verify(createOrUpdatePortalLinkUseCase, never()).execute(any());
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = { false, true })
+        void should_return_403_when_the_caller_cannot_read_portals(boolean dryRun) {
+            deny(READ);
+
+            assertThat(put(dryRun)).isEqualTo(403);
+            verify(createOrUpdatePortalLinkUseCase, never()).execute(any());
+            verify(validatePortalLinkUseCase, never()).execute(any());
         }
 
         private void deny(RolePermissionAction action) {

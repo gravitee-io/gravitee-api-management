@@ -102,7 +102,7 @@ class ApiDocumentationMapperTest {
             meta
         );
 
-        var state = ApiDocumentationMapper.INSTANCE.toDocumentationState(doc, null, "getting-started", "pets-api");
+        var state = ApiDocumentationMapper.INSTANCE.toDocumentationState(doc, null, "getting-started", "pets-api", List.of());
 
         SoftAssertions.assertSoftly(soft -> {
             soft.assertThat(state.getId()).isEqualTo(DOC_ID.toString());

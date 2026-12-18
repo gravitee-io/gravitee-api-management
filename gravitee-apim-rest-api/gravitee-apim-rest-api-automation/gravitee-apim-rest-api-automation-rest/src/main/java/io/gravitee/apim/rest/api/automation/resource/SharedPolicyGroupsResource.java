@@ -110,7 +110,16 @@ public class SharedPolicyGroupsResource extends AbstractResource {
             new ImportSharedPolicyGroupCRDCRDUseCase.Input(auditInfo, sharedPolicyGroupCRD)
         );
 
-        return Response.ok(SharedPolicyGroupMapper.INSTANCE.toState(spec, output.status())).build();
+        // Answer the shared policy group as stored, built like the GET (plugin defaults included), so that clients need no
+        // GET. The import's errors are kept.
+        var status = output.status();
+        return Response.ok(
+            getSharedPolicyGroupResource().storedState(
+                executionContext,
+                status.getId(),
+                SharedPolicyGroupMapper.INSTANCE.toErrors(status.getErrors())
+            )
+        ).build();
     }
 
     @Path("/{hrid}")
@@ -125,5 +134,6 @@ public class SharedPolicyGroupsResource extends AbstractResource {
             RolePermission.ENVIRONMENT_SHARED_POLICY_GROUP,
             sharedPolicyGroupCrudService.findByEnvironmentIdAndCrossId(environmentId, crossId).map(SharedPolicyGroup::getId).orElse(null)
         );
+        requireRead(RolePermission.ENVIRONMENT_SHARED_POLICY_GROUP, environmentId);
     }
 }

@@ -116,7 +116,12 @@ public class ApplicationsResource extends AbstractResource {
             .execute(new ImportApplicationCRDUseCase.Input(auditInfo, applicationCRDSpec))
             .status();
 
-        return Response.ok(ApplicationMapper.INSTANCE.applicationSpecAndStatusToApplicationState(spec, status)).build();
+        // The import rewrites some values (grant types, certificates, metadata keys) and keeps what it does not apply (groups
+        // under ignoreGroups, unknown members): answer the application as it stored it, built like the GET, so that clients
+        // need no GET. The import's errors are kept.
+        return Response.ok(
+            getApplicationResource().storedState(executionContext, status.getId(), ApplicationMapper.INSTANCE.toErrors(status.getErrors()))
+        ).build();
     }
 
     private void authorizeImport(String applicationId, String environmentId) {
@@ -131,6 +136,8 @@ public class ApplicationsResource extends AbstractResource {
             RolePermission.APPLICATION_DEFINITION,
             existing.map(BaseApplicationEntity::getId).orElse(null)
         );
+        // A new application is read by its creator, who becomes its primary owner
+        existing.ifPresent(application -> requireRead(RolePermission.APPLICATION_DEFINITION, application.getId()));
     }
 
     private Optional<BaseApplicationEntity> findApplication(String applicationId, String environmentId) {

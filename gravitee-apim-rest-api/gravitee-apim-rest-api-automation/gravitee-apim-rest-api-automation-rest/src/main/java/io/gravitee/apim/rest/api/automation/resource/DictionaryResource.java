@@ -25,11 +25,11 @@ import io.gravitee.apim.rest.api.automation.exception.HRIDNotFoundException;
 import io.gravitee.apim.rest.api.automation.mapper.DictionaryMapper;
 import io.gravitee.apim.rest.api.automation.model.DictionaryState;
 import io.gravitee.common.http.MediaType;
-import io.gravitee.rest.api.model.configuration.dictionary.DictionaryEntity;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.rest.annotation.Permission;
 import io.gravitee.rest.api.rest.annotation.Permissions;
+import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
 import io.gravitee.rest.api.service.impl.configuration.dictionary.DictionaryNotFoundException;
@@ -39,6 +39,7 @@ import jakarta.ws.rs.GET;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.Response;
+import java.util.Optional;
 
 /**
  * @author Benoit Bordigoni (benoit.bordigoni at graviteesource.com)
@@ -58,24 +59,31 @@ public class DictionaryResource extends AbstractResource {
     public Response getDictionaryByHRID(@PathParam("hrid") String hrid) {
         var executionContext = GraviteeContext.getExecutionContext();
         String id = HRIDToUUID.dictionary().context(getAuditInfo()).hrid(hrid).id();
+        return Response.ok(storedState(executionContext, id).orElseThrow(() -> new HRIDNotFoundException(hrid))).build();
+    }
 
-        DictionaryEntity entity = dictionaryService.findById(executionContext, id).orElseThrow(() -> new HRIDNotFoundException(hrid));
-
-        DictionaryState state = DictionaryMapper.INSTANCE.toDictionaryState(entity, executionContext);
-
-        boolean canWrite = hasPermission(
-            executionContext,
-            RolePermission.ENVIRONMENT_DICTIONARY,
-            executionContext.getEnvironmentId(),
-            CREATE,
-            UPDATE,
-            DELETE
-        );
-        if (!canWrite) {
-            state.setDynamic(null);
-        }
-
-        return Response.ok(state).build();
+    /**
+     * The dictionary as APIM stores it: what a GET answers, and what a PUT answers after its write. Empty when the dictionary is not
+     * in the environment.
+     */
+    Optional<DictionaryState> storedState(ExecutionContext executionContext, String id) {
+        return dictionaryService
+            .findById(executionContext, id)
+            .map(entity -> {
+                DictionaryState state = DictionaryMapper.INSTANCE.toDictionaryState(entity, executionContext);
+                boolean canWrite = hasPermission(
+                    executionContext,
+                    RolePermission.ENVIRONMENT_DICTIONARY,
+                    executionContext.getEnvironmentId(),
+                    CREATE,
+                    UPDATE,
+                    DELETE
+                );
+                if (!canWrite) {
+                    state.setDynamic(null);
+                }
+                return state;
+            });
     }
 
     @DELETE

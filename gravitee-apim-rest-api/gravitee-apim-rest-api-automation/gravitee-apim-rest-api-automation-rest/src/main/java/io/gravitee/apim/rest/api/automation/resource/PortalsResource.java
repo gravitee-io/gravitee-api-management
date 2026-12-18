@@ -109,6 +109,7 @@ public class PortalsResource extends AbstractResource {
             RolePermission.ENVIRONMENT_PORTAL,
             existing.map(p -> p.getId().toString()).orElse(null)
         );
+        requireRead(RolePermission.ENVIRONMENT_PORTAL, auditInfo.environmentId());
 
         // Changing the portal's active theme activates or deactivates an environment theme, which the Console reserves to theme updaters
         var activeThemeId = activeThemeHrid == null ? null : HRIDToUUID.portalTheme().context(auditInfo).hrid(activeThemeHrid).id();

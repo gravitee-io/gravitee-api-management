@@ -103,6 +103,7 @@ public class GammaModuleAutomationResource extends AbstractResource {
         var kind = kind(port, module, kindPath);
         checkLicense(port);
         checkPermission(kind, CREATE, UPDATE);
+        requireRead(kind.permission(), GraviteeContext.getExecutionContext().getEnvironmentId());
 
         var hrid = requireHrid(spec);
         var audit = getAuditInfo();
@@ -118,7 +119,13 @@ public class GammaModuleAutomationResource extends AbstractResource {
             return Response.status(Response.Status.BAD_REQUEST).entity(state).build();
         }
         // A dry run is a preview: severe findings are its payload, so it answers 200 like a successful apply.
-        return Response.ok(state).build();
+        if (dryRun) {
+            return Response.ok(state).build();
+        }
+        // Answer the resource as stored, read like the GET, so that clients keep what the module rewrote without a GET.
+        // The apply's findings are kept.
+        var stored = port.findById(context, kind, id).orElseThrow(() -> new HRIDNotFoundException(hrid));
+        return Response.ok(stamp(stored, id, hrid, audit, result.issues())).build();
     }
 
     @GET
