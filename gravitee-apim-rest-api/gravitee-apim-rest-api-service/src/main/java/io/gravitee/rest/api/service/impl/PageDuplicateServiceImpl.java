@@ -43,7 +43,8 @@ public class PageDuplicateServiceImpl implements PageDuplicateService {
         ExecutionContext executionContext,
         String sourceApiId,
         String duplicatedApiId,
-        String userId
+        String userId,
+        boolean keepHrids
     ) {
         final List<PageEntity> pagesToDuplicate = pageService.search(
             executionContext.getEnvironmentId(),
@@ -52,7 +53,7 @@ public class PageDuplicateServiceImpl implements PageDuplicateService {
         );
 
         var root = new PageServiceImpl.PageEntityTreeNode(new PageEntity()).appendListToTree(pagesToDuplicate);
-        return duplicateChildrenPages(executionContext, userId, duplicatedApiId, null, root.children);
+        return duplicateChildrenPages(executionContext, userId, duplicatedApiId, null, root.children, keepHrids);
     }
 
     private Map<String, String> duplicateChildrenPages(
@@ -60,7 +61,8 @@ public class PageDuplicateServiceImpl implements PageDuplicateService {
         String userId,
         String duplicateApiId,
         String parentId,
-        List<PageServiceImpl.PageEntityTreeNode> children
+        List<PageServiceImpl.PageEntityTreeNode> children,
+        boolean keepHrids
     ) {
         Map<String, String> idsMap = new HashMap<>();
 
@@ -68,7 +70,7 @@ public class PageDuplicateServiceImpl implements PageDuplicateService {
             var sourcePageId = child.data.getId();
             var newPageId = UuidString.generateForEnvironment(executionContext.getEnvironmentId(), duplicateApiId, sourcePageId);
             var newPageEntity = pageConverter.toNewPageEntity(
-                child.data.toBuilder().lastContributor(userId).parentId(parentId).build(),
+                child.data.toBuilder().hrid(keepHrids ? child.data.getHrid() : null).lastContributor(userId).parentId(parentId).build(),
                 true
             );
 
@@ -77,7 +79,7 @@ public class PageDuplicateServiceImpl implements PageDuplicateService {
 
             if (child.children != null && !child.children.isEmpty()) {
                 idsMap.putAll(
-                    this.duplicateChildrenPages(executionContext, userId, duplicateApiId, duplicatedPage.getId(), child.children)
+                    this.duplicateChildrenPages(executionContext, userId, duplicateApiId, duplicatedPage.getId(), child.children, keepHrids)
                 );
             }
         }
