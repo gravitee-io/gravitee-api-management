@@ -31,6 +31,7 @@ import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.model.AlertTrigger;
 import io.gravitee.rest.api.model.alert.AlertTriggerEntity;
 import io.gravitee.rest.api.model.alert.UpdateAlertTriggerEntity;
+import io.gravitee.rest.api.model.notification.NotificationTemplateEntity;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.service.exceptions.AlertConditionInvalidException;
@@ -41,6 +42,7 @@ import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -160,6 +162,8 @@ public class AlertService_UpdateTest extends AlertServiceTest {
     public void must_return_notifications_as_saved_and_send_email_notifier_to_alert_engine() throws Exception {
         final UpdateAlertTriggerEntity alert = getUpdateAlertTriggerEntity();
         final AlertTrigger alertTrigger = getAlertTriggerFromUpdate(alert);
+        alertTrigger.setType(ApplicationAlertServiceImpl.STATUS_ALERT);
+        when(notificationTemplateService.findByHookAndScope(any(), any(), any())).thenReturn(Set.of(new NotificationTemplateEntity()));
 
         when(parameterService.findAsBoolean(executionContext, Key.ALERT_ENABLED, ParameterReferenceType.ORGANIZATION)).thenReturn(true);
         when(alertTriggerProviderManager.findAll()).thenReturn(List.of(mock(TriggerProvider.class)));
