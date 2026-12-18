@@ -17,6 +17,7 @@ package io.gravitee.repository.elasticsearch.v4.log.adapter.connection;
 
 import io.gravitee.common.http.HttpMethod;
 import io.gravitee.repository.analytics.engine.api.query.AdditionalMetricField;
+import io.gravitee.repository.analytics.engine.api.query.Filter;
 import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Aggs;
 import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Keys;
 import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Limits;
@@ -28,6 +29,7 @@ import io.gravitee.repository.elasticsearch.v4.analytics.engine.adapter.api.Fiel
 import io.gravitee.repository.elasticsearch.v4.shared.ConnectionEndFirst;
 import io.gravitee.repository.elasticsearch.v4.shared.EntrypointScopeClause;
 import io.gravitee.repository.elasticsearch.v4.shared.StatusCodeGroups;
+import io.gravitee.repository.log.v4.model.connection.IpAddressLiterals;
 import io.gravitee.repository.log.v4.model.connection.MetricsQuery;
 import io.gravitee.repository.log.v4.model.connection.NativeApiMetricKeys;
 import io.gravitee.repository.log.v4.model.connection.NativeFailureOriginRules;
@@ -49,6 +51,8 @@ public class SearchMetricsQueryAdapter {
     private static final String NATIVE_PRINCIPAL_FIELD = RequestV2MetricsV4Fields.ADDITIONAL_METRICS + "." + NativeApiMetricKeys.PRINCIPAL;
     // The request documents analytics reads too: an additional metric field resolves here as it does there.
     private static final FieldResolver REQUEST_FIELDS = new HTTPFieldResolver();
+    /** Fields every v4-metrics template maps as {@code ip}. Same set as {@code FilterValuesQueryAdapter}. */
+    private static final Set<String> IP_FIELDS = Set.of(RequestV2MetricsV4Fields.REMOTE_ADDRESS);
 
     public static final String CONNECTIONS_AGGREGATION = "connections";
     private static final String REQUEST_ID_FIELD = RequestV2MetricsV4Fields.REQUEST_ID.v4Metrics();
@@ -162,6 +166,8 @@ public class SearchMetricsQueryAdapter {
 
         addEndpointFilter(filter, mustFilterList);
 
+        addDimensionFilters(filter, mustFilterList);
+
         addErrorKeysFilter(filter, mustFilterList);
 
         addResponseTimeRangesFilter(filter, mustFilterList);
@@ -241,6 +247,38 @@ public class SearchMetricsQueryAdapter {
             String fullUri = beginningSlash + uriKeyword + endingWildcard;
 
             mustFilterList.add(JsonObject.of("wildcard", JsonObject.of(RequestV2MetricsV4Fields.URI, fullUri)));
+        }
+    }
+
+    /**
+     * Exact match on the field the analytics search reads for that catalog name. One value is a term, several are terms.
+     * HTTP Path is {@code path-info.keyword}, so a term is the whole path, not a prefix.
+     */
+    private static void addDimensionFilters(MetricsQuery.Filter filter, List<JsonObject> mustFilterList) {
+        if (CollectionUtils.isEmpty(filter.getDimensions())) {
+            return;
+        }
+        for (var condition : filter.getDimensions()) {
+            var values = condition
+                .values()
+                .stream()
+                .filter(value -> value != null && !value.isBlank())
+                .toList();
+            if (values.isEmpty()) {
+                throw new IllegalArgumentException("Dimension " + condition.name() + " needs a value");
+            }
+            var field = REQUEST_FIELDS.fromFilter(Filter.Name.valueOf(condition.name()));
+            if (IP_FIELDS.contains(field) && values.stream().anyMatch(value -> !IpAddressLiterals.isLiteral(value))) {
+                // Same fail-closed rule as the gamma adapter: a malformed ip term must not reach Elasticsearch.
+                throw new IllegalArgumentException("Dimension " + condition.name() + " needs an IP address");
+            }
+            switch (condition.operator()) {
+                case EQ -> mustFilterList.add(JsonObject.of(Query.TERM, JsonObject.of(field, values.getFirst())));
+                case IN -> mustFilterList.add(JsonObject.of(Tokens.TERMS, JsonObject.of(field, new JsonArray(values))));
+                default -> throw new IllegalArgumentException(
+                    "Dimension " + condition.name() + " matches values exactly; " + condition.operator() + " does not apply"
+                );
+            }
         }
     }
 

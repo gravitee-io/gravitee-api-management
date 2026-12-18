@@ -40,4 +40,12 @@ class UnsupportedObservabilityFilterExceptionTest {
         assertThat(exception.getTechnicalCode()).isEqualTo("observability.filter.unsupported_operator");
         assertThat(exception.getMessage()).contains("API").contains("REGEX");
     }
+
+    @Test
+    void invalid_ip_address_should_name_the_value_and_the_filter() {
+        var exception = UnsupportedObservabilityFilterException.invalidIpAddress("CONSUMER_IP", "10.0.0");
+
+        assertThat(exception.getTechnicalCode()).isEqualTo("observability.filter.invalid_ip_address");
+        assertThat(exception.getMessage()).contains("10.0.0").contains("CONSUMER_IP").contains("IP address");
+    }
 }
