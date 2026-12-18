@@ -1384,6 +1384,38 @@ class ObservabilityLogsDataPortAdapterTest {
         }
 
         @Test
+        void should_carry_the_tenant_and_the_content_lengths_onto_the_log_detail() {
+            stubMetrics(metrics().tenant("europe").requestContentLength(12L).responseContentLength(34L).build());
+
+            var detail = adapter.getLogDetail(ORG, ENV, "api-1", "req-1").orElseThrow();
+
+            assertThat(detail.tenant()).isEqualTo("europe");
+            assertThat(detail.requestContentLength()).isEqualTo(12L);
+            assertThat(detail.responseContentLength()).isEqualTo(34L);
+        }
+
+        @Test
+        void should_leave_an_absent_tenant_and_content_length_off_the_log_detail() {
+            stubMetrics(metrics().build());
+
+            var detail = adapter.getLogDetail(ORG, ENV, "api-1", "req-1").orElseThrow();
+
+            assertThat(detail.tenant()).isNull();
+            assertThat(detail.requestContentLength()).isNull();
+            assertThat(detail.responseContentLength()).isNull();
+        }
+
+        @Test
+        void should_keep_a_measured_empty_body_as_zero_on_the_log_detail() {
+            stubMetrics(metrics().requestContentLength(0L).responseContentLength(0L).build());
+
+            var detail = adapter.getLogDetail(ORG, ENV, "api-1", "req-1").orElseThrow();
+
+            assertThat(detail.requestContentLength()).isZero();
+            assertThat(detail.responseContentLength()).isZero();
+        }
+
+        @Test
         void should_carry_the_api_name_the_entrypoint_and_the_mcp_method() {
             stubMetrics(
                 metrics()
