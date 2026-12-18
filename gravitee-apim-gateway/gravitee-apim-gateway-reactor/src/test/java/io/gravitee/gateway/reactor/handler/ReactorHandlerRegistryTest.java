@@ -15,6 +15,7 @@
  */
 package io.gravitee.gateway.reactor.handler;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -22,6 +23,7 @@ import static org.mockito.Mockito.when;
 import io.gravitee.gateway.reactive.reactor.v4.reactor.ReactorFactoryManager;
 import io.gravitee.gateway.reactor.Reactable;
 import io.gravitee.gateway.reactor.handler.impl.DefaultReactorHandlerRegistry;
+import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -31,6 +33,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import javax.annotation.Nonnull;
 import org.junit.Assert;
@@ -840,6 +843,119 @@ public class ReactorHandlerRegistryTest {
         assertTrue("Readers did not finish", readers.awaitTermination(30, TimeUnit.SECONDS));
 
         Assert.assertNull("Concurrent modification detected: " + errors.get(), errors.get());
+    }
+
+    @Test
+    public void hostIndex_shouldForgetAnUndeployedApi() {
+        Reactable cover = createReactable("cover");
+        deploy(cover, createReactorHandler("gw.example.com", "/"));
+
+        reactorHandlerRegistry.remove(cover);
+
+        assertThat(indexed("withHost")).isEmpty();
+        assertThat(indexed("withoutHost")).isEmpty();
+    }
+
+    @Test
+    public void hostIndex_shouldBeEmptiedByClear() {
+        deploy(createReactable("cover"), createReactorHandler("gw.example.com", "/"));
+        deploy(createReactable("echo"), createReactorHandler("/echo"));
+
+        reactorHandlerRegistry.clear();
+
+        assertThat(indexed("withHost")).isEmpty();
+        assertThat(indexed("withoutHost")).isEmpty();
+    }
+
+    @Test
+    public void hostIndex_shouldFollowARedeploymentThatAddsAHost() {
+        Reactable api = createReactable("api");
+        deploy(api, createReactorHandler("/api"));
+
+        ReactorHandler redeployed = createReactorHandler("gw.example.com", "/");
+        when(reactorHandlerFactoryManager.create(api)).thenReturn(List.of(redeployed));
+        reactorHandlerRegistry.update(api);
+
+        assertThat(indexed("withHost")).containsExactly(api);
+        assertThat(indexed("withoutHost")).isEmpty();
+    }
+
+    @Test
+    public void hostIndex_shouldFollowARedeploymentThatRemovesTheHost() {
+        Reactable api = createReactable("api");
+        deploy(api, createReactorHandler("gw.example.com", "/"));
+
+        ReactorHandler redeployed = createReactorHandler("/api");
+        when(reactorHandlerFactoryManager.create(api)).thenReturn(List.of(redeployed));
+        reactorHandlerRegistry.update(api);
+
+        assertThat(indexed("withHost")).isEmpty();
+        assertThat(indexed("withoutHost")).containsExactly(api);
+    }
+
+    @Test
+    public void hostIndex_shouldHoldAnApiWithBothKindsInBothSets() {
+        Reactable mixed = createReactable("mixed");
+        deploy(mixed, createReactorHandler(new DefaultHttpAcceptor("gw.example.com", "/"), new DefaultHttpAcceptor("/mixed")));
+
+        assertThat(indexed("withHost")).containsExactly(mixed);
+        assertThat(indexed("withoutHost")).containsExactly(mixed);
+    }
+
+    @Test
+    public void hostCoverage_shouldNotReadTheAcceptorsOfAnotherHostlessApi() {
+        AtomicInteger reads = new AtomicInteger();
+        deploy(createReactable("first"), countingHandler(new DefaultHttpAcceptor("/first"), reads));
+        reads.set(0);
+
+        deploy(createReactable("second"), createReactorHandler("/second"));
+
+        assertThat(reads).hasValue(0);
+    }
+
+    @Test
+    public void hostCoverage_shouldNotReadTheAcceptorsOfAnotherHostScopedApi() {
+        AtomicInteger reads = new AtomicInteger();
+        deploy(createReactable("first"), countingHandler(new DefaultHttpAcceptor("a.example.com", "/first"), reads));
+        reads.set(0);
+
+        deploy(createReactable("second"), createReactorHandler("b.example.com", "/second"));
+
+        assertThat(reads).hasValue(0);
+    }
+
+    private void deploy(Reactable reactable, ReactorHandler handler) {
+        when(reactorHandlerFactoryManager.create(reactable)).thenReturn(List.of(handler));
+        reactorHandlerRegistry.create(reactable);
+    }
+
+    /** The overlap scan skips reactables gone from the registry, so only the sets themselves show a missed clean-up. */
+    private List<Object> indexed(String field) {
+        return new ArrayList<>((Collection<?>) assertThat(reactorHandlerRegistry).extracting(field).actual());
+    }
+
+    /** The overlap scan walks the stored acceptor list of each API it compares with; this counts those walks. */
+    private ReactorHandler countingHandler(Acceptor<?> acceptor, AtomicInteger reads) {
+        List<Acceptor<?>> acceptors = new AbstractList<>() {
+            @Override
+            public Acceptor<?> get(int index) {
+                return acceptor;
+            }
+
+            @Override
+            public int size() {
+                return 1;
+            }
+
+            @Override
+            public Iterator<Acceptor<?>> iterator() {
+                reads.incrementAndGet();
+                return super.iterator();
+            }
+        };
+        ReactorHandler handler = mock(ReactorHandler.class);
+        when(handler.acceptors()).thenReturn(acceptors);
+        return handler;
     }
 
     private void assertEntryPoint(String host, String path, HttpAcceptor httpAcceptor) {
