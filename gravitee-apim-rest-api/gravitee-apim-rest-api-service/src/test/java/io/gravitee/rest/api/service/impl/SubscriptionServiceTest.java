@@ -36,6 +36,7 @@ import static org.mockito.Mockito.anyMap;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.argThat;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -124,6 +125,7 @@ import io.gravitee.rest.api.service.NotifierService;
 import io.gravitee.rest.api.service.PageService;
 import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import io.gravitee.rest.api.service.exceptions.PlanAlreadyClosedException;
 import io.gravitee.rest.api.service.exceptions.PlanAlreadySubscribedException;
 import io.gravitee.rest.api.service.exceptions.PlanGeneralConditionAcceptedException;
@@ -1705,6 +1707,37 @@ public class SubscriptionServiceTest {
         verify(subscriptionRepository, times(1)).update(any(Subscription.class));
         verify(apiKeyService, never()).findBySubscription(GraviteeContext.getExecutionContext(), SUBSCRIPTION_ID);
         verify(subscriptionValidationService, times(1)).validateAndSanitize(any(), any(UpdateSubscriptionEntity.class), eq(APPLICATION_ID));
+    }
+
+    @Test
+    public void should_not_create_a_subscription_whose_webhook_retry_condition_is_not_valid_el() throws Exception {
+        when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(planEntity);
+        when(applicationService.findById(GraviteeContext.getExecutionContext(), APPLICATION_ID)).thenReturn(application);
+        final NewSubscriptionEntity newSubscriptionEntity = new NewSubscriptionEntity(PLAN_ID, APPLICATION_ID);
+        doThrow(new InvalidDataException("retry.validityCondition is not a valid EL expression"))
+            .when(subscriptionValidationService)
+            .validateAndSanitize(any(), eq(newSubscriptionEntity));
+
+        assertThatThrownBy(() -> subscriptionService.create(GraviteeContext.getExecutionContext(), newSubscriptionEntity))
+            .isInstanceOf(InvalidDataException.class)
+            .hasMessage("retry.validityCondition is not a valid EL expression");
+        verify(subscriptionRepository, never()).create(any());
+    }
+
+    @Test
+    public void should_not_update_a_subscription_whose_webhook_retry_condition_is_not_valid_el() throws Exception {
+        UpdateSubscriptionEntity updatedSubscription = new UpdateSubscriptionEntity();
+        updatedSubscription.setId(SUBSCRIPTION_ID);
+        when(subscriptionRepository.findById(SUBSCRIPTION_ID)).thenReturn(Optional.of(buildTestSubscription(ACCEPTED)));
+        when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(planEntity);
+        doThrow(new InvalidDataException("retry.retryCondition is not a valid EL expression"))
+            .when(subscriptionValidationService)
+            .validateAndSanitize(any(), eq(updatedSubscription), eq(APPLICATION_ID));
+
+        assertThatThrownBy(() -> subscriptionService.update(GraviteeContext.getExecutionContext(), updatedSubscription))
+            .isInstanceOf(InvalidDataException.class)
+            .hasMessage("retry.retryCondition is not a valid EL expression");
+        verify(subscriptionRepository, never()).update(any());
     }
 
     @Test

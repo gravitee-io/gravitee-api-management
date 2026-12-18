@@ -24,6 +24,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import fixtures.core.model.ApiFixtures;
 import fixtures.core.model.SubscriptionFormFixtures;
 import inmemory.ApiCrudServiceInMemory;
@@ -49,6 +51,7 @@ import io.gravitee.rest.api.model.UpdateSubscriptionEntity;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.model.v4.plan.PlanEntity;
 import io.gravitee.rest.api.model.v4.plan.PlanSecurityType;
+import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import io.gravitee.rest.api.service.v4.EntrypointConnectorPluginService;
 import io.gravitee.rest.api.service.v4.exception.SubscriptionEntrypointIdMissingException;
 import io.gravitee.rest.api.service.v4.validation.SubscriptionMetadataSanitizer;
@@ -230,6 +233,177 @@ public class SubscriptionValidationServiceImplTest {
                 cut.validateAndSanitize(planEntity, updateSubscriptionConfigurationEntity);
 
                 assertThat(updateSubscriptionConfigurationEntity.getConfiguration().getEntrypointConfiguration()).isEqualTo(sanitizedCfg);
+            }
+        }
+
+        @Nested
+        class WebhookRetryConditions {
+
+            @BeforeEach
+            void beforeEach() {
+                lenient()
+                    .when(entrypointConnectorPluginService.validateEntrypointSubscriptionConfiguration(any(), any()))
+                    .thenAnswer(invocation -> invocation.getArgument(1));
+            }
+
+            static Stream<String> invalidConditions() {
+                return Stream.of(
+                    "{#message.content ==}",
+                    "{#message.content != null",
+                    "{#(#message.content != null}",
+                    "{#message.content != 'x}",
+                    "{#webhookResponse.status >= 500 or}"
+                );
+            }
+
+            static Stream<String> validConditions() {
+                return Stream.of(
+                    "{#message.content != null}",
+                    "{#jsonPath(#message.content, '$.missing.path') == 'x'}",
+                    // The examples of the webhook entrypoint's subscription schema
+                    "{#webhookResponse.status >= 500 or #webhookResponse.status == 404}",
+                    "{T(System).currentTimeMillis() - #message.metadata['sourceTimestamp'] < 86400000}",
+                    "{T(java.time.temporal.ChronoUnit).MINUTES.between(T(java.time.ZonedDateTime).parse(#jsonPath(#message.content, '$.CreatedAt')), T(java.time.ZonedDateTime).now()) < 1440}",
+                    "{#jsonPath(#message.content, '$.ValueDate') == T(java.time.LocalDate).now(T(java.time.ZonedDateTime).parse('2000-01-01T00:00+01:00[Europe/Zurich]').getZone()).toString()}",
+                    "{T(Boolean).FALSE}",
+                    // Plain text for the engine, not an expression: valid template syntax
+                    "{false}"
+                );
+            }
+
+            @ParameterizedTest
+            @MethodSource("invalidConditions")
+            void should_reject_a_new_subscription_with_an_invalid_validity_condition(String condition) {
+                NewSubscriptionEntity subscription = new NewSubscriptionEntity();
+                subscription.setConfiguration(webhookConfiguration("validityCondition", condition));
+
+                assertThatThrownBy(() -> cut.validateAndSanitize(planEntity, subscription))
+                    .isInstanceOf(InvalidDataException.class)
+                    .hasMessageContaining("retry.validityCondition");
+            }
+
+            @ParameterizedTest
+            @MethodSource("invalidConditions")
+            void should_reject_a_new_subscription_with_an_invalid_retry_condition(String condition) {
+                NewSubscriptionEntity subscription = new NewSubscriptionEntity();
+                subscription.setConfiguration(webhookConfiguration("retryCondition", condition));
+
+                assertThatThrownBy(() -> cut.validateAndSanitize(planEntity, subscription))
+                    .isInstanceOf(InvalidDataException.class)
+                    .hasMessageContaining("retry.retryCondition");
+            }
+
+            @Test
+            void should_reject_an_updated_subscription_with_an_invalid_condition() {
+                UpdateSubscriptionEntity subscription = new UpdateSubscriptionEntity();
+                subscription.setConfiguration(webhookConfiguration("retryCondition", "{#message.content ==}"));
+
+                assertThatThrownBy(() -> cut.validateAndSanitize(planEntity, subscription, APP_ID))
+                    .isInstanceOf(InvalidDataException.class)
+                    .hasMessageContaining("retry.retryCondition");
+            }
+
+            @Test
+            void should_reject_an_updated_subscription_configuration_with_an_invalid_condition() {
+                UpdateSubscriptionConfigurationEntity subscription = new UpdateSubscriptionConfigurationEntity();
+                subscription.setConfiguration(webhookConfiguration("validityCondition", "{#message.content ==}"));
+
+                assertThatThrownBy(() -> cut.validateAndSanitize(planEntity, subscription))
+                    .isInstanceOf(InvalidDataException.class)
+                    .hasMessageContaining("retry.validityCondition");
+            }
+
+            @ParameterizedTest
+            @MethodSource("validConditions")
+            void should_accept_valid_conditions_even_if_they_would_fail_at_runtime(String condition) {
+                NewSubscriptionEntity subscription = new NewSubscriptionEntity();
+                subscription.setConfiguration(webhookConfiguration(Map.of("validityCondition", condition, "retryCondition", condition)));
+
+                assertThatCode(() -> cut.validateAndSanitize(planEntity, subscription)).doesNotThrowAnyException();
+            }
+
+            @ParameterizedTest
+            @ValueSource(
+                strings = {
+                    "{\"callbackUrl\":\"https://example.com\"}",
+                    "{\"callbackUrl\":\"https://example.com\",\"retry\":{\"retryOption\":\"No Retry\"}}",
+                    "{\"retry\":{\"validityCondition\":null,\"retryCondition\":null}}",
+                    "{\"retry\":{\"validityCondition\":\"\",\"retryCondition\":\"   \"}}",
+                    "{\"retry\":null}",
+                }
+            )
+            void should_accept_absent_null_or_blank_conditions(String entrypointConfiguration) {
+                NewSubscriptionEntity subscription = new NewSubscriptionEntity();
+                SubscriptionConfigurationEntity configuration = new SubscriptionConfigurationEntity();
+                configuration.setEntrypointId("webhook");
+                configuration.setEntrypointConfiguration(entrypointConfiguration);
+                subscription.setConfiguration(configuration);
+
+                assertThatCode(() -> cut.validateAndSanitize(planEntity, subscription)).doesNotThrowAnyException();
+            }
+
+            @Test
+            void should_accept_a_webhook_subscription_without_configuration() {
+                NewSubscriptionEntity subscription = new NewSubscriptionEntity();
+                SubscriptionConfigurationEntity configuration = new SubscriptionConfigurationEntity();
+                configuration.setEntrypointId("webhook");
+                subscription.setConfiguration(configuration);
+
+                assertThatCode(() -> cut.validateAndSanitize(planEntity, subscription)).doesNotThrowAnyException();
+            }
+
+            @Test
+            void should_reject_a_webhook_configuration_that_is_not_json() {
+                NewSubscriptionEntity subscription = new NewSubscriptionEntity();
+                SubscriptionConfigurationEntity configuration = new SubscriptionConfigurationEntity();
+                configuration.setEntrypointId("webhook");
+                configuration.setEntrypointConfiguration("{\"retry\":");
+                subscription.setConfiguration(configuration);
+
+                assertThatThrownBy(() -> cut.validateAndSanitize(planEntity, subscription))
+                    .isInstanceOf(InvalidDataException.class)
+                    .hasMessage("Invalid webhook subscription configuration");
+            }
+
+            @Test
+            void should_not_check_the_conditions_of_another_entrypoint() {
+                NewSubscriptionEntity subscription = new NewSubscriptionEntity();
+                SubscriptionConfigurationEntity configuration = webhookConfiguration("validityCondition", "{#message.content ==}");
+                configuration.setEntrypointId("another-entrypoint");
+                subscription.setConfiguration(configuration);
+
+                assertThatCode(() -> cut.validateAndSanitize(planEntity, subscription)).doesNotThrowAnyException();
+            }
+
+            @Test
+            void should_check_the_configuration_sanitized_by_the_plugin() {
+                NewSubscriptionEntity subscription = new NewSubscriptionEntity();
+                SubscriptionConfigurationEntity configuration = webhookConfiguration("validityCondition", "{#message.content != null}");
+                subscription.setConfiguration(configuration);
+                when(
+                    entrypointConnectorPluginService.validateEntrypointSubscriptionConfiguration(
+                        "webhook",
+                        configuration.getEntrypointConfiguration()
+                    )
+                ).thenReturn(webhookConfiguration("validityCondition", "{#message.content ==}").getEntrypointConfiguration());
+
+                assertThatThrownBy(() -> cut.validateAndSanitize(planEntity, subscription))
+                    .isInstanceOf(InvalidDataException.class)
+                    .hasMessageContaining("retry.validityCondition");
+            }
+
+            private static SubscriptionConfigurationEntity webhookConfiguration(String field, String condition) {
+                return webhookConfiguration(Map.of(field, condition));
+            }
+
+            private static SubscriptionConfigurationEntity webhookConfiguration(Map<String, String> retryConditions) {
+                ObjectNode entrypointConfiguration = new ObjectMapper().createObjectNode().put("callbackUrl", "https://example.com");
+                ObjectNode retry = entrypointConfiguration.putObject("retry").put("retryOption", "Retry On Fail");
+                retryConditions.forEach(retry::put);
+                SubscriptionConfigurationEntity configuration = new SubscriptionConfigurationEntity();
+                configuration.setEntrypointId("webhook");
+                configuration.setEntrypointConfiguration(entrypointConfiguration.toString());
+                return configuration;
             }
         }
     }
