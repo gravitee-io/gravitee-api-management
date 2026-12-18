@@ -508,11 +508,30 @@ public abstract class AbstractCloudAuthenticationResourceTest extends AbstractRe
         verify(cookieGenerator, never()).generate(any(), any());
     }
 
+<<<<<<< HEAD
     private JWTVerifier sessionVerifier() {
         return JWT.require(Algorithm.HMAC256(environment.getProperty("jwt.secret")))
             .withIssuer(JWTHelper.DefaultValues.DEFAULT_JWT_ISSUER)
             .withClaim(JWTHelper.Claims.TOKEN_TYPE, JWTHelper.TokenType.SESSION)
             .build();
+=======
+    private Response authenticate(String application, Map<String, Object> additionalClaims) {
+        UserEntity userEntity = mockUserEntity();
+        String jwt = this.generateJWT(
+            userEntity.getId(),
+            ORGANIZATION_ID,
+            ENVIRONMENT_ID,
+            "audience",
+            null,
+            null,
+            application,
+            additionalClaims
+        );
+        when(userService.findBySource(ORGANIZATION_ID, "cockpit", userEntity.getId(), true)).thenReturn(userEntity);
+        when(authoritiesProvider.retrieveAuthorities(userEntity.getId(), ORGANIZATION_ID, ENVIRONMENT_ID)).thenReturn(Set.of());
+        when(installationAccessQueryService.getGammaUrl(ORGANIZATION_ID)).thenReturn("http://localhost:4200");
+        return rootTarget(PATH).queryParam("token", jwt).request().get();
+>>>>>>> ecfb961 (feat(cockpit): open the Gamma module named in the Cockpit sign-in token)
     }
 
     private Response authenticate(String application, Map<String, Object> additionalClaims) {
