@@ -130,7 +130,8 @@ public class ApplicationAlertsResource extends AbstractResource {
     @Operation(
         summary = "Update an alert for an application",
         description = "User must have the APPLICATION_ALERT[UPDATE] permission to use this service. " +
-            "The notifications of the alert can be kept or removed, not added or changed."
+            "The notifications of the alert can be kept or removed, not added or changed. " +
+            "Only the default email and the webhook of the alert are sent: other kept notifications are not sent."
     )
     @ApiResponse(
         responseCode = "200",
@@ -171,7 +172,7 @@ public class ApplicationAlertsResource extends AbstractResource {
 
     private List<Notification> findNotificationsOfApplicationAlert(String alertId) {
         AlertTriggerEntity stored = alertService.findById(alertId);
-        if (stored == null || stored.getReferenceType() != APPLICATION || !application.equals(stored.getReferenceId())) {
+        if (stored.getReferenceType() != APPLICATION || !application.equals(stored.getReferenceId())) {
             throw new AlertNotFoundException(alertId);
         }
         return stored.getNotifications() == null ? List.of() : stored.getNotifications();
@@ -181,7 +182,6 @@ public class ApplicationAlertsResource extends AbstractResource {
         if (requested == null) {
             return;
         }
-        // Each stored notification can be kept once
         List<Notification> remaining = new ArrayList<>(stored);
         for (Notification notification : requested) {
             Notification kept = remaining
@@ -209,7 +209,11 @@ public class ApplicationAlertsResource extends AbstractResource {
             : notification
                 .getPeriods()
                 .stream()
-                .map(period -> Arrays.<Object>asList(period.getDays(), period.getZoneId(), period.getBeginHour(), period.getEndHour()))
+                .map(period ->
+                    period == null
+                        ? null
+                        : Arrays.<Object>asList(period.getDays(), period.getZoneId(), period.getBeginHour(), period.getEndHour())
+                )
                 .toList();
     }
 }
