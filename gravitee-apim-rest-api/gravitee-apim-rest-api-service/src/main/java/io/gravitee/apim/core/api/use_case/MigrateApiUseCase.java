@@ -227,23 +227,48 @@ public class MigrateApiUseCase {
     }
 
     private void storeMigration(Input input, Migration migration, Api api) {
-        if (
+        boolean dynamicPropertiesEnabled =
             migration.api().getApiDefinitionValue() instanceof io.gravitee.definition.model.v4.Api v4 &&
             v4.getServices() != null &&
             v4.getServices().getDynamicProperty() != null &&
-            v4.getServices().getDynamicProperty().isEnabled()
-        ) {
+            v4.getServices().getDynamicProperty().isEnabled();
+        // The V2 dynamic properties service ignores events for a V4 API, so they must be stopped before the update.
+        if (dynamicPropertiesEnabled) {
             apiStateService.stopV2DynamicProperties(input.apiId());
         }
-        var upgraded = apiCrudService.update(migration.api());
-        if (
-            migration.api().getApiDefinitionValue() instanceof io.gravitee.definition.model.v4.Api v4 &&
-            v4.getServices() != null &&
-            v4.getServices().getDynamicProperty() != null &&
-            v4.getServices().getDynamicProperty().isEnabled()
-        ) {
+        Api upgraded;
+        try {
+            upgraded = apiCrudService.update(migration.api());
+        } catch (RuntimeException e) {
+            if (dynamicPropertiesEnabled) {
+                runKeepingFailure(() -> apiStateService.startV2DynamicProperties(input.apiId()), e);
+            }
+            throw e;
+        }
+        // Started after the other saves so a start failure cannot skip them; also on their failure, as the API is already V4.
+        try {
+            storeMigrationDetails(input, migration, api, upgraded);
+        } catch (RuntimeException e) {
+            if (dynamicPropertiesEnabled) {
+                runKeepingFailure(() -> apiStateService.startV4DynamicProperties(input.apiId()), e);
+            }
+            throw e;
+        }
+        if (dynamicPropertiesEnabled) {
             apiStateService.startV4DynamicProperties(input.apiId());
         }
+    }
+
+    // Keeps the original failure as the one reported.
+    private static void runKeepingFailure(Runnable action, RuntimeException failure) {
+        try {
+            action.run();
+        } catch (RuntimeException actionFailure) {
+            failure.addSuppressed(actionFailure);
+        }
+    }
+
+    private void storeMigrationDetails(Input input, Migration migration, Api api, Api upgraded) {
         var apiPrimaryOwner = apiPrimaryOwnerDomainService.getApiPrimaryOwner(input.auditInfo().organizationId(), input.apiId());
 
         auditService.createApiAuditLog(
