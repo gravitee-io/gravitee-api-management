@@ -24,6 +24,7 @@ import static java.util.Collections.singletonMap;
 import static java.util.Optional.empty;
 import static java.util.Optional.of;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -700,22 +701,40 @@ public class ParameterServiceTest {
 
     @Test
     public void shouldFindAsBooleanDefaultValue() throws TechnicalException {
-        when(parameterRepository.findById(PORTAL_USERCREATION_ENABLED.key(), "DEFAULT", ParameterReferenceType.ENVIRONMENT)).thenReturn(
+        when(parameterRepository.findById(PORTAL_SUPPORT_ENABLED.key(), "DEFAULT", ParameterReferenceType.ENVIRONMENT)).thenReturn(empty());
+        when(parameterRepository.findById(PORTAL_SUPPORT_ENABLED.key(), "DEFAULT_ORG", ParameterReferenceType.ORGANIZATION)).thenReturn(
             empty()
         );
-        when(
-            parameterRepository.findById(PORTAL_USERCREATION_ENABLED.key(), "DEFAULT_ORG", ParameterReferenceType.ORGANIZATION)
-        ).thenReturn(empty());
         EnvironmentEntity defaultEnv = new EnvironmentEntity();
         defaultEnv.setOrganizationId("DEFAULT_ORG");
         when(environmentService.findById("DEFAULT")).thenReturn(defaultEnv);
         assertTrue(
             parameterService.findAsBoolean(
                 GraviteeContext.getExecutionContext(),
-                PORTAL_USERCREATION_ENABLED,
+                PORTAL_SUPPORT_ENABLED,
                 io.gravitee.rest.api.model.parameters.ParameterReferenceType.ENVIRONMENT
             )
         );
+    }
+
+    @Test
+    public void should_keep_user_registration_closed_when_no_value_is_configured() {
+        for (Key key : List.of(
+            CONSOLE_USERCREATION_ENABLED,
+            CONSOLE_USERCREATION_AUTOMATICVALIDATION_ENABLED,
+            PORTAL_USERCREATION_ENABLED,
+            PORTAL_USERCREATION_AUTOMATICVALIDATION_ENABLED
+        )) {
+            assertFalse(
+                key.key(),
+                parameterService.findAsBoolean(
+                    GraviteeContext.getExecutionContext(),
+                    key,
+                    "DEFAULT_ORG",
+                    io.gravitee.rest.api.model.parameters.ParameterReferenceType.ORGANIZATION
+                )
+            );
+        }
     }
 
     @Test
