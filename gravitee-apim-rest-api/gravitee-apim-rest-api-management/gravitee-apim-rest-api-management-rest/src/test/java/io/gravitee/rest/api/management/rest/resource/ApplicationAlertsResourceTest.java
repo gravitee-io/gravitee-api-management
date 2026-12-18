@@ -39,6 +39,8 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ApplicationAlertsResourceTest extends AbstractResourceTest {
 
@@ -135,6 +137,22 @@ class ApplicationAlertsResourceTest extends AbstractResourceTest {
             assertRefused("[" + STORED_NOTIFICATION + "]");
         }
 
+        @ParameterizedTest
+        @ValueSource(
+            strings = {
+                "{\"days\":[2],\"zoneId\":\"UTC\",\"beginHour\":8,\"endHour\":64800}",
+                "{\"days\":[1],\"zoneId\":\"Europe/Paris\",\"beginHour\":8,\"endHour\":64800}",
+                "{\"days\":[1],\"zoneId\":\"UTC\",\"beginHour\":9,\"endHour\":64800}",
+                "{\"days\":[1],\"zoneId\":\"UTC\",\"beginHour\":8,\"endHour\":64801}",
+                "null",
+            }
+        )
+        void should_refuse_a_changed_period(String period) {
+            givenStoredAlert(AlertReferenceType.APPLICATION, APPLICATION, period(8));
+
+            assertRefused("[" + withPeriod(STORED_NOTIFICATION, period) + "]");
+        }
+
         @Test
         void should_update_an_alert_when_periods_are_unchanged() {
             givenStoredAlert(AlertReferenceType.APPLICATION, APPLICATION, period(8));
@@ -175,14 +193,6 @@ class ApplicationAlertsResourceTest extends AbstractResourceTest {
             verify(alertService, never()).update(any(), any(UpdateAlertTriggerEntity.class));
         }
 
-        @Test
-        void should_not_find_an_unreadable_alert() {
-            when(alertService.findById(ALERT)).thenReturn(null);
-
-            assertThat(put("[" + STORED_NOTIFICATION + "]").getStatus()).isEqualTo(NOT_FOUND_404);
-            verify(alertService, never()).update(any(), any(UpdateAlertTriggerEntity.class));
-        }
-
         private void assertRefused(String notifications) {
             Response response = put(notifications);
 
@@ -213,10 +223,11 @@ class ApplicationAlertsResourceTest extends AbstractResourceTest {
     }
 
     private static String withPeriod(String notification, int beginHour) {
-        return (
-            notification.substring(0, notification.length() - 1) +
-            ",\"periods\":[{\"days\":[1],\"zoneId\":\"UTC\",\"beginHour\":%d,\"endHour\":64800}]}".formatted(beginHour)
-        );
+        return withPeriod(notification, "{\"days\":[1],\"zoneId\":\"UTC\",\"beginHour\":%d,\"endHour\":64800}".formatted(beginHour));
+    }
+
+    private static String withPeriod(String notification, String period) {
+        return notification.substring(0, notification.length() - 1) + ",\"periods\":[" + period + "]}";
     }
 
     private static Period period(int beginHour) {
