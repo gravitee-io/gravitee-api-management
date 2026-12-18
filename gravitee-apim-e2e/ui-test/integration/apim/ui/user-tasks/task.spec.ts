@@ -206,7 +206,7 @@ describe('Task screen', () => {
         });
         cy.request({
           method: 'POST',
-          url: `${Cypress.expose('managementApi')}/management/organizations/${orgId}/settings`,
+          url: `${Cypress.env('managementApi')}/management/organizations/${orgId}/settings`,
           auth: { username: ADMIN_USER.username, password: ADMIN_USER.password },
           body: { management: { userCreation: { enabled: false } } },
         });
