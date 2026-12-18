@@ -120,6 +120,10 @@ class FetcherDestinationPolicyTest {
         }
     }
 
+    private static InetAddress[] failOnLookup(String host) {
+        throw new AssertionError("No lookup expected for " + host);
+    }
+
     private static FetcherDestinationPolicy privateForbiddenResolving(String name, String... addresses) {
         return new FetcherDestinationPolicy(List.of(), false, host -> {
             if (!host.equals(name)) {
@@ -189,6 +193,47 @@ class FetcherDestinationPolicyTest {
         @ValueSource(strings = { "file:///etc/passwd", "ftp://203.0.113.10/docs", "http:/docs" })
         void should_refuse_a_destination_that_is_not_a_network_location(String destination) {
             assertThatThrownBy(() -> PRIVATE_ALLOWED.resolve(URI.create(destination))).isInstanceOf(DestinationForbiddenException.class);
+        }
+
+        @Test
+        void should_check_a_destination_without_resolving_it_when_private_addresses_are_allowed() {
+            var policy = new FetcherDestinationPolicy(List.of(), true, FetcherDestinationPolicyTest::failOnLookup);
+
+            assertThatCode(() -> policy.check(URI.create("https://bitbucket.example/2.0"))).doesNotThrowAnyException();
+        }
+
+        @Test
+        void should_check_a_whitelisted_destination_without_resolving_it() {
+            var policy = new FetcherDestinationPolicy(
+                List.of("https://bitbucket.example/"),
+                false,
+                FetcherDestinationPolicyTest::failOnLookup
+            );
+
+            assertThatCode(() -> policy.check(URI.create("https://bitbucket.example/2.0"))).doesNotThrowAnyException();
+        }
+
+        @Test
+        void should_refuse_on_check_a_destination_outside_the_whitelist() {
+            var policy = new FetcherDestinationPolicy(List.of("https://bitbucket.example/"), true);
+
+            assertThatThrownBy(() -> policy.check(URI.create(LOOPBACK_URL))).isInstanceOf(DestinationForbiddenException.class);
+        }
+
+        @Test
+        void should_refuse_on_check_a_host_with_a_private_address_when_private_addresses_are_forbidden() {
+            var policy = privateForbiddenResolving("bitbucket.example", "203.0.113.10", "10.0.0.1");
+
+            assertThatThrownBy(() -> policy.check(URI.create("https://bitbucket.example/2.0"))).isInstanceOf(
+                DestinationForbiddenException.class
+            );
+        }
+
+        @Test
+        void should_refuse_on_check_a_destination_that_is_not_a_network_location() {
+            assertThatThrownBy(() -> PRIVATE_ALLOWED.check(URI.create("file:///etc/passwd"))).isInstanceOf(
+                DestinationForbiddenException.class
+            );
         }
 
         @Test

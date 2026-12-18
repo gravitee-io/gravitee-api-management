@@ -23,6 +23,7 @@ import io.gravitee.apim.core.portal_page.domain_service.PortalNavigationItemSour
 import io.gravitee.apim.core.portal_page.exception.InvalidPortalNavigationItemSourceException;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItemSource;
 import io.gravitee.common.utils.TimeProvider;
+import io.gravitee.fetcher.api.DestinationForbiddenException;
 import io.gravitee.fetcher.api.Fetcher;
 import io.gravitee.fetcher.api.FetcherConfiguration;
 import io.gravitee.fetcher.api.FetcherException;
@@ -103,6 +104,8 @@ public class PortalNavigationItemSourceDomainServiceImpl implements PortalNaviga
         try {
             var files = filesFetcher.files();
             return files == null ? List.of() : Arrays.stream(files).filter(Objects::nonNull).toList();
+        } catch (DestinationForbiddenException e) {
+            throw InvalidPortalNavigationItemSourceException.sourceAddressNotAllowed(source.getSourceType());
         } catch (FetcherException e) {
             throw new TechnicalDomainException("unable to list files from source type " + source.getSourceType(), e);
         }
@@ -310,6 +313,8 @@ public class PortalNavigationItemSourceDomainServiceImpl implements PortalNaviga
             try (var content = resource.getContent()) {
                 return new String(content.readAllBytes(), StandardCharsets.UTF_8);
             }
+        } catch (DestinationForbiddenException e) {
+            throw InvalidPortalNavigationItemSourceException.sourceAddressNotAllowed(source.getSourceType());
         } catch (FetcherException | IOException e) {
             throw new TechnicalDomainException("unable to fetch content from source type " + source.getSourceType(), e);
         }

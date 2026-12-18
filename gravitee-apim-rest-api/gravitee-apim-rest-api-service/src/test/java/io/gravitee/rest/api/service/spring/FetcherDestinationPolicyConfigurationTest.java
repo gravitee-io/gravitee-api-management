@@ -42,7 +42,7 @@ class FetcherDestinationPolicyConfigurationTest {
             context.getAutowireCapableBeanFactory().autowireBean(fetcher);
 
             assertThat(fetcher.destinationPolicy).isNotNull();
-            assertThatThrownBy(() -> fetcher.destinationPolicy.resolve(URI.create("http://127.0.0.1:18083/_node"))).isInstanceOf(
+            assertThatThrownBy(() -> fetcher.destinationPolicy.resolve(URI.create("http://127.0.0.1:8080/docs"))).isInstanceOf(
                 DestinationForbiddenException.class
             );
         }

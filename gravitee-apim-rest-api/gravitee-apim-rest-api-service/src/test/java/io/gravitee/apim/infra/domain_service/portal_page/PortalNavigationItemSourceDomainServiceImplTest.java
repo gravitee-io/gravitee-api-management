@@ -33,6 +33,9 @@ import io.gravitee.apim.core.portal_page.model.PortalNavigationItemSource;
 import io.gravitee.apim.infra.domain_service.documentation.DummyFetcher;
 import io.gravitee.apim.infra.domain_service.documentation.DummyFetcherConfiguration;
 import io.gravitee.common.utils.TimeProvider;
+import io.gravitee.fetcher.api.DestinationForbiddenException;
+import io.gravitee.fetcher.api.FetcherException;
+import io.gravitee.fetcher.api.FilesFetcher;
 import io.gravitee.plugin.core.api.PluginManager;
 import io.gravitee.plugin.fetcher.FetcherPlugin;
 import io.gravitee.rest.api.fetcher.FetcherConfigurationFactory;
@@ -93,12 +96,16 @@ class PortalNavigationItemSourceDomainServiceImplTest {
         lenient().when(importConfiguration.isAllowImportFromPrivate()).thenReturn(true);
     }
 
-    @SuppressWarnings("unchecked")
     private void mockDummyFetcherPlugin(DummyFetcherConfiguration... configurations) {
+        mockFetcherPlugin(DUMMY_FETCHER_CLASS, configurations);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void mockFetcherPlugin(String fetcherClass, DummyFetcherConfiguration... configurations) {
         when(applicationContext.getAutowireCapableBeanFactory()).thenReturn(mock(AutowireCapableBeanFactory.class));
         when(fetcherPlugin.fetcher()).thenReturn(DummyFetcher.class);
         when(fetcherPlugin.configuration()).thenReturn(DummyFetcherConfiguration.class);
-        when(fetcherPlugin.clazz()).thenReturn(DUMMY_FETCHER_CLASS);
+        when(fetcherPlugin.clazz()).thenReturn(fetcherClass);
         when(pluginManager.get(DUMMY_FETCHER)).thenReturn(fetcherPlugin);
         var stubbing = when(fetcherConfigurationFactory.create(any(), any()));
         for (DummyFetcherConfiguration configuration : configurations) {
@@ -135,6 +142,25 @@ class PortalNavigationItemSourceDomainServiceImplTest {
             assertThatThrownBy(() -> cut.fetchContent(dummySource()))
                 .isInstanceOf(TechnicalDomainException.class)
                 .hasMessage("unable to build fetcher instance");
+        }
+
+        @Test
+        void should_report_an_address_the_fetcher_refused_as_not_allowed() {
+            mockDummyFetcherPlugin(new DummyFetcherConfiguration("data", "secret"));
+            DummyFetcher.nextFailure.set(new DestinationForbiddenException("Refused", null));
+
+            assertThatThrownBy(() -> cut.fetchContent(dummySource()))
+                .isInstanceOf(InvalidPortalNavigationItemSourceException.class)
+                .hasMessageContaining("is not allowed");
+        }
+
+        @Test
+        void should_report_an_address_refused_while_listing_files_as_not_allowed() {
+            mockFetcherPlugin(RefusingFilesFetcher.class.getName(), new DummyFetcherConfiguration("data", "secret"));
+
+            assertThatThrownBy(() -> cut.listFiles(dummySource()))
+                .isInstanceOf(InvalidPortalNavigationItemSourceException.class)
+                .hasMessageContaining("is not allowed");
         }
 
         @Test
@@ -802,5 +828,17 @@ class PortalNavigationItemSourceDomainServiceImplTest {
 
     private static PortalNavigationItemSource dummySource(String configuration) {
         return PortalNavigationItemSource.builder().sourceType(DUMMY_FETCHER).sourceConfiguration(configuration).build();
+    }
+
+    public static class RefusingFilesFetcher extends DummyFetcher implements FilesFetcher {
+
+        public RefusingFilesFetcher(DummyFetcherConfiguration configuration) {
+            super(configuration);
+        }
+
+        @Override
+        public String[] files() throws FetcherException {
+            throw new DestinationForbiddenException("Refused", null);
+        }
     }
 }

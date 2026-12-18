@@ -121,15 +121,25 @@ public final class FetcherDestinationPolicy implements DestinationPolicy {
     }
 
     private void checkDestination(String address) {
-        UrlSanitizerUtils.checkUrlForbiddenCharacters(address);
-        var host = hostOf(address);
-        if (!whitelist.isEmpty()) {
-            if (!UrlSanitizerUtils.isWhitelisted(address, whitelist)) {
-                throw new UrlForbiddenException();
-            }
-        } else if (!allowPrivate && isPrivateHost(host)) {
+        var host = checkedHost(address);
+        if (mustRefusePrivateAddresses() && isPrivateHost(host)) {
             throw new UrlForbiddenException();
         }
+    }
+
+    /** The rules that need no name resolution: forbidden characters, network location and whitelist. */
+    private String checkedHost(String address) {
+        UrlSanitizerUtils.checkUrlForbiddenCharacters(address);
+        var host = hostOf(address);
+        if (!whitelist.isEmpty() && !UrlSanitizerUtils.isWhitelisted(address, whitelist)) {
+            throw new UrlForbiddenException();
+        }
+        return host;
+    }
+
+    /** A whitelist, when set, replaces the private-address rule. */
+    private boolean mustRefusePrivateAddresses() {
+        return whitelist.isEmpty() && !allowPrivate;
     }
 
     /**
@@ -137,15 +147,10 @@ public final class FetcherDestinationPolicy implements DestinationPolicy {
      */
     @Override
     public InetAddress resolve(URI destination) throws FetcherException {
-        var address = destination.toString();
         final String host;
         try {
-            UrlSanitizerUtils.checkUrlForbiddenCharacters(address);
-            host = hostOf(address);
+            host = checkedHost(destination.toString());
         } catch (UrlForbiddenException e) {
-            throw forbidden();
-        }
-        if (!whitelist.isEmpty() && !UrlSanitizerUtils.isWhitelisted(address, whitelist)) {
             throw forbidden();
         }
         final InetAddress[] addresses;
@@ -154,10 +159,20 @@ public final class FetcherDestinationPolicy implements DestinationPolicy {
         } catch (UnknownHostException e) {
             throw new FetcherException("The host of the destination cannot be resolved", null);
         }
-        if (whitelist.isEmpty() && !allowPrivate && anyPrivate(addresses)) {
+        if (mustRefusePrivateAddresses() && anyPrivate(addresses)) {
             throw forbidden();
         }
         return addresses[0];
+    }
+
+    /** The host is resolved only when the private-address rule applies. */
+    @Override
+    public void check(URI destination) throws FetcherException {
+        try {
+            checkDestination(destination.toString());
+        } catch (UrlForbiddenException e) {
+            throw forbidden();
+        }
     }
 
     private static DestinationForbiddenException forbidden() {
