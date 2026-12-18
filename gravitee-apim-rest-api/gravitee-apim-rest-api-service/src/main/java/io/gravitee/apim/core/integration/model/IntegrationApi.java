@@ -34,7 +34,14 @@ public record IntegrationApi(
     List<Page> pages,
     Collection<Metadata> metadata
 ) {
-    public record Plan(String id, String name, String description, PlanType type, List<String> characteristics) {}
+    /**
+     * @param stableId identifier the provider keeps across the versions of the plan, when it has one
+     */
+    public record Plan(String id, String name, String description, PlanType type, List<String> characteristics, String stableId) {
+        public Plan(String id, String name, String description, PlanType type, List<String> characteristics) {
+            this(id, name, description, type, characteristics, null);
+        }
+    }
 
     public enum PlanType {
         API_KEY,

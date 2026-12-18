@@ -96,6 +96,7 @@ public class PlanModelFactory {
                 FederatedPlan.builder()
                     .id(id)
                     .providerId(plan.id())
+                    .stableId(plan.stableId())
                     .security(PlanSecurity.builder().type(PlanSecurityType.valueOf(plan.type().name()).getLabel()).build())
                     .status(PlanStatus.PUBLISHED)
                     .build()
