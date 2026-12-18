@@ -34,6 +34,7 @@ let user: UserEntity;
 
 describe('Portal: Business Error - users', () => {
   beforeAll(async () => {
+    await portalManagementApi.savePortalConfig({ orgId, envId, portalSettingsEntity: { portal: { userCreation: { enabled: true } } } });
     user = await usersManagementApiAsAdmin.createUser({ orgId, envId, newPreRegisterUserEntity: UsersFaker.newNewPreRegisterUserEntity() });
   });
 
@@ -107,5 +108,6 @@ describe('Portal: Business Error - users', () => {
 
   afterAll(async () => {
     await usersManagementApiAsAdmin.deleteUser({ orgId, envId, userId: user.id });
+    await portalManagementApi.savePortalConfig({ orgId, envId, portalSettingsEntity: { portal: { userCreation: { enabled: false } } } });
   });
 });
