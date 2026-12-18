@@ -13,7 +13,16 @@ ratelimit:
   hazelcast:
     config-path: ${gravitee.home}/config/hazelcast-ratelimit.xml  # optional, default shown
     instance-name: gio-apim-ratelimit-hz                          # optional, default shown
+    cluster-name-versioning: true                                 # optional, default shown
 ----
+
+== Cluster name versioning
+
+Hazelcast open source does not let a member join a cluster running another minor version. During a rolling update that changes the Hazelcast version, new gateways would be rejected by the old ones and never become ready.
+
+By default, the plugin appends the Hazelcast major and minor version to the configured `<cluster-name>`, for example `graviteeio-apim-ratelimit-hz57` with Hazelcast 5.7. Gateways running another Hazelcast version form a separate cluster, so the rolling update completes. Until it does, old and new gateways count rate limits separately.
+
+Set `ratelimit.hazelcast.cluster-name-versioning: false` to keep the configured cluster name unchanged.
 
 A sample Hazelcast XML config ships at `config/hazelcast-ratelimit.xml.sample` in the gateway distribution.
 
