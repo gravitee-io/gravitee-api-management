@@ -231,6 +231,7 @@ class IngestFederatedApisUseCaseTest {
         new ValidateFederatedApiDomainService(groupValidationService, categoryDomainService)
     );
     IngestFederatedApisUseCase useCase;
+    DeleteSubscriptionDomainService deleteSubscriptionDomainService;
     CreateCategoryApiDomainService createCategoryApiDomainService = new CreateCategoryApiDomainServiceInMemory();
     ApiDefaultAlertsDomainServiceInMemory apiDefaultAlertsDomainService = new ApiDefaultAlertsDomainServiceInMemory();
 
@@ -402,7 +403,7 @@ class IngestFederatedApisUseCaseTest {
             apiCrudService,
             integrationAgent
         );
-        var deleteSubscriptionDomainService = new DeleteSubscriptionDomainService(subscriptionCrudService, auditDomainService);
+        deleteSubscriptionDomainService = spy(new DeleteSubscriptionDomainService(subscriptionCrudService, auditDomainService));
 
         var homepageDomainService = new HomepageDomainService(pageQueryServiceInMemory, pageCrudService);
 
@@ -1542,6 +1543,24 @@ class IngestFederatedApisUseCaseTest {
                 .extracting(Plan::getId, Plan::getName)
                 .containsExactly(tuple("environment-idintegration-idasset-uidplan2", "Renamed plan 2"));
             assertThat(subscriptionCrudService.storage()).isEmpty();
+        }
+
+        @Test
+        void should_keep_a_dropped_plan_and_warn_when_removing_its_subscriptions_fails() {
+            givenAnIngestJob(INGEST_JOB);
+            givenAnExistingIngestedApi();
+            givenExistingPlans(aFederatedPlan("plan1"), aFederatedPlan("plan2"));
+            subscriptionCrudService.initWith(List.of(anAcceptedSubscriptionOn("plan1")));
+            doThrow(new IllegalStateException("Subscription store unavailable")).when(deleteSubscriptionDomainService).delete(any(), any());
+
+            var warnings = warningsOf(() ->
+                ingest(new IntegrationApi.Plan("plan2", "Renamed plan 2", null, IntegrationApi.PlanType.API_KEY, List.of()))
+            );
+
+            assertThat(warnings).singleElement().asString().contains(API_ID + "plan1", "removing its subscriptions or the plan failed");
+            assertThat(planCrudService.storage())
+                .extracting(Plan::getId, Plan::getName)
+                .containsExactlyInAnyOrder(tuple(API_ID + "plan1", "Plan plan1"), tuple(API_ID + "plan2", "Renamed plan 2"));
         }
 
         @Test

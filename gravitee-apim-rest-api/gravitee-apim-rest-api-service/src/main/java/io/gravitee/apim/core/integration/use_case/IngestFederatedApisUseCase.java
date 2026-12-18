@@ -286,34 +286,38 @@ public class IngestFederatedApisUseCase {
         ApiIndexerDomainService.Bulk bulk
     ) {
         for (Plan existing : plans) {
-            if (!followedPlans.containsKey(existing.getId())) {
-                // A plan whose subscriptions cannot be closed is kept until a later ingest, so the other plans and the pages of
-                // the API are still updated.
-                try {
-                    log.debug("Plan has been removed in provider, so close and delete all subscriptions from APIM");
-                    // The provider already dropped the plan: unsubscribing would revoke access it may have moved to another plan
-                    subscriptionQueryService
-                        .findActiveSubscriptionsByPlan(existing.getId())
-                        .forEach(activeSubscription ->
-                            closeSubscriptionDomainService.closeWithoutUnsubscribingFromProvider(activeSubscription.getId(), auditInfo)
-                        );
-
-                    //Delete all subscriptions
-                    subscriptionQueryService
-                        .findSubscriptionsByPlan(existing.getId())
-                        .forEach(subscription -> deleteSubscriptionDomainService.delete(subscription, auditInfo));
-                    log.debug("Plan has been removed in provider, so finally delete the plan from APIM");
-                    deletePlanDomainService.delete(existing, bulk.auditInfo());
-                } catch (Exception e) {
-                    log.warn(
-                        "Keeping plan {} of API {} removed in the provider: closing its subscriptions failed",
-                        existing.getId(),
-                        federatedApi.getId(),
-                        e
-                    );
-                }
+            if (followedPlans.containsKey(existing.getId())) {
+                continue;
+            }
+            // A plan whose subscriptions or the plan itself cannot be removed is kept until a later ingest, so the other plans
+            // and the pages of the API are still updated.
+            try {
+                removePlan(existing, auditInfo, bulk.auditInfo());
+            } catch (Exception e) {
+                log.warn(
+                    "Keeping plan {} of API {} removed in the provider: removing its subscriptions or the plan failed",
+                    existing.getId(),
+                    federatedApi.getId(),
+                    e
+                );
             }
         }
+    }
+
+    private void removePlan(Plan existing, AuditInfo auditInfo, AuditInfo planAuditInfo) {
+        log.debug("Plan has been removed in provider, so close and delete all subscriptions from APIM");
+        // The provider already dropped the plan: unsubscribing would revoke access it may have moved to another plan
+        subscriptionQueryService
+            .findActiveSubscriptionsByPlan(existing.getId())
+            .forEach(activeSubscription ->
+                closeSubscriptionDomainService.closeWithoutUnsubscribingFromProvider(activeSubscription.getId(), auditInfo)
+            );
+
+        subscriptionQueryService
+            .findSubscriptionsByPlan(existing.getId())
+            .forEach(subscription -> deleteSubscriptionDomainService.delete(subscription, auditInfo));
+        log.debug("Plan has been removed in provider, so finally delete the plan from APIM");
+        deletePlanDomainService.delete(existing, planAuditInfo);
     }
 
     private void createOrUpdatePlans(
