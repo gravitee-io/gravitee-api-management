@@ -3039,6 +3039,42 @@ public class SubscriptionServiceTest {
     }
 
     @Test
+    public void should_keep_the_webhook_conditions_as_sent() throws Exception {
+        io.gravitee.rest.api.model.v4.plan.PlanEntity planV4 = new io.gravitee.rest.api.model.v4.plan.PlanEntity();
+        planV4.setValidation(AUTO);
+        planV4.setMode(PlanMode.PUSH);
+        when(planSearchService.findById(eq(GraviteeContext.getExecutionContext()), eq(PLAN_ID))).thenReturn(planV4);
+        Subscription subscription = new Subscription();
+        subscription.setStatus(Subscription.Status.ACCEPTED);
+        subscription.setPlan(PLAN_ID);
+        when(subscriptionRepository.findById(SUBSCRIPTION_ID)).thenReturn(Optional.of(subscription));
+        when(subscriptionRepository.update(any())).thenAnswer(returnsFirstArg());
+        // The conditions carry the characters an EL string holds: braces, '#', single and double quotes.
+        String entrypointConfiguration =
+            "{\"callbackUrl\":\"https://example.com/hook\",\"retry\":{\"retryOption\":\"Retry On Fail\"," +
+            "\"retryStrategy\":\"LINEAR\",\"maxAttempts\":5,\"initialDelaySeconds\":2," +
+            "\"validityCondition\":\"{T(java.time.temporal.ChronoUnit).HOURS.between(T(java.time.ZonedDateTime).parse(#jsonPath(#message.content, '$.CreatedAt')), T(java.time.ZonedDateTime).now()) < 24}\"," +
+            "\"retryCondition\":\"{#webhookResponse.status == 404 or #webhookResponse.headers['x-reason'][0] == \\\"redeploy\\\"}\"}}";
+        UpdateSubscriptionConfigurationEntity update = new UpdateSubscriptionConfigurationEntity();
+        update.setSubscriptionId(SUBSCRIPTION_ID);
+        SubscriptionConfigurationEntity configuration = new SubscriptionConfigurationEntity();
+        configuration.setEntrypointId("webhook");
+        configuration.setEntrypointConfiguration(entrypointConfiguration);
+        update.setConfiguration(configuration);
+
+        SubscriptionEntity updated = subscriptionService.update(GraviteeContext.getExecutionContext(), update);
+
+        ArgumentCaptor<Subscription> stored = ArgumentCaptor.forClass(Subscription.class);
+        verify(subscriptionRepository).update(stored.capture());
+        assertThat(objectMapper.readTree(stored.getValue().getConfiguration()).get("entrypointConfiguration")).isEqualTo(
+            objectMapper.readTree(entrypointConfiguration)
+        );
+        assertThat(objectMapper.readTree(updated.getConfiguration().getEntrypointConfiguration())).isEqualTo(
+            objectMapper.readTree(entrypointConfiguration)
+        );
+    }
+
+    @Test
     public void shouldUpdateSubscriptionInFailure() throws TechnicalException {
         io.gravitee.rest.api.model.v4.plan.PlanEntity planV4 = new io.gravitee.rest.api.model.v4.plan.PlanEntity();
         planV4.setValidation(AUTO);
