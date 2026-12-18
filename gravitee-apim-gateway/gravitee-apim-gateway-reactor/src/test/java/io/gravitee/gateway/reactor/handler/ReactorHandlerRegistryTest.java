@@ -32,6 +32,7 @@ import io.gravitee.gateway.reactor.ReactableApi;
 import io.gravitee.gateway.reactor.accesspoint.ReactableAccessPoint;
 import io.gravitee.gateway.reactor.handler.http.AccessPointHttpAcceptor;
 import io.gravitee.gateway.reactor.handler.impl.DefaultReactorHandlerRegistry;
+import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -41,6 +42,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import java.util.stream.Collectors;
 import javax.annotation.Nonnull;
@@ -1058,6 +1060,52 @@ public class ReactorHandlerRegistryTest {
                 .hasSize(2)
                 .anySatisfy(message -> assertThat(message).contains("mixed", "victim"))
                 .anySatisfy(message -> assertThat(message).contains("cover", "mixed"));
+        }
+
+        @Test
+        void should_not_read_the_acceptors_of_another_hostless_api_when_registering_a_hostless_one() {
+            var reads = new AtomicInteger();
+            deploy(api("first"), countingHandler(new DefaultHttpAcceptor("/first"), reads));
+            reads.set(0);
+
+            deploy(api("second"), createReactorHandler("/second"));
+
+            assertThat(reads).hasValue(0);
+        }
+
+        @Test
+        void should_not_read_the_acceptors_of_another_host_scoped_api_when_registering_a_host_scoped_one() {
+            var reads = new AtomicInteger();
+            deploy(api("first"), countingHandler(new DefaultHttpAcceptor("a.example.com", "/first"), reads));
+            reads.set(0);
+
+            deploy(api("second"), createReactorHandler("b.example.com", "/second"));
+
+            assertThat(reads).hasValue(0);
+        }
+
+        /** The overlap scan walks the stored acceptor list of each API it compares with; this counts those walks. */
+        private ReactorHandler countingHandler(Acceptor<?> acceptor, AtomicInteger reads) {
+            List<Acceptor<?>> acceptors = new AbstractList<>() {
+                @Override
+                public Acceptor<?> get(int index) {
+                    return acceptor;
+                }
+
+                @Override
+                public int size() {
+                    return 1;
+                }
+
+                @Override
+                public Iterator<Acceptor<?>> iterator() {
+                    reads.incrementAndGet();
+                    return super.iterator();
+                }
+            };
+            ReactorHandler handler = mock(ReactorHandler.class);
+            when(handler.acceptors()).thenReturn(acceptors);
+            return handler;
         }
 
         private List<Object> withHost() {
