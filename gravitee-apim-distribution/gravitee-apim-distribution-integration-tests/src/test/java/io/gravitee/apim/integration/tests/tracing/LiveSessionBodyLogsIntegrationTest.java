@@ -68,6 +68,7 @@ import org.junit.jupiter.params.provider.ValueSource;
     {
         "/apis/v4/http/livesession/api-live-session-bodies.json",
         "/apis/v4/http/livesession/api-live-session-bodies-redacted.json",
+        "/apis/v4/http/livesession/api-live-session-bodies-redaction-failing.json",
         "/apis/v4/http/livesession/api-live-session-bodies-on-500.json",
     }
 )
@@ -86,6 +87,7 @@ class LiveSessionBodyLogsIntegrationTest extends AbstractGatewayTest {
     private final List<GenericEvent> sessions = List.of(
         session("live-session-bodies", ""),
         session("live-session-bodies-redacted", ""),
+        session("live-session-bodies-redaction-failing", ""),
         session("live-session-bodies-on-500", ",\"statuses\":[500]")
     );
     private HttpServer backend;
@@ -263,10 +265,14 @@ class LiveSessionBodyLogsIntegrationTest extends AbstractGatewayTest {
 
         // Then
         assertThat(received).isEqualTo(String.join("", RESPONSE_CHUNKS));
+        assertThat(backendGot).isCompletedWithValue(String.join("", REQUEST_CHUNKS));
         awaitTrace(2);
-        assertThat(COLLECTOR.logs)
-            .extracting(LogRecord::body)
-            .containsExactlyInAnyOrder(String.join("", REQUEST_CHUNKS), "{\"answer\":\"[REDACTED]\"}");
+        assertBody(
+            bodyId("REQUEST policy-" + HEADERS_ONLY, "gravitee.policy.pre", "request"),
+            "{\"from\":\"[REDACTED]\"}",
+            "REQUEST policy-" + HEADERS_ONLY
+        );
+        assertBody(bodyId("Response phase", "gravitee.endpoint.response", "response"), "{\"answer\":\"[REDACTED]\"}", "Response phase");
     }
 
     @Test
@@ -275,7 +281,7 @@ class LiveSessionBodyLogsIntegrationTest extends AbstractGatewayTest {
         String request = "xy".repeat(100_000);
 
         // When
-        String received = callPath(gateway, "/bodies-redacted/headers-only", Map.of(), request);
+        String received = callPath(gateway, "/bodies-redaction-failing/headers-only", Map.of(), request);
 
         // Then
         assertThat(received).isEqualTo(String.join("", RESPONSE_CHUNKS));

@@ -77,7 +77,7 @@
                     },
                     {
                         "attributeNamePattern": "http.request.body",
-                        "valuePattern": "(?<redact>(x|y)+)z"
+                        "valuePattern": "\"from\":\"(?<redact>[^\"]+)\""
                     }
                 ]
             }
