@@ -592,7 +592,7 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
                 .toList();
 
             Application createdApplication = applicationRepository.create(application);
-            certificatesToCreate.forEach(cert -> clientCertificateCrudService.create(createdApplication.getId(), cert));
+            storeCertificatesOrDeleteApplication(createdApplication.getId(), certificatesToCreate);
 
             // Audit
             createAuditLog(executionContext, APPLICATION_CREATED, createdApplication.getCreatedAt(), null, createdApplication);
@@ -630,6 +630,22 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
                     executionContext.getEnvironmentId(),
                 ex
             );
+        }
+    }
+
+    /** The insert and the certificate writes are not in one transaction on every database, so a failure is undone here. */
+    private void storeCertificatesOrDeleteApplication(String applicationId, List<ClientCertificate> certificates) {
+        try {
+            certificates.forEach(cert -> clientCertificateCrudService.create(applicationId, cert));
+        } catch (RuntimeException storeFailure) {
+            try {
+                applicationRepository.delete(applicationId);
+                clientCertificateCrudService.deleteByApplicationId(applicationId);
+            } catch (TechnicalException | RuntimeException deleteFailure) {
+                storeFailure.addSuppressed(deleteFailure);
+                log.error("Application [{}] could not be fully deleted after storing its certificates failed", applicationId, storeFailure);
+            }
+            throw storeFailure;
         }
     }
 

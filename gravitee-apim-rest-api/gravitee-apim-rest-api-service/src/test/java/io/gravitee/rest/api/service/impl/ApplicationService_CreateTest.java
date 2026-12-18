@@ -22,6 +22,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -820,6 +821,40 @@ public class ApplicationService_CreateTest {
         );
         verify(applicationRepository, never()).create(any());
         verify(clientCertificateCrudService, never()).create(any(), any());
+    }
+
+    @Test
+    public void should_delete_the_application_when_storing_a_certificate_fails() throws TechnicalException {
+        var storeFailure = givenAnApplicationWhoseSecondCertificateIsNotStored();
+
+        ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        assertThatThrownBy(() -> applicationService.create(executionContext, newApplication, USER_NAME)).isSameAs(storeFailure);
+        verify(applicationRepository).delete("app-id");
+        verify(clientCertificateCrudService).deleteByApplicationId("app-id");
+    }
+
+    @Test
+    public void should_return_the_storage_error_when_the_application_cannot_be_deleted() throws TechnicalException {
+        var storeFailure = givenAnApplicationWhoseSecondCertificateIsNotStored();
+        var deleteFailure = new TechnicalException("delete failed");
+        doThrow(deleteFailure).when(applicationRepository).delete("app-id");
+
+        ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        assertThatThrownBy(() -> applicationService.create(executionContext, newApplication, USER_NAME))
+            .isSameAs(storeFailure)
+            .hasSuppressedException(deleteFailure);
+    }
+
+    private TechnicalManagementException givenAnApplicationWhoseSecondCertificateIsNotStored() throws TechnicalException {
+        when(newApplication.getSettings()).thenReturn(settingsWithCertificates("cert-1", "cert-2"));
+        when(newApplication.getName()).thenReturn(APPLICATION_NAME);
+        when(groupService.findByEvent(eq(GraviteeContext.getCurrentEnvironment()), any())).thenReturn(Collections.emptySet());
+        when(applicationConverter.toApplication(any(NewApplicationEntity.class))).thenCallRealMethod();
+        when(application.getId()).thenReturn("app-id");
+        when(applicationRepository.create(any())).thenReturn(application);
+        var storeFailure = new TechnicalManagementException("certificate not stored");
+        when(clientCertificateCrudService.create(eq("app-id"), any())).thenReturn(null).thenThrow(storeFailure);
+        return storeFailure;
     }
 
     private static ApplicationSettings settingsWithCertificates(String... certificateNames) {
