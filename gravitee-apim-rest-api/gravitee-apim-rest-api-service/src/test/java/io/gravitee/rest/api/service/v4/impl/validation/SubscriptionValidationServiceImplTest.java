@@ -24,8 +24,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import fixtures.core.model.ApiFixtures;
 import fixtures.core.model.SubscriptionFormFixtures;
 import inmemory.ApiCrudServiceInMemory;
@@ -252,7 +252,7 @@ public class SubscriptionValidationServiceImplTest {
                     "{#message.content != null",
                     "{#(#message.content != null}",
                     "{#message.content != 'x}",
-                    "{#response.status == 500 &&}"
+                    "{#webhookResponse.status >= 500 or}"
                 );
             }
 
@@ -260,7 +260,11 @@ public class SubscriptionValidationServiceImplTest {
                 return Stream.of(
                     "{#message.content != null}",
                     "{#jsonPath(#message.content, '$.missing.path') == 'x'}",
-                    "{#response.status >= 500}",
+                    // The examples of the webhook entrypoint's subscription schema
+                    "{#webhookResponse.status >= 500 or #webhookResponse.status == 404}",
+                    "{T(System).currentTimeMillis() - #message.metadata['sourceTimestamp'] < 86400000}",
+                    "{T(java.time.temporal.ChronoUnit).MINUTES.between(T(java.time.ZonedDateTime).parse(#jsonPath(#message.content, '$.CreatedAt')), T(java.time.ZonedDateTime).now()) < 1440}",
+                    "{#jsonPath(#message.content, '$.ValueDate') == T(java.time.LocalDate).now(T(java.time.ZonedDateTime).parse('2000-01-01T00:00+01:00[Europe/Zurich]').getZone()).toString()}",
                     "{T(Boolean).FALSE}",
                     // Plain text for the engine, not an expression: valid template syntax
                     "{false}"
@@ -313,11 +317,7 @@ public class SubscriptionValidationServiceImplTest {
             @MethodSource("validConditions")
             void should_accept_valid_conditions_even_if_they_would_fail_at_runtime(String condition) {
                 NewSubscriptionEntity subscription = new NewSubscriptionEntity();
-                SubscriptionConfigurationEntity configuration = webhookConfiguration("validityCondition", condition);
-                configuration.setEntrypointConfiguration(
-                    configuration.getEntrypointConfiguration().replace("}}", "},\"retryCondition\":" + json(condition) + "}}")
-                );
-                subscription.setConfiguration(configuration);
+                subscription.setConfiguration(webhookConfiguration(Map.of("validityCondition", condition, "retryCondition", condition)));
 
                 assertThatCode(() -> cut.validateAndSanitize(planEntity, subscription)).doesNotThrowAnyException();
             }
@@ -340,6 +340,29 @@ public class SubscriptionValidationServiceImplTest {
                 subscription.setConfiguration(configuration);
 
                 assertThatCode(() -> cut.validateAndSanitize(planEntity, subscription)).doesNotThrowAnyException();
+            }
+
+            @Test
+            void should_accept_a_webhook_subscription_without_configuration() {
+                NewSubscriptionEntity subscription = new NewSubscriptionEntity();
+                SubscriptionConfigurationEntity configuration = new SubscriptionConfigurationEntity();
+                configuration.setEntrypointId("webhook");
+                subscription.setConfiguration(configuration);
+
+                assertThatCode(() -> cut.validateAndSanitize(planEntity, subscription)).doesNotThrowAnyException();
+            }
+
+            @Test
+            void should_reject_a_webhook_configuration_that_is_not_json() {
+                NewSubscriptionEntity subscription = new NewSubscriptionEntity();
+                SubscriptionConfigurationEntity configuration = new SubscriptionConfigurationEntity();
+                configuration.setEntrypointId("webhook");
+                configuration.setEntrypointConfiguration("{\"retry\":");
+                subscription.setConfiguration(configuration);
+
+                assertThatThrownBy(() -> cut.validateAndSanitize(planEntity, subscription))
+                    .isInstanceOf(InvalidDataException.class)
+                    .hasMessage("Invalid webhook subscription configuration");
             }
 
             @Test
@@ -370,24 +393,17 @@ public class SubscriptionValidationServiceImplTest {
             }
 
             private static SubscriptionConfigurationEntity webhookConfiguration(String field, String condition) {
-                SubscriptionConfigurationEntity configuration = new SubscriptionConfigurationEntity();
-                configuration.setEntrypointId("webhook");
-                configuration.setEntrypointConfiguration(
-                    "{\"callbackUrl\":\"https://example.com\",\"retry\":{\"retryOption\":\"Retry On Fail\",\"" +
-                        field +
-                        "\":" +
-                        json(condition) +
-                        "}}"
-                );
-                return configuration;
+                return webhookConfiguration(Map.of(field, condition));
             }
 
-            private static String json(String value) {
-                try {
-                    return new ObjectMapper().writeValueAsString(value);
-                } catch (JsonProcessingException e) {
-                    throw new IllegalStateException(e);
-                }
+            private static SubscriptionConfigurationEntity webhookConfiguration(Map<String, String> retryConditions) {
+                ObjectNode entrypointConfiguration = new ObjectMapper().createObjectNode().put("callbackUrl", "https://example.com");
+                ObjectNode retry = entrypointConfiguration.putObject("retry").put("retryOption", "Retry On Fail");
+                retryConditions.forEach(retry::put);
+                SubscriptionConfigurationEntity configuration = new SubscriptionConfigurationEntity();
+                configuration.setEntrypointId("webhook");
+                configuration.setEntrypointConfiguration(entrypointConfiguration.toString());
+                return configuration;
             }
         }
     }
