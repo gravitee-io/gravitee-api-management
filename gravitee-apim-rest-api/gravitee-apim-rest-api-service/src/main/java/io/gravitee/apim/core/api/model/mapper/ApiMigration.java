@@ -31,6 +31,7 @@ import io.gravitee.apim.core.api.model.utils.MigrationWarnings;
 import io.gravitee.apim.core.utils.StringUtils;
 import io.gravitee.definition.model.*;
 import io.gravitee.definition.model.services.Services;
+import io.gravitee.definition.model.services.dynamicproperty.DynamicPropertyService;
 import io.gravitee.definition.model.services.healthcheck.EndpointHealthCheckService;
 import io.gravitee.definition.model.services.schedule.ScheduledService;
 import io.gravitee.definition.model.v4.ApiType;
@@ -221,6 +222,8 @@ class ApiMigration {
         var migratedServices = Stream.of(endpointServices, endpointGroupServices)
             .filter(Objects::nonNull)
             .flatMap(s -> s.getAll().stream())
+            // Dynamic properties are an API-level service, already converted (and their issues reported) by mapApiServices.
+            .filter(s -> !(s instanceof DynamicPropertyService))
             .filter(s -> !(s instanceof ScheduledService) || ((ScheduledService) s).getSchedule() != null)
             .flatMap(service -> Stream.ofNullable(apiServicesMigration.convert(service, TYPE_ENDPOINTGROUP, name)))
             .collect(MigrationResult.collectList());
