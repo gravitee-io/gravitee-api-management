@@ -29,6 +29,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.ObjectWriter;
+import com.fasterxml.jackson.databind.cfg.JsonNodeFeature;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.gravitee.alert.api.condition.ComparisonBasedAccumulatorCondition;
 import io.gravitee.alert.api.condition.Condition;
@@ -97,6 +98,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.AbstractMap;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
@@ -122,6 +124,9 @@ import org.springframework.stereotype.Component;
 public class AlertServiceImpl extends TransactionalService implements AlertService, InitializingBean {
 
     private static final String UNKNOWN_SERVICE = "1";
+    /** The email notifier splits its recipients on the same characters. */
+    private static final Pattern EMAIL_RECIPIENT_SEPARATOR = Pattern.compile(",|;|\\s");
+    private static final Pattern TEMPLATE_CHARACTERS = Pattern.compile("[$#<\\[]");
     private static final String FIELD_API = "api";
     private static final String FIELD_APPLICATION = "application";
     private static final String FIELD_PLAN = "plan";
@@ -217,7 +222,10 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
         this.organizationService = organizationService;
         this.installationTypeDomainService = installationTypeDomainService;
         this.notificationTemplateService = notificationTemplateService;
-        this.webhookBodyReader = mapper.readerFor(JsonNode.class).with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+        this.webhookBodyReader = mapper
+            .readerFor(JsonNode.class)
+            .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .without(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES);
         this.webhookBodyWriter = mapper.writer(new TemplateSafeCharacterEscapes());
 >>>>>>> b42eae9 (fix(rest-api): send application alert notifications as saved)
     }
@@ -601,13 +609,14 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
             trigger.setNotifications(notifications);
         }
 
+        List<Notification> sentNotifications = notifications;
         if (referenceType == APPLICATION) {
-            notifications = toApplicationNotifications(executionContext, trigger, notifications);
-            trigger.setNotifications(notifications);
+            sentNotifications = toApplicationNotifications(executionContext, trigger, notifications);
+            trigger.setNotifications(sentNotifications);
         }
 
         // Set the email notifier configuration in case
-        notifications.forEach(notification -> {
+        sentNotifications.forEach(notification -> {
             if (NotifierServiceImpl.DEFAULT_EMAIL_NOTIFIER_ID.equalsIgnoreCase(notification.getType())) {
                 setDefaultEmailNotifier(executionContext, notification);
             }
@@ -656,9 +665,9 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
             }
             boolean kept = false;
             if (NotifierServiceImpl.DEFAULT_EMAIL_NOTIFIER_ID.equalsIgnoreCase(notification.getType())) {
-                kept = applyAlertTemplate(executionContext, trigger, notification);
+                kept = prepareEmailToSend(executionContext, trigger, notification);
             } else if (ApplicationAlertServiceImpl.DEFAULT_WEBHOOK_NOTIFIER.equals(notification.getType())) {
-                kept = keepWebhookBodyAsSaved(trigger, notification);
+                kept = prepareWebhookToSend(trigger, notification);
             }
             if (kept) {
                 sent.add(notification);
@@ -667,7 +676,12 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
         return sent;
     }
 
-    private boolean applyAlertTemplate(
+    /**
+     * The email notifier evaluates the sender and the recipients as templates too. Saved recipients that contain a
+     * template character are left out, and the email is not sent when no recipient is left or when the sender contains
+     * one. Returns whether the email is sent.
+     */
+    private boolean prepareEmailToSend(
         final ExecutionContext executionContext,
         final AlertTriggerEntity trigger,
         final Notification notification
@@ -679,9 +693,17 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
         }
         try {
             JsonNode saved = mapper.readTree(notification.getConfiguration());
+            String from = saved.path("from").asText();
+            String to = Arrays.stream(EMAIL_RECIPIENT_SEPARATOR.split(saved.path("to").asText()))
+                .filter(recipient -> !recipient.isEmpty() && !hasTemplateCharacter(recipient))
+                .collect(Collectors.joining(","));
+            if (hasTemplateCharacter(from) || to.isEmpty()) {
+                log.warn("No usable sender or recipient in the email of application alert [{}], it is not sent", trigger.getId());
+                return false;
+            }
             ObjectNode configuration = mapper.createObjectNode();
-            configuration.put("from", saved.path("from").asText());
-            configuration.put("to", saved.path("to").asText());
+            configuration.put("from", from);
+            configuration.put("to", to);
             configuration.put("subject", template.get().getTitle());
             configuration.put("body", template.get().getContent());
             notification.setConfiguration(mapper.writeValueAsString(configuration));
@@ -707,11 +729,16 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
             .findFirst();
     }
 
+    private static boolean hasTemplateCharacter(final String value) {
+        return TEMPLATE_CHARACTERS.matcher(value).find();
+    }
+
     /**
      * The webhook notifier evaluates its body as a template. A JSON body is written again with the template characters
-     * escaped, so the receiver gets the values as saved. Any other body is not sent.
+     * escaped, so a receiver that parses it reads the values as saved (numbers exactly; of duplicate keys, the last).
+     * Any other body is not sent. Returns whether the webhook is sent.
      */
-    private boolean keepWebhookBodyAsSaved(final AlertTriggerEntity trigger, final Notification notification) {
+    private boolean prepareWebhookToSend(final AlertTriggerEntity trigger, final Notification notification) {
         try {
             if (!(mapper.readTree(notification.getConfiguration()) instanceof ObjectNode configuration)) {
                 log.warn("Unreadable webhook notification of application alert [{}], it is not sent", trigger.getId());
@@ -722,16 +749,20 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
                 return true;
             }
             if (!body.isTextual()) {
-                log.warn("Webhook body of application alert [{}] is not JSON, it is not sent", trigger.getId());
+                logWebhookBodyNotJson(trigger);
                 return false;
             }
             configuration.put("body", webhookBodyWriter.writeValueAsString(webhookBodyReader.readTree(body.asText())));
             notification.setConfiguration(mapper.writeValueAsString(configuration));
             return true;
         } catch (JsonProcessingException | IllegalArgumentException e) {
-            log.warn("Webhook body of application alert [{}] is not JSON, it is not sent", trigger.getId());
+            logWebhookBodyNotJson(trigger);
             return false;
         }
+    }
+
+    private static void logWebhookBodyNotJson(final AlertTriggerEntity trigger) {
+        log.warn("Webhook body of application alert [{}] is not JSON, it is not sent", trigger.getId());
     }
 
     /**
