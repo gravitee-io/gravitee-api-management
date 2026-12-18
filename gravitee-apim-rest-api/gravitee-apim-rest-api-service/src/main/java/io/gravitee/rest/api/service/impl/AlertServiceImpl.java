@@ -35,6 +35,7 @@ import io.gravitee.alert.api.condition.ComparisonBasedAccumulatorCondition;
 import io.gravitee.alert.api.condition.Condition;
 import io.gravitee.alert.api.condition.Filter;
 import io.gravitee.alert.api.condition.StringCondition;
+import io.gravitee.alert.api.condition.WindowBasedCondition;
 import io.gravitee.alert.api.trigger.Trigger;
 import io.gravitee.alert.api.trigger.TriggerProvider;
 import io.gravitee.alert.api.trigger.command.AlertNotificationCommand;
@@ -83,6 +84,7 @@ import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.ReferenceContext;
 import io.gravitee.rest.api.service.converter.AlertTriggerConverter;
 import io.gravitee.rest.api.service.exceptions.AlertConditionInvalidException;
+import io.gravitee.rest.api.service.exceptions.AlertConditionsUnsupportedException;
 import io.gravitee.rest.api.service.exceptions.AlertNotFoundException;
 import io.gravitee.rest.api.service.exceptions.AlertTemplateInvalidException;
 import io.gravitee.rest.api.service.exceptions.AlertUnavailableException;
@@ -237,6 +239,9 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
     @Override
     public AlertTriggerEntity create(final ExecutionContext executionContext, final NewAlertTriggerEntity newAlertTrigger) {
         checkAlert(executionContext, newAlertTrigger);
+        if (mixesWindowBasedCondition(newAlertTrigger)) {
+            throw new AlertConditionsUnsupportedException();
+        }
 
         try {
             // Get trigger
@@ -278,6 +283,9 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
     @Override
     public AlertTriggerEntity update(final ExecutionContext executionContext, final UpdateAlertTriggerEntity updateAlertTrigger) {
         checkAlert(executionContext, updateAlertTrigger);
+        if (updateAlertTrigger.isEnabled() && mixesWindowBasedCondition(updateAlertTrigger)) {
+            throw new AlertConditionsUnsupportedException();
+        }
 
         try {
             final AlertTrigger alertToUpdate = alertTriggerRepository
@@ -509,6 +517,15 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
             Set<AlertTriggerEntity> defaultAlerts = findByEvent(executionContext, AlertEventType.API_CREATE);
 
             for (AlertTriggerEntity alert : defaultAlerts) {
+                if (mixesWindowBasedCondition(alert)) {
+                    log.warn(
+                        "Default alert [{}] is not created for {} [{}]: it mixes an aggregation, rate or missing-data condition with other conditions",
+                        alert.getId(),
+                        referenceType,
+                        referenceId
+                    );
+                    continue;
+                }
                 AlertTrigger trigger = alertTriggerConverter.toAlertTrigger(alert);
                 AlertTriggerEntity triggerEntity = alertTriggerConverter.toAlertTriggerEntity(trigger);
                 triggerEntity.setId(UUID.toString(UUID.random()));
@@ -545,6 +562,9 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
 
             if (!alert.isTemplate()) {
                 throw new AlertTemplateInvalidException(alertId);
+            }
+            if (mixesWindowBasedCondition(alert)) {
+                throw new AlertConditionsUnsupportedException();
             }
 
             if (referenceType == API) {
@@ -862,6 +882,14 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
         }
     }
 
+    private static boolean mixesWindowBasedCondition(final Trigger trigger) {
+        return (
+            trigger.getConditions() != null &&
+            trigger.getConditions().size() > 1 &&
+            trigger.getConditions().stream().anyMatch(WindowBasedCondition.class::isInstance)
+        );
+    }
+
     private void triggerOrCancelAlert(final Trigger trigger) {
         if (trigger.isEnabled()) {
             pushTrigger(trigger);
@@ -890,6 +918,16 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
                     .stream()
                     .filter(alertTriggerEntity -> !alertTriggerEntity.isTemplate())
                     .forEach(alertTriggerEntity -> {
+                        if (mixesWindowBasedCondition(alertTriggerEntity)) {
+                            var message =
+                                "Alert [{}] is not synchronized with the alerting system: it mixes an aggregation, rate or missing-data condition with other conditions";
+                            if (alertTriggerEntity.isEnabled()) {
+                                log.warn(message, alertTriggerEntity.getId());
+                            } else {
+                                log.debug(message, alertTriggerEntity.getId());
+                            }
+                            return;
+                        }
                         ExecutionContext executionContext = new ExecutionContext(
                             environmentService.findById(alertTriggerEntity.getEnvironmentId())
                         );
