@@ -806,6 +806,7 @@ public class ApplicationService_CreateTest {
         assertThatThrownBy(() -> applicationService.create(executionContext, newApplication, USER_NAME)).isInstanceOf(
             TechnicalManagementException.class
         );
+        verify(applicationRepository).create(any());
         verify(clientCertificateCrudService, never()).create(any(), any());
     }
 
