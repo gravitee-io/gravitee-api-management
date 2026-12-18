@@ -24,7 +24,7 @@ import {
 } from '../../commands';
 import { config } from '../../config';
 import { CircleCIEnvironment } from '../../pipelines';
-import { computeApimVersion, mavenParallelism } from '../../utils';
+import { computeApimVersion, mavenParallelism, pinsPublishedCore } from '../../utils';
 import { assemblesPinnedCore } from '../../workflows/groups/changed-files';
 
 export class BuildBackendJob {
@@ -47,9 +47,49 @@ export class BuildBackendJob {
 
     // A change that can only affect the distribution is assembled against the core it pins, not the
     // one this branch is developing: the commit that advances the pin would otherwise exercise
-    // something other than what merging it ships. The `Build core` step above is then wasted work,
-    // which is worth removing on its own once this has settled.
-    const coreVersion = assemblesPinnedCore(environment.changedFiles) ? '' : ` -Dapim.core.version=${computeApimVersion(environment)}`;
+    // something other than what merging it ships. When that pin is a published release, nothing in
+    // the job reads the core of the tree, so it is not built. No test of the core runs on such a
+    // change, which is why the rest-api classes and the console OpenAPI are not archived either.
+    const pinnedCore = assemblesPinnedCore(environment.changedFiles);
+    const coreVersion = pinnedCore ? '' : ` -Dapim.core.version=${computeApimVersion(environment)}`;
+    const buildsCore = !pinnedCore || !pinsPublishedCore(environment);
+
+    const coreBuild: Command[] = buildsCore
+      ? [
+          new commands.Run({
+            name: 'Build core',
+            command: `mvn -s ${config.maven.settingsFile} clean install --no-transfer-progress --update-snapshots -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=false ${mavenParallelism('large')} -P all-modules -DwithJavadoc`,
+            environment: {
+              BUILD_ID: environment.buildId,
+              BUILD_NUMBER: environment.buildNum,
+              GIT_COMMIT: environment.sha1,
+              // Cap the maven JVM heap: its default is derived from the memory of the
+              // underlying CI host, not from the resource class of the job.
+              MAVEN_OPTS: '-Xmx2048m',
+            },
+          }),
+        ]
+      : [];
+    const restApiClassesArchive: Command[] = buildsCore
+      ? [
+          new commands.Run({
+            // The rest-api test job runs surefire against these instead of compiling and generating
+            // again. -DskipTests above compiles the tests without running them, so test-classes are
+            // already here. Two levels of glob because the modules nest one deep in places.
+            //
+            // A cache rather than the workspace: every job attaches the workspace whole, so putting a
+            // few hundred megabytes of classes there would bill all 30-odd of them for something only
+            // this one consumer reads. save_cache takes literal paths, hence the archive.
+            name: 'Archive the compiled rest-api classes',
+            command: `tar -cf ${config.cache.restApiClassesArchive} ./gravitee-apim-rest-api/*/target/classes ./gravitee-apim-rest-api/*/target/test-classes ./gravitee-apim-rest-api/*/*/target/classes ./gravitee-apim-rest-api/*/*/target/test-classes`,
+          }),
+          new commands.cache.Save({
+            paths: [config.cache.restApiClassesArchive],
+            key: `${config.cache.prefix}-rest-api-classes-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}`,
+            when: 'on_success',
+          }),
+        ]
+      : [];
 
     const steps: Command[] = [
       new commands.Checkout(),
@@ -57,20 +97,10 @@ export class BuildBackendJob {
       new reusable.ReusedCommand(restoreMavenJobCacheCmd, { jobName: jobName }),
       new reusable.ReusedCommand(installYarnCmd),
       new reusable.ReusedCommand(azureArtifactsTokenCmd),
+      ...coreBuild,
       new commands.Run({
-        name: 'Build core',
-        command: `mvn -s ${config.maven.settingsFile} clean install --no-transfer-progress --update-snapshots -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=false ${mavenParallelism('large')} -P all-modules -DwithJavadoc`,
-        environment: {
-          BUILD_ID: environment.buildId,
-          BUILD_NUMBER: environment.buildNum,
-          GIT_COMMIT: environment.sha1,
-          // Cap the maven JVM heap: its default is derived from the memory of the
-          // underlying CI host, not from the resource class of the job.
-          MAVEN_OPTS: '-Xmx2048m',
-        },
-      }),
-      new commands.Run({
-        // Second phase: assemble against the engine just installed above, not the released one.
+        // Second phase: assemble against the engine just installed above, or against the pinned
+        // release when it is not built.
         // -nsu so a published snapshot cannot take its place.
         name: 'Build distribution',
         command: `mvn -s ${config.maven.settingsFile} -f gravitee-apim-distribution/pom.xml clean install --no-transfer-progress -nsu -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=false ${mavenParallelism('large')} -Dbundle=dev -Pintegration-tests-modules${coreVersion} -DwithJavadoc`,
@@ -84,27 +114,16 @@ export class BuildBackendJob {
         key: `${config.cache.prefix}-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}`,
         when: 'on_success',
       }),
-      new commands.Run({
-        // The rest-api test job runs surefire against these instead of compiling and generating
-        // again. -DskipTests above compiles the tests without running them, so test-classes are
-        // already here. Two levels of glob because the modules nest one deep in places.
-        //
-        // A cache rather than the workspace: every job attaches the workspace whole, so putting a
-        // few hundred megabytes of classes there would bill all 30-odd of them for something only
-        // this one consumer reads. save_cache takes literal paths, hence the archive.
-        name: 'Archive the compiled rest-api classes',
-        command: `tar -cf ${config.cache.restApiClassesArchive} ./gravitee-apim-rest-api/*/target/classes ./gravitee-apim-rest-api/*/target/test-classes ./gravitee-apim-rest-api/*/*/target/classes ./gravitee-apim-rest-api/*/*/target/test-classes`,
-      }),
-      new commands.cache.Save({
-        paths: [config.cache.restApiClassesArchive],
-        key: `${config.cache.prefix}-rest-api-classes-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}`,
-        when: 'on_success',
-      }),
+      ...restApiClassesArchive,
       new reusable.ReusedCommand(saveMavenJobCacheCmd, { jobName: jobName }),
       new commands.workspace.Persist({
         root: './',
         paths: [
-          './gravitee-apim-rest-api/gravitee-apim-rest-api-management/gravitee-apim-rest-api-management-rest/target/classes/console-openapi.*',
+          ...(buildsCore
+            ? [
+                './gravitee-apim-rest-api/gravitee-apim-rest-api-management/gravitee-apim-rest-api-management-rest/target/classes/console-openapi.*',
+              ]
+            : []),
           './gravitee-apim-distribution/gravitee-apim-distribution-standalone/gravitee-apim-distribution-standalone-rest-api/target/distribution',
           './gravitee-apim-distribution/gravitee-apim-distribution-standalone/gravitee-apim-distribution-standalone-gateway/target/distribution',
         ],
