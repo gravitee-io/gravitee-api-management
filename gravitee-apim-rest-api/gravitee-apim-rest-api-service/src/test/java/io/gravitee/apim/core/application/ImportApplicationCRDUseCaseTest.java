@@ -66,11 +66,6 @@ import io.gravitee.rest.api.model.application.ApplicationSettings;
 import io.gravitee.rest.api.model.application.SimpleApplicationSettings;
 import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.common.UuidString;
-<<<<<<< HEAD
-import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
-=======
-import io.gravitee.rest.api.service.exceptions.ApplicationClientIdException;
->>>>>>> c5e0a0e (test(rest-api): find in-memory applications only in their environment (APIM-16882))
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import io.gravitee.rest.api.service.impl.configuration.application.ApplicationTypeServiceImpl;
 import java.time.Clock;
