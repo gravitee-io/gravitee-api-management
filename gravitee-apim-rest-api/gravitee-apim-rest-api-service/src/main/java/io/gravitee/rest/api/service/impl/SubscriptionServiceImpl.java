@@ -38,6 +38,7 @@ import static java.util.stream.Collectors.toSet;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.apim.core.api_product.crud_service.ApiProductCrudService;
+import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
 import io.gravitee.apim.core.plan.domain_service.PlanExcludedGroupsDomainService;
@@ -239,6 +240,9 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
 
     @Autowired
     private AcceptSubscriptionDomainService acceptSubscriptionDomainService;
+
+    @Autowired
+    private FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
 
     @Autowired
     private RejectSubscriptionDomainService rejectSubscriptionDomainService;
@@ -710,7 +714,9 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             }
 
             String clientCertificate = null;
+            String federatedMtlsCommonName = null;
             if (planSecurityType == PlanSecurityType.MTLS) {
+                federatedMtlsCommonName = federatedMtlsCertificateRulesDomainService.checkSubscribe(plan, application).orElse(null);
                 clientCertificate = extractAndEncodeClientCertificate(applicationEntity).orElseThrow(
                     PlanNotSubscribableWithoutClientCertificateException::new
                 );
@@ -731,6 +737,7 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             subscription.setSubscribedBy(getAuthenticatedUser().getUsername());
             subscription.setClientId(clientId);
             subscription.setClientCertificate(clientCertificate);
+            subscription.setFederatedMtlsCommonName(federatedMtlsCommonName);
             subscription.setMetadata(newSubscriptionEntity.getMetadata());
             subscription.setOrigin(newSubscriptionEntity.getOrigin().name());
 

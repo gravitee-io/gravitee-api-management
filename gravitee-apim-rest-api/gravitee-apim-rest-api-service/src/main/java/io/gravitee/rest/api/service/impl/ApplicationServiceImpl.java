@@ -42,6 +42,7 @@ import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.integration.model.MtlsRegistrationPrefix;
 import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
 import io.gravitee.apim.core.utils.CollectionUtils;
 import io.gravitee.apim.core.validation.Validator;
@@ -136,6 +137,7 @@ import io.gravitee.rest.api.service.exceptions.InvalidAgentSettingsException;
 import io.gravitee.rest.api.service.exceptions.InvalidApplicationApiKeyModeException;
 import io.gravitee.rest.api.service.exceptions.InvalidApplicationTypeException;
 import io.gravitee.rest.api.service.exceptions.PlanAlreadySubscribedException;
+import io.gravitee.rest.api.service.exceptions.ReservedClientIdPrefixException;
 import io.gravitee.rest.api.service.exceptions.RoleNotFoundException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotClosableException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotPausedException;
@@ -481,6 +483,7 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
 
             // If clientId is set, check for uniqueness
             if (StringUtils.isNotBlank(agentSettings.getClientId())) {
+                refuseReservedClientIdPrefix(agentSettings.getClientId(), null);
                 checkClientIdIsUniqueForEnv(agentSettings.getClientId(), executionContext.getEnvironmentId());
             }
         } else if (newApplicationEntity.getSettings().getApp() != null) {
@@ -496,6 +499,7 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
             // If clientId is set, check for uniqueness
             String clientId = newApplicationEntity.getSettings().getApp().getClientId();
             if (StringUtils.isNotBlank(clientId)) {
+                refuseReservedClientIdPrefix(clientId, null);
                 checkClientIdIsUniqueForEnv(clientId, executionContext.getEnvironmentId());
             }
         } else {
@@ -1069,6 +1073,10 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
 
     private void checkClientIdUniqueness(ExecutionContext executionContext, String clientId, Application applicationToUpdate)
         throws TechnicalException {
+        refuseReservedClientIdPrefix(
+            clientId,
+            applicationToUpdate.getMetadata() != null ? applicationToUpdate.getMetadata().get(METADATA_CLIENT_ID) : null
+        );
         if (!StringUtils.isBlank(clientId)) {
             log.debug("Check that client_id is unique among all applications");
             final Set<Application> applications = applicationRepository.findAllByEnvironment(
@@ -1990,6 +1998,16 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
         }
 
         return appIds;
+    }
+
+    /**
+     * An application that already had a client id with the reserved prefix before it was reserved keeps it on edit,
+     * and is listed on the integration page instead.
+     */
+    private void refuseReservedClientIdPrefix(String clientId, String storedClientId) {
+        if (MtlsRegistrationPrefix.isReserved(clientId) && !clientId.equals(storedClientId)) {
+            throw new ReservedClientIdPrefixException(clientId, MtlsRegistrationPrefix.RESERVED_PREFIX);
+        }
     }
 
     private void checkClientIdIsUniqueForEnv(String clientId, String environmentId) {

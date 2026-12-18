@@ -18,6 +18,7 @@ package io.gravitee.rest.api.management.rest.resource;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 
 import io.gravitee.apim.core.api_product.use_case.GetApiProductsUseCase;
+import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.subscription.use_case.CloseSubscriptionUseCase;
@@ -91,6 +92,9 @@ public class ApplicationSubscriptionResource extends AbstractResource {
     @Inject
     private GetApiProductsUseCase getApiProductsUseCase;
 
+    @Inject
+    private FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
+
     @SuppressWarnings("UnresolvedRestParam")
     @PathParam("application")
     @Parameter(name = "application", hidden = true)
@@ -111,7 +115,19 @@ public class ApplicationSubscriptionResource extends AbstractResource {
     @ApiResponse(responseCode = "500", description = "Internal server error")
     @Permissions({ @Permission(value = RolePermission.APPLICATION_SUBSCRIPTION, acls = RolePermissionAction.READ) })
     public Subscription getApplicationSubscription() {
-        return convert(GraviteeContext.getExecutionContext(), checkSubscription(subscription));
+        SubscriptionEntity subscriptionEntity = checkSubscription(subscription);
+        Subscription result = convert(GraviteeContext.getExecutionContext(), subscriptionEntity);
+        result.setCertificateFlag(
+            federatedMtlsCertificateRulesDomainService
+                .subscriptionCertificateFlag(
+                    subscriptionEntity.getId(),
+                    String.valueOf(subscriptionEntity.getStatus()),
+                    subscriptionEntity.getPlan(),
+                    subscriptionEntity.getApplication()
+                )
+                .orElse(null)
+        );
+        return result;
     }
 
     @DELETE

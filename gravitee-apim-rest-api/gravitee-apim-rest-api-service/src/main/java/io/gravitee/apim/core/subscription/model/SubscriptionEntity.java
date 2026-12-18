@@ -47,6 +47,8 @@ public class SubscriptionEntity {
     private String clientId;
     /** The clientCertificate linked to the subscription */
     private String clientCertificate;
+    /** The CN of the application's certificates when the subscription to a federated mTLS plan was created; never changed */
+    private String federatedMtlsCommonName;
     /** When the subscription has been processed. */
     private ZonedDateTime processedAt;
     /** Give a request message to the api owner why a user wants to subscribe */

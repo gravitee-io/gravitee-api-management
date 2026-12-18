@@ -16,6 +16,7 @@
 package io.gravitee.rest.api.management.rest.model;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateFlag;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.rest.api.model.ApiKeyMode;
 import io.gravitee.rest.api.model.SubscriptionConfigurationEntity;
@@ -106,6 +107,9 @@ public class Subscription {
     private String failureCause;
 
     private OriginContext.Origin origin;
+
+    /** Set on a federated mTLS subscription whose application certificates no longer let it connect to the broker. */
+    private FederatedMtlsCertificateFlag certificateFlag;
 
     @Override
     public boolean equals(Object o) {
