@@ -49,6 +49,7 @@ import io.gravitee.rest.api.model.settings.ConsoleConfigEntity;
 import io.gravitee.rest.api.service.*;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.converter.AlertTriggerConverter;
+import io.gravitee.rest.api.service.notification.NotificationTemplateService;
 import java.util.Date;
 import java.util.List;
 import java.util.UUID;
@@ -119,6 +120,9 @@ public class AlertServiceTest {
     @Mock
     protected InstallationTypeDomainService installationTypeDomainService;
 
+    @Mock
+    protected NotificationTemplateService notificationTemplateService;
+
     protected AlertServiceImpl alertService;
 
     protected ExecutionContext executionContext = new ExecutionContext("DEFAULT", "DEFAULT");
@@ -161,7 +165,8 @@ public class AlertServiceTest {
             environmentService,
             configService,
             organizationService,
-            installationTypeDomainService
+            installationTypeDomainService,
+            notificationTemplateService
         );
     }
 
