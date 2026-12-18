@@ -71,7 +71,6 @@ import io.gravitee.rest.api.service.ApplicationService;
 import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.common.UuidString;
 import io.gravitee.rest.api.service.exceptions.ApplicationClientIdException;
-import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ForbiddenAccessException;
 import io.gravitee.rest.api.service.impl.MetadataServiceImpl;
 import io.gravitee.rest.api.service.impl.configuration.application.ApplicationTypeServiceImpl;
@@ -120,17 +119,7 @@ class ImportApplicationCRDUseCaseTest {
     private static final String MEMBER_SOURCE_ID_1 = "mem1@email.com";
     private static final String MEMBER_SOURCE_ID_2 = "mem2@email.com";
 
-    // Finds an application only in the environment asked for, as the real store does; one stored without an environment is found in any
-    private final ApplicationCrudServiceInMemory applicationCrudService = new ApplicationCrudServiceInMemory() {
-        @Override
-        public BaseApplicationEntity findById(String applicationId, String environmentId) {
-            var application = super.findById(applicationId, environmentId);
-            if (environmentId != null && application.getEnvironmentId() != null && !environmentId.equals(application.getEnvironmentId())) {
-                throw new ApplicationNotFoundException(applicationId);
-            }
-            return application;
-        }
-    };
+    private final ApplicationCrudServiceInMemory applicationCrudService = new ApplicationCrudServiceInMemory();
     private final ImportApplicationCRDDomainServiceInMemory importApplicationCRDDomainService = spy(
         new ImportApplicationCRDDomainServiceInMemory()
     );
