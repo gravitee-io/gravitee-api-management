@@ -112,6 +112,20 @@
           </mat-chip-option>
         }
 
+        @if (currentFilters.discarded) {
+          <mat-chip-option
+            class="quick-filters__chip"
+            data-testid="discarded-filter-chip"
+            [removable]="true"
+            [disabled]="loading()"
+            (removed)="removeDiscarded()"
+          >
+            <span class="quick-filters__chip__key">Status:</span>
+            <span class="quick-filters__chip__value">Discarded</span>
+            <mat-icon matChipRemove>cancel</mat-icon>
+          </mat-chip-option>
+        }
+
         @for (status of currentFilters.statuses; track status) {
           <mat-chip-option class="quick-filters__chip" [removable]="true" [disabled]="loading()" (removed)="removeStatus(status)">
             <span class="quick-filters__chip__key">Status:</span>

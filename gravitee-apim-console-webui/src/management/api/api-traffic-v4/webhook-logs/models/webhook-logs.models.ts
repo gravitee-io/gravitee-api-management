@@ -39,6 +39,7 @@ export interface WebhookAdditionalMetrics {
   'json_webhook_resp-headers'?: string;
   'string_webhook_resp-body'?: string;
   bool_webhook_dlq: boolean;
+  bool_webhook_discarded?: boolean;
 }
 
 /**
@@ -71,6 +72,7 @@ export interface WebhookMoreFiltersForm {
 
 export interface WebhookLogsQuickFilters {
   statuses?: number[];
+  discarded?: boolean;
   applications?: MultiFilter;
   period?: SimpleFilter;
   from?: number;
@@ -79,5 +81,7 @@ export interface WebhookLogsQuickFilters {
 }
 
 export type WebhookLogsQuickFiltersInitialValues = WebhookLogsQuickFilters;
+
+export const DISCARDED_STATUS_FILTER_VALUE = 'discarded';
 
 export const DEFAULT_WEBHOOK_LOGS_FILTERS: WebhookLogsQuickFilters = {};

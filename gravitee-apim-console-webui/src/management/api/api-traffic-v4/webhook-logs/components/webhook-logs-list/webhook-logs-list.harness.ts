@@ -15,6 +15,7 @@
  */
 import { MatButtonHarness } from '@angular/material/button/testing';
 import { MatTableHarness } from '@angular/material/table/testing';
+import { SpanHarness } from '@gravitee/ui-particles-angular/testing';
 
 import { LogsListBaseHarness } from '../../../components/logs-list-base/logs-list-base.harness';
 
@@ -26,6 +27,8 @@ export class WebhookLogsListHarness extends LogsListBaseHarness {
     MatButtonHarness.with({ selector: '[data-testid="webhook_logs_details_button"]' }),
   );
 
+  private readonly getDiscardedBadges = this.locatorForAll(SpanHarness.with({ selector: '[data-testid="webhook_log_discarded_badge"]' }));
+
   protected getLogsTable(): Promise<MatTableHarness> {
     return this.getTable();
   }
@@ -36,5 +39,9 @@ export class WebhookLogsListHarness extends LogsListBaseHarness {
       throw new Error(`Cannot click details button at row ${index}. Only ${buttons.length} button(s) found.`);
     }
     await buttons[index].click();
+  }
+
+  async countDiscardedBadges(): Promise<number> {
+    return (await this.getDiscardedBadges()).length;
   }
 }

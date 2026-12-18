@@ -19,6 +19,8 @@ import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static net.javacrumbs.jsonunit.core.Option.IGNORING_ARRAY_ORDER;
 
 import io.gravitee.repository.log.v4.model.message.MessageMetricsQuery;
+import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -416,6 +418,58 @@ class SearchMessageMetricsQueryAdapterTest {
                             "additional-metrics.int_webhook_resp-status": "200"
                           }
                         }
+                      ]
+                    }
+                  },
+                  "sort": {
+                    "@timestamp": { "order": "desc" }
+                  }
+                }
+                """
+            ),
+            Arguments.of(
+                MessageMetricsQuery.Filter.builder()
+                    .connectorId("webhook")
+                    .additional(Map.of("keyword_webhook_app-id", List.of("app-1")))
+                    .anyAdditional(Map.of("int_webhook_resp-status", List.of("500", "502"), "bool_webhook_discarded", List.of("true")))
+                    .build(),
+                """
+                {
+                  "from": 0,
+                  "size": 20,
+                  "query": {
+                    "bool": {
+                      "must": [
+                        { "term": { "connector-id":"webhook" } },
+                        { "term": { "additional-metrics.keyword_webhook_app-id": "app-1" } },
+                        {
+                          "bool": {
+                            "should": [
+                              { "terms": { "additional-metrics.int_webhook_resp-status": ["500", "502"] } },
+                              { "term": { "additional-metrics.bool_webhook_discarded": "true" } }
+                            ],
+                            "minimum_should_match": 1
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "sort": {
+                    "@timestamp": { "order": "desc" }
+                  }
+                }
+                """
+            ),
+            Arguments.of(
+                MessageMetricsQuery.Filter.builder().connectorId("webhook").anyAdditional(Map.of()).build(),
+                """
+                {
+                  "from": 0,
+                  "size": 20,
+                  "query": {
+                    "bool": {
+                      "must": [
+                        { "term": { "connector-id":"webhook" } }
                       ]
                     }
                   },

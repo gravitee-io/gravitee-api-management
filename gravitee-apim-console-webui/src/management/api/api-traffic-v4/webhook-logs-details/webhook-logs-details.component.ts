@@ -123,6 +123,7 @@ export class WebhookLogsDetailsComponent implements OnInit {
   responseBody = '';
   selectedLog: WebhookLog | undefined = undefined;
   connectionFailure: ConnectionFailureDetails | undefined = undefined;
+  isDiscarded = false;
   readonly monacoEditorOptions: editor.IStandaloneEditorConstructionOptions = {
     renderLineHighlight: 'none',
     hideCursorInOverviewRuler: true,
@@ -215,7 +216,10 @@ export class WebhookLogsDetailsComponent implements OnInit {
     const reqBody = log.additionalMetrics[REQ_BODY_KEY];
     const respBody = log.additionalMetrics[RESP_BODY_KEY];
 
-    if (log.status === 0) {
+    // A message discarded before its first attempt is logged with status 0: it never reached the callback URL.
+    this.isDiscarded = log.additionalMetrics['bool_webhook_discarded'] === true;
+
+    if (log.status === 0 && !this.isDiscarded) {
       this.connectionFailure = {
         errorKey: log.errorKey,
         componentType: log.errorComponentType,
@@ -380,5 +384,6 @@ export class WebhookLogsDetailsComponent implements OnInit {
     this.requestBody = '';
     this.responseBody = '';
     this.connectionFailure = undefined;
+    this.isDiscarded = false;
   }
 }

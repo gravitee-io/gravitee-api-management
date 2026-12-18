@@ -92,6 +92,29 @@ describe('ApiLogsV2Service', () => {
       req.flush(fakeResponse);
     });
   });
+  describe('searchApiMessageLogs', () => {
+    const BASE_URL = `${CONSTANTS_TESTING.env.v2BaseURL}/apis/${API_ID}/logs/messages`;
+
+    it.each([
+      { filters: { statuses: [500, 502] }, query: '?additional=int_webhook_resp-status;500,502' },
+      { filters: { discarded: true }, query: '?additional=bool_webhook_discarded;true' },
+      {
+        filters: { statuses: [500], discarded: true },
+        query: '?anyAdditional=int_webhook_resp-status;500&anyAdditional=bool_webhook_discarded;true',
+      },
+      {
+        filters: { applicationIds: ['app-1'], statuses: [500], discarded: true },
+        query:
+          '?additional=keyword_webhook_app-id;app-1&anyAdditional=int_webhook_resp-status;500&anyAdditional=bool_webhook_discarded;true',
+      },
+      { filters: { statuses: [500], discarded: false }, query: '?additional=int_webhook_resp-status;500' },
+    ])('should call the API with $query for $filters', ({ filters, query }) => {
+      apiPlanV2Service.searchApiMessageLogs(API_ID, filters).subscribe();
+
+      httpTestingController.expectOne({ url: `${BASE_URL}${query}`, method: 'GET' }).flush({ data: [], pagination: {} });
+    });
+  });
+
   describe('searchErrorKeys', () => {
     it('should call the API to fetch error keys without time range', done => {
       const fakeErrorKeys = ['KEY_1', 'KEY_2'];

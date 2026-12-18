@@ -20,6 +20,8 @@ import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 public class SearchMessageMetricsQueryAdapter {
 
@@ -54,6 +56,7 @@ public class SearchMessageMetricsQueryAdapter {
         addTermIfNotNull(terms, MessageMetricsFields.OPERATION, filter.operation());
         addRangeQueryIfValid(terms, filter.from(), filter.to());
         addAdditionalFieldsQueries(terms, filter.additional());
+        addAnyAdditionalFieldsQuery(terms, filter.anyAdditional());
         addExistsFilterIfRequired(terms, filter.requiresAdditional());
 
         return terms.isEmpty() ? null : JsonObject.of("bool", JsonObject.of("must", JsonArray.of(terms.toArray())));
@@ -73,7 +76,7 @@ public class SearchMessageMetricsQueryAdapter {
         terms.add(JsonObject.of("range", JsonObject.of(MessageMetricsFields.TIMESTAMP, JsonObject.of("gte", from, "lte", to))));
     }
 
-    private static void addAdditionalFieldsQueries(ArrayList<JsonObject> terms, java.util.Map<String, java.util.List<String>> additional) {
+    private static void addAdditionalFieldsQueries(ArrayList<JsonObject> terms, Map<String, List<String>> additional) {
         if (additional == null || additional.isEmpty()) {
             return;
         }
@@ -98,6 +101,15 @@ public class SearchMessageMetricsQueryAdapter {
                 addAdditionalFieldQuery(terms, fieldName.trim(), normalizedValues);
             }
         });
+    }
+
+    private static void addAnyAdditionalFieldsQuery(ArrayList<JsonObject> terms, Map<String, List<String>> anyAdditional) {
+        var shouldClauses = new ArrayList<JsonObject>();
+        addAdditionalFieldsQueries(shouldClauses, anyAdditional);
+        if (shouldClauses.isEmpty()) {
+            return;
+        }
+        terms.add(JsonObject.of("bool", JsonObject.of("should", JsonArray.of(shouldClauses.toArray()), "minimum_should_match", 1)));
     }
 
     private static void addAdditionalFieldQuery(ArrayList<JsonObject> terms, String fieldName, JsonArray values) {

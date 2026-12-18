@@ -28,5 +28,6 @@ public record SearchMessageLogsFilters(
     String connectorId,
     String requestId,
     Map<String, List<String>> additional,
+    Map<String, List<String>> anyAdditional,
     Boolean requiresAdditional
 ) {}

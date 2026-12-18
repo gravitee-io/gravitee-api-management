@@ -59,8 +59,18 @@ describe('WebhookLogsComponent', () => {
   let dateNowSpy: jest.SpyInstance;
   let momentNowSpy: jest.SpyInstance;
 
-  const setupComponent = async (options?: { queryParams?: Record<string, string | undefined>; api?: ApiV4; permissions?: string[] }) => {
-    const { queryParams = {}, api = defaultApi, permissions = ['api-log-r', 'api-definition-r', 'api-definition-u'] } = options ?? {};
+  const setupComponent = async (options?: {
+    queryParams?: Record<string, string | undefined>;
+    api?: ApiV4;
+    permissions?: string[];
+    expectedInitialSearch?: { discarded?: boolean };
+  }) => {
+    const {
+      queryParams = {},
+      api = defaultApi,
+      permissions = ['api-log-r', 'api-definition-r', 'api-definition-u'],
+      expectedInitialSearch = {},
+    } = options ?? {};
 
     TestBed.configureTestingModule({
       imports: [WebhookLogsComponent, WebhookSettingsDialogComponent, NoopAnimationsModule, MatIconTestingModule, GioTestingModule],
@@ -98,7 +108,7 @@ describe('WebhookLogsComponent', () => {
     expectApi(api || defaultApi);
 
     expectSubscriptions();
-    expectWebhookLogs(3, DEFAULT_LOGS_TIME);
+    expectWebhookLogs(3, { ...DEFAULT_LOGS_TIME, ...expectedInitialSearch });
 
     await fixture.whenStable();
     fixture.detectChanges();
@@ -166,6 +176,7 @@ describe('WebhookLogsComponent', () => {
       page?: number;
       perPage?: number;
       statuses?: string;
+      discarded?: boolean;
       applicationIds?: string;
       callbackUrls?: string;
       from?: number;
@@ -254,6 +265,12 @@ describe('WebhookLogsComponent', () => {
         if (additionalMap.has('int_webhook_resp-status')) return false;
       }
 
+      if (param.discarded) {
+        if (additionalMap.get('bool_webhook_discarded') !== 'true') return false;
+      } else {
+        if (additionalMap.has('bool_webhook_discarded')) return false;
+      }
+
       if (param.applicationIds) {
         const expectedValue = param.applicationIds;
         const actualValue = additionalMap.get('keyword_webhook_app-id');
@@ -270,7 +287,7 @@ describe('WebhookLogsComponent', () => {
         if (additionalMap.has('string_webhook_url')) return false;
       }
 
-      if (!param.statuses && !param.applicationIds && !param.callbackUrls) {
+      if (!param.statuses && !param.discarded && !param.applicationIds && !param.callbackUrls) {
         if (additionalMap.size > 0) return false;
       }
 
@@ -370,6 +387,60 @@ describe('WebhookLogsComponent', () => {
     fixture.detectChanges();
 
     expect(await logsListHarness!.countRows()).toBe(3);
+  });
+
+  describe('Discarded filter', () => {
+    const flushMessageLogsSearch = () => {
+      const request = httpTestingController.expectOne(
+        req => req.method === 'GET' && req.url === `${CONSTANTS_TESTING.env?.v2BaseURL}/apis/${API_ID}/logs/messages`,
+      );
+      request.flush({ data: [], pagination: { totalCount: 0, page: 1, perPage: 10, pageCount: 0, pageItemsCount: 0 } });
+      return request.request.params;
+    };
+
+    it('should search only discarded entries when the page opens with discarded=true in the URL', async () => {
+      await setupComponent({ queryParams: { discarded: 'true' }, expectedInitialSearch: { discarded: true } });
+
+      expect(fixture.componentInstance.quickFiltersInitialValues.discarded).toBe(true);
+    });
+
+    it('should search only discarded entries when Discarded is the only status selected', async () => {
+      await setupComponent();
+
+      fixture.componentInstance.onFiltersChanged({ discarded: true });
+      const params = flushMessageLogsSearch();
+
+      expect(params.getAll('additional')).toEqual(['bool_webhook_discarded;true']);
+      expect(params.getAll('anyAdditional')).toBeNull();
+      expect(routerNavigateSpy).toHaveBeenLastCalledWith(
+        ['.'],
+        expect.objectContaining({ queryParams: expect.objectContaining({ discarded: 'true', statuses: null }) }),
+      );
+    });
+
+    it('should search discarded entries or the selected status codes when both are selected', async () => {
+      await setupComponent();
+
+      fixture.componentInstance.onFiltersChanged({ statuses: [500, 502], discarded: true });
+      const params = flushMessageLogsSearch();
+
+      expect(params.getAll('additional')).toBeNull();
+      expect(params.getAll('anyAdditional')).toEqual(['int_webhook_resp-status;500,502', 'bool_webhook_discarded;true']);
+    });
+
+    it('should keep application filters ANDed when Discarded and status codes are selected', async () => {
+      await setupComponent();
+
+      fixture.componentInstance.onFiltersChanged({
+        statuses: [500],
+        discarded: true,
+        applications: [{ value: 'app-1', label: 'App 1' }],
+      });
+      const params = flushMessageLogsSearch();
+
+      expect(params.getAll('additional')).toEqual(['keyword_webhook_app-id;app-1']);
+      expect(params.getAll('anyAdditional')).toEqual(['int_webhook_resp-status;500', 'bool_webhook_discarded;true']);
+    });
   });
 
   it('should open the settings dialog when clicking the Configure Webhook Reporting button', async () => {

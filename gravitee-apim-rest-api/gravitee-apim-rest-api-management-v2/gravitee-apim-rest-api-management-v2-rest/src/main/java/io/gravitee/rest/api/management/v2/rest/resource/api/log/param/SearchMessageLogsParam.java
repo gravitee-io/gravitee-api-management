@@ -35,6 +35,7 @@ public class SearchMessageLogsParam {
     public static final String CONNECTOR_ID_PARAM_NAME = "connectorId";
     public static final String REQUEST_ID_PARAM_NAME = "requestId";
     public static final String ADDITIONAL_PARAM_NAME = "additional";
+    public static final String ANY_ADDITIONAL_PARAM_NAME = "anyAdditional";
     public static final String REQUIRES_ADDITIONAL_PARAM_NAME = "requiresAdditional";
 
     @QueryParam(FROM_QUERY_PARAM_NAME)
@@ -61,6 +62,13 @@ public class SearchMessageLogsParam {
 
     @QueryParam(ADDITIONAL_PARAM_NAME)
     String[] additional;
+
+    /**
+     * Same format as {@link #additional}, but an entry matches when at least one of these clauses matches, e.g.
+     * "status is 500 or the message was discarded". The group is still combined with every other filter.
+     */
+    @QueryParam(ANY_ADDITIONAL_PARAM_NAME)
+    String[] anyAdditional;
 
     @QueryParam(REQUIRES_ADDITIONAL_PARAM_NAME)
     Boolean requiresAdditional;

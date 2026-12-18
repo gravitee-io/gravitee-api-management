@@ -35,6 +35,7 @@ import jakarta.ws.rs.client.WebTarget;
 import jakarta.ws.rs.core.Response;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.HashMap;
 import java.util.List;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
@@ -42,6 +43,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -267,6 +269,74 @@ class ApiMessageLogsResourceTest extends ApiResourceTest {
                     .first()
                     .satisfies(m -> assertThat(m.getCorrelationId()).isEqualTo(expectedCorrelationId));
             });
+    }
+
+    @Nested
+    class DiscardedWebhookMessages {
+
+        @BeforeEach
+        void setUp() {
+            messageMetricsCrudServiceInMemory.initWith(
+                List.of(
+                    webhookMessage("discarded", 0, true),
+                    webhookMessage("failed", 500, false),
+                    webhookMessage("delivered", 200, false),
+                    webhookMessage("old-gateway-failed", 500, null)
+                )
+            );
+        }
+
+        @Test
+        void should_return_only_discarded_messages() {
+            var response = messageMetricsTarget
+                .queryParam(SearchMessageLogsParam.ADDITIONAL_PARAM_NAME, "bool_webhook_discarded;true")
+                .request()
+                .get();
+
+            assertThat(correlationIds(response)).containsExactly("discarded");
+        }
+
+        @Test
+        void should_return_messages_matching_the_status_as_before() {
+            var response = messageMetricsTarget
+                .queryParam(SearchMessageLogsParam.ADDITIONAL_PARAM_NAME, "int_webhook_resp-status;500")
+                .request()
+                .get();
+
+            assertThat(correlationIds(response)).containsExactlyInAnyOrder("failed", "old-gateway-failed");
+        }
+
+        @Test
+        void should_return_messages_matching_the_status_or_discarded() {
+            var response = messageMetricsTarget
+                .queryParam(SearchMessageLogsParam.ANY_ADDITIONAL_PARAM_NAME, "int_webhook_resp-status;500", "bool_webhook_discarded;true")
+                .request()
+                .get();
+
+            assertThat(correlationIds(response)).containsExactlyInAnyOrder("discarded", "failed", "old-gateway-failed");
+        }
+
+        private MessageLog webhookMessage(String correlationId, int status, Boolean discarded) {
+            var additionalMetrics = new HashMap<String, Object>();
+            additionalMetrics.put("int_webhook_resp-status", status);
+            if (discarded != null) {
+                additionalMetrics.put("bool_webhook_discarded", discarded);
+            }
+            return MessageLog.builder()
+                .apiId(API)
+                .timestamp("2025-11-11T06:57:44.893Z")
+                .connectorType("entrypoint")
+                .connectorId("webhook")
+                .operation("subscribe")
+                .correlationId(correlationId)
+                .additionalMetrics(additionalMetrics)
+                .build();
+        }
+
+        private List<String> correlationIds(Response response) {
+            assertThat(response.getStatus()).isEqualTo(200);
+            return response.readEntity(ApiMessageLogsResponse.class).getData().stream().map(ApiMessageLog::getCorrelationId).toList();
+        }
     }
 
     @Test

@@ -191,6 +191,38 @@ describe('WebhookLogsListComponent', () => {
     expect(rowCells[0][4]).toBe('—');
   });
 
+  it('should show a Discarded badge instead of the status when the gateway discarded the message', async () => {
+    fixture.componentRef.setInput('logs', [
+      createWebhookLog({
+        id: 'log-discarded',
+        status: 0,
+        additionalMetrics: createAdditionalMetrics({ 'int_webhook_resp-status': 0, bool_webhook_discarded: true }),
+      }),
+      createWebhookLog({
+        id: 'log-delivered',
+        status: 500,
+        additionalMetrics: createAdditionalMetrics({ 'int_webhook_resp-status': 500, bool_webhook_discarded: false }),
+      }),
+    ]);
+    fixture.detectChanges();
+
+    const { rowCells } = await harness.computeTableCells();
+
+    expect(rowCells[0][1]).toBe('Discarded');
+    expect(rowCells[1][1]).toBe('500');
+    expect(await harness.countDiscardedBadges()).toBe(1);
+  });
+
+  it('should show the status as today when an older gateway does not send the discarded field', async () => {
+    fixture.componentRef.setInput('logs', [createWebhookLog({ id: 'log-old-gateway', status: 0 })]);
+    fixture.detectChanges();
+
+    const { rowCells } = await harness.computeTableCells();
+
+    expect(rowCells[0][1]).toBe('0');
+    expect(await harness.countDiscardedBadges()).toBe(0);
+  });
+
   it('should_not_display_column_picker_button', () => {
     const baseComponentDebug = fixture.debugElement.query(By.directive(LogsListBaseComponent));
     const baseComponent = baseComponentDebug.componentInstance as LogsListBaseComponent<WebhookLog>;
