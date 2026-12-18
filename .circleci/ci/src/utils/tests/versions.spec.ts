@@ -17,6 +17,7 @@ import {
   bridgeClientTags,
   computeApimVersion,
   corePin,
+  pinsPublishedCore,
   distributionReleaseVersion,
   distributionVersion,
   isLatestRelease,
@@ -128,6 +129,29 @@ describe('version', function () {
       expect(() => corePin(releaseOf('./src/utils/tests/resources/pom.xml'))).toThrow(
         'corePin - No file at specified path: ./src/utils/tests/resources/gravitee-apim-distribution/pom.xml',
       );
+    });
+  });
+
+  describe('pinsPublishedCore', () => {
+    const pullRequestOf = (apimVersionPath: string): CircleCIEnvironment => ({
+      action: 'pull_requests',
+      baseBranch: '4.1.x',
+      branch: 'APIM-1234-my-custom-branch',
+      sha1: '784ff35ca',
+      changedFiles: ['gravitee-apim-distribution/pom.xml'],
+      buildNum: '1234',
+      buildId: '1234',
+      graviteeioVersion: '',
+      isDryRun: false,
+      apimVersionPath,
+    });
+
+    it('should hold when the distribution pins a released core', () => {
+      expect(pinsPublishedCore(pullRequestOf('./src/utils/tests/resources/pinned/pom.xml'))).toBe(true);
+    });
+
+    it('should not hold when the distribution pins the snapshot of the core in the tree', () => {
+      expect(pinsPublishedCore(pullRequestOf('./src/utils/tests/resources/snapshot-pinned/pom.xml'))).toBe(false);
     });
   });
 
