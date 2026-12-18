@@ -15,11 +15,13 @@
  */
 package io.gravitee.rest.api.service.sanitizer;
 
+import io.gravitee.fetcher.api.DestinationForbiddenException;
 import io.gravitee.fetcher.api.Fetcher;
 import io.gravitee.fetcher.api.FetcherConfiguration;
 import io.gravitee.fetcher.api.FetcherException;
 import io.gravitee.fetcher.api.FilesFetcher;
 import io.gravitee.fetcher.api.Resource;
+import io.gravitee.rest.api.service.exceptions.UrlForbiddenException;
 
 /**
  * A fetcher that checks its destination each time it is about to connect, never when it is built: a fetcher is also
@@ -45,7 +47,11 @@ public class SafeFetcher implements Fetcher {
     @Override
     public Resource fetch() throws FetcherException {
         checkDestination();
-        return delegate.fetch();
+        try {
+            return delegate.fetch();
+        } catch (DestinationForbiddenException e) {
+            throw new UrlForbiddenException();
+        }
     }
 
     @Override
@@ -69,7 +75,11 @@ public class SafeFetcher implements Fetcher {
         @Override
         public String[] files() throws FetcherException {
             checkDestination();
-            return filesDelegate.files();
+            try {
+                return filesDelegate.files();
+            } catch (DestinationForbiddenException e) {
+                throw new UrlForbiddenException();
+            }
         }
     }
 }

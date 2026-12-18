@@ -17,7 +17,10 @@ package io.gravitee.rest.api.service.sanitizer;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.gravitee.fetcher.api.DestinationForbiddenException;
+import io.gravitee.fetcher.api.DestinationPolicy;
 import io.gravitee.fetcher.api.FetcherConfiguration;
+import io.gravitee.fetcher.api.FetcherException;
 import io.gravitee.rest.api.fetcher.FetcherConfigurationAddress;
 import io.gravitee.rest.api.service.exceptions.UrlForbiddenException;
 import io.gravitee.rest.api.service.spring.ImportConfiguration;
@@ -44,7 +47,7 @@ import java.util.regex.Pattern;
  *     link-local, wildcard or multicast address is refused.</li>
  * </ul>
  */
-public final class FetcherDestinationPolicy {
+public final class FetcherDestinationPolicy implements DestinationPolicy {
 
     private static final Set<String> NETWORK_SCHEMES = Set.of("http", "https", "ssh", "git");
 
@@ -118,15 +121,62 @@ public final class FetcherDestinationPolicy {
     }
 
     private void checkDestination(String address) {
-        UrlSanitizerUtils.checkUrlForbiddenCharacters(address);
-        var host = hostOf(address);
-        if (!whitelist.isEmpty()) {
-            if (!UrlSanitizerUtils.isWhitelisted(address, whitelist)) {
-                throw new UrlForbiddenException();
-            }
-        } else if (!allowPrivate && isPrivateHost(host)) {
+        var host = checkedHost(address);
+        if (mustRefusePrivateAddresses() && isPrivateHost(host)) {
             throw new UrlForbiddenException();
         }
+    }
+
+    /** The rules that need no name resolution: forbidden characters, network location and whitelist. */
+    private String checkedHost(String address) {
+        UrlSanitizerUtils.checkUrlForbiddenCharacters(address);
+        var host = hostOf(address);
+        if (!whitelist.isEmpty() && !UrlSanitizerUtils.isWhitelisted(address, whitelist)) {
+            throw new UrlForbiddenException();
+        }
+        return host;
+    }
+
+    /** A whitelist, when set, replaces the private-address rule. */
+    private boolean mustRefusePrivateAddresses() {
+        return whitelist.isEmpty() && !allowPrivate;
+    }
+
+    /**
+     * The host is resolved once and every address is checked; the one returned is the one the fetcher connects to.
+     */
+    @Override
+    public InetAddress resolve(URI destination) throws FetcherException {
+        final String host;
+        try {
+            host = checkedHost(destination.toString());
+        } catch (UrlForbiddenException e) {
+            throw forbidden();
+        }
+        final InetAddress[] addresses;
+        try {
+            addresses = hostResolver.resolve(host);
+        } catch (UnknownHostException e) {
+            throw new FetcherException("The host of the destination cannot be resolved", null);
+        }
+        if (mustRefusePrivateAddresses() && anyPrivate(addresses)) {
+            throw forbidden();
+        }
+        return addresses[0];
+    }
+
+    /** The host is resolved only when the private-address rule applies. */
+    @Override
+    public void check(URI destination) throws FetcherException {
+        try {
+            checkDestination(destination.toString());
+        } catch (UrlForbiddenException e) {
+            throw forbidden();
+        }
+    }
+
+    private static DestinationForbiddenException forbidden() {
+        return new DestinationForbiddenException(new UrlForbiddenException().getMessage(), null);
     }
 
     private static String hostOf(String address) {
@@ -164,16 +214,20 @@ public final class FetcherDestinationPolicy {
      */
     private boolean isPrivateHost(String host) {
         try {
-            for (InetAddress address : hostResolver.resolve(host)) {
-                if (UrlSanitizerUtils.isPrivate(address)) {
-                    return true;
-                }
-            }
-            return false;
+            return anyPrivate(hostResolver.resolve(host));
         } catch (UnknownHostException e) {
             // An address that cannot be resolved here cannot be shown to be public
             return true;
         }
+    }
+
+    private static boolean anyPrivate(InetAddress[] addresses) {
+        for (InetAddress address : addresses) {
+            if (UrlSanitizerUtils.isPrivate(address)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @FunctionalInterface
