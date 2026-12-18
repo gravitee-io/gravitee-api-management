@@ -18,11 +18,14 @@ package io.gravitee.repository.hazelcast.ratelimit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.hazelcast.core.HazelcastInstance;
+import com.hazelcast.instance.BuildInfoProvider;
+import com.hazelcast.version.Version;
 import io.gravitee.repository.ratelimit.api.RateLimitRepository;
 import io.gravitee.repository.ratelimit.model.RateLimit;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
@@ -52,25 +55,13 @@ class RateLimitRepositoryConfigurationTest {
         </hazelcast>
         """;
 
+    private static final String CLUSTER_NAME = "graviteeio-apim-ratelimit-spring-test";
+
     @Test
     void wires_HazelcastInstance_and_RateLimitRepository_beans(@TempDir Path tmp) throws IOException {
-        Path xml = tmp.resolve("hazelcast-ratelimit.xml");
-        Files.writeString(xml, MINIMAL_HZ_XML);
+        String instanceName = "test-config-" + System.nanoTime();
 
-        try (AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext()) {
-            String instanceName = "test-config-" + System.nanoTime();
-            ctx
-                .getEnvironment()
-                .getPropertySources()
-                .addFirst(
-                    new MapPropertySource(
-                        "test",
-                        Map.of("ratelimit.hazelcast.config-path", xml.toString(), "ratelimit.hazelcast.instance-name", instanceName)
-                    )
-                );
-            ctx.register(RateLimitRepositoryConfiguration.class);
-            ctx.refresh();
-
+        try (AnnotationConfigApplicationContext ctx = startContext(tmp, Map.of("ratelimit.hazelcast.instance-name", instanceName))) {
             HazelcastInstance hz = ctx.getBean(HazelcastInstance.class);
             assertThat(hz.getName()).isEqualTo(instanceName);
             assertThat(hz.getMap(RateLimitRepositoryConfiguration.RATE_LIMIT_MAP).getName()).isEqualTo(
@@ -81,5 +72,39 @@ class RateLimitRepositoryConfigurationTest {
             RateLimitRepository<RateLimit> repo = (RateLimitRepository<RateLimit>) ctx.getBean(RateLimitRepository.class);
             assertThat(repo).isInstanceOf(HazelcastRateLimitRepository.class);
         }
+    }
+
+    @Test
+    void suffixes_cluster_name_with_hazelcast_major_and_minor_version_by_default(@TempDir Path tmp) throws IOException {
+        Version hzVersion = Version.of(BuildInfoProvider.getBuildInfo().getVersion());
+
+        try (AnnotationConfigApplicationContext ctx = startContext(tmp, Map.of())) {
+            HazelcastInstance hz = ctx.getBean(HazelcastInstance.class);
+            assertThat(hz.getConfig().getClusterName()).isEqualTo(CLUSTER_NAME + "-hz" + hzVersion.getMajor() + hzVersion.getMinor());
+        }
+    }
+
+    @Test
+    void keeps_configured_cluster_name_when_versioning_is_disabled(@TempDir Path tmp) throws IOException {
+        try (AnnotationConfigApplicationContext ctx = startContext(tmp, Map.of("ratelimit.hazelcast.cluster-name-versioning", "false"))) {
+            HazelcastInstance hz = ctx.getBean(HazelcastInstance.class);
+            assertThat(hz.getConfig().getClusterName()).isEqualTo(CLUSTER_NAME);
+        }
+    }
+
+    private static AnnotationConfigApplicationContext startContext(Path tmp, Map<String, Object> properties) throws IOException {
+        Path xml = tmp.resolve("hazelcast-ratelimit.xml");
+        Files.writeString(xml, MINIMAL_HZ_XML);
+
+        Map<String, Object> allProperties = new HashMap<>();
+        allProperties.put("ratelimit.hazelcast.config-path", xml.toString());
+        allProperties.put("ratelimit.hazelcast.instance-name", "test-config-" + System.nanoTime());
+        allProperties.putAll(properties);
+
+        AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext();
+        ctx.getEnvironment().getPropertySources().addFirst(new MapPropertySource("test", allProperties));
+        ctx.register(RateLimitRepositoryConfiguration.class);
+        ctx.refresh();
+        return ctx;
     }
 }
