@@ -21,8 +21,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -808,7 +811,7 @@ class MigrateApiUseCaseTest {
         httpDynamicPropertyProviderConfiguration.setBody("abc");
         httpDynamicPropertyProviderConfiguration.setHeaders(List.of(new HttpHeader("key1", "value1")));
         httpDynamicPropertyProviderConfiguration.setUrl("http://localhost:8082/api/dynamicprops");
-        httpDynamicPropertyProviderConfiguration.setSpecification("xyz");
+        httpDynamicPropertyProviderConfiguration.setSpecification("[{\"operation\":\"default\",\"spec\":{}}]");
         httpDynamicPropertyProviderConfiguration.setUseSystemProxy(false);
         DynamicPropertyService dynamicPropertyService = DynamicPropertyService.builder()
             .enabled(true) // comes from ScheduledService (superclass)
@@ -840,10 +843,135 @@ class MigrateApiUseCaseTest {
                 softly
                     .assertThat(migratedDP.getConfiguration())
                     .isEqualTo(
-                        "{\"schedule\":\"*/30 * * * * *\",\"headers\":[{\"name\":\"key1\",\"value\":\"value1\"}],\"method\":\"GET\",\"systemProxy\":false,\"transformation\":\"xyz\",\"url\":\"http://localhost:8082/api/dynamicprops\"}"
+                        "{\"schedule\":\"*/30 * * * * *\",\"headers\":[{\"name\":\"key1\",\"value\":\"value1\"}],\"method\":\"GET\",\"systemProxy\":false,\"transformation\":\"[{\\\"operation\\\":\\\"default\\\",\\\"spec\\\":{}}]\",\"url\":\"http://localhost:8082/api/dynamicprops\"}"
                     );
             });
         });
+    }
+
+    @Test
+    void should_report_invalid_dynamic_properties_transformation_on_dry_run() {
+        givenV2ApiWithDynamicProperties("[{operation=default, spec={}}]");
+
+        var result = useCase.execute(new MigrateApiUseCase.Input(API_ID, DRY_RUN, AUDIT_INFO));
+
+        assertThat(result.state()).isEqualTo(MigrationResult.State.IMPOSSIBLE);
+        assertThat(result.issues()).containsExactly(
+            new MigrationResult.Issue(MigrationWarnings.DYNAMIC_PROPERTY_INVALID_TRANSFORMATION, MigrationResult.State.IMPOSSIBLE)
+        );
+    }
+
+    @Test
+    void should_restart_v2_dynamic_properties_when_the_api_update_fails() {
+        givenV2ApiWithDynamicProperties("[{\"operation\":\"default\",\"spec\":{}}]");
+        var updateFailure = new IllegalStateException("Unable to update the API");
+
+        var thrown = catchThrowable(() ->
+            useCaseWithFailingApiUpdate(updateFailure).execute(new MigrateApiUseCase.Input(API_ID, FORCE, AUDIT_INFO))
+        );
+
+        assertThat(thrown).isSameAs(updateFailure);
+        verify(apiStateService).stopV2DynamicProperties(API_ID);
+        verify(apiStateService).startV2DynamicProperties(API_ID);
+        verify(apiStateService, never()).startV4DynamicProperties(API_ID);
+    }
+
+    @Test
+    void should_keep_the_api_update_failure_when_restarting_v2_dynamic_properties_fails() {
+        givenV2ApiWithDynamicProperties("[{\"operation\":\"default\",\"spec\":{}}]");
+        var updateFailure = new IllegalStateException("Unable to update the API");
+        var restartFailure = new IllegalStateException("Unable to restart V2 dynamic properties");
+        doThrow(restartFailure).when(apiStateService).startV2DynamicProperties(API_ID);
+
+        var thrown = catchThrowable(() ->
+            useCaseWithFailingApiUpdate(updateFailure).execute(new MigrateApiUseCase.Input(API_ID, FORCE, AUDIT_INFO))
+        );
+
+        assertThat(thrown).isSameAs(updateFailure);
+        assertThat(thrown.getSuppressed()).containsExactly(restartFailure);
+    }
+
+    private MigrateApiUseCase useCaseWithFailingApiUpdate(RuntimeException updateFailure) {
+        var failingApiCrudService = new ApiCrudServiceInMemory() {
+            @Override
+            public Api update(Api api) {
+                throw updateFailure;
+            }
+        };
+        failingApiCrudService.initWith(apiCrudService.storage());
+        return new MigrateApiUseCase(
+            failingApiCrudService,
+            auditDomainService,
+            apiIndexerDomainService,
+            apiPrimaryOwnerDomainService,
+            planCrudService,
+            flowCrudService,
+            apiStateDomainService,
+            JsonMapperFactory.build(),
+            pageQueryService
+        );
+    }
+
+    @Test
+    void should_leave_api_unchanged_when_dynamic_properties_transformation_is_invalid() {
+        givenV2ApiWithDynamicProperties("[{operation=default, spec={}}]");
+
+        var result = useCase.execute(new MigrateApiUseCase.Input(API_ID, FORCE, AUDIT_INFO));
+
+        assertThat(result.state()).isEqualTo(MigrationResult.State.IMPOSSIBLE);
+        assertThat(apiCrudService.findById(API_ID)).map(Api::getDefinitionVersion).hasValue(DefinitionVersion.V2);
+        assertThat(planCrudService.findByApiId(API_ID)).map(Plan::getDefinitionVersion).containsExactly(DefinitionVersion.V2);
+        assertThat(flowCrudService.getApiV4Flows(API_ID)).isEmpty();
+        assertThat(flowCrudService.getPlanV4Flows("plan-id")).isEmpty();
+        assertThat(auditCrudService.storage()).isEmpty();
+        assertThat(indexer.storage()).isEmpty();
+        verify(apiStateService, never()).stopV2DynamicProperties(API_ID);
+        verify(apiStateService, never()).startV4DynamicProperties(API_ID);
+    }
+
+    @Test
+    void should_report_dynamic_properties_start_failure_after_storing_plans_and_flows() {
+        givenV2ApiWithDynamicProperties("[{\"operation\":\"default\",\"spec\":{}}]");
+        var startFailure = new IllegalStateException("Unable to unmarshal JSON to a List.");
+        when(apiStateService.startV4DynamicProperties(API_ID)).thenThrow(startFailure);
+
+        var thrown = catchThrowable(() -> useCase.execute(new MigrateApiUseCase.Input(API_ID, FORCE, AUDIT_INFO)));
+
+        assertThat(thrown).isSameAs(startFailure);
+        assertThat(apiCrudService.findById(API_ID)).map(Api::getDefinitionVersion).hasValue(DefinitionVersion.V4);
+        assertThat(planCrudService.findByApiId(API_ID)).hasSize(1).first().satisfies(MigrateApiUseCaseTest::assertPlanV4);
+        assertThat(flowCrudService.getApiV4Flows(API_ID)).map(AbstractFlow::getName).containsExactly("api-flow");
+        assertThat(flowCrudService.getPlanV4Flows("plan-id")).map(AbstractFlow::getName).containsExactly("plan-flow");
+        assertThat(auditCrudService.storage()).hasSize(1);
+        assertThat(indexer.storage()).hasSize(1);
+    }
+
+    private void givenV2ApiWithDynamicProperties(String transformation) {
+        var v2Api = ApiFixtures.aProxyApiV2().toBuilder().id(API_ID).build();
+        v2Api.getApiDefinition().setExecutionMode(ExecutionMode.V4_EMULATION_ENGINE);
+        v2Api
+            .getApiDefinition()
+            .getProxy()
+            .getGroups()
+            .forEach(group -> group.getEndpoints().forEach(e -> e.setInherit(false)));
+        HttpDynamicPropertyProviderConfiguration configuration = new HttpDynamicPropertyProviderConfiguration();
+        configuration.setUrl("http://localhost:8082/api/dynamicprops");
+        configuration.setSpecification(transformation);
+        DynamicPropertyService dynamicPropertyService = DynamicPropertyService.builder().enabled(true).schedule("*/30 * * * * *").build();
+        dynamicPropertyService.setConfiguration(configuration);
+        Services services = new Services();
+        services.setDynamicPropertyService(dynamicPropertyService);
+        v2Api.getApiDefinition().setServices(services);
+        apiCrudService.initWith(List.of(v2Api));
+
+        planCrudService.initWith(List.of(PlanFixtures.aPlanV2().toBuilder().id("plan-id").apiId(API_ID).build()));
+
+        var apiFlow = new io.gravitee.definition.model.flow.Flow();
+        apiFlow.setName("api-flow");
+        flowCrudService.saveApiFlowsV2(API_ID, List.of(apiFlow));
+        var planFlow = new io.gravitee.definition.model.flow.Flow();
+        planFlow.setName("plan-flow");
+        flowCrudService.savePlanFlowsV2("plan-id", List.of(planFlow));
     }
 
     @Test

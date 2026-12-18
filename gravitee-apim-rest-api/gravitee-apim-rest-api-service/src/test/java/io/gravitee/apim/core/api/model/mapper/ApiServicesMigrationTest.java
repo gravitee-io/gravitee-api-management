@@ -36,6 +36,9 @@ import io.gravitee.definition.model.services.healthcheck.HealthCheckService;
 import io.gravitee.definition.model.services.healthcheck.HealthCheckStep;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ApiServicesMigrationTest {
 
@@ -245,5 +248,54 @@ class ApiServicesMigrationTest {
                     )
             );
         });
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(
+        strings = {
+            "[{operation=default, spec={}}]", "{\"operation\":\"default\",\"spec\":{}}", "[\"default\"]", "  ", "[]", "[{\"spec\":{}}]",
+        }
+    )
+    void shouldRefuseEnabledDynamicPropertyServiceWithInvalidTransformation(String transformation) {
+        var result = apiServicesMigration.convert(httpDynamicPropertyService(true, transformation), null, null);
+
+        assertThat(result.issues()).containsExactly(
+            new MigrationResult.Issue(MigrationWarnings.DYNAMIC_PROPERTY_INVALID_TRANSFORMATION, MigrationResult.State.IMPOSSIBLE)
+        );
+    }
+
+    @Test
+    void shouldConvertEnabledDynamicPropertyServiceWithValidTransformation() throws Exception {
+        var result = apiServicesMigration.convert(
+            httpDynamicPropertyService(true, "[{\"operation\":\"default\",\"spec\":{}}]"),
+            null,
+            null
+        );
+
+        assertThat(result.issues()).isEmpty();
+        assertThat(jsonMapper.readTree(get(result).getConfiguration()).get("transformation").asText()).isEqualTo(
+            "[{\"operation\":\"default\",\"spec\":{}}]"
+        );
+    }
+
+    @Test
+    void shouldConvertDisabledDynamicPropertyServiceWithInvalidTransformation() {
+        var result = apiServicesMigration.convert(httpDynamicPropertyService(false, "[{operation=default, spec={}}]"), null, null);
+
+        assertThat(result.issues()).isEmpty();
+    }
+
+    private static DynamicPropertyService httpDynamicPropertyService(boolean enabled, String transformation) {
+        HttpDynamicPropertyProviderConfiguration config = new HttpDynamicPropertyProviderConfiguration();
+        config.setMethod(HttpMethod.GET);
+        config.setSpecification(transformation);
+        config.setUrl("https://example.com/api");
+        return DynamicPropertyService.builder()
+            .enabled(enabled)
+            .schedule("*/5 * * * * *")
+            .provider(DynamicPropertyProvider.HTTP)
+            .configuration(config)
+            .build();
     }
 }
