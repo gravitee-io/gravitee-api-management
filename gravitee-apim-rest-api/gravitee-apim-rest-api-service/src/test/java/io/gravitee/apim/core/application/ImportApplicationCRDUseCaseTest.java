@@ -442,6 +442,9 @@ class ImportApplicationCRDUseCaseTest {
             applicationCrudService.initWith(List.of(stored));
 
             assertRefusedAsByTheImport(anApplicationCRD(), "Application id [" + APP_ID + "] cannot be used.");
+            // The certificates are stored by the create and the update
+            verify(importApplicationCRDDomainService, never()).create(any(), any());
+            verify(importApplicationCRDDomainService, never()).update(any(), any(), any());
         }
 
         @Test

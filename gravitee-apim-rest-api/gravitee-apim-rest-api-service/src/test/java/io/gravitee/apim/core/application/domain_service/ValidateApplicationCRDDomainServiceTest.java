@@ -99,6 +99,21 @@ class ValidateApplicationCRDDomainServiceTest {
         );
     }
 
+    @Test
+    void should_refuse_an_application_id_already_used_in_another_environment() {
+        var existing = new BaseApplicationEntity();
+        existing.setId(APP_ID);
+        existing.setEnvironmentId("environment-2");
+        applicationCrudService.initWith(List.of(existing));
+        givenEveryValidatorAccepts();
+
+        var result = cut.validateAndSanitize(new ValidateApplicationCRDDomainService.Input(AUDIT_INFO, anApplicationCRD()));
+
+        Assertions.assertThat(result.severe().orElseThrow())
+            .extracting(Validator.Error::getMessage)
+            .containsExactly("Application id [" + APP_ID + "] cannot be used.");
+    }
+
     private void givenEveryValidatorAccepts() {
         when(groupsValidator.validateAndSanitize(any(ValidateGroupsDomainService.Input.class))).thenAnswer(call ->
             Validator.Result.ofValue(call.getArgument(0))

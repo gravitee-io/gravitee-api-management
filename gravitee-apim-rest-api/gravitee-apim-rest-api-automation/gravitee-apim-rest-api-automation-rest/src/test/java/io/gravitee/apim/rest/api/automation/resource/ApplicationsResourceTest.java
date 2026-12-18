@@ -22,14 +22,17 @@ import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import inmemory.CRDMembersDomainServiceInMemory;
 import io.gravitee.apim.core.application.domain_service.ValidateApplicationCRDDomainService;
 import io.gravitee.apim.core.application.model.crd.ApplicationCRDStatus;
 import io.gravitee.apim.core.application.use_case.ImportApplicationCRDUseCase;
+import io.gravitee.apim.core.application_certificate.domain_service.MtlsSubscriptionSyncDomainService;
 import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.apim.rest.api.automation.model.ApplicationState;
 import io.gravitee.apim.rest.api.automation.resource.base.AbstractResourceTest;
@@ -50,6 +53,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.stubbing.Answer;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -326,6 +330,76 @@ class ApplicationsResourceTest extends AbstractResourceTest {
             }
             try (var response = request.put(Entity.json(readJSON("application-with-uuid.json")))) {
                 return response.getStatus();
+            }
+        }
+    }
+
+    @Nested
+    class ApplicationIdAlreadyUsed {
+
+        private static final String APPLICATION_ID = "application-id";
+        private static final String ERROR = "Application id [" + APPLICATION_ID + "] cannot be used.";
+        private static final Answer<?> ACCEPT = call -> Validator.Result.ofValue(call.getArgument(0));
+
+        @BeforeEach
+        void setUp() {
+            var application = new BaseApplicationEntity();
+            application.setId(APPLICATION_ID);
+            application.setEnvironmentId("environment-2");
+            applicationCrudService.initWith(List.of(application));
+            applicationCRDDomainService.reset();
+
+            var membersDomainService = new CRDMembersDomainServiceInMemory();
+            var validator = new ValidateApplicationCRDDomainService(
+                mock(ACCEPT),
+                mock(ACCEPT),
+                mock(ACCEPT),
+                mock(ACCEPT),
+                mock(ACCEPT),
+                applicationCrudService,
+                membersDomainService
+            );
+            var importUseCase = new ImportApplicationCRDUseCase(
+                applicationCrudService,
+                applicationCRDDomainService,
+                applicationMetadataCrudService,
+                applicationMetadataQueryService,
+                membersDomainService,
+                validator,
+                mock(MtlsSubscriptionSyncDomainService.class)
+            );
+            when(validateApplicationCRDDomainService.validateAndSanitize(any(ValidateApplicationCRDDomainService.Input.class))).thenAnswer(
+                call -> validator.validateAndSanitize(call.getArgument(0))
+            );
+            when(importApplicationCRDUseCase.execute(any(ImportApplicationCRDUseCase.Input.class))).thenAnswer(call ->
+                importUseCase.execute(call.getArgument(0))
+            );
+        }
+
+        @Test
+        void should_return_the_error_in_the_state_on_dry_run() {
+            var state = expectEntity("application-with-uuid.json", true, true);
+
+            SoftAssertions.assertSoftly(soft -> {
+                soft.assertThat(state.getErrors().getSevere()).containsExactly(ERROR);
+                soft.assertThat(applicationCRDDomainService.storage()).isEmpty();
+            });
+        }
+
+        @Test
+        void should_return_400_without_saving() {
+            try (
+                var response = rootTarget()
+                    .queryParam("hridContainsUUID", true)
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("application-with-uuid.json")))
+            ) {
+                SoftAssertions.assertSoftly(soft -> {
+                    soft.assertThat(response.getStatus()).isEqualTo(400);
+                    soft.assertThat(response.readEntity(String.class)).contains(ERROR);
+                    soft.assertThat(applicationCRDDomainService.storage()).isEmpty();
+                });
             }
         }
     }
