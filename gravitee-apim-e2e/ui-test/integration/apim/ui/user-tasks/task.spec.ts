@@ -169,6 +169,7 @@ describe('Task screen', () => {
           auth: { username: ADMIN_USER.username, password: ADMIN_USER.password },
           body: {
             management: {
+              userCreation: { enabled: true },
               automaticValidation: false,
             },
           },
@@ -202,6 +203,12 @@ describe('Task screen', () => {
           method: 'DELETE',
           auth: { username: ADMIN_USER.username, password: ADMIN_USER.password },
           url: `${Cypress.env('managementApi')}/management/organizations/${orgId}/users/${userId}`,
+        });
+        cy.request({
+          method: 'POST',
+          url: `${Cypress.env('managementApi')}/management/organizations/${orgId}/settings`,
+          auth: { username: ADMIN_USER.username, password: ADMIN_USER.password },
+          body: { management: { userCreation: { enabled: false } } },
         });
       });
     });

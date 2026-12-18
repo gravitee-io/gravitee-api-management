@@ -113,4 +113,23 @@ public class AlertService_CreateDefaultsTest extends AlertServiceTest {
 
         verify(alertTriggerRepository, times(1)).create(any());
     }
+
+    @Test
+    public void must_skip_default_API_alert_mixing_window_based_condition_with_others() throws JsonProcessingException, TechnicalException {
+        final NewAlertTriggerEntity unsupportedTemplate = getNewAlertTriggerEntity(true);
+        unsupportedTemplate.setConditions(conditions(List.of(THRESHOLD_CONDITION, AGGREGATION_CONDITION)));
+        final NewAlertTriggerEntity supportedTemplate = getNewAlertTriggerEntity(true);
+
+        when(alertTriggerRepository.findAll()).thenReturn(
+            Set.of(getAlertTriggerFromNew(unsupportedTemplate), getAlertTriggerFromNew(supportedTemplate))
+        );
+        when(alertTriggerProviderManager.findAll()).thenReturn(List.of(mock(TriggerProvider.class)));
+        when(parameterService.findAsBoolean(executionContext, Key.ALERT_ENABLED, ParameterReferenceType.ORGANIZATION)).thenReturn(true);
+        when(alertTriggerRepository.create(any())).thenReturn(getAlertTriggerFromNew(getNewAlertTriggerEntity()));
+
+        alertService.createDefaults(executionContext, AlertReferenceType.API, "apiId");
+
+        verify(alertTriggerRepository).create(argThat(alert -> supportedTemplate.getId().equals(alert.getParentId())));
+        verify(alertTriggerRepository, times(1)).create(any());
+    }
 }

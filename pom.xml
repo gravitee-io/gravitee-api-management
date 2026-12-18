@@ -65,7 +65,7 @@
         <gravitee-integration-api.version>5.1.0</gravitee-integration-api.version>
         <gravitee-json-validation.version>2.2.0</gravitee-json-validation.version>
         <gravitee-kubernetes.version>3.7.2</gravitee-kubernetes.version>
-        <gravitee-node.version>7.29.1</gravitee-node.version>
+        <gravitee-node.version>7.29.2</gravitee-node.version>
         <gravitee-notifier-api.version>1.4.5</gravitee-notifier-api.version>
         <gravitee-platform-repository-api.version>2.0.0</gravitee-platform-repository-api.version>
         <gravitee-plugin.version>4.11.1</gravitee-plugin.version>
@@ -175,7 +175,7 @@
         <!-- Versions of the plugins for the full distribution -->
         <!-- Management API & Gateway -->
         <gravitee-alert-engine-connectors-ws.version>2.3.1</gravitee-alert-engine-connectors-ws.version>
-        <gravitee-connector-http.version>5.0.15</gravitee-connector-http.version>
+        <gravitee-connector-http.version>5.0.16</gravitee-connector-http.version>
         <gravitee-policy-apikey.version>5.2.0</gravitee-policy-apikey.version>
         <gravitee-policy-assign-attributes.version>3.1.0</gravitee-policy-assign-attributes.version>
         <gravitee-policy-assign-content.version>3.1.3</gravitee-policy-assign-content.version>
@@ -236,7 +236,7 @@
         <gravitee-policy-transform-status-code.version>1.0.2</gravitee-policy-transform-status-code.version>
         <gravitee-policy-url-rewriting.version>1.7.0</gravitee-policy-url-rewriting.version>
         <gravitee-policy-xml-json.version>2.0.1</gravitee-policy-xml-json.version>
-        <gravitee-policy-xml-threat-protection.version>1.5.2</gravitee-policy-xml-threat-protection.version>
+        <gravitee-policy-xml-threat-protection.version>1.5.3</gravitee-policy-xml-threat-protection.version>
         <gravitee-policy-xml-validation.version>2.1.2</gravitee-policy-xml-validation.version>
         <gravitee-policy-xslt.version>3.1.2</gravitee-policy-xslt.version>
         <gravitee-policy-wssecurity-authentication.version>3.0.2</gravitee-policy-wssecurity-authentication.version>
@@ -253,7 +253,7 @@
         <gravitee-cockpit-connectors-ws.version>5.1.68</gravitee-cockpit-connectors-ws.version>
         <gravitee-fetcher-bitbucket.version>2.1.1</gravitee-fetcher-bitbucket.version>
         <gravitee-fetcher-git.version>3.1.0</gravitee-fetcher-git.version>
-        <gravitee-fetcher-github.version>2.2.3</gravitee-fetcher-github.version>
+        <gravitee-fetcher-github.version>3.0.4</gravitee-fetcher-github.version>
         <gravitee-fetcher-gitlab.version>2.1.3</gravitee-fetcher-gitlab.version>
         <gravitee-fetcher-http.version>2.1.1</gravitee-fetcher-http.version>
         <gravitee-notifier-email.version>2.0.0</gravitee-notifier-email.version>
