@@ -42,14 +42,9 @@ import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-<<<<<<< HEAD
+import java.util.Set;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-=======
-import java.util.Set;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
->>>>>>> b42eae9 (fix(rest-api): send application alert notifications as saved)
 import org.mockito.ArgumentCaptor;
 import org.mockito.junit.MockitoJUnitRunner;
 

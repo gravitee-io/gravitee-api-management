@@ -36,13 +36,10 @@ import io.gravitee.rest.api.model.alert.UpdateAlertTriggerEntity;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
 import java.util.List;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Nested;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.Before;
+import org.junit.Test;
 
-class ApplicationAlertsResourceTest extends AbstractResourceTest {
+public class ApplicationAlertsResourceTest extends AbstractResourceTest {
 
     private static final String APPLICATION = "my-application";
     private static final String ALERT = "my-alert";
@@ -54,168 +51,155 @@ class ApplicationAlertsResourceTest extends AbstractResourceTest {
         return "applications/" + APPLICATION + "/alerts/";
     }
 
-    @BeforeEach
-    void init() {
+    @Before
+    public void givenAnApplicationAlert() {
         reset(alertService);
+        givenStoredAlert(AlertReferenceType.APPLICATION, APPLICATION);
     }
 
-    @Nested
-    class Create {
-
-        @Test
-        void should_create_an_alert_without_notifications() {
-            assertThat(post("[]").getStatus()).isEqualTo(NO_CONTENT_204);
-            assertThat(post("null").getStatus()).isEqualTo(NO_CONTENT_204);
-            verify(alertService, times(2)).create(any(), any(NewAlertTriggerEntity.class));
-        }
-
-        @Test
-        void should_refuse_a_notification() {
-            Response response = post("[" + STORED_NOTIFICATION + "]");
-
-            assertThat(response.getStatus()).isEqualTo(BAD_REQUEST_400);
-            assertThat(response.readEntity(String.class)).contains("alert.application.notification.notAllowed");
-            verify(alertService, never()).create(any(), any(NewAlertTriggerEntity.class));
-        }
-
-        private Response post(String notifications) {
-            return envTarget().request().post(Entity.json(alert(notifications)));
-        }
+    @Test
+    public void should_create_an_alert_without_notifications() {
+        assertThat(post("[]").getStatus()).isEqualTo(NO_CONTENT_204);
+        assertThat(post("null").getStatus()).isEqualTo(NO_CONTENT_204);
+        verify(alertService, times(2)).create(any(), any(NewAlertTriggerEntity.class));
     }
 
-    @Nested
-    class Update {
+    @Test
+    public void should_refuse_a_notification() {
+        Response response = post("[" + STORED_NOTIFICATION + "]");
 
-        @BeforeEach
-        void init() {
-            givenStoredAlert(AlertReferenceType.APPLICATION, APPLICATION);
-        }
+        assertThat(response.getStatus()).isEqualTo(BAD_REQUEST_400);
+        assertThat(response.readEntity(String.class)).contains("alert.application.notification.notAllowed");
+        verify(alertService, never()).create(any(), any(NewAlertTriggerEntity.class));
+    }
 
-        @Test
-        void should_update_an_alert_when_notifications_are_unchanged() {
-            assertThat(put("[" + STORED_NOTIFICATION + "]").getStatus()).isEqualTo(NO_CONTENT_204);
-            verify(alertService).update(any(), any(UpdateAlertTriggerEntity.class));
-        }
+    private Response post(String notifications) {
+        return envTarget().request().post(Entity.json(alert(notifications)));
+    }
 
-        @Test
-        void should_update_an_alert_when_notifications_are_removed() {
-            assertThat(put("[]").getStatus()).isEqualTo(NO_CONTENT_204);
-            assertThat(put("null").getStatus()).isEqualTo(NO_CONTENT_204);
-            verify(alertService, times(2)).update(any(), any(UpdateAlertTriggerEntity.class));
-        }
+    @Test
+    public void should_update_an_alert_when_notifications_are_unchanged() {
+        assertThat(put("[" + STORED_NOTIFICATION + "]").getStatus()).isEqualTo(NO_CONTENT_204);
+        verify(alertService).update(any(), any(UpdateAlertTriggerEntity.class));
+    }
 
-        @Test
-        void should_refuse_a_changed_configuration() {
-            assertRefused("[" + notification("webhook-notifier", "https://example.com/other") + "]");
-        }
+    @Test
+    public void should_update_an_alert_when_notifications_are_removed() {
+        assertThat(put("[]").getStatus()).isEqualTo(NO_CONTENT_204);
+        assertThat(put("null").getStatus()).isEqualTo(NO_CONTENT_204);
+        verify(alertService, times(2)).update(any(), any(UpdateAlertTriggerEntity.class));
+    }
 
-        @Test
-        void should_refuse_a_changed_type() {
-            assertRefused("[" + notification("slack-notifier", STORED_URL) + "]");
-        }
+    @Test
+    public void should_refuse_a_changed_configuration() {
+        assertRefused("[" + notification("webhook-notifier", "https://example.com/other") + "]");
+    }
 
-        @Test
-        void should_refuse_an_additional_notification() {
-            assertRefused("[" + STORED_NOTIFICATION + "," + notification("slack-notifier", "https://example.com/other") + "]");
-        }
+    @Test
+    public void should_refuse_a_changed_type() {
+        assertRefused("[" + notification("slack-notifier", STORED_URL) + "]");
+    }
 
-        @Test
-        void should_refuse_a_repeated_stored_notification() {
-            assertRefused("[" + STORED_NOTIFICATION + "," + STORED_NOTIFICATION + "]");
-        }
+    @Test
+    public void should_refuse_an_additional_notification() {
+        assertRefused("[" + STORED_NOTIFICATION + "," + notification("slack-notifier", "https://example.com/other") + "]");
+    }
 
-        @Test
-        void should_refuse_added_periods() {
-            assertRefused("[" + withPeriod(STORED_NOTIFICATION, 8) + "]");
-        }
+    @Test
+    public void should_refuse_a_repeated_stored_notification() {
+        assertRefused("[" + STORED_NOTIFICATION + "," + STORED_NOTIFICATION + "]");
+    }
 
-        @Test
-        void should_refuse_changed_or_removed_periods() {
-            givenStoredAlert(AlertReferenceType.APPLICATION, APPLICATION, period(8));
+    @Test
+    public void should_refuse_added_periods() {
+        assertRefused("[" + withPeriod(STORED_NOTIFICATION, 8) + "]");
+    }
 
-            assertRefused("[" + withPeriod(STORED_NOTIFICATION, 9) + "]");
-            assertRefused("[" + STORED_NOTIFICATION + "]");
-        }
+    @Test
+    public void should_refuse_changed_or_removed_periods() {
+        givenStoredAlert(AlertReferenceType.APPLICATION, APPLICATION, period(8));
 
-        @ParameterizedTest
-        @ValueSource(
-            strings = {
-                "{\"days\":[2],\"zoneId\":\"UTC\",\"beginHour\":8,\"endHour\":64800}",
-                "{\"days\":[1],\"zoneId\":\"Europe/Paris\",\"beginHour\":8,\"endHour\":64800}",
-                "{\"days\":[1],\"zoneId\":\"UTC\",\"beginHour\":9,\"endHour\":64800}",
-                "{\"days\":[1],\"zoneId\":\"UTC\",\"beginHour\":8,\"endHour\":64801}",
-                "null",
-            }
-        )
-        void should_refuse_a_changed_period(String period) {
+        assertRefused("[" + withPeriod(STORED_NOTIFICATION, 9) + "]");
+        assertRefused("[" + STORED_NOTIFICATION + "]");
+    }
+
+    @Test
+    public void should_refuse_a_changed_period() {
+        for (String period : List.of(
+            "{\"days\":[2],\"zoneId\":\"UTC\",\"beginHour\":8,\"endHour\":64800}",
+            "{\"days\":[1],\"zoneId\":\"Europe/Paris\",\"beginHour\":8,\"endHour\":64800}",
+            "{\"days\":[1],\"zoneId\":\"UTC\",\"beginHour\":9,\"endHour\":64800}",
+            "{\"days\":[1],\"zoneId\":\"UTC\",\"beginHour\":8,\"endHour\":64801}",
+            "null"
+        )) {
             givenStoredAlert(AlertReferenceType.APPLICATION, APPLICATION, period(8));
 
             assertRefused("[" + withPeriod(STORED_NOTIFICATION, period) + "]");
         }
+    }
 
-        @Test
-        void should_update_an_alert_when_periods_are_unchanged() {
-            givenStoredAlert(AlertReferenceType.APPLICATION, APPLICATION, period(8));
+    @Test
+    public void should_update_an_alert_when_periods_are_unchanged() {
+        givenStoredAlert(AlertReferenceType.APPLICATION, APPLICATION, period(8));
 
-            assertThat(put("[" + withPeriod(STORED_NOTIFICATION, 8) + "]").getStatus()).isEqualTo(NO_CONTENT_204);
-            verify(alertService).update(any(), any(UpdateAlertTriggerEntity.class));
-        }
+        assertThat(put("[" + withPeriod(STORED_NOTIFICATION, 8) + "]").getStatus()).isEqualTo(NO_CONTENT_204);
+        verify(alertService).update(any(), any(UpdateAlertTriggerEntity.class));
+    }
 
-        @Test
-        void should_refuse_a_null_notification() {
-            assertRefused("[null]");
-        }
+    @Test
+    public void should_refuse_a_null_notification() {
+        assertRefused("[null]");
+    }
 
-        @Test
-        void should_refuse_notifications_when_none_is_stored() {
-            AlertTriggerEntity stored = mock(AlertTriggerEntity.class);
-            when(stored.getReferenceType()).thenReturn(AlertReferenceType.APPLICATION);
-            when(stored.getReferenceId()).thenReturn(APPLICATION);
-            when(stored.getNotifications()).thenReturn(null);
-            when(alertService.findById(ALERT)).thenReturn(stored);
+    @Test
+    public void should_refuse_notifications_when_none_is_stored() {
+        AlertTriggerEntity stored = mock(AlertTriggerEntity.class);
+        when(stored.getReferenceType()).thenReturn(AlertReferenceType.APPLICATION);
+        when(stored.getReferenceId()).thenReturn(APPLICATION);
+        when(stored.getNotifications()).thenReturn(null);
+        when(alertService.findById(ALERT)).thenReturn(stored);
 
-            assertRefused("[" + STORED_NOTIFICATION + "]");
-        }
+        assertRefused("[" + STORED_NOTIFICATION + "]");
+    }
 
-        @Test
-        void should_not_find_the_alert_of_another_application() {
-            givenStoredAlert(AlertReferenceType.APPLICATION, "another-application");
+    @Test
+    public void should_not_find_the_alert_of_another_application() {
+        givenStoredAlert(AlertReferenceType.APPLICATION, "another-application");
 
-            assertThat(put("[" + STORED_NOTIFICATION + "]").getStatus()).isEqualTo(NOT_FOUND_404);
-            verify(alertService, never()).update(any(), any(UpdateAlertTriggerEntity.class));
-        }
+        assertThat(put("[" + STORED_NOTIFICATION + "]").getStatus()).isEqualTo(NOT_FOUND_404);
+        verify(alertService, never()).update(any(), any(UpdateAlertTriggerEntity.class));
+    }
 
-        @Test
-        void should_not_find_the_alert_of_an_api() {
-            givenStoredAlert(AlertReferenceType.API, APPLICATION);
+    @Test
+    public void should_not_find_the_alert_of_an_api() {
+        givenStoredAlert(AlertReferenceType.API, APPLICATION);
 
-            assertThat(put("[" + STORED_NOTIFICATION + "]").getStatus()).isEqualTo(NOT_FOUND_404);
-            verify(alertService, never()).update(any(), any(UpdateAlertTriggerEntity.class));
-        }
+        assertThat(put("[" + STORED_NOTIFICATION + "]").getStatus()).isEqualTo(NOT_FOUND_404);
+        verify(alertService, never()).update(any(), any(UpdateAlertTriggerEntity.class));
+    }
 
-        private void assertRefused(String notifications) {
-            Response response = put(notifications);
+    private void assertRefused(String notifications) {
+        Response response = put(notifications);
 
-            assertThat(response.getStatus()).isEqualTo(BAD_REQUEST_400);
-            assertThat(response.readEntity(String.class)).contains("alert.application.notification.notAllowed");
-            verify(alertService, never()).update(any(), any(UpdateAlertTriggerEntity.class));
-        }
+        assertThat(response.getStatus()).isEqualTo(BAD_REQUEST_400);
+        assertThat(response.readEntity(String.class)).contains("alert.application.notification.notAllowed");
+        verify(alertService, never()).update(any(), any(UpdateAlertTriggerEntity.class));
+    }
 
-        private Response put(String notifications) {
-            return envTarget(ALERT).request().put(Entity.json(alert(notifications)));
-        }
+    private Response put(String notifications) {
+        return envTarget(ALERT).request().put(Entity.json(alert(notifications)));
+    }
 
-        private void givenStoredAlert(AlertReferenceType referenceType, String referenceId, Period... periods) {
-            Notification notification = new Notification();
-            notification.setType("webhook-notifier");
-            notification.setConfiguration("{\"url\":\"" + STORED_URL + "\"}");
-            notification.setPeriods(List.of(periods));
-            AlertTriggerEntity stored = mock(AlertTriggerEntity.class);
-            when(stored.getReferenceType()).thenReturn(referenceType);
-            when(stored.getReferenceId()).thenReturn(referenceId);
-            when(stored.getNotifications()).thenReturn(List.of(notification));
-            when(alertService.findById(ALERT)).thenReturn(stored);
-        }
+    private void givenStoredAlert(AlertReferenceType referenceType, String referenceId, Period... periods) {
+        Notification notification = new Notification();
+        notification.setType("webhook-notifier");
+        notification.setConfiguration("{\"url\":\"" + STORED_URL + "\"}");
+        notification.setPeriods(List.of(periods));
+        AlertTriggerEntity stored = mock(AlertTriggerEntity.class);
+        when(stored.getReferenceType()).thenReturn(referenceType);
+        when(stored.getReferenceId()).thenReturn(referenceId);
+        when(stored.getNotifications()).thenReturn(List.of(notification));
+        when(alertService.findById(ALERT)).thenReturn(stored);
     }
 
     private static String notification(String type, String url) {
