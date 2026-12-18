@@ -31,7 +31,6 @@ import static org.mockito.Mockito.when;
 
 import io.gravitee.apim.core.application.domain_service.ValidateApplicationImagesDomainService;
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService;
-import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateRequestCrudService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService.CertificateInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
@@ -64,6 +63,7 @@ import io.gravitee.rest.api.model.permissions.SystemRole;
 import io.gravitee.rest.api.service.ApiKeyService;
 import io.gravitee.rest.api.service.ApplicationAlertService;
 import io.gravitee.rest.api.service.AuditService;
+import io.gravitee.rest.api.service.GenericNotificationConfigService;
 import io.gravitee.rest.api.service.GroupService;
 import io.gravitee.rest.api.service.MembershipService;
 import io.gravitee.rest.api.service.ParameterService;
@@ -166,7 +166,7 @@ public class ApplicationService_CreateTest {
     private ApplicationAlertService applicationAlertService;
 
     @Mock
-    private ClientCertificateRequestCrudService clientCertificateRequestCrudService;
+    private GenericNotificationConfigService genericNotificationConfigService;
 
     @Mock
     private ClientCertificateValidationDomainService clientCertificateValidationDomainService;
