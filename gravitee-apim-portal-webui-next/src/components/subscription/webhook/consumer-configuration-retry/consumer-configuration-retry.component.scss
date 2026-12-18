@@ -23,4 +23,14 @@
     flex-flow: column;
     gap: 8px;
   }
+
+  &__condition {
+    display: flex;
+    flex-flow: column;
+
+    &__help {
+      padding: 0 10px;
+      margin-bottom: 8px;
+    }
+  }
 }
