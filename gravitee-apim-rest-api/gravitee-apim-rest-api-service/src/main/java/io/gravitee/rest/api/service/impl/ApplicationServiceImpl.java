@@ -575,7 +575,6 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
         try {
             application.setEnvironmentId(executionContext.getEnvironmentId());
 
-            // Every certificate is checked before anything is written
             var certificatesToCreate = clientCertificates
                 .stream()
                 .map(cert ->
