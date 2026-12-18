@@ -576,7 +576,7 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
         try {
             application.setEnvironmentId(executionContext.getEnvironmentId());
 
-            // Every certificate is checked before anything is written, and written only once the application exists
+            // Every certificate is checked before anything is written
             var certificatesToCreate = clientCertificates
                 .stream()
                 .map(cert ->
@@ -594,7 +594,6 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
                 .toList();
 
             Application createdApplication = applicationRepository.create(application);
-            storeCertificatesOrDeleteApplication(createdApplication.getId(), certificatesToCreate);
 
             // Audit
             createAuditLog(executionContext, APPLICATION_CREATED, createdApplication.getCreatedAt(), null, createdApplication);
@@ -619,6 +618,10 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
                 notificationConfigEntity.setConfig(userEntity.getEmail());
                 genericNotificationConfigService.create(notificationConfigEntity);
             }
+
+            // Last, so that a failure leaves a complete application, which a later import or update gives the missing certificates
+            certificatesToCreate.forEach(cert -> clientCertificateCrudService.create(createdApplication.getId(), cert));
+
             return convert(executionContext, createdApplication, userEntity, true);
         } catch (DuplicateKeyException ex) {
             throw new ClientIdAlreadyExistsException(application.getMetadata().get(METADATA_CLIENT_ID));
@@ -632,27 +635,6 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
                     executionContext.getEnvironmentId(),
                 ex
             );
-        }
-    }
-
-    /** The insert and the certificate writes are not in one transaction on every database, so a failure is undone here. */
-    private void storeCertificatesOrDeleteApplication(String applicationId, List<ClientCertificate> certificates) {
-        try {
-            certificates.forEach(cert -> clientCertificateCrudService.create(applicationId, cert));
-        } catch (RuntimeException storeFailure) {
-            try {
-                applicationRepository.delete(applicationId);
-            } catch (TechnicalException | RuntimeException deleteFailure) {
-                storeFailure.addSuppressed(deleteFailure);
-                log.error("Application [{}] could not be deleted after storing its certificates failed", applicationId, storeFailure);
-            }
-            try {
-                clientCertificateCrudService.deleteByApplicationId(applicationId);
-            } catch (RuntimeException deleteFailure) {
-                storeFailure.addSuppressed(deleteFailure);
-                log.error("Certificates of application [{}] could not be deleted after storing them failed", applicationId, storeFailure);
-            }
-            throw storeFailure;
         }
     }
 
