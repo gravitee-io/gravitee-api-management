@@ -3036,7 +3036,7 @@ public class SubscriptionServiceTest {
     }
 
     @Test
-    public void should_keep_the_webhook_retry_conditions_when_another_retry_field_changes() throws Exception {
+    public void should_keep_the_webhook_conditions_as_sent() throws Exception {
         io.gravitee.rest.api.model.v4.plan.PlanEntity planV4 = new io.gravitee.rest.api.model.v4.plan.PlanEntity();
         planV4.setValidation(AUTO);
         planV4.setMode(PlanMode.PUSH);
