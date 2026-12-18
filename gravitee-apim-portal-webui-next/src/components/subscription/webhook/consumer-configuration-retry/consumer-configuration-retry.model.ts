@@ -23,6 +23,8 @@ export type RetryFormType = FormGroup<{
   maxAttempts?: FormControl<number | null>;
   initialDelaySeconds?: FormControl<number | null>;
   maxDelaySeconds?: FormControl<number | null>;
+  validityCondition: FormControl<string | null>;
+  retryCondition: FormControl<string | null>;
 }>;
 
 export interface RetryFormValues {
@@ -31,4 +33,6 @@ export interface RetryFormValues {
   maxAttempts: number | null;
   initialDelaySeconds: number | null;
   maxDelaySeconds: number | null;
+  validityCondition: string | null;
+  retryCondition: string | null;
 }

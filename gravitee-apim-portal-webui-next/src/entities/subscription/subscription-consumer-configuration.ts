@@ -107,4 +107,6 @@ export interface RetryConfiguration {
   maxAttempts?: number;
   initialDelaySeconds?: number;
   maxDelaySeconds?: number;
+  validityCondition?: string;
+  retryCondition?: string;
 }
