@@ -110,18 +110,9 @@ public class AlertServiceTest {
     @Mock
     protected CloudHosted cloudHosted;
 
-<<<<<<< HEAD
-=======
-    @Mock
-    protected OrganizationService organizationService;
-
-    @Mock
-    protected InstallationTypeDomainService installationTypeDomainService;
-
     @Mock
     protected NotificationTemplateService notificationTemplateService;
 
->>>>>>> b42eae9 (fix(rest-api): send application alert notifications as saved)
     protected AlertServiceImpl alertService;
 
     protected ExecutionContext executionContext = new ExecutionContext("DEFAULT", "DEFAULT");
@@ -163,14 +154,8 @@ public class AlertServiceTest {
             apiRepository,
             alertTriggerConverter,
             environmentService,
-<<<<<<< HEAD
-            configService
-=======
             configService,
-            organizationService,
-            installationTypeDomainService,
             notificationTemplateService
->>>>>>> b42eae9 (fix(rest-api): send application alert notifications as saved)
         );
     }
 
