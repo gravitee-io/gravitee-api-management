@@ -22,6 +22,7 @@ import {
   GioBannerModule,
   GioFormSlideToggleModule,
   GioFormTagsInputModule,
+  GioLicenseModule,
   GioSaveBarModule,
   GioTopBarLinkModule,
 } from '@gravitee/ui-particles-angular';
@@ -68,6 +69,7 @@ import { GioPermissionModule } from '../../../shared/components/gio-permission/g
     MatFormFieldModule,
     MatInputModule,
     GioFormTagsInputModule,
+    GioLicenseModule,
     MatRadioModule,
     GioBannerModule,
     MatOptionModule,

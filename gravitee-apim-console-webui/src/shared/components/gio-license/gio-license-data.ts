@@ -36,6 +36,7 @@ export enum ApimFeature {
   ALERT_ENGINE = 'alert-engine',
   FEDERATION = 'federation',
   APIM_MCP_TOOL_SERVER = 'apim-mcp-tool-server',
+  APIM_BRANDED_SENDER = 'apim-branded-sender',
 }
 
 export enum UTMTags {
@@ -205,6 +206,13 @@ export const getFeatureInfoData = (ctaConfig: CTAConfiguration): Record<ApimFeat
       title,
       image: 'assets/gio-ee-unlock-dialog/policies.svg',
       description: `Request the MCP Proxy pack to unlock the message proxy APIs.`,
+      trialButtonLabel,
+      hideDays,
+    },
+    [ApimFeature.APIM_BRANDED_SENDER]: {
+      title,
+      image: 'assets/gio-ee-unlock-dialog/ee-upgrade.svg',
+      description: `Request the Branded Sender pack to send notification emails from your own address and with your own branded sender rules.`,
       trialButtonLabel,
       hideDays,
     },
