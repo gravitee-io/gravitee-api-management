@@ -176,6 +176,30 @@ public class ApplicationRepositoryTest extends AbstractManagementRepositoryTest 
     }
 
     @Test
+    public void should_create_again_an_application_that_was_deleted() throws Exception {
+        Application application = new Application();
+        application.setId("deleted-then-created-app");
+        application.setEnvironmentId("DEFAULT");
+        application.setName("deleted-then-created-app");
+        application.setType(ApplicationType.SIMPLE);
+        application.setStatus(ApplicationStatus.ACTIVE);
+        application.setCreatedAt(parse("11/02/2016"));
+        application.setUpdatedAt(parse("12/02/2016"));
+        application.setGroups(Set.of("old-group", "kept-group"));
+        application.setMetadata(Map.of(METADATA_CLIENT_ID, "old-client-id", "type", "old-type"));
+        applicationRepository.create(application);
+
+        applicationRepository.delete(application.getId());
+        application.setGroups(Set.of("kept-group"));
+        application.setMetadata(Map.of(METADATA_CLIENT_ID, "new-client-id"));
+        applicationRepository.create(application);
+
+        Application created = applicationRepository.findById(application.getId()).orElseThrow();
+        assertThat(created.getGroups()).containsExactly("kept-group");
+        assertThat(created.getMetadata()).containsExactly(Map.entry(METADATA_CLIENT_ID, "new-client-id"));
+    }
+
+    @Test
     public void findByIdTest() throws Exception {
         Optional<Application> optional = applicationRepository.findById("application-sample");
         assertTrue(optional.isPresent(), "Find application by name return no result ");
