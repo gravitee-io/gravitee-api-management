@@ -4,7 +4,7 @@
 This file documents all notable changes to [Gravitee.io API Management 3.x](https://github.com/gravitee-io/helm-charts/tree/master/apim/3.x) Helm Chart. The release numbering uses [semantic versioning](http://semver.org).
 
 ### 4.12.46
-- Bump the Gravitee node Hazelcast cache and cluster plugins to 9.28.1, to stay consistent with `gravitee-node.version` in the APIM `pom.xml`.
+- Bump the Gravitee node Hazelcast cache and cluster plugins to 9.28.2, to stay consistent with `gravitee-node.version` in the APIM `pom.xml`.
 
 ### 4.12.38
 - Bump the Gravitee node Hazelcast cache and cluster plugins to 9.23.2, to stay consistent with `gravitee-node.version` in the APIM `pom.xml`.
