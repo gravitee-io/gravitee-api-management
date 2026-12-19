@@ -31,6 +31,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -73,6 +74,7 @@ class RepositoryAuthenticationProviderTest {
     }
 
     @ParameterizedTest
+    @NullSource
     @ValueSource(strings = { "ARCHIVED", "REJECTED" })
     void should_refuse_a_user_that_is_neither_active_nor_pending(String status) {
         when(
