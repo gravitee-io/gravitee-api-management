@@ -2002,6 +2002,7 @@ public class UserServiceTest {
         user.setFirstname(firstName);
         user.setLastname(lastName);
         user.setEmail(email);
+        user.setPassword("encoded-password");
         user.setOrganizationId(ORGANIZATION);
         when(userRepository.findById(userId)).thenReturn(of(user));
 
@@ -2054,7 +2055,8 @@ public class UserServiceTest {
                         !updatedAt.equals(u.getUpdatedAt()) &&
                         firstName.equals(u.getFirstname()) &&
                         lastName.equals(u.getLastname()) &&
-                        email.equals(u.getEmail()))
+                        email.equals(u.getEmail()) &&
+                        u.getPassword() == null)
             )
         );
         verify(searchEngineService, times(1)).delete(eq(EXECUTION_CONTEXT), any());
