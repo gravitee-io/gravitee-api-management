@@ -94,6 +94,12 @@ public class RepositoryAuthenticationProvider
                 if (user.getStatus().toUpperCase().equals("PENDING")) {
                     throw new UnauthorizedAccessException();
                 }
+                if (!"ACTIVE".equalsIgnoreCase(user.getStatus())) {
+                    log.warn("Authentication failed: user '{}' is {}", username, user.getStatus());
+                    throw new BadCredentialsException(
+                        messages.getMessage("AbstractUserDetailsAuthenticationProvider.badCredentials", "Bad credentials")
+                    );
+                }
                 return mapUserEntityToUserDetails(user);
             } else {
                 throw new UserNotFoundException(username);
