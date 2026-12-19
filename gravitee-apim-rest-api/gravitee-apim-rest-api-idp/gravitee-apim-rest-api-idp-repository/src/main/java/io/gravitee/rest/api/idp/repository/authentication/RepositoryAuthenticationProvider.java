@@ -91,7 +91,7 @@ public class RepositoryAuthenticationProvider
                         messages.getMessage("AbstractUserDetailsAuthenticationProvider.badCredentials", "Bad credentials")
                     );
                 }
-                if (user.getStatus().toUpperCase().equals("PENDING")) {
+                if ("PENDING".equalsIgnoreCase(user.getStatus())) {
                     throw new UnauthorizedAccessException();
                 }
                 if (!"ACTIVE".equalsIgnoreCase(user.getStatus())) {
