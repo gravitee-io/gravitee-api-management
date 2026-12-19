@@ -92,7 +92,7 @@ public class RepositoryAuthenticationProvider
                         messages.getMessage("AbstractUserDetailsAuthenticationProvider.badCredentials", "Bad credentials")
                     );
                 }
-                if (user.getStatus().toUpperCase().equals("PENDING")) {
+                if ("PENDING".equalsIgnoreCase(user.getStatus())) {
                     log.warn("Authentication failed: registration of user '{}' is still awaiting approval", username);
                     throw new DisabledException("User account is awaiting approval");
                 }
