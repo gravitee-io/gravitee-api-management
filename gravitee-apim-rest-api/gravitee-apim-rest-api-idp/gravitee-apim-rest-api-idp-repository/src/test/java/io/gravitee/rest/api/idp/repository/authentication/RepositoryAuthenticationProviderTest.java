@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.rest.api.idp.repository.RepositoryIdentityProvider;
@@ -29,6 +30,9 @@ import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -67,6 +71,20 @@ class RepositoryAuthenticationProviderTest {
         assertThatThrownBy(() -> provider.authenticate(new UsernamePasswordAuthenticationToken(USERNAME, "password")))
             .isInstanceOf(DisabledException.class)
             .isInstanceOf(AuthenticationException.class);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = { "ARCHIVED", "REJECTED" })
+    void should_refuse_a_user_that_is_neither_active_nor_pending(String status) {
+        when(
+            userService.findBySource(nullable(String.class), eq(RepositoryIdentityProvider.PROVIDER_TYPE), eq(USERNAME), eq(true))
+        ).thenReturn(aUser(status));
+        lenient().when(passwordEncoder.matches(anyString(), anyString())).thenReturn(true);
+
+        assertThatThrownBy(() -> provider.authenticate(new UsernamePasswordAuthenticationToken(USERNAME, "password"))).isInstanceOf(
+            BadCredentialsException.class
+        );
     }
 
     @Test

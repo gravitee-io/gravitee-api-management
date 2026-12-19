@@ -92,9 +92,15 @@ public class RepositoryAuthenticationProvider
                         messages.getMessage("AbstractUserDetailsAuthenticationProvider.badCredentials", "Bad credentials")
                     );
                 }
-                if (user.getStatus().toUpperCase().equals("PENDING")) {
+                if ("PENDING".equalsIgnoreCase(user.getStatus())) {
                     log.warn("Authentication failed: registration of user '{}' is still awaiting approval", username);
                     throw new DisabledException("User account is awaiting approval");
+                }
+                if (!"ACTIVE".equalsIgnoreCase(user.getStatus())) {
+                    log.warn("Authentication failed: user '{}' is {}", username, user.getStatus());
+                    throw new BadCredentialsException(
+                        messages.getMessage("AbstractUserDetailsAuthenticationProvider.badCredentials", "Bad credentials")
+                    );
                 }
                 return mapUserEntityToUserDetails(user);
             } else {

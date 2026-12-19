@@ -1655,6 +1655,7 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
             // change user datas
             user.setSourceId(formatDeletedSourceId(user.getId(), user.getSourceId()));
             user.setStatus(UserStatus.ARCHIVED);
+            user.setPassword(null);
             user.setUpdatedAt(new Date());
 
             if (anonymizeOnDelete) {
