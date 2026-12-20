@@ -136,6 +136,7 @@ public class Audit {
         CREDENTIAL,
         LIVE_SESSION,
         CUSTOM_PLUGIN,
+        INTEGRATION,
     }
 
     private String id;

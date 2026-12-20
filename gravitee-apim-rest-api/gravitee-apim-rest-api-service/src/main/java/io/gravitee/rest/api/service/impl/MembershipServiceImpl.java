@@ -522,6 +522,7 @@ public class MembershipServiceImpl extends AbstractService implements Membership
 
         Map<Audit.AuditProperties, String> properties = new HashMap<>();
         properties.put(Audit.AuditProperties.USER, username);
+        properties.put(Audit.AuditProperties.ROLE, oldValue != null ? oldValue.getRoleId() : newValue.getRoleId());
         switch (referenceType) {
             case API:
                 auditService.createApiAuditLog(
@@ -599,6 +600,61 @@ public class MembershipServiceImpl extends AbstractService implements Membership
                         .build()
                 );
                 break;
+            default:
+                // Integrations, clusters and any other reference type: an entry on the environment, or else the organization
+                if (referenceType == io.gravitee.repository.management.model.MembershipReferenceType.INTEGRATION) {
+                    properties.put(Audit.AuditProperties.INTEGRATION, referenceId);
+                } else if (referenceType == io.gravitee.repository.management.model.MembershipReferenceType.CLUSTER) {
+                    properties.put(Audit.AuditProperties.CLUSTER, referenceId);
+                }
+                auditService.createAuditLog(
+                    executionContext,
+                    AuditService.AuditLogData.builder()
+                        .properties(properties)
+                        .event(event)
+                        .createdAt(date)
+                        .oldValue(oldValue)
+                        .newValue(newValue)
+                        .build()
+                );
+                break;
+        }
+    }
+
+    /**
+     * The context of the environment the membership's resource belongs to, so that its audit entry is found in that environment
+     * even when the membership is removed from an organization-level call. Falls back to the given context when the resource
+     * cannot be found.
+     */
+    private ExecutionContext membershipContext(
+        ExecutionContext executionContext,
+        io.gravitee.repository.management.model.Membership membership
+    ) {
+        String organizationId = executionContext.getOrganizationId();
+        String referenceId = membership.getReferenceId();
+        try {
+            Optional<String> environmentId = switch (membership.getReferenceType()) {
+                case API -> apiRepository.findById(referenceId).map(Api::getEnvironmentId);
+                case API_PRODUCT -> apiProductsRepository
+                    .findById(referenceId)
+                    .map(io.gravitee.repository.management.model.ApiProduct::getEnvironmentId);
+                case APPLICATION -> applicationRepository.findById(referenceId).map(Application::getEnvironmentId);
+                case INTEGRATION -> integrationRepository
+                    .findByIntegrationId(referenceId)
+                    .map(io.gravitee.repository.management.model.Integration::getEnvironmentId);
+                case CLUSTER -> clusterRepository
+                    .findById(referenceId)
+                    .map(io.gravitee.repository.management.model.Cluster::getEnvironmentId);
+                case GROUP -> Optional.ofNullable(
+                    groupService.findById(new ExecutionContext(organizationId), referenceId).getEnvironmentId()
+                );
+                case ENVIRONMENT -> Optional.of(referenceId);
+                default -> Optional.empty();
+            };
+            return environmentId.map(envId -> new ExecutionContext(organizationId, envId)).orElse(executionContext);
+        } catch (Exception e) {
+            log.debug("Unable to find the environment of the {} {}", membership.getReferenceType(), referenceId, e);
+            return executionContext;
         }
     }
 
@@ -1950,6 +2006,7 @@ public class MembershipServiceImpl extends AbstractService implements Membership
                     groupIds.add(membership.getReferenceId());
                 }
                 membershipRepository.delete(membership.getId());
+                createAuditLog(membershipContext(executionContext, membership), MEMBERSHIP_DELETED, new Date(), membership, null);
 
                 invalidateRoleCacheAndSendCommand(
                     membership.getReferenceType().name(),
