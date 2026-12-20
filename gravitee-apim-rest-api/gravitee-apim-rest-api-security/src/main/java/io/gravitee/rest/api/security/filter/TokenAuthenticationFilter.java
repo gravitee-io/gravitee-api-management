@@ -23,6 +23,7 @@ import com.auth0.jwt.JWT;
 import com.auth0.jwt.JWTVerifier;
 import com.auth0.jwt.algorithms.Algorithm;
 import com.auth0.jwt.exceptions.JWTVerificationException;
+import com.auth0.jwt.interfaces.Claim;
 import com.auth0.jwt.interfaces.DecodedJWT;
 import io.gravitee.common.http.HttpHeaders;
 import io.gravitee.common.http.HttpStatusCode;
@@ -35,6 +36,7 @@ import io.gravitee.rest.api.service.TokenService;
 import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.JWTHelper.Claims;
+import io.gravitee.rest.api.service.common.JWTHelper.TokenType;
 import io.gravitee.rest.api.service.exceptions.UserNotActiveException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -110,6 +112,15 @@ public class TokenAuthenticationFilter extends GenericFilterBean {
                     final String tokenValue = stringToken.substring(TOKEN_AUTH_SCHEMA.length()).trim();
                     if (tokenValue.contains(".")) {
                         final DecodedJWT jwt = jwtVerifier.verify(tokenValue);
+                        // Registration, invitation and password reset links, and the Console to Portal redirect token, are
+                        // signed with the same secret: none is a session. Sessions issued before the token type existed have none.
+                        if (!jwt.getClaim(Claims.ACTION).isMissing()) {
+                            throw new JWTVerificationException("A session token must not carry an action claim");
+                        }
+                        final Claim tokenType = jwt.getClaim(Claims.TOKEN_TYPE);
+                        if (!tokenType.isMissing() && !TokenType.SESSION.equals(tokenType.asString())) {
+                            throw new JWTVerificationException("Only a session token can authenticate a request");
+                        }
 
                         final Set<GrantedAuthority> authorities = this.authoritiesProvider.retrieveAuthorities(
                             jwt.getClaim(Claims.SUBJECT).asString()
