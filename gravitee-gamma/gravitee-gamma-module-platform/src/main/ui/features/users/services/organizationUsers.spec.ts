@@ -40,9 +40,11 @@ import {
     listOrganizationUsers,
     listOrganizationUserTokens,
     processUserRegistration,
+    reactivateOrganizationUser,
     resetOrganizationUserPassword,
     revokeOrganizationUserToken,
     removeUserFromGroup,
+    suspendOrganizationUser,
     updateOrganizationUserRoles,
     updateOrganizationUserServiceAccount,
     updateUserGroupMembership,
@@ -362,5 +364,30 @@ describe('organizationUsers service', () => {
         expect(mockApimFetchJsonOrg).toHaveBeenCalledWith('/users/user-1/resetPassword?resetTarget=gamma', {
             method: 'POST',
         });
+    });
+
+    it('suspends an organization user and returns what it halted', async () => {
+        const suspension = { pausedSubscriptions: ['subscription-1'], stoppedApis: ['api-1'], failures: [] };
+        mockApimFetchJsonV2Org.mockResolvedValue(suspension);
+
+        await expect(suspendOrganizationUser('user-1')).resolves.toEqual(suspension);
+
+        expect(mockApimFetchJsonV2Org).toHaveBeenCalledWith('/users/user-1/_suspend?haltResources=true', { method: 'POST' });
+    });
+
+    it('suspends an organization user without halting its resources', async () => {
+        mockApimFetchJsonV2Org.mockResolvedValue({ pausedSubscriptions: [], stoppedApis: [], failures: [] });
+
+        await suspendOrganizationUser('user-1', false);
+
+        expect(mockApimFetchJsonV2Org).toHaveBeenCalledWith('/users/user-1/_suspend?haltResources=false', { method: 'POST' });
+    });
+
+    it('reactivates an organization user', async () => {
+        mockApimFetchJsonV2Org.mockResolvedValue(undefined);
+
+        await reactivateOrganizationUser('user-1');
+
+        expect(mockApimFetchJsonV2Org).toHaveBeenCalledWith('/users/user-1/_reactivate', { method: 'POST' });
     });
 });
