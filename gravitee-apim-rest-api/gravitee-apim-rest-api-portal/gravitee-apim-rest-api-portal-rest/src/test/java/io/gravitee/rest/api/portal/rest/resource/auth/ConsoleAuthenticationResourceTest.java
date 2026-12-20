@@ -36,6 +36,8 @@ import org.glassfish.jersey.client.ClientProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -58,14 +60,12 @@ class ConsoleAuthenticationResourceTest extends AbstractResourceTest {
     }
 
     @Test
-    void should_connect_a_user_with_a_valid_token_and_redirect_to_the_portal() {
-        UserEntity user = new UserEntity();
-        user.setId("user-id");
-        user.setOrganizationId("DEFAULT");
+    void should_connect_a_user_with_a_console_redirect_token_and_redirect_to_the_portal() {
+        UserEntity user = userWithStatus("ACTIVE");
         when(userService.findById(any(), any())).thenReturn(user);
         when(userService.connect(any(), any())).thenReturn(user);
         when(installationAccessQueryService.getPortalUrl(any())).thenReturn(PORTAL_URL);
-        String token = baseToken().sign(Algorithm.HMAC256(JWT_SECRET));
+        String token = consoleRedirectToken();
 
         Response response = target().queryParam("token", token).property(ClientProperties.FOLLOW_REDIRECTS, false).request().get();
 
@@ -95,7 +95,9 @@ class ConsoleAuthenticationResourceTest extends AbstractResourceTest {
 
     @Test
     void should_reject_a_token_signed_with_another_secret_with_unauthorized() {
-        String token = baseToken().sign(Algorithm.HMAC256("another-secret-that-is-at-least-32-bytes-long"));
+        String token = baseToken()
+            .withClaim(JWTHelper.Claims.TOKEN_TYPE, JWTHelper.TokenType.CONSOLE_REDIRECT)
+            .sign(Algorithm.HMAC256("another-secret-that-is-at-least-32-bytes-long"));
 
         Response response = target().queryParam("token", token).request().get();
 
@@ -106,13 +108,64 @@ class ConsoleAuthenticationResourceTest extends AbstractResourceTest {
 
     @Test
     void should_reject_an_expired_token_with_unauthorized() {
-        String token = baseToken().withExpiresAt(Instant.now().minusSeconds(60)).sign(Algorithm.HMAC256(JWT_SECRET));
+        String token = baseToken()
+            .withClaim(JWTHelper.Claims.TOKEN_TYPE, JWTHelper.TokenType.CONSOLE_REDIRECT)
+            .withExpiresAt(Instant.now().minusSeconds(60))
+            .sign(Algorithm.HMAC256(JWT_SECRET));
 
         Response response = target().queryParam("token", token).request().get();
 
         assertThat(response.getStatus()).isEqualTo(HttpStatusCode.UNAUTHORIZED_401);
         assertThat(response.hasEntity()).isFalse();
         verify(userService, never()).findById(any(), any());
+    }
+
+    @ParameterizedTest
+    @EnumSource(JWTHelper.ACTION.class)
+    void should_not_connect_a_user_with_an_untyped_token(JWTHelper.ACTION action) {
+        String token = baseToken().withClaim(JWTHelper.Claims.ACTION, action.name()).sign(Algorithm.HMAC256(JWT_SECRET));
+
+        Response response = target().queryParam("token", token).request().get();
+
+        assertThat(response.getStatus()).isEqualTo(HttpStatusCode.UNAUTHORIZED_401);
+        verify(userService, never()).findById(any(), any());
+        verify(cookieGenerator, never()).generate(any());
+    }
+
+    @Test
+    void should_not_connect_a_user_with_a_session_token() {
+        String token = baseToken().withClaim(JWTHelper.Claims.TOKEN_TYPE, JWTHelper.TokenType.SESSION).sign(Algorithm.HMAC256(JWT_SECRET));
+
+        Response response = target().queryParam("token", token).request().get();
+
+        assertThat(response.getStatus()).isEqualTo(HttpStatusCode.UNAUTHORIZED_401);
+        verify(userService, never()).findById(any(), any());
+        verify(cookieGenerator, never()).generate(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "ARCHIVED", "PENDING", "REJECTED" })
+    @NullSource
+    void should_not_connect_a_user_who_is_not_active(String status) {
+        when(userService.findById(any(), any())).thenReturn(userWithStatus(status));
+
+        Response response = target().queryParam("token", consoleRedirectToken()).request().get();
+
+        assertThat(response.getStatus()).isEqualTo(HttpStatusCode.UNAUTHORIZED_401);
+        verify(userService, never()).connect(any(), any());
+        verify(cookieGenerator, never()).generate(any());
+    }
+
+    private static String consoleRedirectToken() {
+        return baseToken().withClaim(JWTHelper.Claims.TOKEN_TYPE, JWTHelper.TokenType.CONSOLE_REDIRECT).sign(Algorithm.HMAC256(JWT_SECRET));
+    }
+
+    private static UserEntity userWithStatus(String status) {
+        UserEntity user = new UserEntity();
+        user.setId("user-id");
+        user.setOrganizationId("DEFAULT");
+        user.setStatus(status);
+        return user;
     }
 
     private static JWTCreator.Builder baseToken() {
