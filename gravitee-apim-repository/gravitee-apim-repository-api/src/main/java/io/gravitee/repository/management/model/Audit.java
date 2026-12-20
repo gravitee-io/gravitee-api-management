@@ -94,6 +94,7 @@ public class Audit {
          */
         ENCRYPTED,
         MCP_SERVER,
+        INTEGRATION,
     }
 
     private String id;
