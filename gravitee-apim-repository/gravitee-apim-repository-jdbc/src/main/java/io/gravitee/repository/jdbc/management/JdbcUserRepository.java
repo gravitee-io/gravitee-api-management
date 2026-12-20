@@ -44,6 +44,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.CustomLog;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.PreparedStatementCreator;
 import org.springframework.stereotype.Repository;
 
 @CustomLog
@@ -51,6 +52,7 @@ import org.springframework.stereotype.Repository;
 public class JdbcUserRepository extends JdbcAbstractCrudRepository<User, String> implements UserRepository {
 
     private static final String STATUS_FIELD = "status";
+    private static final String SESSIONS_VALID_AFTER_FIELD = "sessions_valid_after";
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -106,6 +108,7 @@ public class JdbcUserRepository extends JdbcAbstractCrudRepository<User, String>
             .addColumn("newsletter_subscribed", Types.BOOLEAN, Boolean.class)
             .addColumn("is_service_account", Types.BOOLEAN, Boolean.class)
             .addColumn("registration_origin", Types.NVARCHAR, RegistrationOrigin.class)
+            .addColumn("sessions_valid_after", Types.TIMESTAMP, Date.class)
             .addColumn(
                 "idp_claims",
                 Types.NCLOB,
@@ -119,6 +122,79 @@ public class JdbcUserRepository extends JdbcAbstractCrudRepository<User, String>
     @Override
     protected String getId(User item) {
         return item.getId();
+    }
+
+    /**
+     * Writes every column but the access of the user, which {@link #updateAccess} alone changes: the sessions cut-off is
+     * kept, so is a suspension unless the user is archived, and no other user becomes suspended. All are decided by the
+     * statement itself, from what is stored, so that an update made from an older copy of the user undoes neither a
+     * suspension nor a reactivation.
+     */
+    @Override
+    protected PreparedStatementCreator buildUpdatePreparedStatementCreator(User user) {
+        final String cutOff = escapeReservedWord(SESSIONS_VALID_AFTER_FIELD);
+        String sql = replaceAssignment(getOrm().getUpdateSql(), cutOff, "coalesce(?, " + cutOff + ")");
+        final String status = escapeReservedWord(STATUS_FIELD);
+        if (user.getStatus() == UserStatus.SUSPENDED) {
+            sql = replaceAssignment(sql, status, "coalesce(?, " + status + ")");
+        } else if (user.getStatus() != UserStatus.ARCHIVED) {
+            sql = replaceAssignment(
+                sql,
+                status,
+                "case when " + status + " = '" + UserStatus.SUSPENDED.name() + "' then " + status + " else ? end"
+            );
+        }
+        // Bound as null, the cut-off and a suspended status fall back to the stored ones.
+        final User written = new User(user);
+        written.setSessionsValidAfter(null);
+        if (user.getStatus() == UserStatus.SUSPENDED) {
+            written.setStatus(null);
+        }
+        return getOrm().buildUpdatePreparedStatementCreator(sql, written, user.getId());
+    }
+
+    private static String replaceAssignment(String sql, String column, String value) {
+        final String assignment = column + " = ?";
+        if (!sql.contains(assignment)) {
+            throw new IllegalStateException("No assignment of " + column + " in " + sql);
+        }
+        return sql.replace(assignment, column + " = " + value);
+    }
+
+    @Override
+    public Optional<User> updateAccess(String userId, UserStatus status, Date sessionsValidAfter, Date updatedAt)
+        throws TechnicalException {
+        log.debug("JdbcUserRepository.updateAccess({}, {})", userId, status);
+        final String cutOff = escapeReservedWord(SESSIONS_VALID_AFTER_FIELD);
+        try {
+            final int rows = jdbcTemplate.update(
+                "update " +
+                    escapeReservedWord(this.tableName) +
+                    " set " +
+                    escapeReservedWord(STATUS_FIELD) +
+                    " = ?, " +
+                    cutOff +
+                    " = coalesce(?, " +
+                    cutOff +
+                    "), " +
+                    escapeReservedWord("updated_at") +
+                    " = ? where " +
+                    escapeReservedWord("id") +
+                    " = ? and (" +
+                    escapeReservedWord(STATUS_FIELD) +
+                    " is null or " +
+                    escapeReservedWord(STATUS_FIELD) +
+                    " <> '" +
+                    UserStatus.ARCHIVED.name() +
+                    "')",
+                new Object[] { status.name(), sessionsValidAfter, updatedAt, userId },
+                new int[] { Types.VARCHAR, Types.TIMESTAMP, Types.TIMESTAMP, Types.VARCHAR }
+            );
+            return rows == 0 ? Optional.empty() : findById(userId);
+        } catch (final Exception ex) {
+            log.error("Failed to update the access of user {}", userId, ex);
+            throw new TechnicalException("Failed to update the access of user " + userId, ex);
+        }
     }
 
     @Override

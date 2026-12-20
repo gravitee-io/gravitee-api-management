@@ -24,4 +24,6 @@ public enum UserStatus {
     ARCHIVED,
     REJECTED,
     PENDING,
+    /** Blocked by an administrator: every way in is refused until the user is reactivated. */
+    SUSPENDED,
 }

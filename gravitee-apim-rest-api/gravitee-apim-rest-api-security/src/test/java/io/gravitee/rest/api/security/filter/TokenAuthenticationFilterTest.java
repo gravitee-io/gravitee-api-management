@@ -30,14 +30,18 @@ import io.gravitee.rest.api.model.UserEntity;
 import io.gravitee.rest.api.security.cookies.CookieGenerator;
 import io.gravitee.rest.api.security.utils.AuthoritiesProvider;
 import io.gravitee.rest.api.service.TokenService;
+import io.gravitee.rest.api.service.UserAccessGuard;
 import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.JWTHelper;
+import io.gravitee.rest.api.service.exceptions.UserNotActiveException;
 import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
+import io.gravitee.rest.api.service.exceptions.UserSessionRevokedException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.Instant;
+import java.util.Date;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -78,6 +82,9 @@ public class TokenAuthenticationFilterTest {
     private AuthoritiesProvider authoritiesProvider;
 
     @Mock
+    private UserAccessGuard userAccessGuard;
+
+    @Mock
     private HttpServletRequest request;
 
     @Mock
@@ -99,7 +106,8 @@ public class TokenAuthenticationFilterTest {
             cookieGenerator,
             userService,
             tokenService,
-            authoritiesProvider
+            authoritiesProvider,
+            userAccessGuard
         );
 
         when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn(BEARER);
@@ -131,7 +139,8 @@ public class TokenAuthenticationFilterTest {
             cookieGenerator,
             userService,
             tokenService,
-            authoritiesProvider
+            authoritiesProvider,
+            userAccessGuard
         );
         String jwt = sessionToken(USER_ID)
             .withClaim(JWTHelper.Claims.GCAT, GCAT)
@@ -156,7 +165,8 @@ public class TokenAuthenticationFilterTest {
             cookieGenerator,
             userService,
             tokenService,
-            authoritiesProvider
+            authoritiesProvider,
+            userAccessGuard
         );
         String jwt = sessionToken(USER_ID).sign(Algorithm.HMAC256("JWT_SECRET_TOEKN_TEST"));
         when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn("Bearer " + jwt);
@@ -181,7 +191,8 @@ public class TokenAuthenticationFilterTest {
             cookieGenerator,
             userService,
             tokenService,
-            authoritiesProvider
+            authoritiesProvider,
+            userAccessGuard
         );
 
         when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn(BEARER);
@@ -195,7 +206,7 @@ public class TokenAuthenticationFilterTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "ARCHIVED", "PENDING", "REJECTED" })
+    @ValueSource(strings = { "ARCHIVED", "PENDING", "REJECTED", "SUSPENDED" })
     @NullSource
     void should_reject_the_personal_access_token_of_a_user_who_is_not_active(String status) throws Exception {
         final String USER_ID = "SomeId";
@@ -207,7 +218,8 @@ public class TokenAuthenticationFilterTest {
             cookieGenerator,
             userService,
             tokenService,
-            authoritiesProvider
+            authoritiesProvider,
+            userAccessGuard
         );
 
         when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn("Bearer " + TOKEN);
@@ -237,7 +249,8 @@ public class TokenAuthenticationFilterTest {
             cookieGenerator,
             userService,
             tokenService,
-            authoritiesProvider
+            authoritiesProvider,
+            userAccessGuard
         );
 
         when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn("Bearer " + TOKEN);
@@ -278,7 +291,8 @@ public class TokenAuthenticationFilterTest {
             cookieGenerator,
             userService,
             tokenService,
-            authoritiesProvider
+            authoritiesProvider,
+            userAccessGuard
         );
 
         when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn(BEARER);
@@ -303,7 +317,15 @@ public class TokenAuthenticationFilterTest {
         @BeforeEach
         void setUp() {
             SecurityContextHolder.clearContext();
-            filter = new TokenAuthenticationFilter(SECRET, ISSUER, cookieGenerator, userService, tokenService, authoritiesProvider);
+            filter = new TokenAuthenticationFilter(
+                SECRET,
+                ISSUER,
+                cookieGenerator,
+                userService,
+                tokenService,
+                authoritiesProvider,
+                userAccessGuard
+            );
         }
 
         @AfterEach
@@ -381,6 +403,31 @@ public class TokenAuthenticationFilterTest {
             String csrfShaped = JWT.create().withIssuer(ISSUER).withClaim("token", "csrf-token-value").sign(Algorithm.HMAC256(SECRET));
 
             assertRejected(csrfShaped);
+        }
+
+        @Test
+        void should_check_the_session_against_the_user_access_with_its_issue_time() throws Exception {
+            final Instant issuedAt = Instant.parse("2026-12-20T10:00:00Z");
+            when(authoritiesProvider.retrieveAuthorities(SUBJECT)).thenReturn(Set.of());
+
+            filterWithBearer(sessionToken(SUBJECT).withIssuedAt(issuedAt).sign(Algorithm.HMAC256(SECRET)));
+
+            verify(userAccessGuard).assertSessionIsValid(SUBJECT, Date.from(issuedAt));
+            verify(filterChain).doFilter(request, response);
+        }
+
+        @Test
+        void should_reject_the_session_of_a_user_who_may_not_act() throws Exception {
+            doThrow(new UserNotActiveException(SUBJECT)).when(userAccessGuard).assertSessionIsValid(eq(SUBJECT), any());
+
+            assertRejected(sessionToken(SUBJECT).withIssuedAt(Instant.now()).sign(Algorithm.HMAC256(SECRET)));
+        }
+
+        @Test
+        void should_reject_a_revoked_session() throws Exception {
+            doThrow(new UserSessionRevokedException(SUBJECT)).when(userAccessGuard).assertSessionIsValid(eq(SUBJECT), any());
+
+            assertRejected(sessionToken(SUBJECT).withIssuedAt(Instant.now()).sign(Algorithm.HMAC256(SECRET)));
         }
 
         private void filterWithBearer(String jwt) throws Exception {

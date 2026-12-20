@@ -43,6 +43,7 @@ import io.gravitee.rest.api.security.utils.JwtSecretValidator;
 import io.gravitee.rest.api.service.EnvironmentService;
 import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.ReCaptchaService;
+import io.gravitee.rest.api.service.UserAccessGuard;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Collection;
 import java.util.List;
@@ -102,6 +103,9 @@ public class BasicSecurityConfigurerAdapter implements SecureHeadersConfigurer {
 
     @Autowired
     private AuthoritiesProvider authoritiesProvider;
+
+    @Autowired
+    private UserAccessGuard userAccessGuard;
 
     @Autowired
     private ParameterService parameterService;
@@ -169,7 +173,8 @@ public class BasicSecurityConfigurerAdapter implements SecureHeadersConfigurer {
                 cookieGenerator,
                 null,
                 null,
-                authoritiesProvider
+                authoritiesProvider,
+                userAccessGuard
             ),
             BasicAuthenticationFilter.class
         );

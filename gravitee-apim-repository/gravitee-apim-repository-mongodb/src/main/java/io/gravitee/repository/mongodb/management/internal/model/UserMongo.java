@@ -75,6 +75,8 @@ public class UserMongo extends DeprecatedAuditable {
     /** Stored as a string, as {@code status} is: an unrecognised value read back is a mapping failure, not a crash. */
     private String registrationOrigin;
 
+    private Date sessionsValidAfter;
+
     @ToString.Exclude // may carry PII from IdP claims — keep it out of logs
     private Map<String, String> idpClaims;
 }
