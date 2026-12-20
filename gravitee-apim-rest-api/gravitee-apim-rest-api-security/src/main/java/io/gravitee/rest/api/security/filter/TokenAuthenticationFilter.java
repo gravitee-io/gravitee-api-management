@@ -35,6 +35,7 @@ import io.gravitee.rest.api.service.TokenService;
 import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.JWTHelper.Claims;
+import io.gravitee.rest.api.service.exceptions.UserNotActiveException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletRequest;
@@ -126,7 +127,13 @@ public class TokenAuthenticationFilter extends GenericFilterBean {
                         );
                     } else if (tokenService != null && userService != null) {
                         final Token token = tokenService.findByToken(tokenValue);
+                        // The thread's user cache is only cleared by the JAX-RS response filter, which a request
+                        // rejected before JAX-RS never reaches: read the owner's status afresh.
+                        GraviteeContext.getCurrentUsers().remove(token.getReferenceId());
                         final UserEntity user = userService.findById(GraviteeContext.getExecutionContext(), token.getReferenceId());
+                        if (!"ACTIVE".equals(user.getStatus())) {
+                            throw new UserNotActiveException(user.getId());
+                        }
 
                         final Set<GrantedAuthority> authorities = this.authoritiesProvider.retrieveAuthorities(user.getId());
 
@@ -150,7 +157,7 @@ public class TokenAuthenticationFilter extends GenericFilterBean {
                 if (log.isDebugEnabled()) {
                     log.error(errorMessage, e);
                 } else {
-                    if (e instanceof JWTVerificationException) {
+                    if (e instanceof JWTVerificationException || e instanceof UserNotActiveException) {
                         log.warn(errorMessage);
                     } else {
                         log.error(errorMessage);

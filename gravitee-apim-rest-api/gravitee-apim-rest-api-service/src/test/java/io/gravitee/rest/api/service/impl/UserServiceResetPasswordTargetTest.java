@@ -33,6 +33,7 @@ import io.gravitee.common.data.domain.MetadataPage;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.UserRepository;
 import io.gravitee.repository.management.model.User;
+import io.gravitee.repository.management.model.UserStatus;
 import io.gravitee.rest.api.model.UserEntity;
 import io.gravitee.rest.api.service.AuditService;
 import io.gravitee.rest.api.service.EmailService;
@@ -159,6 +160,7 @@ class UserServiceResetPasswordTargetTest {
         when(user.getOrganizationId()).thenReturn("DEFAULT");
         when(user.getEmail()).thenReturn("user@example.com");
         when(user.getIsServiceAccount()).thenReturn(false);
+        when(user.getStatus()).thenReturn(UserStatus.ACTIVE);
         when(userRepository.findById("user-1")).thenReturn(of(user));
 
         UserEntity userEntity = new UserEntity();
