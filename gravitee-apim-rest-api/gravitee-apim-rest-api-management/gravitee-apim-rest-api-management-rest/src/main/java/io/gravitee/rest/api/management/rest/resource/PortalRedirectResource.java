@@ -60,7 +60,7 @@ public class PortalRedirectResource extends AbstractAuthenticationResource {
             final UserDetails userDetails = (UserDetails) authentication.getPrincipal();
             UserEntity user = userService.findById(GraviteeContext.getExecutionContext(), userDetails.getUsername());
 
-            TokenEntity tokenEntity = generateToken(user, 30);
+            TokenEntity tokenEntity = generateConsoleRedirectToken(user);
             String environmentId = GraviteeContext.getCurrentEnvironment() != null
                 ? GraviteeContext.getCurrentEnvironment()
                 : GraviteeContext.getDefaultEnvironment();

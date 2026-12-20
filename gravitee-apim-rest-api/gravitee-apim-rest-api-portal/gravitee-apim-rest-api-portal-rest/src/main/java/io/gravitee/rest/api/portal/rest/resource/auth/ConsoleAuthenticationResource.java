@@ -15,8 +15,9 @@
  */
 package io.gravitee.rest.api.portal.rest.resource.auth;
 
+import static io.gravitee.rest.api.service.common.JWTHelper.DefaultValues.DEFAULT_JWT_ISSUER;
+
 import com.auth0.jwt.JWT;
-import com.auth0.jwt.JWTVerifier;
 import com.auth0.jwt.algorithms.Algorithm;
 import com.auth0.jwt.exceptions.JWTDecodeException;
 import com.auth0.jwt.exceptions.JWTVerificationException;
@@ -28,6 +29,7 @@ import io.gravitee.rest.api.security.utils.AuthoritiesProvider;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.JWTHelper;
+import io.gravitee.rest.api.service.exceptions.UserNotActiveException;
 import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.ws.rs.GET;
@@ -63,10 +65,11 @@ public class ConsoleAuthenticationResource extends AbstractAuthenticationResourc
         @Context final HttpServletResponse httpResponse
     ) {
         try {
-            Algorithm algorithm = Algorithm.HMAC256(environment.getProperty("jwt.secret"));
-            JWTVerifier jwtVerifier = JWT.require(algorithm).build();
-
-            final DecodedJWT jwt = jwtVerifier.verify(token);
+            final DecodedJWT jwt = JWT.require(Algorithm.HMAC256(environment.getProperty("jwt.secret")))
+                .withIssuer(environment.getProperty("jwt.issuer", DEFAULT_JWT_ISSUER))
+                .withClaim(JWTHelper.Claims.TOKEN_TYPE, JWTHelper.TokenType.CONSOLE_REDIRECT)
+                .build()
+                .verify(token);
 
             // Initialize execution context from management API token.
             final String organizationId = jwt.getClaim(JWTHelper.Claims.ORG).asString();
@@ -79,6 +82,9 @@ public class ConsoleAuthenticationResource extends AbstractAuthenticationResourc
 
             // Retrieve the user.
             final UserEntity user = userService.findById(executionContext, jwt.getSubject());
+            if (!"ACTIVE".equals(user.getStatus())) {
+                throw new UserNotActiveException(user.getId());
+            }
 
             //set user to Authentication Context
             final Set<GrantedAuthority> authorities = authoritiesProvider.retrieveAuthorities(user.getId(), organizationId, environmentId);
@@ -100,6 +106,9 @@ public class ConsoleAuthenticationResource extends AbstractAuthenticationResourc
             return Response.status(Response.Status.BAD_REQUEST).build();
         } catch (JWTVerificationException e) {
             log.warn("Console authentication rejected: the token failed verification: {}", e.getMessage());
+            return Response.status(Response.Status.UNAUTHORIZED).build();
+        } catch (UserNotActiveException e) {
+            log.warn("Console authentication rejected: the user {} is not active", e.getParameters().get("user"));
             return Response.status(Response.Status.UNAUTHORIZED).build();
         } catch (UserNotFoundException e) {
             log.error("Authentication failed", e);
