@@ -155,6 +155,16 @@ public class InMemoryConfiguration {
     }
 
     @Bean
+    public PauseSubscriptionDomainServiceInMemory pauseSubscriptionDomainService() {
+        return new PauseSubscriptionDomainServiceInMemory();
+    }
+
+    @Bean
+    public StopApiDomainServiceInMemory stopApiDomainService() {
+        return new StopApiDomainServiceInMemory();
+    }
+
+    @Bean
     public UserAccessServiceInMemory userAccessService() {
         return new UserAccessServiceInMemory();
     }

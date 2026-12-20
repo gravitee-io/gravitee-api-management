@@ -33,6 +33,10 @@ import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 
+/**
+ * Cuts a user's access: status and sessions. Halting what the user owns is a separate use case, so that the suspension
+ * is committed whatever happens to the resources.
+ */
 @UseCase
 @RequiredArgsConstructor
 public class SuspendUserUseCase {
