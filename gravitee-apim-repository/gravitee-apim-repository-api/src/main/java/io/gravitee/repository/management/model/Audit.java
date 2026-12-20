@@ -83,6 +83,7 @@ public class Audit {
         CLIENT_CERTIFICATE,
         AUTHORIZATION_POLICY,
         AUTHORIZATION_ENTITY,
+        INTEGRATION,
     }
 
     private String id;
