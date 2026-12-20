@@ -32,6 +32,7 @@ import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.util.Arrays;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.Mock;
@@ -90,6 +91,7 @@ public class TokenAuthenticationFilterTest {
         UserEntity user = mock(UserEntity.class);
         when(user.getId()).thenReturn(USER_ID);
         when(user.getOrganizationId()).thenReturn(ORG_ID);
+        when(user.getStatus()).thenReturn("ACTIVE");
         when(userService.findById(GraviteeContext.getExecutionContext(), USER_ID)).thenReturn(user);
 
         filter.doFilter(request, response, filterChain);
@@ -121,6 +123,77 @@ public class TokenAuthenticationFilterTest {
 
         verify(response).sendError(HttpStatusCode.UNAUTHORIZED_401);
         verify(authoritiesProvider, never()).retrieveAuthorities(USER_ID);
+    }
+
+    @Test
+    public void should_reject_the_personal_access_token_of_a_user_who_is_not_active() throws Exception {
+        for (String status : Arrays.asList("ARCHIVED", "PENDING", "REJECTED", null)) {
+            reset(response, filterChain, authoritiesProvider);
+            final String USER_ID = "SomeId";
+            final String TOKEN = "b4c6102e-6c95-464f-8610-2e6c95064f02";
+
+            TokenAuthenticationFilter filter = new TokenAuthenticationFilter(
+                "JWT_SECRET_TOEKN_TEST",
+                cookieGenerator,
+                userService,
+                tokenService,
+                authoritiesProvider
+            );
+
+            when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn("Bearer " + TOKEN);
+            final Token token = mock(Token.class);
+            when(token.getReferenceId()).thenReturn(USER_ID);
+            when(tokenService.findByToken(TOKEN)).thenReturn(token);
+            UserEntity user = mock(UserEntity.class);
+            when(user.getId()).thenReturn(USER_ID);
+            when(user.getStatus()).thenReturn(status);
+            when(userService.findById(GraviteeContext.getExecutionContext(), USER_ID)).thenReturn(user);
+
+            filter.doFilter(request, response, filterChain);
+
+            verify(response).sendError(HttpStatusCode.UNAUTHORIZED_401);
+            verify(authoritiesProvider, never()).retrieveAuthorities(USER_ID);
+            verify(filterChain, never()).doFilter(any(), any());
+        }
+    }
+
+    @Test
+    public void should_read_the_status_of_the_token_owner_afresh_rather_than_from_a_previous_request_on_the_same_thread() throws Exception {
+        final String USER_ID = "SomeId";
+        final String TOKEN = "b4c6102e-6c95-464f-8610-2e6c95064f02";
+
+        TokenAuthenticationFilter filter = new TokenAuthenticationFilter(
+            "JWT_SECRET_TOEKN_TEST",
+            cookieGenerator,
+            userService,
+            tokenService,
+            authoritiesProvider
+        );
+
+        when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn("Bearer " + TOKEN);
+        final Token token = mock(Token.class);
+        when(token.getReferenceId()).thenReturn(USER_ID);
+        when(tokenService.findByToken(TOKEN)).thenReturn(token);
+        UserEntity cachedWhileActive = new UserEntity();
+        cachedWhileActive.setId(USER_ID);
+        cachedWhileActive.setStatus("ACTIVE");
+        UserEntity nowArchived = new UserEntity();
+        nowArchived.setId(USER_ID);
+        nowArchived.setStatus("ARCHIVED");
+        // A request that ended before the JAX-RS response filter left the user in the thread's cache.
+        GraviteeContext.getCurrentUsers().put(USER_ID, cachedWhileActive);
+        when(userService.findById(GraviteeContext.getExecutionContext(), USER_ID)).thenAnswer(invocation ->
+            GraviteeContext.getCurrentUsers().computeIfAbsent(USER_ID, id -> nowArchived)
+        );
+
+        try {
+            filter.doFilter(request, response, filterChain);
+        } finally {
+            GraviteeContext.cleanContext();
+        }
+
+        verify(response).sendError(HttpStatusCode.UNAUTHORIZED_401);
+        verify(filterChain, never()).doFilter(any(), any());
     }
 
     @Test
