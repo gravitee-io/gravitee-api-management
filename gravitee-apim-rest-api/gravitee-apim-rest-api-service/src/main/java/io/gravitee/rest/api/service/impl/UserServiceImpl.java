@@ -784,6 +784,9 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
                     .filter(u -> u.getOrganizationId().equalsIgnoreCase(executionContext.getOrganizationId()))
                     .orElseThrow(() -> new UserNotFoundException(username));
             }
+            if (user.getStatus() != UserStatus.ACTIVE) {
+                throw new UserNotActiveException(user.getId());
+            }
 
             // Set date fields
             user.setUpdatedAt(new Date());
@@ -1823,6 +1826,10 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
 
             if (isServiceAccount(user)) {
                 throw new ServiceAccountNotManageableException(id);
+            }
+
+            if (user.getStatus() != UserStatus.ACTIVE) {
+                throw new UserNotActiveException(id);
             }
 
             // do not update password to null anymore to avoid DoS attack on a user account.
