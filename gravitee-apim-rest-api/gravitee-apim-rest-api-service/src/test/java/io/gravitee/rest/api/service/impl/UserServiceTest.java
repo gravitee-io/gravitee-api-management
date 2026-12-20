@@ -1141,6 +1141,44 @@ public class UserServiceTest {
     }
 
     @Test
+    public void should_refuse_to_finalize_the_password_reset_of_a_user_who_is_not_active() throws TechnicalException {
+        for (UserStatus status : List.of(UserStatus.ARCHIVED, UserStatus.PENDING, UserStatus.REJECTED)) {
+            reset(userRepository, emailService);
+            stubJwtSettings();
+            User notActiveUser = new User();
+            notActiveUser.setId(USER_NAME);
+            notActiveUser.setOrganizationId(ORGANIZATION);
+            notActiveUser.setSource("gravitee");
+            notActiveUser.setStatus(status);
+            when(userRepository.findById(USER_NAME)).thenReturn(of(notActiveUser));
+
+            ResetPasswordUserEntity userEntity = new ResetPasswordUserEntity();
+            userEntity.setToken(createUserActionJWT("RESET_PASSWORD"));
+            userEntity.setPassword(PASSWORD);
+
+            assertThrows(UserNotActiveException.class, () -> userService.finalizeResetPassword(EXECUTION_CONTEXT, userEntity));
+            verify(userRepository, never()).update(any());
+        }
+    }
+
+    @Test
+    public void should_refuse_to_reset_the_password_of_a_user_who_is_not_active() throws TechnicalException {
+        for (UserStatus status : List.of(UserStatus.ARCHIVED, UserStatus.PENDING, UserStatus.REJECTED)) {
+            reset(userRepository, emailService);
+            User notActiveUser = new User();
+            notActiveUser.setId(USER_NAME);
+            notActiveUser.setOrganizationId(ORGANIZATION);
+            notActiveUser.setSource("gravitee");
+            notActiveUser.setSourceId(EMAIL);
+            notActiveUser.setStatus(status);
+            when(userRepository.findById(USER_NAME)).thenReturn(of(notActiveUser));
+
+            assertThrows(UserNotActiveException.class, () -> userService.resetPassword(EXECUTION_CONTEXT, USER_NAME));
+            verify(emailService, never()).sendAsyncEmailNotification(any(), any());
+        }
+    }
+
+    @Test
     public void changePassword() throws TechnicalException {
         when(environment.getProperty("jwt.secret")).thenReturn(JWT_SECRET);
         when(passwordValidator.validate(anyString())).thenReturn(true);
@@ -1155,6 +1193,7 @@ public class UserServiceTest {
         user.setLastname(LAST_NAME);
         user.setOrganizationId(ORGANIZATION);
         user.setPassword(existingPasswordHash);
+        user.setStatus(UserStatus.ACTIVE);
         when(userRepository.findById(USER_NAME)).thenReturn(Optional.of(user));
         when(userRepository.update(any())).thenAnswer(returnsFirstArg());
 
@@ -1184,6 +1223,7 @@ public class UserServiceTest {
         user.setFirstname(FIRST_NAME);
         user.setLastname(LAST_NAME);
         user.setOrganizationId(ORGANIZATION);
+        user.setStatus(UserStatus.ACTIVE);
         user.setPassword(newPasswordHash);
         when(userRepository.findById(USER_NAME)).thenReturn(Optional.of(user));
 
@@ -1204,6 +1244,7 @@ public class UserServiceTest {
         user.setFirstname(FIRST_NAME);
         user.setLastname(LAST_NAME);
         user.setOrganizationId(ORGANIZATION);
+        user.setStatus(UserStatus.ACTIVE);
         when(userRepository.findById(USER_NAME)).thenReturn(Optional.of(user));
 
         ResetPasswordUserEntity userEntity = new ResetPasswordUserEntity();
@@ -1303,6 +1344,7 @@ public class UserServiceTest {
         ).thenReturn(1000);
         when(user.getId()).thenReturn(USER_NAME);
         when(user.getSource()).thenReturn("gravitee");
+        when(user.getStatus()).thenReturn(UserStatus.ACTIVE);
         when(user.getOrganizationId()).thenReturn(ORGANIZATION);
         when(user.getSourceId()).thenReturn(EMAIL);
         when(userRepository.findById(USER_NAME)).thenReturn(of(user));
@@ -1338,6 +1380,7 @@ public class UserServiceTest {
         ).thenReturn(1000);
         when(user.getId()).thenReturn(USER_NAME);
         when(user.getSource()).thenReturn("gravitee");
+        when(user.getStatus()).thenReturn(UserStatus.ACTIVE);
         when(user.getSourceId()).thenReturn(EMAIL);
         when(user.getOrganizationId()).thenReturn(ORGANIZATION);
         when(userRepository.findById(USER_NAME)).thenReturn(of(user));
@@ -1373,6 +1416,7 @@ public class UserServiceTest {
     public void shouldNotResetPassword_AlreadyReset() throws TechnicalException {
         when(user.getId()).thenReturn(USER_NAME);
         when(user.getSource()).thenReturn("gravitee");
+        when(user.getStatus()).thenReturn(UserStatus.ACTIVE);
         when(user.getOrganizationId()).thenReturn(ORGANIZATION);
         when(userRepository.findById(USER_NAME)).thenReturn(of(user));
 

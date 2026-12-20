@@ -30,8 +30,11 @@ import static org.springframework.test.util.ReflectionTestUtils.setField;
 import com.google.common.base.Ticker;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.TokenRepository;
+import io.gravitee.repository.management.api.UserRepository;
 import io.gravitee.repository.management.model.Audit;
 import io.gravitee.repository.management.model.Token;
+import io.gravitee.repository.management.model.User;
+import io.gravitee.repository.management.model.UserStatus;
 import io.gravitee.rest.api.idp.api.authentication.UserDetails;
 import io.gravitee.rest.api.model.NewTokenEntity;
 import io.gravitee.rest.api.model.TokenEntity;
@@ -41,6 +44,7 @@ import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.exceptions.TokenNameAlreadyExistsException;
 import io.gravitee.rest.api.service.exceptions.TokenNotFoundException;
+import io.gravitee.rest.api.service.exceptions.UserNotActiveException;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CountDownLatch;
@@ -58,6 +62,8 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
@@ -102,6 +108,9 @@ public class TokenServiceTest {
     @Mock
     private AuditService auditService;
 
+    @Mock
+    private UserRepository userRepository;
+
     Token token = Token.builder()
         .id(TOKEN_ID)
         .name("name")
@@ -138,6 +147,7 @@ public class TokenServiceTest {
         lenient().when(passwordEncoder.matches(any(), any())).thenReturn(true);
 
         lenient().when(tokenRepository.findById(TOKEN_ID)).thenReturn(of(token));
+        lenient().when(userRepository.findById(USER_ID)).thenReturn(of(userWithStatus(UserStatus.ACTIVE)));
 
         SecurityContextHolder.setContext(
             new SecurityContext() {
@@ -500,6 +510,27 @@ public class TokenServiceTest {
             softly.assertThat(value.version()).as("a randomly generated UUID").isEqualTo(4);
             softly.assertThat(value.variant()).as("the IETF variant").isEqualTo(2);
         });
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = UserStatus.class, names = { "ARCHIVED", "PENDING", "REJECTED" })
+    public void should_not_create_a_token_for_a_user_who_is_not_active(UserStatus status) throws TechnicalException {
+        final NewTokenEntity newToken = new NewTokenEntity();
+        newToken.setName("name");
+        when(userRepository.findById(USER_ID)).thenReturn(of(userWithStatus(status)));
+
+        final Throwable throwable = catchThrowable(() -> tokenService.create(GraviteeContext.getExecutionContext(), newToken, USER_ID));
+
+        assertThat(throwable).isInstanceOf(UserNotActiveException.class);
+        verify(tokenRepository, never()).create(any());
+        verify(auditService, never()).createOrganizationAuditLog(any(), any());
+    }
+
+    private static User userWithStatus(UserStatus status) {
+        User user = new User();
+        user.setId(USER_ID);
+        user.setStatus(status);
+        return user;
     }
 
     @Test

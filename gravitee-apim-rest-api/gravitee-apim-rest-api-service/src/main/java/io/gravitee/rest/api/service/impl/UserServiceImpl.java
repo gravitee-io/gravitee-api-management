@@ -676,6 +676,9 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
                     .filter(u -> u.getOrganizationId().equalsIgnoreCase(executionContext.getOrganizationId()))
                     .orElseThrow(() -> new UserNotFoundException(username));
             }
+            if (user.getStatus() != UserStatus.ACTIVE) {
+                throw new UserNotActiveException(user.getId());
+            }
 
             // Verify the password digest to ensure the token hasn't already been used
             String tokenPasswordDigest = jwt.getClaim(Claims.PASSWORD_DIGEST).asString();
@@ -1660,6 +1663,10 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
 
             if (isServiceAccount(user)) {
                 throw new ServiceAccountNotManageableException(id);
+            }
+
+            if (user.getStatus() != UserStatus.ACTIVE) {
+                throw new UserNotActiveException(id);
             }
 
             // do not update password to null anymore to avoid DoS attack on a user account.
