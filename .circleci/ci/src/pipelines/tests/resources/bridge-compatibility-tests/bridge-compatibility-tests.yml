@@ -203,11 +203,22 @@ jobs:
           command: mvn -s .gravitee.settings.xml -f gravitee-apim-distribution/pom.xml clean install --no-transfer-progress -nsu -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=false -T 8 -Dbundle=dev -Pintegration-tests-modules -Dapim.core.version=4.13.0-SNAPSHOT -DwithJavadoc
           environment:
             MAVEN_OPTS: -Xmx2048m
+      - run:
+          name: Fetch the JaCoCo CLI
+          command: |-
+            JACOCO_VERSION=$(sed -n 's:.*<jacoco-maven-plugin.version>\(.*\)</jacoco-maven-plugin.version>.*:\1:p' pom.xml)
+            test -n "$JACOCO_VERSION"
+            JACOCO_CLI=~/.m2/repository/org/jacoco/org.jacoco.cli/$JACOCO_VERSION/org.jacoco.cli-$JACOCO_VERSION-nodeps.jar
+            if [ ! -f "$JACOCO_CLI" ]; then
+              mvn -s .gravitee.settings.xml dependency:get -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -Dtransitive=false --no-transfer-progress -N -nsu
+            fi
+            echo "export JACOCO_CLI=$JACOCO_CLI" >> "$BASH_ENV"
       - cmd-notify-on-failure
       - save_cache:
           paths:
             - ~/.m2/repository/io/gravitee/apim
             - ~/.m2/repository/io/gravitee/gamma
+            - ~/.m2/repository/org/jacoco/org.jacoco.cli
           key: gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
           when: on_success
       - run:

@@ -16,19 +16,38 @@
 import { Command, commands } from '../../circleci-config';
 import { config } from '../../config';
 
-const JACOCO_CLI_DIR = '/tmp/jacoco-cli';
-
 /** Where a test job leaves the coverage report of a zone, relative to the repository root. */
 export function coverageReportPath(zone: string, name = 'coverage'): string {
   return `${zone}/target/jacoco/${name}.xml`;
+}
+
+/** Where the JaCoCo CLI sits in the local repository; `Build backend` hands it on through its cache. */
+export const JACOCO_CLI_REPOSITORY = '~/.m2/repository/org/jacoco/org.jacoco.cli';
+
+/**
+ * Puts the JaCoCo CLI the build pins in the local repository, resolving it only when it is missing,
+ * and exports its path as `JACOCO_CLI` to the steps that follow.
+ */
+export function fetchJacocoCli(): Command {
+  return new commands.Run({
+    name: 'Fetch the JaCoCo CLI',
+    command: `JACOCO_VERSION=$(sed -n 's:.*<jacoco-maven-plugin.version>\\(.*\\)</jacoco-maven-plugin.version>.*:\\1:p' pom.xml)
+test -n "$JACOCO_VERSION"
+JACOCO_CLI=${JACOCO_CLI_REPOSITORY}/$JACOCO_VERSION/org.jacoco.cli-$JACOCO_VERSION-nodeps.jar
+if [ ! -f "$JACOCO_CLI" ]; then
+  mvn -s ${config.maven.settingsFile} dependency:get -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -Dtransitive=false --no-transfer-progress -N -nsu
+fi
+echo "export JACOCO_CLI=$JACOCO_CLI" >> "$BASH_ENV"`,
+  });
 }
 
 /**
  * The coverage of a zone's tests, as one XML report its Sonar analysis reads.
  *
  * Every data file the tests left against the classes of every module of the zone, so that no
- * module can be left out of the report by forgetting to list it somewhere. The CLI comes from the
- * Maven repository, in the version the build pins for the agent that wrote the data.
+ * module can be left out of the report by forgetting to list it somewhere. The CLI is the one the
+ * build pins for the agent that wrote the data, which `Build backend` leaves in the cache every test
+ * job restores: Maven only runs here if that cache is missing.
  *
  * @param zone the zone directory, e.g. `gravitee-apim-gateway`
  * @param report where to write the report, from {@link coverageReportPath}
@@ -37,16 +56,11 @@ export function coverageReportPath(zone: string, name = 'coverage'): string {
 export function coverageReport(zone: string, report: string, excludedModules: string[] = []): Command[] {
   const pruned = ['*/node_modules', '*/src', ...excludedModules].map((path) => `-path '${path}'`).join(' -o ');
   return [
-    new commands.Run({
-      name: 'Fetch the JaCoCo CLI',
-      command: `JACOCO_VERSION=$(sed -n 's:.*<jacoco-maven-plugin.version>\\(.*\\)</jacoco-maven-plugin.version>.*:\\1:p' pom.xml)
-test -n "$JACOCO_VERSION"
-mvn -s ${config.maven.settingsFile} dependency:copy -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -DoutputDirectory=${JACOCO_CLI_DIR} -Dmdep.stripVersion=true --no-transfer-progress -N -nsu`,
-    }),
+    fetchJacocoCli(),
     new commands.Run({
       name: 'Report the coverage',
       command: `mkdir -p $(dirname ${report})
-java -jar ${JACOCO_CLI_DIR}/org.jacoco.cli-nodeps.jar report $(find ${zone} -path '*/target/jacoco.exec') \\
+java -jar "$JACOCO_CLI" report $(find ${zone} -path '*/target/jacoco.exec') \\
   $(find ${zone} \\( ${pruned} \\) -prune -o -path '*/target/classes' -type d -print -prune | sed 's/^/--classfiles /') \\
   --xml ${report}`,
     }),

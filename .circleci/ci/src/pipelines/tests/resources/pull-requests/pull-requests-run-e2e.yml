@@ -330,11 +330,22 @@ jobs:
           command: mvn -s .gravitee.settings.xml -f gravitee-apim-distribution/pom.xml clean install --no-transfer-progress -nsu -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=false -T 8 -Dbundle=dev -Pintegration-tests-modules -Dapim.core.version=4.2.0 -DwithJavadoc
           environment:
             MAVEN_OPTS: -Xmx2048m
+      - run:
+          name: Fetch the JaCoCo CLI
+          command: |-
+            JACOCO_VERSION=$(sed -n 's:.*<jacoco-maven-plugin.version>\(.*\)</jacoco-maven-plugin.version>.*:\1:p' pom.xml)
+            test -n "$JACOCO_VERSION"
+            JACOCO_CLI=~/.m2/repository/org/jacoco/org.jacoco.cli/$JACOCO_VERSION/org.jacoco.cli-$JACOCO_VERSION-nodeps.jar
+            if [ ! -f "$JACOCO_CLI" ]; then
+              mvn -s .gravitee.settings.xml dependency:get -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -Dtransitive=false --no-transfer-progress -N -nsu
+            fi
+            echo "export JACOCO_CLI=$JACOCO_CLI" >> "$BASH_ENV"
       - cmd-notify-on-failure
       - save_cache:
           paths:
             - ~/.m2/repository/io/gravitee/apim
             - ~/.m2/repository/io/gravitee/gamma
+            - ~/.m2/repository/org/jacoco/org.jacoco.cli
           key: gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
           when: on_success
       - run:
@@ -398,12 +409,16 @@ jobs:
           command: |-
             JACOCO_VERSION=$(sed -n 's:.*<jacoco-maven-plugin.version>\(.*\)</jacoco-maven-plugin.version>.*:\1:p' pom.xml)
             test -n "$JACOCO_VERSION"
-            mvn -s .gravitee.settings.xml dependency:copy -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -DoutputDirectory=/tmp/jacoco-cli -Dmdep.stripVersion=true --no-transfer-progress -N -nsu
+            JACOCO_CLI=~/.m2/repository/org/jacoco/org.jacoco.cli/$JACOCO_VERSION/org.jacoco.cli-$JACOCO_VERSION-nodeps.jar
+            if [ ! -f "$JACOCO_CLI" ]; then
+              mvn -s .gravitee.settings.xml dependency:get -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -Dtransitive=false --no-transfer-progress -N -nsu
+            fi
+            echo "export JACOCO_CLI=$JACOCO_CLI" >> "$BASH_ENV"
       - run:
           name: Report the coverage
           command: |-
             mkdir -p $(dirname gravitee-apim-definition/target/jacoco/coverage.xml)
-            java -jar /tmp/jacoco-cli/org.jacoco.cli-nodeps.jar report $(find gravitee-apim-definition -path '*/target/jacoco.exec') \
+            java -jar "$JACOCO_CLI" report $(find gravitee-apim-definition -path '*/target/jacoco.exec') \
               $(find gravitee-apim-definition \( -path '*/node_modules' -o -path '*/src' \) -prune -o -path '*/target/classes' -type d -print -prune | sed 's/^/--classfiles /') \
               --xml gravitee-apim-definition/target/jacoco/coverage.xml
       - run:
@@ -481,12 +496,16 @@ jobs:
           command: |-
             JACOCO_VERSION=$(sed -n 's:.*<jacoco-maven-plugin.version>\(.*\)</jacoco-maven-plugin.version>.*:\1:p' pom.xml)
             test -n "$JACOCO_VERSION"
-            mvn -s .gravitee.settings.xml dependency:copy -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -DoutputDirectory=/tmp/jacoco-cli -Dmdep.stripVersion=true --no-transfer-progress -N -nsu
+            JACOCO_CLI=~/.m2/repository/org/jacoco/org.jacoco.cli/$JACOCO_VERSION/org.jacoco.cli-$JACOCO_VERSION-nodeps.jar
+            if [ ! -f "$JACOCO_CLI" ]; then
+              mvn -s .gravitee.settings.xml dependency:get -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -Dtransitive=false --no-transfer-progress -N -nsu
+            fi
+            echo "export JACOCO_CLI=$JACOCO_CLI" >> "$BASH_ENV"
       - run:
           name: Report the coverage
           command: |-
             mkdir -p $(dirname gravitee-apim-gateway/target/jacoco/coverage.xml)
-            java -jar /tmp/jacoco-cli/org.jacoco.cli-nodeps.jar report $(find gravitee-apim-gateway -path '*/target/jacoco.exec') \
+            java -jar "$JACOCO_CLI" report $(find gravitee-apim-gateway -path '*/target/jacoco.exec') \
               $(find gravitee-apim-gateway \( -path '*/node_modules' -o -path '*/src' \) -prune -o -path '*/target/classes' -type d -print -prune | sed 's/^/--classfiles /') \
               --xml gravitee-apim-gateway/target/jacoco/coverage.xml
       - run:
@@ -562,12 +581,16 @@ jobs:
           command: |-
             JACOCO_VERSION=$(sed -n 's:.*<jacoco-maven-plugin.version>\(.*\)</jacoco-maven-plugin.version>.*:\1:p' pom.xml)
             test -n "$JACOCO_VERSION"
-            mvn -s .gravitee.settings.xml dependency:copy -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -DoutputDirectory=/tmp/jacoco-cli -Dmdep.stripVersion=true --no-transfer-progress -N -nsu
+            JACOCO_CLI=~/.m2/repository/org/jacoco/org.jacoco.cli/$JACOCO_VERSION/org.jacoco.cli-$JACOCO_VERSION-nodeps.jar
+            if [ ! -f "$JACOCO_CLI" ]; then
+              mvn -s .gravitee.settings.xml dependency:get -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -Dtransitive=false --no-transfer-progress -N -nsu
+            fi
+            echo "export JACOCO_CLI=$JACOCO_CLI" >> "$BASH_ENV"
       - run:
           name: Report the coverage
           command: |-
             mkdir -p $(dirname gravitee-apim-rest-api/target/jacoco/service.xml)
-            java -jar /tmp/jacoco-cli/org.jacoco.cli-nodeps.jar report $(find gravitee-apim-rest-api -path '*/target/jacoco.exec') \
+            java -jar "$JACOCO_CLI" report $(find gravitee-apim-rest-api -path '*/target/jacoco.exec') \
               $(find gravitee-apim-rest-api \( -path '*/node_modules' -o -path '*/src' -o -path 'gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer' \) -prune -o -path '*/target/classes' -type d -print -prune | sed 's/^/--classfiles /') \
               --xml gravitee-apim-rest-api/target/jacoco/service.xml
       - run:
@@ -615,12 +638,16 @@ jobs:
           command: |-
             JACOCO_VERSION=$(sed -n 's:.*<jacoco-maven-plugin.version>\(.*\)</jacoco-maven-plugin.version>.*:\1:p' pom.xml)
             test -n "$JACOCO_VERSION"
-            mvn -s .gravitee.settings.xml dependency:copy -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -DoutputDirectory=/tmp/jacoco-cli -Dmdep.stripVersion=true --no-transfer-progress -N -nsu
+            JACOCO_CLI=~/.m2/repository/org/jacoco/org.jacoco.cli/$JACOCO_VERSION/org.jacoco.cli-$JACOCO_VERSION-nodeps.jar
+            if [ ! -f "$JACOCO_CLI" ]; then
+              mvn -s .gravitee.settings.xml dependency:get -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -Dtransitive=false --no-transfer-progress -N -nsu
+            fi
+            echo "export JACOCO_CLI=$JACOCO_CLI" >> "$BASH_ENV"
       - run:
           name: Report the coverage
           command: |-
             mkdir -p $(dirname gravitee-apim-rest-api/target/jacoco/management.xml)
-            java -jar /tmp/jacoco-cli/org.jacoco.cli-nodeps.jar report $(find gravitee-apim-rest-api -path '*/target/jacoco.exec') \
+            java -jar "$JACOCO_CLI" report $(find gravitee-apim-rest-api -path '*/target/jacoco.exec') \
               $(find gravitee-apim-rest-api \( -path '*/node_modules' -o -path '*/src' -o -path 'gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer' \) -prune -o -path '*/target/classes' -type d -print -prune | sed 's/^/--classfiles /') \
               --xml gravitee-apim-rest-api/target/jacoco/management.xml
       - run:
@@ -668,12 +695,16 @@ jobs:
           command: |-
             JACOCO_VERSION=$(sed -n 's:.*<jacoco-maven-plugin.version>\(.*\)</jacoco-maven-plugin.version>.*:\1:p' pom.xml)
             test -n "$JACOCO_VERSION"
-            mvn -s .gravitee.settings.xml dependency:copy -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -DoutputDirectory=/tmp/jacoco-cli -Dmdep.stripVersion=true --no-transfer-progress -N -nsu
+            JACOCO_CLI=~/.m2/repository/org/jacoco/org.jacoco.cli/$JACOCO_VERSION/org.jacoco.cli-$JACOCO_VERSION-nodeps.jar
+            if [ ! -f "$JACOCO_CLI" ]; then
+              mvn -s .gravitee.settings.xml dependency:get -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -Dtransitive=false --no-transfer-progress -N -nsu
+            fi
+            echo "export JACOCO_CLI=$JACOCO_CLI" >> "$BASH_ENV"
       - run:
           name: Report the coverage
           command: |-
             mkdir -p $(dirname gravitee-apim-rest-api/target/jacoco/others.xml)
-            java -jar /tmp/jacoco-cli/org.jacoco.cli-nodeps.jar report $(find gravitee-apim-rest-api -path '*/target/jacoco.exec') \
+            java -jar "$JACOCO_CLI" report $(find gravitee-apim-rest-api -path '*/target/jacoco.exec') \
               $(find gravitee-apim-rest-api \( -path '*/node_modules' -o -path '*/src' -o -path 'gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer' \) -prune -o -path '*/target/classes' -type d -print -prune | sed 's/^/--classfiles /') \
               --xml gravitee-apim-rest-api/target/jacoco/others.xml
       - run:
@@ -715,12 +746,16 @@ jobs:
           command: |-
             JACOCO_VERSION=$(sed -n 's:.*<jacoco-maven-plugin.version>\(.*\)</jacoco-maven-plugin.version>.*:\1:p' pom.xml)
             test -n "$JACOCO_VERSION"
-            mvn -s .gravitee.settings.xml dependency:copy -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -DoutputDirectory=/tmp/jacoco-cli -Dmdep.stripVersion=true --no-transfer-progress -N -nsu
+            JACOCO_CLI=~/.m2/repository/org/jacoco/org.jacoco.cli/$JACOCO_VERSION/org.jacoco.cli-$JACOCO_VERSION-nodeps.jar
+            if [ ! -f "$JACOCO_CLI" ]; then
+              mvn -s .gravitee.settings.xml dependency:get -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -Dtransitive=false --no-transfer-progress -N -nsu
+            fi
+            echo "export JACOCO_CLI=$JACOCO_CLI" >> "$BASH_ENV"
       - run:
           name: Report the coverage
           command: |-
             mkdir -p $(dirname gravitee-apim-plugin/target/jacoco/coverage.xml)
-            java -jar /tmp/jacoco-cli/org.jacoco.cli-nodeps.jar report $(find gravitee-apim-plugin -path '*/target/jacoco.exec') \
+            java -jar "$JACOCO_CLI" report $(find gravitee-apim-plugin -path '*/target/jacoco.exec') \
               $(find gravitee-apim-plugin \( -path '*/node_modules' -o -path '*/src' \) -prune -o -path '*/target/classes' -type d -print -prune | sed 's/^/--classfiles /') \
               --xml gravitee-apim-plugin/target/jacoco/coverage.xml
       - run:
@@ -762,12 +797,16 @@ jobs:
           command: |-
             JACOCO_VERSION=$(sed -n 's:.*<jacoco-maven-plugin.version>\(.*\)</jacoco-maven-plugin.version>.*:\1:p' pom.xml)
             test -n "$JACOCO_VERSION"
-            mvn -s .gravitee.settings.xml dependency:copy -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -DoutputDirectory=/tmp/jacoco-cli -Dmdep.stripVersion=true --no-transfer-progress -N -nsu
+            JACOCO_CLI=~/.m2/repository/org/jacoco/org.jacoco.cli/$JACOCO_VERSION/org.jacoco.cli-$JACOCO_VERSION-nodeps.jar
+            if [ ! -f "$JACOCO_CLI" ]; then
+              mvn -s .gravitee.settings.xml dependency:get -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -Dtransitive=false --no-transfer-progress -N -nsu
+            fi
+            echo "export JACOCO_CLI=$JACOCO_CLI" >> "$BASH_ENV"
       - run:
           name: Report the coverage
           command: |-
             mkdir -p $(dirname gravitee-apim-reporter/target/jacoco/coverage.xml)
-            java -jar /tmp/jacoco-cli/org.jacoco.cli-nodeps.jar report $(find gravitee-apim-reporter -path '*/target/jacoco.exec') \
+            java -jar "$JACOCO_CLI" report $(find gravitee-apim-reporter -path '*/target/jacoco.exec') \
               $(find gravitee-apim-reporter \( -path '*/node_modules' -o -path '*/src' \) -prune -o -path '*/target/classes' -type d -print -prune | sed 's/^/--classfiles /') \
               --xml gravitee-apim-reporter/target/jacoco/coverage.xml
       - run:
@@ -809,12 +848,16 @@ jobs:
           command: |-
             JACOCO_VERSION=$(sed -n 's:.*<jacoco-maven-plugin.version>\(.*\)</jacoco-maven-plugin.version>.*:\1:p' pom.xml)
             test -n "$JACOCO_VERSION"
-            mvn -s .gravitee.settings.xml dependency:copy -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -DoutputDirectory=/tmp/jacoco-cli -Dmdep.stripVersion=true --no-transfer-progress -N -nsu
+            JACOCO_CLI=~/.m2/repository/org/jacoco/org.jacoco.cli/$JACOCO_VERSION/org.jacoco.cli-$JACOCO_VERSION-nodeps.jar
+            if [ ! -f "$JACOCO_CLI" ]; then
+              mvn -s .gravitee.settings.xml dependency:get -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -Dtransitive=false --no-transfer-progress -N -nsu
+            fi
+            echo "export JACOCO_CLI=$JACOCO_CLI" >> "$BASH_ENV"
       - run:
           name: Report the coverage
           command: |-
             mkdir -p $(dirname gravitee-apim-repository/target/jacoco/coverage.xml)
-            java -jar /tmp/jacoco-cli/org.jacoco.cli-nodeps.jar report $(find gravitee-apim-repository -path '*/target/jacoco.exec') \
+            java -jar "$JACOCO_CLI" report $(find gravitee-apim-repository -path '*/target/jacoco.exec') \
               $(find gravitee-apim-repository \( -path '*/node_modules' -o -path '*/src' \) -prune -o -path '*/target/classes' -type d -print -prune | sed 's/^/--classfiles /') \
               --xml gravitee-apim-repository/target/jacoco/coverage.xml
       - run:
