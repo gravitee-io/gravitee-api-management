@@ -418,6 +418,135 @@ jobs:
           jobName: job-test-gateway-integration
       - store_test_results:
           path: ~/test-results
+  job-test-rest-api-service:
+    machine:
+      image: ubuntu-2204:current
+      docker_layer_caching: false
+    resource_class: large
+    steps:
+      - checkout
+      - cmd-install-jdk
+      - attach_workspace:
+          at: .
+      - cmd-restore-maven-job-cache:
+          jobName: job-test-rest-api-service
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+      - cmd-azure-artifacts-token
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-rest-api-classes-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+      - run:
+          name: Restore the compiled rest-api classes
+          command: tar -xf /tmp/rest-api-classes.tar
+      - run:
+          name: Run Rest API tests (service)
+          command: mvn --fail-fast -s .gravitee.settings.xml dependency:properties jacoco:prepare-agent surefire:test --no-transfer-progress -Drest-api-modules -pl 'gravitee-apim-rest-api/gravitee-apim-rest-api-service' -nsu -T 8
+      - run:
+          name: Archive the coverage data
+          command: find gravitee-apim-rest-api -path '*/target/jacoco.exec' | tar -cf rest-api-coverage-service.tar -T -
+      - run:
+          name: Save test results
+          command: |-
+            mkdir -p ~/test-results/junit/
+            find . -type f -regex ".*/target/surefire-reports/.*xml" -exec cp {} ~/test-results/junit/ \;
+          when: always
+      - cmd-notify-on-failure
+      - cmd-save-maven-job-cache:
+          jobName: job-test-rest-api-service
+      - store_test_results:
+          path: ~/test-results
+      - persist_to_workspace:
+          root: .
+          paths:
+            - rest-api-coverage-service.tar
+  job-test-rest-api-management:
+    machine:
+      image: ubuntu-2204:current
+      docker_layer_caching: false
+    resource_class: large
+    steps:
+      - checkout
+      - cmd-install-jdk
+      - attach_workspace:
+          at: .
+      - cmd-restore-maven-job-cache:
+          jobName: job-test-rest-api-management
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+      - cmd-azure-artifacts-token
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-rest-api-classes-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+      - run:
+          name: Restore the compiled rest-api classes
+          command: tar -xf /tmp/rest-api-classes.tar
+      - run:
+          name: Run Rest API tests (management)
+          command: mvn --fail-fast -s .gravitee.settings.xml dependency:properties jacoco:prepare-agent surefire:test --no-transfer-progress -Drest-api-modules -pl 'gravitee-apim-rest-api/gravitee-apim-rest-api-management-v2/gravitee-apim-rest-api-management-v2-rest,gravitee-apim-rest-api/gravitee-apim-rest-api-management/gravitee-apim-rest-api-management-rest' -nsu -T 8
+      - run:
+          name: Archive the coverage data
+          command: find gravitee-apim-rest-api -path '*/target/jacoco.exec' | tar -cf rest-api-coverage-management.tar -T -
+      - run:
+          name: Save test results
+          command: |-
+            mkdir -p ~/test-results/junit/
+            find . -type f -regex ".*/target/surefire-reports/.*xml" -exec cp {} ~/test-results/junit/ \;
+          when: always
+      - cmd-notify-on-failure
+      - cmd-save-maven-job-cache:
+          jobName: job-test-rest-api-management
+      - store_test_results:
+          path: ~/test-results
+      - persist_to_workspace:
+          root: .
+          paths:
+            - rest-api-coverage-management.tar
+  job-test-rest-api-others:
+    machine:
+      image: ubuntu-2204:current
+      docker_layer_caching: false
+    resource_class: large
+    steps:
+      - checkout
+      - cmd-install-jdk
+      - attach_workspace:
+          at: .
+      - cmd-restore-maven-job-cache:
+          jobName: job-test-rest-api-others
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+      - cmd-azure-artifacts-token
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-rest-api-classes-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+      - run:
+          name: Restore the compiled rest-api classes
+          command: tar -xf /tmp/rest-api-classes.tar
+      - run:
+          name: Run Rest API tests (others)
+          command: mvn --fail-fast -s .gravitee.settings.xml dependency:properties jacoco:prepare-agent surefire:test --no-transfer-progress -Drest-api-modules -pl '!.,!gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer,!gravitee-apim-rest-api/gravitee-apim-rest-api-service,!gravitee-apim-rest-api/gravitee-apim-rest-api-management-v2/gravitee-apim-rest-api-management-v2-rest,!gravitee-apim-rest-api/gravitee-apim-rest-api-management/gravitee-apim-rest-api-management-rest' -nsu -T 8
+      - run:
+          name: Archive the coverage data
+          command: find gravitee-apim-rest-api -path '*/target/jacoco.exec' | tar -cf rest-api-coverage-others.tar -T -
+      - run:
+          name: Save test results
+          command: |-
+            mkdir -p ~/test-results/junit/
+            find . -type f -regex ".*/target/surefire-reports/.*xml" -exec cp {} ~/test-results/junit/ \;
+          when: always
+      - cmd-notify-on-failure
+      - cmd-save-maven-job-cache:
+          jobName: job-test-rest-api-others
+      - store_test_results:
+          path: ~/test-results
+      - persist_to_workspace:
+          root: .
+          paths:
+            - rest-api-coverage-others.tar
   job-test-rest-api:
     machine:
       image: ubuntu-2204:current
@@ -441,25 +570,11 @@ jobs:
           name: Restore the compiled rest-api classes
           command: tar -xf /tmp/rest-api-classes.tar
       - run:
-          name: Run Rest API tests
+          name: Restore the coverage data of each group
           command: |-
-            pids=()
-            run() {
-              local name=$1
-              shift
-              (set -o pipefail; mvn --fail-fast -s .gravitee.settings.xml dependency:properties jacoco:prepare-agent surefire:test --no-transfer-progress -Drest-api-modules -nsu "$@" 2>&1 | awk -v prefix="[$name] " '{ print prefix $0; fflush() }') &
-              pids+=($!)
-            }
-            run service -pl 'gravitee-apim-rest-api/gravitee-apim-rest-api-service'
-            run management-v2-rest -pl 'gravitee-apim-rest-api/gravitee-apim-rest-api-management-v2/gravitee-apim-rest-api-management-v2-rest'
-            run management-rest -pl 'gravitee-apim-rest-api/gravitee-apim-rest-api-management/gravitee-apim-rest-api-management-rest'
-            run portal-rest -pl 'gravitee-apim-rest-api/gravitee-apim-rest-api-portal/gravitee-apim-rest-api-portal-rest'
-            run others -pl '!.,!gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer,!gravitee-apim-rest-api/gravitee-apim-rest-api-service,!gravitee-apim-rest-api/gravitee-apim-rest-api-management-v2/gravitee-apim-rest-api-management-v2-rest,!gravitee-apim-rest-api/gravitee-apim-rest-api-management/gravitee-apim-rest-api-management-rest,!gravitee-apim-rest-api/gravitee-apim-rest-api-portal/gravitee-apim-rest-api-portal-rest' -T 8
-            status=0
-            for pid in "${pids[@]}"; do
-              wait "$pid" || status=1
-            done
-            exit $status
+            tar -xf rest-api-coverage-service.tar
+            tar -xf rest-api-coverage-management.tar
+            tar -xf rest-api-coverage-others.tar
       - run:
           name: Aggregate coverage
           command: mvn -s .gravitee.settings.xml org.jacoco:jacoco-maven-plugin:report-aggregate --no-transfer-progress -Drest-api-modules -pl '!.,!gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer' -nsu
@@ -736,12 +851,33 @@ workflows:
             - cicd-orchestrator
           requires:
             - Build backend
+      - job-test-rest-api-service:
+          name: Test rest-api service
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
+      - job-test-rest-api-management:
+          name: Test rest-api management
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
+      - job-test-rest-api-others:
+          name: Test rest-api others
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
       - job-test-rest-api:
           name: Test rest-api
           context:
             - cicd-orchestrator
           requires:
             - Build backend
+            - Test rest-api service
+            - Test rest-api management
+            - Test rest-api others
       - job-sonarcloud-analysis:
           name: Sonar - gravitee-apim-rest-api
           context:
@@ -816,6 +952,9 @@ workflows:
             - Test definition
             - Test gateway
             - Test gateway integration
+            - Test rest-api service
+            - Test rest-api management
+            - Test rest-api others
             - Test rest-api
             - Test plugins
             - Test reporters

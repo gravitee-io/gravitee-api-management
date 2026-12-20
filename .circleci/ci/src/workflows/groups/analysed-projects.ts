@@ -25,6 +25,7 @@ import {
   TestPluginJob,
   TestReporterJob,
   TestRepositoryJob,
+  RestApiCoverageJob,
   TestRestApiJob,
   WebuiLintTestJob,
 } from '../../jobs';
@@ -74,6 +75,8 @@ export interface Suite {
   suiteParameters?: Record<string, string>;
   /** False for a suite that reads nothing the Maven build produces. Defaults to true. */
   requiresBuildBackend?: boolean;
+  /** Suites whose results this one reads, beyond what `Build backend` produces. */
+  requiresSuites?: string[];
 }
 
 export const BACKEND_SUITES: Suite[] = [
@@ -94,10 +97,28 @@ export const BACKEND_SUITES: Suite[] = [
     createSuite: TestGatewayIntegrationJob.create,
     predicate: shouldTestGatewayIntegration,
   },
+  // The rest-api modules run in three jobs, side by side; `Test rest-api` aggregates their coverage
+  // for the analysis.
+  {
+    suiteName: 'Test rest-api service',
+    createSuite: (dynamicConfig, environment) => TestRestApiJob.create(dynamicConfig, environment, 'service'),
+    predicate: shouldTestRestApi,
+  },
+  {
+    suiteName: 'Test rest-api management',
+    createSuite: (dynamicConfig, environment) => TestRestApiJob.create(dynamicConfig, environment, 'management'),
+    predicate: shouldTestRestApi,
+  },
+  {
+    suiteName: 'Test rest-api others',
+    createSuite: (dynamicConfig, environment) => TestRestApiJob.create(dynamicConfig, environment, 'others'),
+    predicate: shouldTestRestApi,
+  },
   {
     suiteName: 'Test rest-api',
-    createSuite: TestRestApiJob.create,
+    createSuite: RestApiCoverageJob.create,
     predicate: shouldTestRestApi,
+    requiresSuites: ['Test rest-api service', 'Test rest-api management', 'Test rest-api others'],
     sonar: { project: 'gravitee-apim-rest-api', cacheType: 'backend' },
   },
   {
@@ -192,7 +213,9 @@ export function suiteJobFor(suite: Suite, dynamicConfig: Config, environment: Ci
   return new workflow.WorkflowJob(suiteJob, {
     name: suite.suiteName,
     context: config.jobContext,
-    ...(suite.requiresBuildBackend === false ? {} : { requires: ['Build backend'] }),
+    ...(suite.requiresBuildBackend === false && !suite.requiresSuites
+      ? {}
+      : { requires: [...(suite.requiresBuildBackend === false ? [] : ['Build backend']), ...(suite.requiresSuites ?? [])] }),
     ...(suite.suiteParameters ?? {}),
   });
 }

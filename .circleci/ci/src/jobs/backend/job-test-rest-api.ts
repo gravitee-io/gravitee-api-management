@@ -21,53 +21,55 @@ import { CircleCIEnvironment } from '../../pipelines';
 import { mavenParallelism } from '../../utils';
 
 const REST_API = 'gravitee-apim-rest-api';
-const EXCLUDED_MODULES = ['.', `${REST_API}/gravitee-apim-rest-api-kafka-explorer`];
-const ISOLATED_MODULES: Record<string, string> = {
-  service: `${REST_API}/gravitee-apim-rest-api-service`,
-  'management-v2-rest': `${REST_API}/gravitee-apim-rest-api-management-v2/gravitee-apim-rest-api-management-v2-rest`,
-  'management-rest': `${REST_API}/gravitee-apim-rest-api-management/gravitee-apim-rest-api-management-rest`,
-  'portal-rest': `${REST_API}/gravitee-apim-rest-api-portal/gravitee-apim-rest-api-portal-rest`,
-};
+const SERVICE = `${REST_API}/gravitee-apim-rest-api-service`;
+const MANAGEMENT_V2_REST = `${REST_API}/gravitee-apim-rest-api-management-v2/gravitee-apim-rest-api-management-v2-rest`;
+const MANAGEMENT_REST = `${REST_API}/gravitee-apim-rest-api-management/gravitee-apim-rest-api-management-rest`;
+const KAFKA_EXPLORER = `${REST_API}/gravitee-apim-rest-api-kafka-explorer`;
 
-function restApiTestsCommand(): string {
-  const maven = `mvn --fail-fast -s ${config.maven.settingsFile} dependency:properties jacoco:prepare-agent surefire:test --no-transfer-progress -Drest-api-modules -nsu`;
-  const others = [...EXCLUDED_MODULES, ...Object.values(ISOLATED_MODULES)].map((module) => `!${module}`).join(',');
-  const groups = [
-    ...Object.entries(ISOLATED_MODULES).map(([name, module]) => `run ${name} -pl '${module}'`),
-    `run others -pl '${others}' ${mavenParallelism('large')}`,
-  ];
-  return `pids=()
-run() {
-  local name=$1
-  shift
-  (set -o pipefail; ${maven} "$@" 2>&1 | awk -v prefix="[$name] " '{ print prefix $0; fflush() }') &
-  pids+=($!)
+/**
+ * The rest-api modules, in three jobs that each get a machine of their own.
+ *
+ * One reactor starts a module's tests only once those of every module it depends on have finished,
+ * and several reactors side by side on one machine slow each other down as much as they save: the
+ * longest modules run in jobs of their own instead.
+ *
+ * -pl '!.' drops the aggregator from the reactor. It is the one pom with no gravitee-apim-parent
+ * above it, so the jacoco prefix does not resolve there and Maven would either fail outright or
+ * reach for the latest release instead of the version the build pins. kafka-explorer has a job of
+ * its own.
+ */
+export const REST_API_TEST_GROUPS = {
+  service: [SERVICE],
+  management: [MANAGEMENT_V2_REST, MANAGEMENT_REST],
+  others: ['!.', `!${KAFKA_EXPLORER}`, `!${SERVICE}`, `!${MANAGEMENT_V2_REST}`, `!${MANAGEMENT_REST}`],
+};
+export type RestApiTestGroup = keyof typeof REST_API_TEST_GROUPS;
+
+function coverageArchive(group: RestApiTestGroup): string {
+  return `rest-api-coverage-${group}.tar`;
 }
-${groups.join('\n')}
-status=0
-for pid in "\${pids[@]}"; do
-  wait "$pid" || status=1
-done
-exit $status`;
-}
+
+const restoreCompiledClasses = [
+  new commands.cache.Restore({
+    keys: [`${config.cache.prefix}-rest-api-classes-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}`],
+  }),
+  new commands.Run({
+    // The classes `Build backend` compiled, kept out of the shared workspace so that only the
+    // rest-api jobs pay for them. Failing here rather than recompiling is deliberate: a silent
+    // fallback would hand back the wall clock these jobs exist to save.
+    name: 'Restore the compiled rest-api classes',
+    command: `tar -xf ${config.cache.restApiClassesArchive}`,
+  }),
+];
 
 export class TestRestApiJob extends AbstractTestJob {
-  public static create(dynamicConfig: Config, environment: CircleCIEnvironment) {
+  public static create(dynamicConfig: Config, environment: CircleCIEnvironment, group: RestApiTestGroup) {
     return super.create(
       dynamicConfig,
       environment,
-      'job-test-rest-api',
+      `job-test-rest-api-${group}`,
       [
-        new commands.cache.Restore({
-          keys: [`${config.cache.prefix}-rest-api-classes-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}`],
-        }),
-        new commands.Run({
-          // The classes `Build backend` compiled, kept out of the shared workspace so that only
-          // this job pays for them. Failing here rather than recompiling is deliberate: a silent
-          // fallback would hand back the wall clock this job exists to save.
-          name: 'Restore the compiled rest-api classes',
-          command: `tar -xf ${config.cache.restApiClassesArchive}`,
-        }),
+        ...restoreCompiledClasses,
         new commands.Run({
           // Goals, not a lifecycle phase. `Build backend` has already compiled these modules and
           // generated their models, and the step above brings the result back: running `test` here
@@ -76,30 +78,42 @@ export class TestRestApiJob extends AbstractTestJob {
           // surefire needs two of them first — dependency:properties resolves the mockito agent path
           // and jacoco:prepare-agent fills argLine — or it hands `@{argLine}` to the JVM verbatim.
           //
-          // standalone-container depends on two Gamma artifacts this reactor no longer builds, and
-          // management-v2-rest on kafka-explorer, which has a job of its own — all three come from the
-          // local repository. -nsu keeps a published snapshot from taking the place of the one
-          // `Build backend` just installed. Yarn went with Gamma: nothing here needs it.
-          //
-          // -pl '!.' drops the aggregator from the reactor. It is the one pom with no gravitee-apim-parent
-          // above it, so the jacoco prefix does not resolve there and Maven would either fail outright or
-          // reach for the latest release instead of the version the build pins.
-          //
-          // One reactor would start a module's tests only once those of every module it depends on have
-          // finished, and nothing here needs them to: the classes are compiled and installed already.
-          // The longest modules therefore run in reactors of their own, side by side, and read their
-          // dependencies from the local repository.
-          name: `Run Rest API tests`,
-          command: restApiTestsCommand(),
+          // The modules this group leaves out, standalone-container's two Gamma artifacts and
+          // kafka-explorer all come from the local repository, where `Build backend` installed them.
+          // -nsu keeps a published snapshot from taking the place of the one it just installed.
+          name: `Run Rest API tests (${group})`,
+          command: `mvn --fail-fast -s ${config.maven.settingsFile} dependency:properties jacoco:prepare-agent surefire:test --no-transfer-progress -Drest-api-modules -pl '${REST_API_TEST_GROUPS[group].join(',')}' -nsu ${mavenParallelism('large')}`,
         }),
         new commands.Run({
-          // report-aggregate is bound to the test phase, which no longer runs, so it is invoked here --
-          // over the same module selection as the tests, not over the coverage module alone. The mojo
-          // keeps only the dependencies it can find among the projects of the current session: narrow
-          // the selection to the coverage module and every one of them resolves from the local
+          // Each module writes target/jacoco.exec; `Test rest-api` aggregates the three groups'.
+          name: 'Archive the coverage data',
+          command: `find ${REST_API} -path '*/target/jacoco.exec' | tar -cf ${coverageArchive(group)} -T -`,
+        }),
+      ],
+      UbuntuExecutor.create('large'),
+      [coverageArchive(group)],
+    );
+  }
+}
+
+export class RestApiCoverageJob extends AbstractTestJob {
+  public static create(dynamicConfig: Config, environment: CircleCIEnvironment) {
+    return super.create(
+      dynamicConfig,
+      environment,
+      'job-test-rest-api',
+      [
+        ...restoreCompiledClasses,
+        new commands.Run({
+          name: 'Restore the coverage data of each group',
+          command: (Object.keys(REST_API_TEST_GROUPS) as RestApiTestGroup[]).map((group) => `tar -xf ${coverageArchive(group)}`).join('\n'),
+        }),
+        new commands.Run({
+          // The mojo keeps only the dependencies it can find among the projects of the current session:
+          // narrow the selection to the coverage module and every one of them resolves from the local
           // repository instead, leaving an empty report that Sonar reads as 0% coverage.
           name: `Aggregate coverage`,
-          command: `mvn -s ${config.maven.settingsFile} org.jacoco:jacoco-maven-plugin:report-aggregate --no-transfer-progress -Drest-api-modules -pl '!.,!gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer' -nsu`,
+          command: `mvn -s ${config.maven.settingsFile} org.jacoco:jacoco-maven-plugin:report-aggregate --no-transfer-progress -Drest-api-modules -pl '!.,!${KAFKA_EXPLORER}' -nsu`,
         }),
       ],
       UbuntuExecutor.create('large'),
