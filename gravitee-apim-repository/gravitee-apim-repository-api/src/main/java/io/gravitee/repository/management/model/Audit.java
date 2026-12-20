@@ -81,6 +81,7 @@ public class Audit {
         CLUSTER,
         API_PRODUCT,
         CLIENT_CERTIFICATE,
+        INTEGRATION,
     }
 
     private String id;
