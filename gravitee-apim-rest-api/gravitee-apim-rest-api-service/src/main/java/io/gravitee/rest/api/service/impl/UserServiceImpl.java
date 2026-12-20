@@ -1260,6 +1260,9 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
     public UserEntity processRegistration(ExecutionContext executionContext, String userId, boolean accepted) {
         UserEntity userToProcess = findById(executionContext, userId);
         final User user = findUserToProcess(userId);
+        if (user.getStatus() != UserStatus.PENDING) {
+            throw new UserStateConflictException("Only a pending registration can be processed");
+        }
         // An accepted user still having to choose a password gets the registration email instead: telling them they can
         // sign in would be misleading, and the registration email is the one carrying the activation link.
         final boolean registrationEmailToSend = accepted && !userToProcess.isHasPassword();
