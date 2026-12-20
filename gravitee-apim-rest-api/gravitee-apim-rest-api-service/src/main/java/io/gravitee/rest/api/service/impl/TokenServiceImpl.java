@@ -26,7 +26,10 @@ import com.google.common.cache.CacheBuilder;
 import io.gravitee.common.utils.UUID;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.TokenRepository;
+import io.gravitee.repository.management.api.UserRepository;
 import io.gravitee.repository.management.model.Token;
+import io.gravitee.repository.management.model.User;
+import io.gravitee.repository.management.model.UserStatus;
 import io.gravitee.rest.api.model.NewTokenEntity;
 import io.gravitee.rest.api.model.TokenEntity;
 import io.gravitee.rest.api.model.TokenReferenceType;
@@ -37,6 +40,8 @@ import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.exceptions.TokenNameAlreadyExistsException;
 import io.gravitee.rest.api.service.exceptions.TokenNotFoundException;
 import io.gravitee.rest.api.service.exceptions.TooManyTokensException;
+import io.gravitee.rest.api.service.exceptions.UserNotActiveException;
+import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.Date;
@@ -95,6 +100,10 @@ public class TokenServiceImpl extends AbstractService implements TokenService {
     @Autowired
     private AuditService auditService;
 
+    @Lazy
+    @Autowired
+    private UserRepository userRepository;
+
     public TokenServiceImpl() {
         this(Ticker.systemTicker());
     }
@@ -124,6 +133,10 @@ public class TokenServiceImpl extends AbstractService implements TokenService {
     @Override
     public TokenEntity create(final ExecutionContext executionContext, NewTokenEntity newToken, String user) {
         try {
+            final User owner = userRepository.findById(user).orElseThrow(() -> new UserNotFoundException(user));
+            if (owner.getStatus() != UserStatus.ACTIVE) {
+                throw new UserNotActiveException(user);
+            }
             final List<TokenEntity> tokens = findByUser(user);
             if (tokens.size() >= MAX_TOKENS_PER_USER) {
                 throw new TooManyTokensException(MAX_TOKENS_PER_USER);
