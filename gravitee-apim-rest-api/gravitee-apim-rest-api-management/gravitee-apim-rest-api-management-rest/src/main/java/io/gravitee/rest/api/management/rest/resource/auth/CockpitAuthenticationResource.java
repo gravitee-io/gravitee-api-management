@@ -176,7 +176,7 @@ public class CockpitAuthenticationResource extends AbstractAuthenticationResourc
 
             final String application = jwtClaimsSet.getStringClaim(APPLICATION_CLAIM);
             if (APPLICATION_PORTAL.equalsIgnoreCase(application)) {
-                TokenEntity tokenEntity = generateToken(user, 30);
+                TokenEntity tokenEntity = generateConsoleRedirectToken(user);
                 String url = installationAccessQueryService.getPortalAPIUrl(environmentId);
                 if (url == null) {
                     ServerHttpRequest request = new ServletServerHttpRequest(httpServletRequest);
