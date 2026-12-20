@@ -2151,6 +2151,68 @@ public class UserServiceTest {
     }
 
     @Test
+    public void should_audit_the_deletion_of_a_user_without_its_password() throws TechnicalException {
+        String userId = "userId";
+        User user = new User();
+        user.setId(userId);
+        user.setOrganizationId(ORGANIZATION);
+        user.setSourceId("sourceId");
+        user.setStatus(UserStatus.ACTIVE);
+        user.setPassword("encoded-password");
+        when(userRepository.findById(userId)).thenReturn(of(user));
+        RoleEntity poRole = new RoleEntity();
+        poRole.setId("po-role");
+        when(roleService.findPrimaryOwnerRoleByOrganization(eq(ORGANIZATION), any())).thenReturn(poRole);
+        when(membershipService.getMembershipsByMemberAndReferenceAndRole(any(), any(), any(), any())).thenReturn(Set.of());
+
+        userService.delete(EXECUTION_CONTEXT, userId);
+
+        ArgumentCaptor<AuditService.AuditLogData> audit = ArgumentCaptor.forClass(AuditService.AuditLogData.class);
+        verify(auditService).createOrganizationAuditLog(eq(EXECUTION_CONTEXT), audit.capture());
+        assertThat(audit.getValue().getEvent()).isEqualTo(User.AuditEvent.USER_DELETED);
+        assertThat(audit.getValue().getProperties()).containsEntry(Audit.AuditProperties.USER, userId);
+        assertThat(audit.getValue().getOldValue()).isInstanceOfSatisfying(User.class, old -> {
+            assertThat(old.getStatus()).isEqualTo(UserStatus.ACTIVE);
+            assertThat(old.getSourceId()).isEqualTo("sourceId");
+            assertThat(old.getPassword()).isNull();
+        });
+        assertThat(audit.getValue().getNewValue()).isInstanceOfSatisfying(User.class, deleted -> {
+            assertThat(deleted.getStatus()).isEqualTo(UserStatus.ARCHIVED);
+            assertThat(deleted.getPassword()).isNull();
+        });
+    }
+
+    @Test
+    public void should_keep_the_personal_data_of_an_anonymised_user_out_of_the_audit() throws TechnicalException {
+        setField(userService, "anonymizeOnDelete", true);
+        String userId = "userId";
+        User user = new User();
+        user.setId(userId);
+        user.setOrganizationId(ORGANIZATION);
+        user.setSourceId("sourceId");
+        user.setEmail("email");
+        user.setFirstname("first");
+        user.setLastname("last");
+        when(userRepository.findById(userId)).thenReturn(of(user));
+        RoleEntity poRole = new RoleEntity();
+        poRole.setId("po-role");
+        when(roleService.findPrimaryOwnerRoleByOrganization(eq(ORGANIZATION), any())).thenReturn(poRole);
+        when(membershipService.getMembershipsByMemberAndReferenceAndRole(any(), any(), any(), any())).thenReturn(Set.of());
+
+        userService.delete(EXECUTION_CONTEXT, userId);
+
+        ArgumentCaptor<AuditService.AuditLogData> audit = ArgumentCaptor.forClass(AuditService.AuditLogData.class);
+        verify(auditService).createOrganizationAuditLog(eq(EXECUTION_CONTEXT), audit.capture());
+        assertThat(audit.getValue().getOldValue()).isNull();
+        assertThat(audit.getValue().getNewValue()).isInstanceOfSatisfying(User.class, deleted -> {
+            assertThat(deleted.getEmail()).isNull();
+            assertThat(deleted.getFirstname()).isEqualTo("Unknown");
+            assertThat(deleted.getLastname()).isEmpty();
+            assertThat(deleted.getSourceId()).isNull();
+        });
+    }
+
+    @Test
     public void shouldThrowEmailRequiredExceptionWhenMissingMailInUserInfo() throws IOException {
         assertThrows(EmailRequiredException.class, () -> {
             reset(identityProvider);

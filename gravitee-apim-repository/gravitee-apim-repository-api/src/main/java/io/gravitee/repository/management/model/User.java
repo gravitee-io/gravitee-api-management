@@ -44,6 +44,7 @@ public class User {
         PASSWORD_CHANGED,
         USER_CONFIRMED,
         USER_REJECTED,
+        USER_DELETED,
     }
 
     private String id;
