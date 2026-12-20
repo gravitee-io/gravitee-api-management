@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.*;
 
 import com.auth0.jwt.JWT;
+import com.auth0.jwt.JWTCreator;
 import com.auth0.jwt.algorithms.Algorithm;
 import io.gravitee.common.http.HttpHeaders;
 import io.gravitee.common.http.HttpStatusCode;
@@ -36,6 +37,8 @@ import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.util.Arrays;
+import java.util.Date;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -55,6 +58,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.WARN)
 public class TokenAuthenticationFilterTest {
+
+    private static final String JWT_SECRET = "JWT_SECRET_TOEKN_TEST";
 
     @Mock
     private CookieGenerator cookieGenerator;
@@ -275,5 +280,82 @@ public class TokenAuthenticationFilterTest {
 
         verify(response).sendError(HttpStatusCode.UNAUTHORIZED_401);
         verify(authoritiesProvider, never()).retrieveAuthorities(USER_ID);
+    }
+
+    @Test
+    public void should_authenticate_a_session_token() throws Exception {
+        TokenAuthenticationFilter filter = newFilter();
+        when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn("Bearer " + sessionToken().sign(Algorithm.HMAC256(JWT_SECRET)));
+        when(authoritiesProvider.retrieveAuthorities("user-id")).thenReturn(Set.of());
+
+        filter.doFilter(request, response, filterChain);
+
+        verify(response, never()).sendError(HttpStatusCode.UNAUTHORIZED_401);
+        verify(filterChain).doFilter(request, response);
+        UserDetails principal = (UserDetails) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        assertEquals("user-id", principal.getUsername());
+    }
+
+    @Test
+    public void should_reject_a_token_carrying_an_action() throws Exception {
+        for (JWTHelper.ACTION action : JWTHelper.ACTION.values()) {
+            SecurityContextHolder.clearContext();
+            reset(response, filterChain, authoritiesProvider);
+            TokenAuthenticationFilter filter = newFilter();
+            String token = sessionToken().withClaim(JWTHelper.Claims.ACTION, action.name()).sign(Algorithm.HMAC256(JWT_SECRET));
+            when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn("Bearer " + token);
+
+            filter.doFilter(request, response, filterChain);
+
+            verify(response).sendError(HttpStatusCode.UNAUTHORIZED_401);
+            verify(filterChain, never()).doFilter(any(), any());
+            verify(authoritiesProvider, never()).retrieveAuthorities(any());
+            assertNull(SecurityContextHolder.getContext().getAuthentication());
+        }
+    }
+
+    @Test
+    public void should_authenticate_a_token_of_the_session_type() throws Exception {
+        TokenAuthenticationFilter filter = newFilter();
+        String token = sessionToken()
+            .withClaim(JWTHelper.Claims.TOKEN_TYPE, JWTHelper.TokenType.SESSION)
+            .sign(Algorithm.HMAC256(JWT_SECRET));
+        when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn("Bearer " + token);
+        when(authoritiesProvider.retrieveAuthorities("user-id")).thenReturn(Set.of());
+
+        filter.doFilter(request, response, filterChain);
+
+        verify(response, never()).sendError(HttpStatusCode.UNAUTHORIZED_401);
+        verify(filterChain).doFilter(request, response);
+    }
+
+    @Test
+    public void should_reject_a_token_of_another_type() throws Exception {
+        for (String tokenType : Arrays.asList(JWTHelper.TokenType.CONSOLE_REDIRECT, "unknown")) {
+            SecurityContextHolder.clearContext();
+            reset(response, filterChain, authoritiesProvider);
+            TokenAuthenticationFilter filter = newFilter();
+            String token = sessionToken().withClaim(JWTHelper.Claims.TOKEN_TYPE, tokenType).sign(Algorithm.HMAC256(JWT_SECRET));
+            when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn("Bearer " + token);
+
+            filter.doFilter(request, response, filterChain);
+
+            verify(response).sendError(HttpStatusCode.UNAUTHORIZED_401);
+            verify(filterChain, never()).doFilter(any(), any());
+            verify(authoritiesProvider, never()).retrieveAuthorities(any());
+            assertNull(SecurityContextHolder.getContext().getAuthentication());
+        }
+    }
+
+    private TokenAuthenticationFilter newFilter() {
+        return new TokenAuthenticationFilter(JWT_SECRET, cookieGenerator, userService, tokenService, authoritiesProvider);
+    }
+
+    private static JWTCreator.Builder sessionToken() {
+        return JWT.create()
+            .withIssuer(JWTHelper.DefaultValues.DEFAULT_JWT_ISSUER)
+            .withSubject("user-id")
+            .withClaim(JWTHelper.Claims.EMAIL, "user@example.com")
+            .withExpiresAt(new Date(System.currentTimeMillis() + 600_000));
     }
 }
