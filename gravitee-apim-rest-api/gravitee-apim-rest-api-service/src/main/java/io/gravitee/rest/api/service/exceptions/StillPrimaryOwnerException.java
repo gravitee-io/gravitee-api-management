@@ -30,17 +30,27 @@ public class StillPrimaryOwnerException extends AbstractManagementException {
 
     private final long apiCount;
     private final long applicationCount;
+    private final long integrationCount;
+    private final long clusterCount;
     private final ApiPrimaryOwnerMode primaryOwnerMode;
 
     public StillPrimaryOwnerException(long apiCount, long applicationCount) {
+        this(apiCount, applicationCount, 0, 0);
+    }
+
+    public StillPrimaryOwnerException(long apiCount, long applicationCount, long integrationCount, long clusterCount) {
         this.apiCount = apiCount;
         this.applicationCount = applicationCount;
+        this.integrationCount = integrationCount;
+        this.clusterCount = clusterCount;
         this.primaryOwnerMode = ApiPrimaryOwnerMode.USER;
     }
 
     public StillPrimaryOwnerException(long apiCount, ApiPrimaryOwnerMode primaryOwnerMode) {
         this.apiCount = apiCount;
         this.applicationCount = 0;
+        this.integrationCount = 0;
+        this.clusterCount = 0;
         this.primaryOwnerMode = primaryOwnerMode;
     }
 
@@ -54,6 +64,9 @@ public class StillPrimaryOwnerException extends AbstractManagementException {
         String message = "The " + primaryOwnerMode.name().toLowerCase() + " is still primary owner of '" + apiCount + "' APIs";
         if (ApiPrimaryOwnerMode.USER == primaryOwnerMode) {
             message += " and '" + applicationCount + "' Applications.";
+        }
+        if (integrationCount + clusterCount > 0) {
+            message += " It is also primary owner of '" + integrationCount + "' integrations and '" + clusterCount + "' clusters.";
         }
         return message;
     }
@@ -69,6 +82,11 @@ public class StillPrimaryOwnerException extends AbstractManagementException {
         parameters.put("apiCount", valueOf(apiCount));
         parameters.put("applicationCount", valueOf(applicationCount));
         parameters.put("primaryOwnerMode", primaryOwnerMode.name());
+        // Only when set, so the parameters of the API and application case stay as they were.
+        if (integrationCount + clusterCount > 0) {
+            parameters.put("integrationCount", valueOf(integrationCount));
+            parameters.put("clusterCount", valueOf(clusterCount));
+        }
         return parameters;
     }
 }
