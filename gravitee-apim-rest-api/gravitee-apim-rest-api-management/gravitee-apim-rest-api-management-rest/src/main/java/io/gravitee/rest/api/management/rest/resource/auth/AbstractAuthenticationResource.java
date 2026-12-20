@@ -66,6 +66,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
  */
 public abstract class AbstractAuthenticationResource {
 
+    private static final int CONSOLE_REDIRECT_TOKEN_EXPIRE_AFTER = 30;
+
     public static final String CLIENT_ID_KEY = "client_id",
         REDIRECT_URI_KEY = "redirect_uri",
         CLIENT_SECRET = "client_secret",
@@ -137,8 +139,12 @@ public abstract class AbstractAuthenticationResource {
         return Response.ok(tokenEntity).build();
     }
 
-    protected TokenEntity generateToken(final UserEntity user, final Integer expireAfter) {
-        return generateToken(user, null, null, null, expireAfter);
+    /**
+     * Issues the token the Portal exchanges for its own session: valid for 30 seconds, and of a type the session
+     * filter refuses, so it cannot be replayed as a Console session.
+     */
+    protected TokenEntity generateConsoleRedirectToken(final UserEntity user) {
+        return generateToken(user, null, null, null, CONSOLE_REDIRECT_TOKEN_EXPIRE_AFTER, JWTHelper.TokenType.CONSOLE_REDIRECT);
     }
 
     protected TokenEntity generateToken(
@@ -147,6 +153,17 @@ public abstract class AbstractAuthenticationResource {
         final String accessToken,
         final String idToken,
         final Integer expireAfter
+    ) {
+        return generateToken(user, state, accessToken, idToken, expireAfter, JWTHelper.TokenType.SESSION);
+    }
+
+    private TokenEntity generateToken(
+        final UserEntity user,
+        final String state,
+        final String accessToken,
+        final String idToken,
+        final Integer expireAfter,
+        final String tokenType
     ) {
         final Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
 
@@ -193,6 +210,7 @@ public abstract class AbstractAuthenticationResource {
             .withClaim(JWTHelper.Claims.FIRSTNAME, user.getFirstname())
             .withClaim(JWTHelper.Claims.LASTNAME, user.getLastname())
             .withClaim(JWTHelper.Claims.ORG, user.getOrganizationId())
+            .withClaim(JWTHelper.Claims.TOKEN_TYPE, tokenType)
             .withJWTId(UUID.randomUUID().toString())
             .sign(algorithm);
 

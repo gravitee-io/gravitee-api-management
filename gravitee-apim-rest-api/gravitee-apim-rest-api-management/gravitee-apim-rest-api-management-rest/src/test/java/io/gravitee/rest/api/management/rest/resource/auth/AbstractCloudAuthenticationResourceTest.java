@@ -229,6 +229,13 @@ public abstract class AbstractCloudAuthenticationResourceTest extends AbstractRe
         assertToken(response, userEntity);
     }
 
+    private JWTVerifier consoleRedirectVerifier() {
+        return JWT.require(Algorithm.HMAC256(environment.getProperty("jwt.secret")))
+            .withIssuer(JWTHelper.DefaultValues.DEFAULT_JWT_ISSUER)
+            .withClaim(JWTHelper.Claims.TOKEN_TYPE, JWTHelper.TokenType.CONSOLE_REDIRECT)
+            .build();
+    }
+
     private void assertToken(Response response, UserEntity userEntity) {
         String token = URLEncodedUtils.parse(response.getLocation(), "UTF-8")
             .stream()
@@ -236,9 +243,7 @@ public abstract class AbstractCloudAuthenticationResourceTest extends AbstractRe
             .findFirst()
             .get()
             .getValue();
-        Algorithm algorithm = Algorithm.HMAC256(environment.getProperty("jwt.secret"));
-        JWTVerifier jwtVerifier = JWT.require(algorithm).build();
-        final DecodedJWT decodedJwt = jwtVerifier.verify(token);
+        final DecodedJWT decodedJwt = consoleRedirectVerifier().verify(token);
         assertNotNull(decodedJwt);
         assertNotNull(decodedJwt.getId());
         assertNotNull(decodedJwt.getExpiresAt());
