@@ -532,8 +532,18 @@ jobs:
           name: Run Rest API tests (service)
           command: mvn --fail-fast -s .gravitee.settings.xml dependency:properties jacoco:prepare-agent surefire:test --no-transfer-progress -Drest-api-modules -pl 'gravitee-apim-rest-api/gravitee-apim-rest-api-service' -nsu -T 8
       - run:
-          name: Archive the coverage data
-          command: find gravitee-apim-rest-api -path '*/target/jacoco.exec' | tar -cf rest-api-coverage-service.tar -T -
+          name: Fetch the JaCoCo CLI
+          command: |-
+            JACOCO_VERSION=$(sed -n 's:.*<jacoco-maven-plugin.version>\(.*\)</jacoco-maven-plugin.version>.*:\1:p' pom.xml)
+            test -n "$JACOCO_VERSION"
+            mvn -s .gravitee.settings.xml dependency:copy -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -DoutputDirectory=/tmp/jacoco-cli -Dmdep.stripVersion=true --no-transfer-progress -N -nsu
+      - run:
+          name: Report the coverage
+          command: |-
+            mkdir -p $(dirname gravitee-apim-rest-api/target/jacoco/service.xml)
+            java -jar /tmp/jacoco-cli/org.jacoco.cli-nodeps.jar report $(find gravitee-apim-rest-api -path '*/target/jacoco.exec') \
+              $(find gravitee-apim-rest-api -maxdepth 4 -path '*/target/classes' -type d -not -path 'gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer/*' | sed 's/^/--classfiles /') \
+              --xml gravitee-apim-rest-api/target/jacoco/service.xml
       - run:
           name: Save test results
           command: |-
@@ -548,7 +558,7 @@ jobs:
       - persist_to_workspace:
           root: .
           paths:
-            - rest-api-coverage-service.tar
+            - gravitee-apim-rest-api/target/jacoco/service.xml
   job-test-rest-api-management:
     machine:
       image: ubuntu-2204:current
@@ -575,8 +585,18 @@ jobs:
           name: Run Rest API tests (management)
           command: mvn --fail-fast -s .gravitee.settings.xml dependency:properties jacoco:prepare-agent surefire:test --no-transfer-progress -Drest-api-modules -pl 'gravitee-apim-rest-api/gravitee-apim-rest-api-management-v2/gravitee-apim-rest-api-management-v2-rest,gravitee-apim-rest-api/gravitee-apim-rest-api-management/gravitee-apim-rest-api-management-rest' -nsu -T 8
       - run:
-          name: Archive the coverage data
-          command: find gravitee-apim-rest-api -path '*/target/jacoco.exec' | tar -cf rest-api-coverage-management.tar -T -
+          name: Fetch the JaCoCo CLI
+          command: |-
+            JACOCO_VERSION=$(sed -n 's:.*<jacoco-maven-plugin.version>\(.*\)</jacoco-maven-plugin.version>.*:\1:p' pom.xml)
+            test -n "$JACOCO_VERSION"
+            mvn -s .gravitee.settings.xml dependency:copy -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -DoutputDirectory=/tmp/jacoco-cli -Dmdep.stripVersion=true --no-transfer-progress -N -nsu
+      - run:
+          name: Report the coverage
+          command: |-
+            mkdir -p $(dirname gravitee-apim-rest-api/target/jacoco/management.xml)
+            java -jar /tmp/jacoco-cli/org.jacoco.cli-nodeps.jar report $(find gravitee-apim-rest-api -path '*/target/jacoco.exec') \
+              $(find gravitee-apim-rest-api -maxdepth 4 -path '*/target/classes' -type d -not -path 'gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer/*' | sed 's/^/--classfiles /') \
+              --xml gravitee-apim-rest-api/target/jacoco/management.xml
       - run:
           name: Save test results
           command: |-
@@ -591,7 +611,7 @@ jobs:
       - persist_to_workspace:
           root: .
           paths:
-            - rest-api-coverage-management.tar
+            - gravitee-apim-rest-api/target/jacoco/management.xml
   job-test-rest-api-others:
     machine:
       image: ubuntu-2204:current
@@ -618,8 +638,18 @@ jobs:
           name: Run Rest API tests (others)
           command: mvn --fail-fast -s .gravitee.settings.xml dependency:properties jacoco:prepare-agent surefire:test --no-transfer-progress -Drest-api-modules -pl '!.,!gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer,!gravitee-apim-rest-api/gravitee-apim-rest-api-service,!gravitee-apim-rest-api/gravitee-apim-rest-api-management-v2/gravitee-apim-rest-api-management-v2-rest,!gravitee-apim-rest-api/gravitee-apim-rest-api-management/gravitee-apim-rest-api-management-rest' -nsu -T 8
       - run:
-          name: Archive the coverage data
-          command: find gravitee-apim-rest-api -path '*/target/jacoco.exec' | tar -cf rest-api-coverage-others.tar -T -
+          name: Fetch the JaCoCo CLI
+          command: |-
+            JACOCO_VERSION=$(sed -n 's:.*<jacoco-maven-plugin.version>\(.*\)</jacoco-maven-plugin.version>.*:\1:p' pom.xml)
+            test -n "$JACOCO_VERSION"
+            mvn -s .gravitee.settings.xml dependency:copy -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -DoutputDirectory=/tmp/jacoco-cli -Dmdep.stripVersion=true --no-transfer-progress -N -nsu
+      - run:
+          name: Report the coverage
+          command: |-
+            mkdir -p $(dirname gravitee-apim-rest-api/target/jacoco/others.xml)
+            java -jar /tmp/jacoco-cli/org.jacoco.cli-nodeps.jar report $(find gravitee-apim-rest-api -path '*/target/jacoco.exec') \
+              $(find gravitee-apim-rest-api -maxdepth 4 -path '*/target/classes' -type d -not -path 'gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer/*' | sed 's/^/--classfiles /') \
+              --xml gravitee-apim-rest-api/target/jacoco/others.xml
       - run:
           name: Save test results
           command: |-
@@ -634,53 +664,7 @@ jobs:
       - persist_to_workspace:
           root: .
           paths:
-            - rest-api-coverage-others.tar
-  job-test-rest-api:
-    machine:
-      image: ubuntu-2204:current
-      docker_layer_caching: false
-    resource_class: large
-    steps:
-      - checkout
-      - cmd-install-jdk
-      - attach_workspace:
-          at: .
-      - cmd-restore-maven-job-cache:
-          jobName: job-test-rest-api
-      - restore_cache:
-          keys:
-            - gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
-      - cmd-azure-artifacts-token
-      - restore_cache:
-          keys:
-            - gravitee-api-management-v16-rest-api-classes-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
-      - run:
-          name: Restore the compiled rest-api classes
-          command: tar -xf /tmp/rest-api-classes.tar
-      - run:
-          name: Restore the coverage data of each group
-          command: |-
-            tar -xf rest-api-coverage-service.tar
-            tar -xf rest-api-coverage-management.tar
-            tar -xf rest-api-coverage-others.tar
-      - run:
-          name: Aggregate coverage
-          command: mvn -s .gravitee.settings.xml org.jacoco:jacoco-maven-plugin:report-aggregate --no-transfer-progress -Drest-api-modules -pl '!.,!gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer' -nsu
-      - run:
-          name: Save test results
-          command: |-
-            mkdir -p ~/test-results/junit/
-            find . -type f -regex ".*/target/surefire-reports/.*xml" -exec cp {} ~/test-results/junit/ \;
-          when: always
-      - cmd-notify-on-failure
-      - cmd-save-maven-job-cache:
-          jobName: job-test-rest-api
-      - store_test_results:
-          path: ~/test-results
-      - persist_to_workspace:
-          root: .
-          paths:
-            - gravitee-apim-rest-api/gravitee-apim-rest-api-coverage/target/site/jacoco-aggregate/
+            - gravitee-apim-rest-api/target/jacoco/others.xml
   job-test-plugin:
     machine:
       image: ubuntu-2204:current
@@ -1482,21 +1466,14 @@ workflows:
             - cicd-orchestrator
           requires:
             - Build backend
-      - job-test-rest-api:
-          name: Test rest-api
-          context:
-            - cicd-orchestrator
-          requires:
-            - Build backend
-            - Test rest-api service
-            - Test rest-api management
-            - Test rest-api others
       - job-sonarcloud-analysis:
           name: Sonar - gravitee-apim-rest-api
           context:
             - cicd-orchestrator
           requires:
-            - Test rest-api
+            - Test rest-api service
+            - Test rest-api management
+            - Test rest-api others
           working_directory: gravitee-apim-rest-api
           cache_type: backend
       - job-test-plugin:
@@ -1679,7 +1656,6 @@ workflows:
             - Test rest-api service
             - Test rest-api management
             - Test rest-api others
-            - Test rest-api
             - Test plugins
             - Test reporters
             - Test repository

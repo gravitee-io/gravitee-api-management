@@ -18,7 +18,7 @@ const awsECRUrl = '430630701098.dkr.ecr.eu-west-2.amazonaws.com';
 
 const cache = {
   prefix: 'gravitee-api-management-v16',
-  // Written by `Build backend`, read by `Test rest-api` and by nothing else.
+  // Written by `Build backend`, read by the `Test rest-api` jobs and by nothing else.
   restApiClassesArchive: '/tmp/rest-api-classes.tar',
 };
 

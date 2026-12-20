@@ -25,7 +25,6 @@ import {
   TestPluginJob,
   TestReporterJob,
   TestRepositoryJob,
-  RestApiCoverageJob,
   TestRestApiJob,
   WebuiLintTestJob,
 } from '../../jobs';
@@ -70,6 +69,8 @@ export interface Suite {
     project: string;
     /** Which scanner cache the analysis restores. */
     cacheType: 'backend' | 'frontend';
+    /** Every suite whose report the analysis reads, when this one's is not the only one. */
+    requiresSuites?: string[];
   };
   /** Parameters the suite job takes, beyond its name and context. */
   suiteParameters?: Record<string, string>;
@@ -97,8 +98,8 @@ export const BACKEND_SUITES: Suite[] = [
     createSuite: TestGatewayIntegrationJob.create,
     predicate: shouldTestGatewayIntegration,
   },
-  // The rest-api modules run in three jobs, side by side; `Test rest-api` aggregates their coverage
-  // for the analysis.
+  // The rest-api modules run in three jobs, side by side, each leaving a coverage report; the last
+  // one carries the analysis, which reads all three.
   {
     suiteName: 'Test rest-api service',
     createSuite: (dynamicConfig, environment) => TestRestApiJob.create(dynamicConfig, environment, 'service'),
@@ -113,13 +114,11 @@ export const BACKEND_SUITES: Suite[] = [
     suiteName: 'Test rest-api others',
     createSuite: (dynamicConfig, environment) => TestRestApiJob.create(dynamicConfig, environment, 'others'),
     predicate: shouldTestRestApi,
-  },
-  {
-    suiteName: 'Test rest-api',
-    createSuite: RestApiCoverageJob.create,
-    predicate: shouldTestRestApi,
-    requiresSuites: ['Test rest-api service', 'Test rest-api management', 'Test rest-api others'],
-    sonar: { project: 'gravitee-apim-rest-api', cacheType: 'backend' },
+    sonar: {
+      project: 'gravitee-apim-rest-api',
+      cacheType: 'backend',
+      requiresSuites: ['Test rest-api service', 'Test rest-api management', 'Test rest-api others'],
+    },
   },
   {
     suiteName: 'Test plugins',
@@ -220,7 +219,8 @@ export function suiteJobFor(suite: Suite, dynamicConfig: Config, environment: Ci
   });
 }
 
-/** The analysis job that reads the report a suite left behind. Its only dependency is that suite. */
+/** The analysis job that reads the report a suite left behind, and nothing else unless it lists the
+ * suites whose reports it reads. */
 export function analysisJobFor(suite: Suite, sonarAnalysisJob: Job): workflow.WorkflowJob {
   if (!suite.sonar) {
     throw new Error(`No analysis is declared for ${suite.suiteName}`);
@@ -228,7 +228,7 @@ export function analysisJobFor(suite: Suite, sonarAnalysisJob: Job): workflow.Wo
   return new workflow.WorkflowJob(sonarAnalysisJob, {
     name: `Sonar - ${suite.sonar.project}`,
     context: config.jobContext,
-    requires: [suite.suiteName],
+    requires: suite.sonar.requiresSuites ?? [suite.suiteName],
     working_directory: suite.sonar.project,
     cache_type: suite.sonar.cacheType,
   });

@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { commands, Config } from '../../circleci-config';
+import { Command, commands, Config } from '../../circleci-config';
 import { config } from '../../config';
 import { UbuntuExecutor } from '../../executors';
 import { AbstractTestJob } from './abstract-job-test';
@@ -45,8 +45,39 @@ export const REST_API_TEST_GROUPS = {
 };
 export type RestApiTestGroup = keyof typeof REST_API_TEST_GROUPS;
 
-function coverageArchive(group: RestApiTestGroup): string {
-  return `rest-api-coverage-${group}.tar`;
+/** Where a group leaves its coverage report, relative to the repository root. */
+export function restApiCoverageReport(group: RestApiTestGroup): string {
+  return `${REST_API}/target/jacoco/${group}.xml`;
+}
+
+const JACOCO_CLI_DIR = '/tmp/jacoco-cli';
+
+/**
+ * A group's coverage, as one XML report the rest-api analysis reads beside the other two.
+ *
+ * Its data files against the classes of every module, not only its own: the management tests
+ * exercise the service classes too. Sonar adds up what the three reports cover.
+ *
+ * The CLI rather than report-aggregate: no reactor to resolve, a few seconds instead of two
+ * minutes. It comes from the Maven repository, in the version the build pins for the agent that
+ * wrote the data.
+ */
+function coverageReport(group: RestApiTestGroup): Command[] {
+  return [
+    new commands.Run({
+      name: 'Fetch the JaCoCo CLI',
+      command: `JACOCO_VERSION=$(sed -n 's:.*<jacoco-maven-plugin.version>\\(.*\\)</jacoco-maven-plugin.version>.*:\\1:p' pom.xml)
+test -n "$JACOCO_VERSION"
+mvn -s ${config.maven.settingsFile} dependency:copy -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -DoutputDirectory=${JACOCO_CLI_DIR} -Dmdep.stripVersion=true --no-transfer-progress -N -nsu`,
+    }),
+    new commands.Run({
+      name: 'Report the coverage',
+      command: `mkdir -p $(dirname ${restApiCoverageReport(group)})
+java -jar ${JACOCO_CLI_DIR}/org.jacoco.cli-nodeps.jar report $(find ${REST_API} -path '*/target/jacoco.exec') \\
+  $(find ${REST_API} -maxdepth 4 -path '*/target/classes' -type d -not -path '${KAFKA_EXPLORER}/*' | sed 's/^/--classfiles /') \\
+  --xml ${restApiCoverageReport(group)}`,
+    }),
+  ];
 }
 
 const restoreCompiledClasses = [
@@ -84,40 +115,10 @@ export class TestRestApiJob extends AbstractTestJob {
           name: `Run Rest API tests (${group})`,
           command: `mvn --fail-fast -s ${config.maven.settingsFile} dependency:properties jacoco:prepare-agent surefire:test --no-transfer-progress -Drest-api-modules -pl '${REST_API_TEST_GROUPS[group].join(',')}' -nsu ${mavenParallelism('large')}`,
         }),
-        new commands.Run({
-          // Each module writes target/jacoco.exec; `Test rest-api` aggregates the three groups'.
-          name: 'Archive the coverage data',
-          command: `find ${REST_API} -path '*/target/jacoco.exec' | tar -cf ${coverageArchive(group)} -T -`,
-        }),
+        ...coverageReport(group),
       ],
       UbuntuExecutor.create('large'),
-      [coverageArchive(group)],
-    );
-  }
-}
-
-export class RestApiCoverageJob extends AbstractTestJob {
-  public static create(dynamicConfig: Config, environment: CircleCIEnvironment) {
-    return super.create(
-      dynamicConfig,
-      environment,
-      'job-test-rest-api',
-      [
-        ...restoreCompiledClasses,
-        new commands.Run({
-          name: 'Restore the coverage data of each group',
-          command: (Object.keys(REST_API_TEST_GROUPS) as RestApiTestGroup[]).map((group) => `tar -xf ${coverageArchive(group)}`).join('\n'),
-        }),
-        new commands.Run({
-          // The mojo keeps only the dependencies it can find among the projects of the current session:
-          // narrow the selection to the coverage module and every one of them resolves from the local
-          // repository instead, leaving an empty report that Sonar reads as 0% coverage.
-          name: `Aggregate coverage`,
-          command: `mvn -s ${config.maven.settingsFile} org.jacoco:jacoco-maven-plugin:report-aggregate --no-transfer-progress -Drest-api-modules -pl '!.,!${KAFKA_EXPLORER}' -nsu`,
-        }),
-      ],
-      UbuntuExecutor.create('large'),
-      ['gravitee-apim-rest-api/gravitee-apim-rest-api-coverage/target/site/jacoco-aggregate/'],
+      [restApiCoverageReport(group)],
     );
   }
 }
