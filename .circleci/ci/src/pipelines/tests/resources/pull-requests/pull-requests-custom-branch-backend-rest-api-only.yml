@@ -324,7 +324,7 @@ jobs:
           command: |-
             mkdir -p $(dirname gravitee-apim-rest-api/target/jacoco/service.xml)
             java -jar /tmp/jacoco-cli/org.jacoco.cli-nodeps.jar report $(find gravitee-apim-rest-api -path '*/target/jacoco.exec') \
-              $(find gravitee-apim-rest-api -maxdepth 4 -path '*/target/classes' -type d -not -path 'gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer/*' | sed 's/^/--classfiles /') \
+              $(find gravitee-apim-rest-api \( -path '*/node_modules' -o -path '*/src' -o -path 'gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer' \) -prune -o -path '*/target/classes' -type d -print -prune | sed 's/^/--classfiles /') \
               --xml gravitee-apim-rest-api/target/jacoco/service.xml
       - run:
           name: Save test results
@@ -377,7 +377,7 @@ jobs:
           command: |-
             mkdir -p $(dirname gravitee-apim-rest-api/target/jacoco/management.xml)
             java -jar /tmp/jacoco-cli/org.jacoco.cli-nodeps.jar report $(find gravitee-apim-rest-api -path '*/target/jacoco.exec') \
-              $(find gravitee-apim-rest-api -maxdepth 4 -path '*/target/classes' -type d -not -path 'gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer/*' | sed 's/^/--classfiles /') \
+              $(find gravitee-apim-rest-api \( -path '*/node_modules' -o -path '*/src' -o -path 'gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer' \) -prune -o -path '*/target/classes' -type d -print -prune | sed 's/^/--classfiles /') \
               --xml gravitee-apim-rest-api/target/jacoco/management.xml
       - run:
           name: Save test results
@@ -430,7 +430,7 @@ jobs:
           command: |-
             mkdir -p $(dirname gravitee-apim-rest-api/target/jacoco/others.xml)
             java -jar /tmp/jacoco-cli/org.jacoco.cli-nodeps.jar report $(find gravitee-apim-rest-api -path '*/target/jacoco.exec') \
-              $(find gravitee-apim-rest-api -maxdepth 4 -path '*/target/classes' -type d -not -path 'gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer/*' | sed 's/^/--classfiles /') \
+              $(find gravitee-apim-rest-api \( -path '*/node_modules' -o -path '*/src' -o -path 'gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer' \) -prune -o -path '*/target/classes' -type d -print -prune | sed 's/^/--classfiles /') \
               --xml gravitee-apim-rest-api/target/jacoco/others.xml
       - run:
           name: Save test results

@@ -16,6 +16,7 @@
 import { commands, Config } from '../../circleci-config';
 import { config } from '../../config';
 import { AbstractTestJob } from './abstract-job-test';
+import { coverageReport, coverageReportPath } from './coverage-report';
 import { UbuntuExecutor } from '../../executors';
 import { CircleCIEnvironment } from '../../pipelines';
 
@@ -30,9 +31,10 @@ export class TestReporterJob extends AbstractTestJob {
           name: `Run reporter tests`,
           command: `mvn --fail-fast -s ${config.maven.settingsFile} test --no-transfer-progress -Dreporter-modules -Dskip.validation=true -Dgravitee.archrules.skip=true -T 2C`,
         }),
+        ...coverageReport('gravitee-apim-reporter', coverageReportPath('gravitee-apim-reporter')),
       ],
       UbuntuExecutor.create(),
-      ['gravitee-apim-reporter/gravitee-apim-reporter-coverage/target/site/jacoco-aggregate/'],
+      [coverageReportPath('gravitee-apim-reporter')],
     );
   }
 }

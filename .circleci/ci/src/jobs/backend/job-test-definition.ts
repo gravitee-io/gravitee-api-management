@@ -17,6 +17,7 @@ import { commands, Config } from '../../circleci-config';
 import { config } from '../../config';
 import { OpenJdkExecutor } from '../../executors';
 import { AbstractTestJob } from './abstract-job-test';
+import { coverageReport, coverageReportPath } from './coverage-report';
 import { CircleCIEnvironment } from '../../pipelines';
 import { mavenParallelism } from '../../utils';
 
@@ -31,9 +32,10 @@ export class TestDefinitionJob extends AbstractTestJob {
           name: `Run definition tests`,
           command: `mvn --fail-fast -s ${config.maven.settingsFile} test --no-transfer-progress -Ddefinition-modules -Dskip.validation=true -Dgravitee.archrules.skip=true ${mavenParallelism('small')}`,
         }),
+        ...coverageReport('gravitee-apim-definition', coverageReportPath('gravitee-apim-definition')),
       ],
       OpenJdkExecutor.create('small'),
-      ['gravitee-apim-definition/gravitee-apim-definition-coverage/target/site/jacoco-aggregate/'],
+      [coverageReportPath('gravitee-apim-definition')],
     );
   }
 }

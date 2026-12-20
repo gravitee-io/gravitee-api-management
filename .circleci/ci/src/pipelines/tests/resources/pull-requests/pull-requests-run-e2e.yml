@@ -394,6 +394,19 @@ jobs:
           name: Run definition tests
           command: mvn --fail-fast -s .gravitee.settings.xml test --no-transfer-progress -Ddefinition-modules -Dskip.validation=true -Dgravitee.archrules.skip=true -T 2
       - run:
+          name: Fetch the JaCoCo CLI
+          command: |-
+            JACOCO_VERSION=$(sed -n 's:.*<jacoco-maven-plugin.version>\(.*\)</jacoco-maven-plugin.version>.*:\1:p' pom.xml)
+            test -n "$JACOCO_VERSION"
+            mvn -s .gravitee.settings.xml dependency:copy -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -DoutputDirectory=/tmp/jacoco-cli -Dmdep.stripVersion=true --no-transfer-progress -N -nsu
+      - run:
+          name: Report the coverage
+          command: |-
+            mkdir -p $(dirname gravitee-apim-definition/target/jacoco/coverage.xml)
+            java -jar /tmp/jacoco-cli/org.jacoco.cli-nodeps.jar report $(find gravitee-apim-definition -path '*/target/jacoco.exec') \
+              $(find gravitee-apim-definition \( -path '*/node_modules' -o -path '*/src' \) -prune -o -path '*/target/classes' -type d -print -prune | sed 's/^/--classfiles /') \
+              --xml gravitee-apim-definition/target/jacoco/coverage.xml
+      - run:
           name: Save test results
           command: |-
             mkdir -p ~/test-results/junit/
@@ -407,7 +420,7 @@ jobs:
       - persist_to_workspace:
           root: .
           paths:
-            - gravitee-apim-definition/gravitee-apim-definition-coverage/target/site/jacoco-aggregate/
+            - gravitee-apim-definition/target/jacoco/coverage.xml
   job-sonarcloud-analysis:
     parameters:
       working_directory:
@@ -464,6 +477,19 @@ jobs:
           name: Run gateway tests
           command: mvn --fail-fast -s .gravitee.settings.xml test --no-transfer-progress -Dgateway-modules -pl '!gravitee-apim-gateway/gravitee-apim-gateway-integration-tests' -Dskip.validation=true -Dgravitee.archrules.skip=true -T 8
       - run:
+          name: Fetch the JaCoCo CLI
+          command: |-
+            JACOCO_VERSION=$(sed -n 's:.*<jacoco-maven-plugin.version>\(.*\)</jacoco-maven-plugin.version>.*:\1:p' pom.xml)
+            test -n "$JACOCO_VERSION"
+            mvn -s .gravitee.settings.xml dependency:copy -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -DoutputDirectory=/tmp/jacoco-cli -Dmdep.stripVersion=true --no-transfer-progress -N -nsu
+      - run:
+          name: Report the coverage
+          command: |-
+            mkdir -p $(dirname gravitee-apim-gateway/target/jacoco/coverage.xml)
+            java -jar /tmp/jacoco-cli/org.jacoco.cli-nodeps.jar report $(find gravitee-apim-gateway -path '*/target/jacoco.exec') \
+              $(find gravitee-apim-gateway \( -path '*/node_modules' -o -path '*/src' \) -prune -o -path '*/target/classes' -type d -print -prune | sed 's/^/--classfiles /') \
+              --xml gravitee-apim-gateway/target/jacoco/coverage.xml
+      - run:
           name: Save test results
           command: |-
             mkdir -p ~/test-results/junit/
@@ -477,7 +503,7 @@ jobs:
       - persist_to_workspace:
           root: .
           paths:
-            - gravitee-apim-gateway/gravitee-apim-gateway-coverage/target/site/jacoco-aggregate/
+            - gravitee-apim-gateway/target/jacoco/coverage.xml
   job-test-gateway-integration:
     docker:
       - image: cimg/openjdk:25.0.3
@@ -542,7 +568,7 @@ jobs:
           command: |-
             mkdir -p $(dirname gravitee-apim-rest-api/target/jacoco/service.xml)
             java -jar /tmp/jacoco-cli/org.jacoco.cli-nodeps.jar report $(find gravitee-apim-rest-api -path '*/target/jacoco.exec') \
-              $(find gravitee-apim-rest-api -maxdepth 4 -path '*/target/classes' -type d -not -path 'gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer/*' | sed 's/^/--classfiles /') \
+              $(find gravitee-apim-rest-api \( -path '*/node_modules' -o -path '*/src' -o -path 'gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer' \) -prune -o -path '*/target/classes' -type d -print -prune | sed 's/^/--classfiles /') \
               --xml gravitee-apim-rest-api/target/jacoco/service.xml
       - run:
           name: Save test results
@@ -595,7 +621,7 @@ jobs:
           command: |-
             mkdir -p $(dirname gravitee-apim-rest-api/target/jacoco/management.xml)
             java -jar /tmp/jacoco-cli/org.jacoco.cli-nodeps.jar report $(find gravitee-apim-rest-api -path '*/target/jacoco.exec') \
-              $(find gravitee-apim-rest-api -maxdepth 4 -path '*/target/classes' -type d -not -path 'gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer/*' | sed 's/^/--classfiles /') \
+              $(find gravitee-apim-rest-api \( -path '*/node_modules' -o -path '*/src' -o -path 'gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer' \) -prune -o -path '*/target/classes' -type d -print -prune | sed 's/^/--classfiles /') \
               --xml gravitee-apim-rest-api/target/jacoco/management.xml
       - run:
           name: Save test results
@@ -648,7 +674,7 @@ jobs:
           command: |-
             mkdir -p $(dirname gravitee-apim-rest-api/target/jacoco/others.xml)
             java -jar /tmp/jacoco-cli/org.jacoco.cli-nodeps.jar report $(find gravitee-apim-rest-api -path '*/target/jacoco.exec') \
-              $(find gravitee-apim-rest-api -maxdepth 4 -path '*/target/classes' -type d -not -path 'gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer/*' | sed 's/^/--classfiles /') \
+              $(find gravitee-apim-rest-api \( -path '*/node_modules' -o -path '*/src' -o -path 'gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer' \) -prune -o -path '*/target/classes' -type d -print -prune | sed 's/^/--classfiles /') \
               --xml gravitee-apim-rest-api/target/jacoco/others.xml
       - run:
           name: Save test results
@@ -685,6 +711,19 @@ jobs:
           name: Run plugin tests
           command: mvn --fail-fast -s .gravitee.settings.xml test --no-transfer-progress -Dplugin-modules -Dskip.validation=true -Dgravitee.archrules.skip=true -T 2C
       - run:
+          name: Fetch the JaCoCo CLI
+          command: |-
+            JACOCO_VERSION=$(sed -n 's:.*<jacoco-maven-plugin.version>\(.*\)</jacoco-maven-plugin.version>.*:\1:p' pom.xml)
+            test -n "$JACOCO_VERSION"
+            mvn -s .gravitee.settings.xml dependency:copy -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -DoutputDirectory=/tmp/jacoco-cli -Dmdep.stripVersion=true --no-transfer-progress -N -nsu
+      - run:
+          name: Report the coverage
+          command: |-
+            mkdir -p $(dirname gravitee-apim-plugin/target/jacoco/coverage.xml)
+            java -jar /tmp/jacoco-cli/org.jacoco.cli-nodeps.jar report $(find gravitee-apim-plugin -path '*/target/jacoco.exec') \
+              $(find gravitee-apim-plugin \( -path '*/node_modules' -o -path '*/src' \) -prune -o -path '*/target/classes' -type d -print -prune | sed 's/^/--classfiles /') \
+              --xml gravitee-apim-plugin/target/jacoco/coverage.xml
+      - run:
           name: Save test results
           command: |-
             mkdir -p ~/test-results/junit/
@@ -698,7 +737,7 @@ jobs:
       - persist_to_workspace:
           root: .
           paths:
-            - gravitee-apim-plugin/gravitee-apim-plugin-coverage/target/site/jacoco-aggregate/
+            - gravitee-apim-plugin/target/jacoco/coverage.xml
   job-test-reporter:
     machine:
       image: ubuntu-2204:current
@@ -719,6 +758,19 @@ jobs:
           name: Run reporter tests
           command: mvn --fail-fast -s .gravitee.settings.xml test --no-transfer-progress -Dreporter-modules -Dskip.validation=true -Dgravitee.archrules.skip=true -T 2C
       - run:
+          name: Fetch the JaCoCo CLI
+          command: |-
+            JACOCO_VERSION=$(sed -n 's:.*<jacoco-maven-plugin.version>\(.*\)</jacoco-maven-plugin.version>.*:\1:p' pom.xml)
+            test -n "$JACOCO_VERSION"
+            mvn -s .gravitee.settings.xml dependency:copy -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -DoutputDirectory=/tmp/jacoco-cli -Dmdep.stripVersion=true --no-transfer-progress -N -nsu
+      - run:
+          name: Report the coverage
+          command: |-
+            mkdir -p $(dirname gravitee-apim-reporter/target/jacoco/coverage.xml)
+            java -jar /tmp/jacoco-cli/org.jacoco.cli-nodeps.jar report $(find gravitee-apim-reporter -path '*/target/jacoco.exec') \
+              $(find gravitee-apim-reporter \( -path '*/node_modules' -o -path '*/src' \) -prune -o -path '*/target/classes' -type d -print -prune | sed 's/^/--classfiles /') \
+              --xml gravitee-apim-reporter/target/jacoco/coverage.xml
+      - run:
           name: Save test results
           command: |-
             mkdir -p ~/test-results/junit/
@@ -732,7 +784,7 @@ jobs:
       - persist_to_workspace:
           root: .
           paths:
-            - gravitee-apim-reporter/gravitee-apim-reporter-coverage/target/site/jacoco-aggregate/
+            - gravitee-apim-reporter/target/jacoco/coverage.xml
   job-test-repository:
     machine:
       image: ubuntu-2204:current
@@ -753,6 +805,19 @@ jobs:
           name: Run repository tests
           command: mvn --fail-fast -s .gravitee.settings.xml verify --no-transfer-progress -Drepository-modules -Dskip.validation=true -Dgravitee.archrules.skip=true -T 2C
       - run:
+          name: Fetch the JaCoCo CLI
+          command: |-
+            JACOCO_VERSION=$(sed -n 's:.*<jacoco-maven-plugin.version>\(.*\)</jacoco-maven-plugin.version>.*:\1:p' pom.xml)
+            test -n "$JACOCO_VERSION"
+            mvn -s .gravitee.settings.xml dependency:copy -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -DoutputDirectory=/tmp/jacoco-cli -Dmdep.stripVersion=true --no-transfer-progress -N -nsu
+      - run:
+          name: Report the coverage
+          command: |-
+            mkdir -p $(dirname gravitee-apim-repository/target/jacoco/coverage.xml)
+            java -jar /tmp/jacoco-cli/org.jacoco.cli-nodeps.jar report $(find gravitee-apim-repository -path '*/target/jacoco.exec') \
+              $(find gravitee-apim-repository \( -path '*/node_modules' -o -path '*/src' \) -prune -o -path '*/target/classes' -type d -print -prune | sed 's/^/--classfiles /') \
+              --xml gravitee-apim-repository/target/jacoco/coverage.xml
+      - run:
           name: Save test results
           command: |-
             mkdir -p ~/test-results/junit/
@@ -766,7 +831,7 @@ jobs:
       - persist_to_workspace:
           root: .
           paths:
-            - gravitee-apim-repository/gravitee-apim-repository-coverage/target/site/jacoco-aggregate/
+            - gravitee-apim-repository/target/jacoco/coverage.xml
   job-test-kafka-explorer:
     machine:
       image: ubuntu-2204:current

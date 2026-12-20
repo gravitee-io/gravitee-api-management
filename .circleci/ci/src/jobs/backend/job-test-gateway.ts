@@ -17,6 +17,7 @@ import { commands, Config } from '../../circleci-config';
 import { config } from '../../config';
 import { OpenJdkExecutor } from '../../executors';
 import { AbstractTestJob } from './abstract-job-test';
+import { coverageReport, coverageReportPath } from './coverage-report';
 import { GATEWAY_INTEGRATION_TESTS_MODULE } from './job-test-gateway-integration';
 import { CircleCIEnvironment } from '../../pipelines';
 import { mavenParallelism } from '../../utils';
@@ -32,9 +33,10 @@ export class TestGatewayJob extends AbstractTestJob {
           name: `Run gateway tests`,
           command: `mvn --fail-fast -s ${config.maven.settingsFile} test --no-transfer-progress -Dgateway-modules -pl '!${GATEWAY_INTEGRATION_TESTS_MODULE}' -Dskip.validation=true -Dgravitee.archrules.skip=true ${mavenParallelism('large')}`,
         }),
+        ...coverageReport('gravitee-apim-gateway', coverageReportPath('gravitee-apim-gateway')),
       ],
       OpenJdkExecutor.create('large'),
-      ['gravitee-apim-gateway/gravitee-apim-gateway-coverage/target/site/jacoco-aggregate/'],
+      [coverageReportPath('gravitee-apim-gateway')],
     );
   }
 }

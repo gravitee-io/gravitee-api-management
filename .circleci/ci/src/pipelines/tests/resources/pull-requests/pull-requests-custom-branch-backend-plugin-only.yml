@@ -320,6 +320,19 @@ jobs:
           name: Run plugin tests
           command: mvn --fail-fast -s .gravitee.settings.xml test --no-transfer-progress -Dplugin-modules -Dskip.validation=true -Dgravitee.archrules.skip=true -T 2C
       - run:
+          name: Fetch the JaCoCo CLI
+          command: |-
+            JACOCO_VERSION=$(sed -n 's:.*<jacoco-maven-plugin.version>\(.*\)</jacoco-maven-plugin.version>.*:\1:p' pom.xml)
+            test -n "$JACOCO_VERSION"
+            mvn -s .gravitee.settings.xml dependency:copy -Dartifact=org.jacoco:org.jacoco.cli:"$JACOCO_VERSION":jar:nodeps -DoutputDirectory=/tmp/jacoco-cli -Dmdep.stripVersion=true --no-transfer-progress -N -nsu
+      - run:
+          name: Report the coverage
+          command: |-
+            mkdir -p $(dirname gravitee-apim-plugin/target/jacoco/coverage.xml)
+            java -jar /tmp/jacoco-cli/org.jacoco.cli-nodeps.jar report $(find gravitee-apim-plugin -path '*/target/jacoco.exec') \
+              $(find gravitee-apim-plugin \( -path '*/node_modules' -o -path '*/src' \) -prune -o -path '*/target/classes' -type d -print -prune | sed 's/^/--classfiles /') \
+              --xml gravitee-apim-plugin/target/jacoco/coverage.xml
+      - run:
           name: Save test results
           command: |-
             mkdir -p ~/test-results/junit/
@@ -333,7 +346,7 @@ jobs:
       - persist_to_workspace:
           root: .
           paths:
-            - gravitee-apim-plugin/gravitee-apim-plugin-coverage/target/site/jacoco-aggregate/
+            - gravitee-apim-plugin/target/jacoco/coverage.xml
   job-sonarcloud-analysis:
     parameters:
       working_directory:

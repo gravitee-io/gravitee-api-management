@@ -16,6 +16,7 @@
 import { commands, Config } from '../../circleci-config';
 import { config } from '../../config';
 import { AbstractTestJob } from './abstract-job-test';
+import { coverageReport, coverageReportPath } from './coverage-report';
 import { UbuntuExecutor } from '../../executors';
 import { CircleCIEnvironment } from '../../pipelines';
 
@@ -29,12 +30,12 @@ export class TestRepositoryJob extends AbstractTestJob {
         new commands.Run({
           name: `Run repository tests`,
           // Need to use `verify` phase to get repo-test's jar build and shared to mongodb and jdbc repos
-          // and then collect and merge all coverage reports
           command: `mvn --fail-fast -s ${config.maven.settingsFile} verify --no-transfer-progress -Drepository-modules -Dskip.validation=true -Dgravitee.archrules.skip=true -T 2C`,
         }),
+        ...coverageReport('gravitee-apim-repository', coverageReportPath('gravitee-apim-repository')),
       ],
       UbuntuExecutor.create('large'),
-      ['gravitee-apim-repository/gravitee-apim-repository-coverage/target/site/jacoco-aggregate/'],
+      [coverageReportPath('gravitee-apim-repository')],
     );
   }
 }
