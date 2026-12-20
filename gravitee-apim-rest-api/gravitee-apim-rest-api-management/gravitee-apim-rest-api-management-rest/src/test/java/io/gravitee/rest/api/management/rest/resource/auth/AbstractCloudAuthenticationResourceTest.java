@@ -515,6 +515,13 @@ public abstract class AbstractCloudAuthenticationResourceTest extends AbstractRe
             .build();
     }
 
+    private JWTVerifier consoleRedirectVerifier() {
+        return JWT.require(Algorithm.HMAC256(environment.getProperty("jwt.secret")))
+            .withIssuer(JWTHelper.DefaultValues.DEFAULT_JWT_ISSUER)
+            .withClaim(JWTHelper.Claims.TOKEN_TYPE, JWTHelper.TokenType.CONSOLE_REDIRECT)
+            .build();
+    }
+
     private Response authenticate(String application, Map<String, Object> additionalClaims) {
         UserEntity userEntity = mockUserEntity();
         String jwt = this.generateJWT(
@@ -545,6 +552,7 @@ public abstract class AbstractCloudAuthenticationResourceTest extends AbstractRe
         return sessionVerifier().verify(token);
     }
 
+    /** The Portal receives a short-lived redirect token, never a session token it could replay. */
     private void assertToken(Response response, UserEntity userEntity) {
         String token = URLEncodedUtils.parse(response.getLocation(), "UTF-8")
             .stream()
@@ -552,7 +560,7 @@ public abstract class AbstractCloudAuthenticationResourceTest extends AbstractRe
             .findFirst()
             .get()
             .getValue();
-        final DecodedJWT decodedJwt = sessionVerifier().verify(token);
+        final DecodedJWT decodedJwt = consoleRedirectVerifier().verify(token);
         assertNotNull(decodedJwt);
         assertNotNull(decodedJwt.getId());
         assertNotNull(decodedJwt.getExpiresAt());

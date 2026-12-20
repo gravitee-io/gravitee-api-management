@@ -61,6 +61,8 @@ public interface JWTHelper {
         String SESSION = "session";
         /** A registration, invitation or password-reset link token. */
         String USER_ACTION = "user_action";
+        /** A 30-second token the Console hands to the Portal, to be exchanged for a Portal session. */
+        String CONSOLE_REDIRECT = "console_redirect";
     }
 
     /**
