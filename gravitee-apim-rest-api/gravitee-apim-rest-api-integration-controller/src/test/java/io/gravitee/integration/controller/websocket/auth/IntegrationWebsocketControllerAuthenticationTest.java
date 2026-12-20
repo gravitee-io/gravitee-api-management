@@ -41,6 +41,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -88,7 +90,7 @@ class IntegrationWebsocketControllerAuthenticationTest {
     @Test
     void should_return_a_valid_IntegrationCommandContext_when_authentication_succeed() {
         var token = givenToken(Token.builder().token(TOKEN_VALUE).referenceId(USER_ID).build());
-        givenUser(BaseUserEntity.builder().id(token.getReferenceId()).organizationId(ORGANIZATION_ID).build());
+        givenUser(BaseUserEntity.builder().id(token.getReferenceId()).organizationId(ORGANIZATION_ID).status("ACTIVE").build());
 
         var result = authentication.authenticate(request);
 
@@ -113,6 +115,17 @@ class IntegrationWebsocketControllerAuthenticationTest {
         assertThat(result).isEqualTo(new IntegrationCommandContext(false));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "PENDING", "ARCHIVED" })
+    void should_return_an_invalid_IntegrationCommandContext_when_user_is_not_active(String status) {
+        var token = givenToken(Token.builder().token(TOKEN_VALUE).referenceId(USER_ID).build());
+        givenUser(BaseUserEntity.builder().id(token.getReferenceId()).organizationId(ORGANIZATION_ID).status(status).build());
+
+        var result = authentication.authenticate(request);
+
+        assertThat(result).isEqualTo(new IntegrationCommandContext(false));
+    }
+
     @Test
     void should_return_an_invalid_IntegrationCommandContext_when_no_authorization_headers() {
         lenient().when(request.headers()).thenReturn(HttpHeaders.headers());
@@ -125,7 +138,7 @@ class IntegrationWebsocketControllerAuthenticationTest {
     @Test
     void should_return_an_invalid_IntegrationCommandContext_when_no_enterprise_license_found() {
         var token = givenToken(Token.builder().token(TOKEN_VALUE).referenceId(USER_ID).build());
-        givenUser(BaseUserEntity.builder().id(token.getReferenceId()).organizationId(ORGANIZATION_ID).build());
+        givenUser(BaseUserEntity.builder().id(token.getReferenceId()).organizationId(ORGANIZATION_ID).status("ACTIVE").build());
         when(licenseManager.getOrganizationLicenseOrPlatform(ORGANIZATION_ID)).thenReturn(LicenseFixtures.anOssLicense());
 
         var result = authentication.authenticate(request);

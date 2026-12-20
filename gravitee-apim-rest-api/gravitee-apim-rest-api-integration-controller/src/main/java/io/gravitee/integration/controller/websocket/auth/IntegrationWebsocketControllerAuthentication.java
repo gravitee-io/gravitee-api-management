@@ -54,6 +54,7 @@ public class IntegrationWebsocketControllerAuthentication implements WebSocketCo
 
                 return userCrudService
                     .findBaseUserById(token.getReferenceId())
+                    .filter(user -> "ACTIVE".equals(user.getStatus()))
                     .map(user -> Map.entry(user.getOrganizationId(), user.getId()))
                     .filter(entry -> licenseDomainService.isFederationFeatureAllowed(entry.getKey()))
                     .map(entry -> new IntegrationCommandContext(true, entry.getKey(), entry.getValue()))
