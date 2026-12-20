@@ -41,7 +41,10 @@ import io.gravitee.apim.core.user.exception.UserLimitReachedException;
 import io.gravitee.common.data.domain.MetadataPage;
 import io.gravitee.common.util.Maps;
 import io.gravitee.repository.exceptions.TechnicalException;
+import io.gravitee.repository.management.api.ApiProductsRepository;
 import io.gravitee.repository.management.api.ApplicationRepository;
+import io.gravitee.repository.management.api.ClusterRepository;
+import io.gravitee.repository.management.api.IntegrationRepository;
 import io.gravitee.repository.management.api.MembershipRepository;
 import io.gravitee.repository.management.api.UserRepository;
 import io.gravitee.repository.management.model.*;
@@ -84,6 +87,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -153,6 +157,15 @@ public class UserServiceTest {
 
     @Mock
     private ApplicationRepository applicationRepository;
+
+    @Mock
+    private ApiProductsRepository apiProductsRepository;
+
+    @Mock
+    private IntegrationRepository integrationRepository;
+
+    @Mock
+    private ClusterRepository clusterRepository;
 
     @Mock
     private MembershipService membershipService;
@@ -2185,9 +2198,115 @@ public class UserServiceTest {
             fail("should throw StillPrimaryOwnerException");
         } catch (StillPrimaryOwnerException e) {
             //success
+            assertThat(e.getParameters()).doesNotContainKeys("apiProductCount", "integrationCount", "clusterCount");
             verify(membershipService, never()).removeMemberMemberships(EXECUTION_CONTEXT, MembershipMemberType.USER, USER_NAME);
             verify(userRepository, never()).update(any());
             verify(searchEngineService, never()).delete(eq(EXECUTION_CONTEXT), any());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        { "API_PRODUCT, API_PRODUCT, apiProductCount", "INTEGRATION, INTEGRATION, integrationCount", "CLUSTER, CLUSTER, clusterCount" }
+    )
+    public void should_not_delete_the_primary_owner_of_another_resource(
+        RoleScope scope,
+        MembershipReferenceType referenceType,
+        String countParameter
+    ) throws TechnicalException {
+        User user = new User();
+        user.setId(USER_NAME);
+        user.setOrganizationId(ORGANIZATION);
+        when(userRepository.findById(USER_NAME)).thenReturn(Optional.of(user));
+        when(roleService.findPrimaryOwnerRoleByOrganization(eq(ORGANIZATION), any())).thenAnswer(invocation -> {
+            RoleEntity role = new RoleEntity();
+            role.setId("po-" + invocation.getArgument(1));
+            return role;
+        });
+        givenPrimaryOwnerOf(scope, referenceType, "resource-id");
+        givenResourceExists(referenceType, "resource-id", true);
+
+        StillPrimaryOwnerException exception = assertThrows(StillPrimaryOwnerException.class, () ->
+            userService.delete(EXECUTION_CONTEXT, USER_NAME)
+        );
+
+        assertThat(exception.getParameters()).containsEntry(countParameter, "1");
+        assertThat(exception.getMessage()).contains("It is also primary owner of");
+        verify(membershipService, never()).removeMemberMemberships(EXECUTION_CONTEXT, MembershipMemberType.USER, USER_NAME);
+        verify(userRepository, never()).update(any());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "API_PRODUCT, API_PRODUCT", "INTEGRATION, INTEGRATION", "CLUSTER, CLUSTER" })
+    public void should_delete_the_former_primary_owner_of_a_deleted_resource(RoleScope scope, MembershipReferenceType referenceType)
+        throws TechnicalException {
+        User user = new User();
+        user.setId(USER_NAME);
+        user.setOrganizationId(ORGANIZATION);
+        user.setSourceId("sourceId");
+        when(userRepository.findById(USER_NAME)).thenReturn(Optional.of(user));
+        when(roleService.findPrimaryOwnerRoleByOrganization(eq(ORGANIZATION), any())).thenAnswer(invocation -> {
+            RoleEntity role = new RoleEntity();
+            role.setId("po-" + invocation.getArgument(1));
+            return role;
+        });
+        givenPrimaryOwnerOf(scope, referenceType, "deleted-resource-id");
+        givenResourceExists(referenceType, "deleted-resource-id", false);
+
+        userService.delete(EXECUTION_CONTEXT, USER_NAME);
+
+        verify(membershipService).removeMemberMemberships(EXECUTION_CONTEXT, MembershipMemberType.USER, USER_NAME);
+        verify(userRepository).update(argThat(u -> UserStatus.ARCHIVED.equals(u.getStatus())));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "API_PRODUCT, API_PRODUCT", "INTEGRATION, INTEGRATION", "CLUSTER, CLUSTER" })
+    public void should_flag_the_primary_owner_of_another_resource_in_the_user_list(RoleScope scope, MembershipReferenceType referenceType)
+        throws TechnicalException {
+        User user = new User();
+        user.setId(USER_NAME);
+        user.setOrganizationId(ORGANIZATION);
+        when(userRepository.search(any(), any())).thenReturn(new io.gravitee.common.data.domain.Page<>(List.of(user), 0, 1, 1));
+        when(roleService.findPrimaryOwnerRoleByOrganization(eq(ORGANIZATION), any())).thenAnswer(invocation -> {
+            RoleEntity role = new RoleEntity();
+            role.setId("po-" + invocation.getArgument(1));
+            return role;
+        });
+        givenPrimaryOwnerOf(scope, referenceType, "resource-id");
+        givenResourceExists(referenceType, "resource-id", true);
+
+        var page = userService.search(
+            EXECUTION_CONTEXT,
+            new io.gravitee.repository.management.api.search.UserCriteria.Builder().build(),
+            new io.gravitee.rest.api.model.common.PageableImpl(1, 10)
+        );
+
+        assertThat(page.getContent())
+            .singleElement()
+            .satisfies(listed -> assertThat(listed.isPrimaryOwner()).isTrue());
+    }
+
+    private void givenPrimaryOwnerOf(RoleScope scope, MembershipReferenceType referenceType, String referenceId) {
+        MembershipEntity membership = new MembershipEntity();
+        membership.setReferenceType(referenceType);
+        membership.setReferenceId(referenceId);
+        when(
+            membershipService.getMembershipsByMemberAndReferenceAndRole(MembershipMemberType.USER, USER_NAME, referenceType, "po-" + scope)
+        ).thenReturn(Set.of(membership));
+    }
+
+    private void givenResourceExists(MembershipReferenceType referenceType, String referenceId, boolean exists) throws TechnicalException {
+        switch (referenceType) {
+            case API_PRODUCT -> when(apiProductsRepository.findById(referenceId)).thenReturn(
+                exists ? Optional.of(new io.gravitee.repository.management.model.ApiProduct()) : Optional.empty()
+            );
+            case INTEGRATION -> when(integrationRepository.findByIntegrationId(referenceId)).thenReturn(
+                exists ? Optional.of(new io.gravitee.repository.management.model.Integration()) : Optional.empty()
+            );
+            case CLUSTER -> when(clusterRepository.findById(referenceId)).thenReturn(
+                exists ? Optional.of(new io.gravitee.repository.management.model.Cluster()) : Optional.empty()
+            );
+            default -> throw new IllegalArgumentException(referenceType.name());
         }
     }
 
