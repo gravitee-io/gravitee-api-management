@@ -54,6 +54,8 @@ import io.gravitee.common.data.domain.Page;
 import io.gravitee.el.TemplateEngine;
 import io.gravitee.el.spel.function.json.JsonPathFunction;
 import io.gravitee.repository.exceptions.TechnicalException;
+import io.gravitee.repository.management.api.ClusterRepository;
+import io.gravitee.repository.management.api.IntegrationRepository;
 import io.gravitee.repository.management.api.MembershipRepository;
 import io.gravitee.repository.management.api.UserRepository;
 import io.gravitee.repository.management.api.search.UserCriteria;
@@ -246,6 +248,14 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
     @Lazy
     @Autowired
     private MembershipRepository membershipRepository;
+
+    @Lazy
+    @Autowired
+    private IntegrationRepository integrationRepository;
+
+    @Lazy
+    @Autowired
+    private ClusterRepository clusterRepository;
 
     @Autowired
     private PermissionService permissionService;
@@ -725,6 +735,46 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
                 ex
             );
             throw new TechnicalManagementException(ex.getMessage(), ex);
+        }
+    }
+
+    private long countPrimaryOwnerships(
+        ExecutionContext executionContext,
+        String userId,
+        RoleScope scope,
+        MembershipReferenceType referenceType
+    ) {
+        return countPrimaryOwnerships(
+            roleService.findPrimaryOwnerRoleByOrganization(executionContext.getOrganizationId(), scope),
+            userId,
+            referenceType
+        );
+    }
+
+    private long countPrimaryOwnerships(RoleEntity primaryOwnerRole, String userId, MembershipReferenceType referenceType) {
+        if (primaryOwnerRole == null) {
+            return 0;
+        }
+        return membershipService
+            .getMembershipsByMemberAndReferenceAndRole(MembershipMemberType.USER, userId, referenceType, primaryOwnerRole.getId())
+            .stream()
+            .filter(membership -> referenceExists(referenceType, membership.getReferenceId()))
+            .count();
+    }
+
+    /**
+     * Deleting an integration or a cluster can leave its primary owner membership behind: a resource that no longer exists must
+     * not block the deletion of its former owner.
+     */
+    private boolean referenceExists(MembershipReferenceType referenceType, String referenceId) {
+        try {
+            return switch (referenceType) {
+                case INTEGRATION -> integrationRepository.findByIntegrationId(referenceId).isPresent();
+                case CLUSTER -> clusterRepository.findById(referenceId).isPresent();
+                default -> true;
+            };
+        } catch (TechnicalException ex) {
+            throw new TechnicalManagementException("An error occurs while trying to find the " + referenceType + " " + referenceId, ex);
         }
     }
 
@@ -1405,6 +1455,8 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
     private void populateUserFlags(String organizationId, final List<UserEntity> users) {
         RoleEntity apiPORole = roleService.findPrimaryOwnerRoleByOrganization(organizationId, RoleScope.API);
         RoleEntity applicationPORole = roleService.findPrimaryOwnerRoleByOrganization(organizationId, RoleScope.APPLICATION);
+        RoleEntity integrationPORole = roleService.findPrimaryOwnerRoleByOrganization(organizationId, RoleScope.INTEGRATION);
+        RoleEntity clusterPORole = roleService.findPrimaryOwnerRoleByOrganization(organizationId, RoleScope.CLUSTER);
 
         users.forEach(user -> {
             final boolean apiPO = !membershipService
@@ -1424,7 +1476,12 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
                 )
                 .isEmpty();
 
-            user.setPrimaryOwner(apiPO || appPO);
+            user.setPrimaryOwner(
+                apiPO ||
+                    appPO ||
+                    countPrimaryOwnerships(integrationPORole, user.getId(), MembershipReferenceType.INTEGRATION) > 0 ||
+                    countPrimaryOwnerships(clusterPORole, user.getId(), MembershipReferenceType.CLUSTER) > 0
+            );
             user.setNbActiveTokens(tokenService.findByUser(user.getId()).size());
         });
     }
@@ -1466,30 +1523,23 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
                 .filter(u -> u.getOrganizationId().equalsIgnoreCase(executionContext.getOrganizationId()))
                 .orElseThrow(() -> new UserNotFoundException(id));
 
-            // If the users is PO of apps or apis, throw an exception
-            RoleEntity apiPoRole = roleService.findPrimaryOwnerRoleByOrganization(executionContext.getOrganizationId(), RoleScope.API);
-            Set<MembershipEntity> apiPoMemberships = membershipService.getMembershipsByMemberAndReferenceAndRole(
-                MembershipMemberType.USER,
+            long apiCount = countPrimaryOwnerships(executionContext, id, RoleScope.API, MembershipReferenceType.API);
+            long applicationCount = countPrimaryOwnerships(
+                executionContext,
                 id,
-                MembershipReferenceType.API,
-                apiPoRole.getId()
+                RoleScope.APPLICATION,
+                MembershipReferenceType.APPLICATION
             );
-            long apiCount = apiPoMemberships.size();
-
-            RoleEntity appPoRole = roleService.findPrimaryOwnerRoleByOrganization(
-                executionContext.getOrganizationId(),
-                RoleScope.APPLICATION
-            );
-            Set<MembershipEntity> appPoMemberships = membershipService.getMembershipsByMemberAndReferenceAndRole(
-                MembershipMemberType.USER,
+            long integrationCount = countPrimaryOwnerships(
+                executionContext,
                 id,
-                MembershipReferenceType.APPLICATION,
-                appPoRole.getId()
+                RoleScope.INTEGRATION,
+                MembershipReferenceType.INTEGRATION
             );
-            long applicationCount = appPoMemberships.size();
+            long clusterCount = countPrimaryOwnerships(executionContext, id, RoleScope.CLUSTER, MembershipReferenceType.CLUSTER);
 
-            if (apiCount > 0 || applicationCount > 0) {
-                throw new StillPrimaryOwnerException(apiCount, applicationCount);
+            if (apiCount + applicationCount + integrationCount + clusterCount > 0) {
+                throw new StillPrimaryOwnerException(apiCount, applicationCount, integrationCount, clusterCount);
             }
 
             membershipService.removeMemberMemberships(executionContext, MembershipMemberType.USER, id);
