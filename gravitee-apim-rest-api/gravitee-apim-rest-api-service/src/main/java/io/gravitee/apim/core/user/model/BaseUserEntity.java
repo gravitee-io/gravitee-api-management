@@ -38,6 +38,22 @@ public class BaseUserEntity {
     private String source;
     /** The user reference in the external source */
     private String sourceId;
+    private String status;
+
+    /** The constructor from before the status, kept for the callers that build a user without one. */
+    public BaseUserEntity(
+        String id,
+        String organizationId,
+        String firstname,
+        String lastname,
+        String email,
+        Date createdAt,
+        Date updatedAt,
+        String source,
+        String sourceId
+    ) {
+        this(id, organizationId, firstname, lastname, email, createdAt, updatedAt, source, sourceId, null);
+    }
 
     public String displayName() {
         if (isNotBlank(firstname)) {
