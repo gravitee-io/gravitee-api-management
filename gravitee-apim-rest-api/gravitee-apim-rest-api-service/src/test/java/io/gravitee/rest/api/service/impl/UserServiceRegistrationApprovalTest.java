@@ -78,6 +78,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -465,6 +467,24 @@ class UserServiceRegistrationApprovalTest {
 
         verify(installationAccessQueryService, never()).findGammaUrl(any());
         assertThat(capturedEmails()).noneMatch(this::isRegistrationEmail);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = UserStatus.class, names = { "ACTIVE", "ARCHIVED", "REJECTED" })
+    void should_refuse_to_process_a_user_who_is_not_pending(UserStatus status) throws TechnicalException {
+        User user = pendingUser("$2a$10$encoded");
+        user.setStatus(status);
+        when(userRepository.findById(USER_ID)).thenReturn(of(user));
+
+        assertThatThrownBy(() -> userService.processRegistration(CONSOLE_CONTEXT, USER_ID, true)).isInstanceOf(
+            UserStateConflictException.class
+        );
+        assertThatThrownBy(() -> userService.processRegistration(CONSOLE_CONTEXT, USER_ID, false)).isInstanceOf(
+            UserStateConflictException.class
+        );
+
+        verify(userRepository, never()).update(any());
+        verify(auditService, never()).createAuditLog(any(), any());
     }
 
     private void givenUserRegistrationEnabled(boolean automaticValidation) throws TechnicalException {
