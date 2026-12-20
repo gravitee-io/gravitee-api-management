@@ -49,6 +49,17 @@ public interface JWTHelper {
         String ACTION = "action";
         String ORG = "org";
         String GCAT = "gcat";
+        String TOKEN_TYPE = "token_type";
+    }
+
+    /**
+     * Values of the {@link Claims#TOKEN_TYPE} claim.
+     */
+    interface TokenType {
+        /** A Console or Portal session. */
+        String SESSION = "session";
+        /** A 30-second token the Console hands to the Portal, to be exchanged for a Portal session. */
+        String CONSOLE_REDIRECT = "console_redirect";
     }
 
     /**
