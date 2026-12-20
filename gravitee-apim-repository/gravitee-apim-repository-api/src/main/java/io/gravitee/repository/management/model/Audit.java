@@ -77,6 +77,7 @@ public class Audit {
         NOTIFICATION_TEMPLATE,
         SHARED_POLICY_GROUP,
         CLUSTER,
+        INTEGRATION,
     }
 
     private String id;
