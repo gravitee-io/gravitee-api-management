@@ -30,10 +30,12 @@ import io.gravitee.rest.api.security.cookies.CookieGenerator;
 import io.gravitee.rest.api.security.utils.AuthoritiesProvider;
 import io.gravitee.rest.api.security.utils.SessionTokenVerifier;
 import io.gravitee.rest.api.service.TokenService;
+import io.gravitee.rest.api.service.UserAccessGuard;
 import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.JWTHelper.Claims;
 import io.gravitee.rest.api.service.exceptions.UserNotActiveException;
+import io.gravitee.rest.api.service.exceptions.UserSessionRevokedException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletRequest;
@@ -66,6 +68,7 @@ public class TokenAuthenticationFilter extends GenericFilterBean {
     private UserService userService;
     private TokenService tokenService;
     private AuthoritiesProvider authoritiesProvider;
+    private final UserAccessGuard userAccessGuard;
 
     public TokenAuthenticationFilter(
         final String jwtSecret,
@@ -73,13 +76,15 @@ public class TokenAuthenticationFilter extends GenericFilterBean {
         final CookieGenerator cookieGenerator,
         final UserService userService,
         final TokenService tokenService,
-        final AuthoritiesProvider authoritiesProvider
+        final AuthoritiesProvider authoritiesProvider,
+        final UserAccessGuard userAccessGuard
     ) {
         this.sessionTokenVerifier = new SessionTokenVerifier(jwtSecret, jwtIssuer);
         this.cookieGenerator = cookieGenerator;
         this.userService = userService;
         this.tokenService = tokenService;
         this.authoritiesProvider = authoritiesProvider;
+        this.userAccessGuard = userAccessGuard;
     }
 
     @Override
@@ -108,6 +113,7 @@ public class TokenAuthenticationFilter extends GenericFilterBean {
                     final String tokenValue = stringToken.substring(TOKEN_AUTH_SCHEMA.length()).trim();
                     if (tokenValue.contains(".")) {
                         final DecodedJWT jwt = sessionTokenVerifier.verify(tokenValue);
+                        userAccessGuard.assertSessionIsValid(jwt.getSubject(), jwt.getIssuedAt());
 
                         final Set<GrantedAuthority> authorities = this.authoritiesProvider.retrieveAuthorities(
                             jwt.getClaim(Claims.SUBJECT).asString()
@@ -156,7 +162,11 @@ public class TokenAuthenticationFilter extends GenericFilterBean {
                 if (log.isDebugEnabled()) {
                     log.error(errorMessage, e);
                 } else {
-                    if (e instanceof JWTVerificationException || e instanceof UserNotActiveException) {
+                    if (
+                        e instanceof JWTVerificationException ||
+                        e instanceof UserNotActiveException ||
+                        e instanceof UserSessionRevokedException
+                    ) {
                         log.warn(errorMessage);
                     } else {
                         log.error(errorMessage);

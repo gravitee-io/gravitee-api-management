@@ -82,6 +82,11 @@ public class User {
     private RegistrationOrigin registrationOrigin;
 
     /**
+     * Sessions issued before this date are refused, or {@code null} when none is. Set when the user is suspended.
+     */
+    private Date sessionsValidAfter;
+
+    /**
      * IdP claims captured at login (whitelisted on the identity provider), for later use such as DCR injection.
      *
      * <p>{@code null} and an empty map are not interchangeable, and callers rely on the difference: {@code null} means
@@ -110,6 +115,7 @@ public class User {
         this.newsletterSubscribed = cloned.newsletterSubscribed;
         this.isServiceAccount = cloned.isServiceAccount;
         this.registrationOrigin = cloned.registrationOrigin;
+        this.sessionsValidAfter = cloned.sessionsValidAfter;
         this.idpClaims = cloned.idpClaims != null ? new HashMap<>(cloned.idpClaims) : null;
     }
 

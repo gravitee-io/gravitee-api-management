@@ -42,6 +42,7 @@ import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.ReCaptchaService;
 import io.gravitee.rest.api.service.RoleService;
 import io.gravitee.rest.api.service.TokenService;
+import io.gravitee.rest.api.service.UserAccessGuard;
 import io.gravitee.rest.api.service.UserService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletResponse;
@@ -203,6 +204,11 @@ public abstract class AbstractSecurityConfigurerAdapterTest {
         @Bean
         public AuthoritiesProvider authoritiesProvider() {
             return mock(AuthoritiesProvider.class);
+        }
+
+        @Bean
+        public UserAccessGuard userAccessGuard() {
+            return mock(UserAccessGuard.class);
         }
 
         @Bean

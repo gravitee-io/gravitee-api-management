@@ -51,7 +51,8 @@ public class UserQueryServiceImpl implements UserQueryService {
     public long countPeople(String organizationId) {
         var criteria = new UserCriteria.Builder()
             .organizationId(organizationId)
-            .statuses(UserStatus.ACTIVE, UserStatus.PENDING)
+            // A suspended user keeps their place: a suspension must not free a seat for someone else.
+            .statuses(UserStatus.ACTIVE, UserStatus.PENDING, UserStatus.SUSPENDED)
             .excludedSources(IdpSource.CLOUD_TOKEN.value())
             .excludedServiceAccountSource(IdpSource.GRAVITEE.value())
             .build();

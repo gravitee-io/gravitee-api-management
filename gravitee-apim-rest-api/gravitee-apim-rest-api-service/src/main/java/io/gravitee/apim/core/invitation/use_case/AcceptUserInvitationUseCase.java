@@ -134,7 +134,7 @@ public class AcceptUserInvitationUseCase {
         if ("PENDING".equals(user.getStatus())) {
             throw new UserRegistrationPendingApprovalException(userId);
         }
-        if ("REJECTED".equals(user.getStatus()) || "ARCHIVED".equals(user.getStatus())) {
+        if ("REJECTED".equals(user.getStatus()) || "ARCHIVED".equals(user.getStatus()) || "SUSPENDED".equals(user.getStatus())) {
             throw new UserStateConflictException("Registration of user " + userId + " cannot be finalized anymore");
         }
         return user;
