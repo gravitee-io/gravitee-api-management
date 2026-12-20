@@ -1652,6 +1652,24 @@ public class UserServiceTest {
     }
 
     @Test
+    public void should_refuse_to_process_a_user_who_is_not_pending() throws TechnicalException {
+        for (UserStatus status : List.of(UserStatus.ACTIVE, UserStatus.ARCHIVED, UserStatus.REJECTED)) {
+            String userId = "user-" + status;
+            User user = new User();
+            user.setId(userId);
+            user.setOrganizationId(ORGANIZATION);
+            user.setStatus(status);
+            when(userRepository.findById(userId)).thenReturn(of(user));
+
+            assertThrows(UserStateConflictException.class, () -> userService.processRegistration(EXECUTION_CONTEXT, userId, true));
+            assertThrows(UserStateConflictException.class, () -> userService.processRegistration(EXECUTION_CONTEXT, userId, false));
+        }
+
+        verify(userRepository, never()).update(any());
+        verify(auditService, never()).createAuditLog(any(), any());
+    }
+
+    @Test
     public void shouldNotDeleteIfApplicationPO() throws TechnicalException {
         User user = new User();
         user.setId(USER_NAME);

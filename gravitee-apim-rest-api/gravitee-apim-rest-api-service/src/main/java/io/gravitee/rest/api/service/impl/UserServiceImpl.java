@@ -1105,6 +1105,9 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
     @Override
     public UserEntity processRegistration(ExecutionContext executionContext, String userId, boolean accepted) {
         UserEntity userToProcess = findById(executionContext, userId);
+        if (!UserStatus.PENDING.name().equals(userToProcess.getStatus())) {
+            throw new UserStateConflictException("Only a pending registration can be processed");
+        }
         UserEntity processedUser = this.changeUserStatus(executionContext, userId, accepted ? UserStatus.ACTIVE : UserStatus.REJECTED);
         final Map<String, Object> params = new NotificationParamsBuilder().user(processedUser).build();
         emailService.sendAsyncEmailNotification(
