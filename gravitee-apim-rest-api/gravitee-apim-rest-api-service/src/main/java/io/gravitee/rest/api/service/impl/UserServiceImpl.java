@@ -22,6 +22,7 @@ import static io.gravitee.repository.management.model.User.AuditEvent.PASSWORD_C
 import static io.gravitee.repository.management.model.User.AuditEvent.PASSWORD_RESET;
 import static io.gravitee.repository.management.model.User.AuditEvent.USER_CONNECTED;
 import static io.gravitee.repository.management.model.User.AuditEvent.USER_CREATED;
+import static io.gravitee.repository.management.model.User.AuditEvent.USER_DELETED;
 import static io.gravitee.repository.management.model.User.AuditEvent.USER_UPDATED;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 import static io.gravitee.rest.api.service.common.JWTHelper.ACTION.APPLICATION_INVITATION;
@@ -1642,6 +1643,9 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
             //remove tokens
             tokenService.revokeByUser(executionContext, user.getId());
 
+            User previousUser = new User(user);
+            previousUser.setPassword(null);
+
             // change user datas
             user.setSourceId(formatDeletedSourceId(user.getId(), user.getSourceId()));
             user.setStatus(UserStatus.ARCHIVED);
@@ -1665,6 +1669,23 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
             }
 
             userRepository.update(user);
+            User auditedUser = user;
+            if (anonymizeOnDelete) {
+                // The deleted source id still embeds the previous one, often an email
+                auditedUser = new User(user);
+                auditedUser.setSourceId(null);
+            }
+            auditService.createOrganizationAuditLog(
+                executionContext,
+                AuditService.AuditLogData.builder()
+                    .properties(Collections.singletonMap(USER, user.getId()))
+                    .event(USER_DELETED)
+                    .createdAt(user.getUpdatedAt())
+                    // An anonymised user leaves no personal data behind, not even in the audit
+                    .oldValue(anonymizeOnDelete ? null : previousUser)
+                    .newValue(auditedUser)
+                    .build()
+            );
 
             final UserEntity userEntity = convert(user, false);
             searchEngineService.delete(executionContext, userEntity);
