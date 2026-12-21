@@ -188,6 +188,20 @@ describe('GmdInputComponent', () => {
       expect(inputComponent.validationErrors()).toContain('pattern');
     });
 
+    it.each([
+      { value: 'ABCD', errors: [] },
+      { value: 'ABCDE', errors: ['pattern'] },
+      { value: 'xABCD', errors: ['pattern'] },
+    ])('should match the whole value when the pattern has no anchors, as the server does ($value)', async ({ value, errors }) => {
+      fixture.componentRef.setInput('pattern', '[A-Z]{4}');
+      fixture.detectChanges();
+
+      await harness.setValue(value);
+      fixture.detectChanges();
+
+      expect(inputComponent.validationErrors()).toEqual(errors);
+    });
+
     it('should show error messages when touched and invalid', async () => {
       fixture.componentRef.setInput('required', true);
       fixture.detectChanges();
