@@ -21,6 +21,7 @@ import static io.gravitee.apim.core.integration.use_case.DiscoveryUseCase.Output
 import io.gravitee.apim.core.async_job.model.AsyncJob;
 import io.gravitee.apim.core.integration.model.CertificateOnlyAccess;
 import io.gravitee.apim.core.integration.model.Integration;
+import io.gravitee.apim.core.integration.model.IntegrationHealth;
 import io.gravitee.apim.core.integration.model.IntegrationView;
 import io.gravitee.apim.core.integration.use_case.DiscoveryUseCase;
 import io.gravitee.apim.core.integration.use_case.UpdateIntegrationUseCase;
@@ -97,6 +98,8 @@ public interface IntegrationMapper {
     UpdateIntegrationUseCase.Input.UpdateFields map(io.gravitee.rest.api.management.v2.rest.model.UpdateIntegration source);
 
     AsyncJobStatus map(AsyncJob.Status source);
+
+    io.gravitee.rest.api.management.v2.rest.model.IntegrationHealth map(IntegrationHealth health);
 
     default IntegrationAgentState mapAgentState(Integration integration) {
         if (!(integration instanceof Integration.ApiIntegration apiIntegration)) {

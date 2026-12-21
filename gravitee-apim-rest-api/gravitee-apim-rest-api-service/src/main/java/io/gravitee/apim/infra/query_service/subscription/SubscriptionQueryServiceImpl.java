@@ -31,6 +31,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.Date;
@@ -42,6 +43,15 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class SubscriptionQueryServiceImpl implements SubscriptionQueryService {
+
+    private static final List<String> ACTIVE_STATUSES = List.of(
+        SubscriptionStatus.ACCEPTED.name(),
+        SubscriptionStatus.PENDING.name(),
+        SubscriptionStatus.PAUSED.name()
+    );
+
+    /** APIs per search: a JDBC search binds each API id twice, and databases cap the parameters of a statement. */
+    static final int API_IDS_PER_QUERY = 500;
 
     private final SubscriptionRepository subscriptionRepository;
     private final SubscriptionAdapter subscriptionAdapter;
@@ -121,10 +131,7 @@ public class SubscriptionQueryServiceImpl implements SubscriptionQueryService {
 
     @Override
     public List<SubscriptionEntity> findActiveSubscriptionsByPlan(String planId) {
-        SubscriptionCriteria criteria = SubscriptionCriteria.builder()
-            .plans(List.of(planId))
-            .statuses(List.of(SubscriptionStatus.ACCEPTED.name(), SubscriptionStatus.PENDING.name(), SubscriptionStatus.PAUSED.name()))
-            .build();
+        SubscriptionCriteria criteria = SubscriptionCriteria.builder().plans(List.of(planId)).statuses(ACTIVE_STATUSES).build();
 
         try {
             return subscriptionRepository.search(criteria).stream().map(subscriptionAdapter::toEntity).toList();
@@ -141,7 +148,7 @@ public class SubscriptionQueryServiceImpl implements SubscriptionQueryService {
     @Override
     public List<SubscriptionEntity> findActiveByApplicationIdsAndApiIds(Set<String> applicationIds, Set<String> apiIds) {
         var criteria = SubscriptionCriteria.builder()
-            .statuses(List.of(SubscriptionStatus.ACCEPTED.name(), SubscriptionStatus.PENDING.name(), SubscriptionStatus.PAUSED.name()))
+            .statuses(ACTIVE_STATUSES)
             // Not apis(): the repositories ignore it unless referenceTypes is set
             .referenceType(io.gravitee.repository.management.model.SubscriptionReferenceType.API)
             .referenceIds(List.copyOf(apiIds))
@@ -171,12 +178,38 @@ public class SubscriptionQueryServiceImpl implements SubscriptionQueryService {
     }
 
     @Override
+    public List<SubscriptionEntity> findActiveByApiIds(Set<String> apiIds) {
+        if (apiIds.isEmpty()) {
+            // No API, nothing to read
+            return List.of();
+        }
+        var ids = List.copyOf(apiIds);
+        var subscriptions = new ArrayList<SubscriptionEntity>();
+        try {
+            for (int from = 0; from < ids.size(); from += API_IDS_PER_QUERY) {
+                var criteria = SubscriptionCriteria.builder()
+                    .statuses(ACTIVE_STATUSES)
+                    .referenceType(io.gravitee.repository.management.model.SubscriptionReferenceType.API)
+                    .referenceIds(ids.subList(from, Math.min(from + API_IDS_PER_QUERY, ids.size())))
+                    .build();
+                subscriptionRepository.search(criteria).stream().map(subscriptionAdapter::toEntity).forEach(subscriptions::add);
+            }
+            return subscriptions;
+        } catch (TechnicalException e) {
+            throw new TechnicalDomainException(
+                "An error occurs while trying to find the active subscriptions of " + apiIds.size() + " APIs",
+                e
+            );
+        }
+    }
+
+    @Override
     public List<SubscriptionEntity> findActiveByApplicationIdAndPlanSecurityTypes(
         String applicationId,
         Collection<String> planSecurityTypes
     ) {
         var criteria = SubscriptionCriteria.builder()
-            .statuses(List.of(SubscriptionStatus.ACCEPTED.name(), SubscriptionStatus.PENDING.name(), SubscriptionStatus.PAUSED.name()))
+            .statuses(ACTIVE_STATUSES)
             .applications(List.of(applicationId))
             .planSecurityTypes(planSecurityTypes)
             .build();
@@ -198,7 +231,7 @@ public class SubscriptionQueryServiceImpl implements SubscriptionQueryService {
             io.gravitee.repository.management.model.SubscriptionReferenceType repoReferenceType =
                 io.gravitee.repository.management.model.SubscriptionReferenceType.valueOf(referenceType.name());
             var criteria = SubscriptionCriteria.builder()
-                .statuses(List.of(SubscriptionStatus.ACCEPTED.name(), SubscriptionStatus.PENDING.name(), SubscriptionStatus.PAUSED.name()))
+                .statuses(ACTIVE_STATUSES)
                 .referenceIds(List.of(referenceId))
                 .referenceType(repoReferenceType)
                 .applications(List.of(applicationId))
