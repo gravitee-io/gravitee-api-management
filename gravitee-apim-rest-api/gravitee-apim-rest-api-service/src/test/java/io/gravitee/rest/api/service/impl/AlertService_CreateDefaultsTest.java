@@ -132,4 +132,32 @@ public class AlertService_CreateDefaultsTest extends AlertServiceTest {
         verify(alertTriggerRepository).create(argThat(alert -> supportedTemplate.getId().equals(alert.getParentId())));
         verify(alertTriggerRepository, times(1)).create(any());
     }
+
+    @Test
+    public void must_create_defaults_API_alerts_from_environment_templates_only() throws JsonProcessingException, TechnicalException {
+        final NewAlertTriggerEntity environmentTemplate = getNewAlertTriggerEntity(true);
+        final NewAlertTriggerEntity apiTemplate = getNewAlertTriggerEntity(true);
+        apiTemplate.setReferenceType(AlertReferenceType.API);
+        final NewAlertTriggerEntity applicationTemplate = getNewAlertTriggerEntity(true);
+        applicationTemplate.setReferenceType(AlertReferenceType.APPLICATION);
+        final NewAlertTriggerEntity environmentAlert = getNewAlertTriggerEntity();
+        environmentAlert.setReferenceType(AlertReferenceType.ENVIRONMENT);
+
+        when(alertTriggerRepository.findAll()).thenReturn(
+            Set.of(
+                getAlertTriggerFromNew(environmentTemplate),
+                getAlertTriggerFromNew(apiTemplate),
+                getAlertTriggerFromNew(applicationTemplate),
+                getAlertTriggerFromNew(environmentAlert)
+            )
+        );
+        when(alertTriggerProviderManager.findAll()).thenReturn(List.of(mock(TriggerProvider.class)));
+        when(parameterService.findAsBoolean(executionContext, Key.ALERT_ENABLED, ParameterReferenceType.ORGANIZATION)).thenReturn(true);
+        when(alertTriggerRepository.create(any())).thenReturn(getAlertTriggerFromNew(getNewAlertTriggerEntity()));
+
+        alertService.createDefaults(executionContext, AlertReferenceType.API, "apiId");
+
+        verify(alertTriggerRepository).create(argThat(alert -> environmentTemplate.getId().equals(alert.getParentId())));
+        verify(alertTriggerRepository, times(1)).create(any());
+    }
 }
