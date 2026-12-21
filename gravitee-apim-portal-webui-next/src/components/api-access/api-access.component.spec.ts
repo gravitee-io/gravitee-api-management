@@ -105,6 +105,16 @@ describe('ApiAccessComponent', () => {
       expect(apiAccessShellShown()).toBeTruthy();
       expect(await commandLineShown()).toBeTruthy();
     });
+
+    it('should show the status instead of the API access when there is a subscription that is not accepted', async () => {
+      component.planSecurity = 'KEY_LESS';
+      component.subscription = { status: 'PENDING' } as Subscription;
+      component.entrypointUrls = ['my-entrypoint-url'];
+      fixture.detectChanges();
+
+      await expectMessageTextContains('Subscription in progress');
+      expect(await commandLineShown()).toBeFalsy();
+    });
   });
 
   describe('Federated API (empty entrypoints)', () => {

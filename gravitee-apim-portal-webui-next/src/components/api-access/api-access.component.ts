@@ -61,7 +61,7 @@ export class ApiAccessComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   @Input()
-  set planSecurity(value: PlanSecurityEnum) {
+  set planSecurity(value: PlanSecurityEnum | undefined) {
     this.planSecurityInput.set(value);
   }
 
@@ -167,7 +167,7 @@ export class ApiAccessComponent {
     }
     return this.shouldShowApiAccessContent();
   });
-  // A keyless plan cannot be subscribed to: KEY_LESS with a subscription is a push plan, which has no security type.
+  // A keyless plan cannot be subscribed to: with a subscription, only its status decides.
   protected readonly isAccessVisible = computed(() => {
     const subscription = this.subscriptionInput();
     return subscription ? subscription.status === 'ACCEPTED' : this.planSecurityInput() === 'KEY_LESS';

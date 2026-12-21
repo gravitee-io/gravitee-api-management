@@ -197,36 +197,43 @@ describe('SubscriptionsDetailsComponent', () => {
       ${'PAUSED'}   | ${'Paused'}   | ${'Subscription paused'}
       ${'CLOSED'}   | ${'Closed'}   | ${'Subscription closed'}
     `('should show the $status status instead of the API access', async ({ status, statusLabel, message }) => {
-      const apiAccessText = await initPushSubscription({ status });
+      initPushSubscription({ status });
 
-      expect(fixture.nativeElement.querySelector('app-subscription-info').textContent).toContain(statusLabel);
+      const apiAccess = await harnessLoader.getHarness(ApiAccessHarness);
+      const apiAccessText = await (await apiAccess.host()).text();
+      expect(getSubscriptionInfoText()).toContain(statusLabel);
+      expect(getSubscriptionInfoText()).not.toContain('Authentication:');
       expect(apiAccessText).toContain(message);
       expect(apiAccessText).not.toContain('Calling the API');
     });
 
-    it('should show the status and the API access when accepted', async () => {
-      const apiAccessText = await initPushSubscription({ status: 'ACCEPTED' });
+    it('should show the status and the consumer configuration without the API access when accepted', async () => {
+      initPushSubscription({ status: 'ACCEPTED', consumerConfiguration: fakeSubscriptionConsumerConfiguration() });
 
-      expect(fixture.nativeElement.querySelector('app-subscription-info').textContent).toContain('Accepted');
-      expect(apiAccessText).toContain('Calling the API');
+      expect(await harnessLoader.getHarnessOrNull(ApiAccessHarness)).toBeNull();
+      expect(getSubscriptionInfoText()).toContain('Accepted');
+      expect(getSubscriptionInfoText()).not.toContain('Authentication:');
+      expect(fixture.nativeElement.querySelector('app-subscription-consumer-configuration')).not.toBeNull();
     });
 
     it('should show the rejection reason', async () => {
-      await initPushSubscription({ status: 'REJECTED', reason: 'Quota exceeded for this application.' });
+      initPushSubscription({ status: 'REJECTED', reason: 'Quota exceeded for this application.' });
 
       const apiAccess = await harnessLoader.getHarness(ApiAccessHarness);
       expect(await apiAccess.getRejectReason()).toEqual('Quota exceeded for this application.');
     });
 
-    async function initPushSubscription(subscription: Partial<Subscription>): Promise<string> {
+    function getSubscriptionInfoText(): string {
+      return fixture.nativeElement.querySelector('app-subscription-info').textContent;
+    }
+
+    function initPushSubscription(subscription: Partial<Subscription>): void {
       expectSubscriptionWithKeys(fakeSubscription(subscription));
       expectGetApiPermissions();
       expectPlansList(fakePlansResponse({ data: [fakePlan({ mode: 'PUSH', security: undefined })] }));
       expectApplicationsList(fakeApplication());
       expectGetApi(fakeApi({ id: API_ID, entrypoints: ['https://gw/entrypoint'] }));
-
-      const apiAccess = await harnessLoader.getHarness(ApiAccessHarness);
-      return await (await apiAccess.host()).text();
+      fixture.detectChanges();
     }
   });
 
