@@ -52,7 +52,7 @@ export class SubscriptionInfoComponent implements OnInit {
   planName: string = '';
 
   @Input()
-  planSecurity!: PlanSecurityEnum;
+  planSecurity?: PlanSecurityEnum;
 
   @Input()
   planUsageConfiguration?: PlanUsageConfiguration = {};

@@ -20,6 +20,7 @@ import { provideRouter } from '@angular/router';
 import { SubscriptionInfoComponent } from './subscription-info.component';
 import { SubscriptionInfoHarness } from './subscription-info.harness';
 import { Api } from '../../entities/api/api';
+import { PlanSecurityEnum } from '../../entities/plan/plan';
 import { Subscription } from '../../entities/subscription';
 import { ApiDocumentationNavigationTarget } from '../../services/portal-navigation-items.service';
 
@@ -29,12 +30,13 @@ describe('SubscriptionInfoComponent', () => {
   let harness: SubscriptionInfoHarness;
 
   const init = async (
-    subscription: Subscription,
+    subscription: Subscription | undefined,
     options?: {
       api?: Api;
       apiName?: string;
       documentationNavigationTarget?: ApiDocumentationNavigationTarget;
       canClose?: boolean;
+      planSecurity?: PlanSecurityEnum;
     },
   ) => {
     await TestBed.configureTestingModule({
@@ -45,6 +47,7 @@ describe('SubscriptionInfoComponent', () => {
     fixture = TestBed.createComponent(SubscriptionInfoComponent);
     component = fixture.componentInstance;
     component.subscription = subscription;
+    component.planSecurity = options?.planSecurity;
     component.api = options?.api;
     component.apiName = options?.apiName;
     component.documentationNavigationTarget = options?.documentationNavigationTarget;
@@ -61,6 +64,21 @@ describe('SubscriptionInfoComponent', () => {
   it('should create', async () => {
     await init({ status: 'ACCEPTED' } as Subscription);
     expect(component).toBeTruthy();
+  });
+
+  describe('status of a keyless plan', () => {
+    it('should show the status when there is a subscription', async () => {
+      await init({ status: 'PENDING' } as Subscription, { planSecurity: 'KEY_LESS' });
+
+      expect(fixture.nativeElement.textContent).toContain('Status:');
+      expect(fixture.nativeElement.textContent).toContain('Pending');
+    });
+
+    it('should not show the status without a subscription', async () => {
+      await init(undefined, { planSecurity: 'KEY_LESS' });
+
+      expect(fixture.nativeElement.textContent).not.toContain('Status:');
+    });
   });
 
   describe('closeSubscription', () => {

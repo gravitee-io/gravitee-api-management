@@ -67,6 +67,10 @@ p {
   padding-top: layout.$container-padding-horizontal;
 }
 
+.reject-reason {
+  overflow-wrap: anywhere;
+}
+
 .credentials-header {
   display: flex;
   width: 100%;

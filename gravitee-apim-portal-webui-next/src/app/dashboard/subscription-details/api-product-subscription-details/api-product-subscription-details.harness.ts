@@ -21,6 +21,7 @@ export class ApiProductSubscriptionDetailsHarness extends ComponentHarness {
 
   private readonly summary = this.locatorFor('[data-testid="product-subscription-summary"]');
   private readonly credentials = this.locatorFor('[data-testid="product-subscription-credentials"]');
+  private readonly rejectReason = this.locatorForOptional('[data-testid="subscription-reject-reason"]');
   private readonly apiCards = this.locatorForAll('app-api-product-subscription-api-access');
   private readonly applicationLink = this.locatorForOptional('a[href*="/dashboard/applications/"]');
   private readonly pauseButton = this.locatorForOptional(MatButtonHarness.with({ selector: '[data-testid="pause-subscription"]' }));
@@ -37,6 +38,10 @@ export class ApiProductSubscriptionDetailsHarness extends ComponentHarness {
 
   async getCredentialsText(): Promise<string> {
     return (await this.credentials()).text();
+  }
+
+  async getRejectReason(): Promise<string | null> {
+    return (await this.rejectReason())?.text() ?? null;
   }
 
   async getApiCount(): Promise<number> {

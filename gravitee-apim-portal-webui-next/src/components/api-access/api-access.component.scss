@@ -42,6 +42,11 @@
     &__content {
       margin-bottom: 10px;
     }
+
+    &__reason {
+      overflow-wrap: anywhere;
+      text-align: center;
+    }
   }
 
   &__copy-code-content {

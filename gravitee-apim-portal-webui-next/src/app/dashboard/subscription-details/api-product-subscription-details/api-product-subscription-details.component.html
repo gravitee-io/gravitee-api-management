@@ -188,6 +188,12 @@
           }
           @case ('REJECTED') {
             <p i18n="@@apiProductSubscriptionRejected">This subscription request was rejected.</p>
+            @if (displayedSubscription().reason?.trim(); as reason) {
+              <p class="reject-reason">
+                <span class="next-gen-body-strong" i18n="@@apiProductSubscriptionRejectedReason">Reason:</span>&ngsp;
+                <span data-testid="subscription-reject-reason">{{ reason }}</span>
+              </p>
+            }
           }
           @case ('PAUSED') {
             <p i18n="@@apiProductSubscriptionPaused">This subscription was paused by the API publisher.</p>

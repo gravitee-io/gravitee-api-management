@@ -61,7 +61,7 @@ export class ApiAccessComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   @Input()
-  set planSecurity(value: PlanSecurityEnum) {
+  set planSecurity(value: PlanSecurityEnum | undefined) {
     this.planSecurityInput.set(value);
   }
 
@@ -167,10 +167,12 @@ export class ApiAccessComponent {
     }
     return this.shouldShowApiAccessContent();
   });
-  protected readonly shouldRenderApiAccessCard = computed(() => {
-    const isAccessVisible = this.subscriptionInput()?.status === 'ACCEPTED' || this.planSecurityInput() === 'KEY_LESS';
-    return isAccessVisible ? this.hasApiAccessContent() : true;
+  // A keyless plan cannot be subscribed to: with a subscription, only its status decides.
+  protected readonly isAccessVisible = computed(() => {
+    const subscription = this.subscriptionInput();
+    return subscription ? subscription.status === 'ACCEPTED' : this.planSecurityInput() === 'KEY_LESS';
   });
+  protected readonly shouldRenderApiAccessCard = computed(() => (this.isAccessVisible() ? this.hasApiAccessContent() : true));
   protected readonly isRevokingApiKey = signal(false);
   protected readonly isRevokeApiKeyDialogOpen = signal(false);
 
