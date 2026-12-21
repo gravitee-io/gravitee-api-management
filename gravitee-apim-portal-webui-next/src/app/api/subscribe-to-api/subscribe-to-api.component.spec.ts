@@ -482,9 +482,11 @@ describe('SubscribeToApiComponent', () => {
 
           const app4 = await harnessLoader.getHarness(RadioCardHarness.with({ title: 'App 4' }));
           expect(await app4.isDisabled()).toEqual(true);
+          expect(await app4.getDisabledMessage()).toEqual('Already subscribed to this plan');
 
           const app5 = await harnessLoader.getHarness(RadioCardHarness.with({ title: 'App 5' }));
           expect(await app5.isDisabled()).toEqual(true);
+          expect(await app5.getDisabledMessage()).toEqual('Already subscribed to this plan (pending approval)');
         });
 
         it('should disable applications in Shared API Key mode that have valid subscriptions', async () => {
@@ -837,6 +839,109 @@ describe('SubscribeToApiComponent', () => {
 
         const app1 = await harnessLoader.getHarness(RadioCardHarness.with({ title: 'App 1' }));
         expect(await app1.isDisabled()).toEqual(true);
+        expect(await app1.getDisabledMessage()).toEqual('Already subscribed to this plan');
+      });
+      it('should disable application with a pending subscription to plan and say it awaits approval', async () => {
+        expectGetSubscriptionsForApi(
+          API_ID,
+          fakeSubscriptionResponse({
+            data: [fakeSubscription({ status: 'PENDING', plan: OAUTH2_PLAN_ID, application: APP_ID })],
+            metadata: {
+              [OAUTH2_PLAN_ID]: {
+                securityType: 'OAUTH2',
+              },
+            },
+          }),
+        );
+        expectGetApplications(
+          1,
+          fakeApplicationsResponse({
+            data: [fakeApplication({ id: APP_ID, name: 'App 1' })],
+          }),
+        );
+        fixture.detectChanges();
+
+        const app1 = await harnessLoader.getHarness(RadioCardHarness.with({ title: 'App 1' }));
+        expect(await app1.isDisabled()).toEqual(true);
+        expect(await app1.getDisabledMessage()).toEqual('Already subscribed to this plan (pending approval)');
+      });
+      it('should give the existing subscription as the reason when the Client ID is also missing', async () => {
+        expectGetSubscriptionsForApi(
+          API_ID,
+          fakeSubscriptionResponse({
+            data: [fakeSubscription({ status: 'PENDING', plan: OAUTH2_PLAN_ID, application: APP_ID })],
+            metadata: {
+              [OAUTH2_PLAN_ID]: {
+                securityType: 'OAUTH2',
+              },
+            },
+          }),
+        );
+        expectGetApplications(
+          1,
+          fakeApplicationsResponse({
+            data: [fakeApplication({ id: APP_ID, name: 'App 1', hasClientId: false })],
+          }),
+        );
+        fixture.detectChanges();
+
+        const app1 = await harnessLoader.getHarness(RadioCardHarness.with({ title: 'App 1' }));
+        expect(await app1.isDisabled()).toEqual(true);
+        expect(await app1.getDisabledMessage()).toEqual('Already subscribed to this plan (pending approval)');
+      });
+      it('should say the subscription is accepted when the application also has a pending one to plan', async () => {
+        expectGetSubscriptionsForApi(
+          API_ID,
+          fakeSubscriptionResponse({
+            data: [
+              fakeSubscription({ status: 'PENDING', plan: OAUTH2_PLAN_ID, application: APP_ID }),
+              fakeSubscription({ status: 'ACCEPTED', plan: OAUTH2_PLAN_ID, application: APP_ID }),
+            ],
+            metadata: {
+              [OAUTH2_PLAN_ID]: {
+                securityType: 'OAUTH2',
+              },
+            },
+          }),
+        );
+        expectGetApplications(
+          1,
+          fakeApplicationsResponse({
+            data: [fakeApplication({ id: APP_ID, name: 'App 1' })],
+          }),
+        );
+        fixture.detectChanges();
+
+        const app1 = await harnessLoader.getHarness(RadioCardHarness.with({ title: 'App 1' }));
+        expect(await app1.isDisabled()).toEqual(true);
+        expect(await app1.getDisabledMessage()).toEqual('Already subscribed to this plan');
+      });
+      it('should keep application selectable when its subscriptions to plan are closed or rejected', async () => {
+        expectGetSubscriptionsForApi(
+          API_ID,
+          fakeSubscriptionResponse({
+            data: [
+              fakeSubscription({ status: 'CLOSED', plan: OAUTH2_PLAN_ID, application: APP_ID }),
+              fakeSubscription({ status: 'REJECTED', plan: OAUTH2_PLAN_ID, application: APP_ID }),
+            ],
+            metadata: {
+              [OAUTH2_PLAN_ID]: {
+                securityType: 'OAUTH2',
+              },
+            },
+          }),
+        );
+        expectGetApplications(
+          1,
+          fakeApplicationsResponse({
+            data: [fakeApplication({ id: APP_ID, name: 'App 1' })],
+          }),
+        );
+        fixture.detectChanges();
+
+        const app1 = await harnessLoader.getHarness(RadioCardHarness.with({ title: 'App 1' }));
+        expect(await app1.isDisabled()).toEqual(false);
+        expect(await app1.getDisabledMessage()).toBeNull();
       });
       it('should disable application with existing OAuth2 subscription to another plan', async () => {
         const anotherOAuth2Plan = 'another-plan';
@@ -861,6 +966,7 @@ describe('SubscribeToApiComponent', () => {
 
         const app1 = await harnessLoader.getHarness(RadioCardHarness.with({ title: 'App 1' }));
         expect(await app1.isDisabled()).toEqual(true);
+        expect(await app1.getDisabledMessage()).toEqual('Already subscribed to an OAuth2 or JWT plan for this API');
       });
       it('should disable application with existing JWT subscription to another plan', async () => {
         const anotherJWTPlan = 'another-plan';
@@ -885,6 +991,7 @@ describe('SubscribeToApiComponent', () => {
 
         const app1 = await harnessLoader.getHarness(RadioCardHarness.with({ title: 'App 1' }));
         expect(await app1.isDisabled()).toEqual(true);
+        expect(await app1.getDisabledMessage()).toEqual('Already subscribed to an OAuth2 or JWT plan for this API');
       });
       it('should disable application missing a Client ID', async () => {
         expectGetSubscriptionsForApi(
@@ -903,6 +1010,7 @@ describe('SubscribeToApiComponent', () => {
 
         const app1 = await harnessLoader.getHarness(RadioCardHarness.with({ title: 'App 1' }));
         expect(await app1.isDisabled()).toEqual(true);
+        expect(await app1.getDisabledMessage()).toEqual('Missing Client ID');
       });
       it('should select valid Application', async () => {
         expectGetSubscriptionsForApi(
