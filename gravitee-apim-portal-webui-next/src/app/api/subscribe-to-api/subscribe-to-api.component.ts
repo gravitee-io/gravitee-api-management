@@ -365,8 +365,16 @@ export class SubscribeToApiComponent implements OnInit {
     }
 
     return applicationsResponse.data.map(application => {
-      if (this.applicationHasExistingValidSubscriptionsForPlan(application, subscriptions.data)) {
-        return { ...application, disabled: true, disabledMessage: 'A subscription already exists for this plan' };
+      const blockingSubscriptionStatus = this.findBlockingSubscriptionStatusForPlan(application, subscriptions.data);
+      if (blockingSubscriptionStatus) {
+        return {
+          ...application,
+          disabled: true,
+          disabledMessage:
+            blockingSubscriptionStatus === 'PENDING'
+              ? $localize`:@@subscribeToApiApplicationPendingSubscriptionToPlan:Already subscribed to this plan (pending approval)`
+              : $localize`:@@subscribeToApiApplicationAcceptedSubscriptionToPlan:Already subscribed to this plan`,
+        };
       }
       if (this.applicationInSharedKeyModeHasExistingValidApiKeySubscriptionsForApi(application, subscriptions)) {
         return {
@@ -412,10 +420,13 @@ export class SubscribeToApiComponent implements OnInit {
     });
   }
 
-  private applicationHasExistingValidSubscriptionsForPlan(application: Application, subscriptions: Subscription[]): boolean {
-    return subscriptions.some(
-      s => s.plan === this.currentPlan()?.id && s.application === application.id && (s.status === 'PENDING' || s.status === 'ACCEPTED'),
-    );
+  // A PUSH plan accepts one subscription per channel, so an application can hold both an ACCEPTED and a PENDING one.
+  private findBlockingSubscriptionStatusForPlan(application: Application, subscriptions: Subscription[]): 'ACCEPTED' | 'PENDING' | null {
+    const statuses = subscriptions.filter(s => s.plan === this.currentPlan()?.id && s.application === application.id).map(s => s.status);
+    if (statuses.includes('ACCEPTED')) {
+      return 'ACCEPTED';
+    }
+    return statuses.includes('PENDING') ? 'PENDING' : null;
   }
 
   private applicationInSharedKeyModeHasExistingValidApiKeySubscriptionsForApi(

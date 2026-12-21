@@ -16,6 +16,7 @@
 import { BaseHarnessFilters, ComponentHarnessConstructor, ContentContainerComponentHarness, HarnessPredicate } from '@angular/cdk/testing';
 import { MatCardHarness } from '@angular/material/card/testing';
 import { MatRadioButtonHarness } from '@angular/material/radio/testing';
+import { MatTooltipHarness } from '@angular/material/tooltip/testing';
 
 export interface RadioCardHarnessFilters extends BaseHarnessFilters {
   title?: string;
@@ -27,6 +28,7 @@ export class RadioCardHarness extends ContentContainerComponentHarness {
   protected locateTitle = this.locatorFor('[aria-label="Title"]');
   protected locateRadioBtn = this.locatorFor(MatRadioButtonHarness);
   protected locateDisabledCard = this.locatorFor(MatCardHarness.with({ selector: '.disabled' }));
+  protected locateDisabledTooltip = this.locatorForOptional(MatTooltipHarness);
 
   static with<T extends RadioCardHarness>(
     this: ComponentHarnessConstructor<T>,
@@ -53,5 +55,17 @@ export class RadioCardHarness extends ContentContainerComponentHarness {
     return await this.locateDisabledCard()
       .then(_ => true)
       .catch(_ => false);
+  }
+
+  public async getDisabledMessage(): Promise<string | null> {
+    const tooltip = await this.locateDisabledTooltip();
+    if (!tooltip) {
+      return null;
+    }
+    await tooltip.show();
+    const message = await tooltip.getTooltipText();
+    // The tooltip panel is looked up document-wide: an open one would be read again for the next card.
+    await tooltip.hide();
+    return message;
   }
 }
