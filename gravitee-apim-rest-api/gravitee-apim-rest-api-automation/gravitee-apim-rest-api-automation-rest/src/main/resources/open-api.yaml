@@ -3827,11 +3827,110 @@ components:
           $ref: "#/components/schemas/DocumentationArea"
         visibility:
           $ref: "#/components/schemas/PortalVisibility"
+        configuration:
+          $ref: "#/components/schemas/DocumentationConfiguration"
       required:
         - hrid
         - name
         - type
         - content
+    DocumentationConfiguration:
+      description: |
+        How the next-gen portal renders an `OPENAPI` page. Rejected on any other type of page.
+        Left out, the page keeps the configuration it has, and a new page uses `REDOC`. Removing the
+        block therefore does not restore the defaults: declare it to set them.
+        Declared, it replaces the whole configuration of the page: a setting left out takes its default.
+        A read always returns the configuration of an `OPENAPI` page, with every setting.
+      type: object
+      required:
+        - viewer
+      properties:
+        viewer:
+          type: string
+          description: |
+            The viewer that renders the page. It can change on an existing page. A `REDOC` page stores
+            only `tryItURL` and accepts no `swagger` block.
+          enum:
+            - SWAGGER
+            - REDOC
+        tryItURL:
+          type: string
+          description: |
+            Base URL shown as the server of the API, and called by Try It. Empty, or an `http` or `https`
+            URL with a host. Must be empty when `swagger.entrypointsAsServers` is true. Empty by default.
+          default: ""
+          examples:
+            - https://api.example.com
+        swagger:
+          $ref: "#/components/schemas/DocumentationSwaggerConfiguration"
+    DocumentationSwaggerConfiguration:
+      description: |
+        Settings of the Swagger UI viewer. Rejected with `viewer: REDOC`. Switching a page to `REDOC`
+        discards them, and switching back to `SWAGGER` starts from the defaults.
+      type: object
+      properties:
+        tryIt:
+          type: boolean
+          description: Let signed-in users call the API from the page. False by default.
+          default: false
+        tryItAnonymous:
+          type: boolean
+          description: Let anonymous visitors call the API from the page too, when `tryIt` is true. False by default.
+          default: false
+        usePkce:
+          type: boolean
+          description: Use PKCE for the OAuth2 authorization code flow of Try It. False by default.
+          default: false
+        entrypointsAsServers:
+          type: boolean
+          description: |
+            Use the entrypoints of the API as the servers of the specification. `tryItURL` must then be empty.
+            False by default.
+          default: false
+        contextPathAsServerPath:
+          type: boolean
+          description: Use the context path of the API as the path of the servers. False by default.
+          default: false
+        showURL:
+          type: boolean
+          description: Show the URL to download the specification. False by default.
+          default: false
+        displayOperationId:
+          type: boolean
+          description: Show the operation ID of each operation. False by default.
+          default: false
+        docExpansion:
+          type: string
+          description: |
+            What is expanded when the page opens: `none`, `list` (the tags) or `full` (the tags and the operations).
+            `none` by default.
+          default: none
+          enum:
+            - none
+            - list
+            - full
+        enableFiltering:
+          type: boolean
+          description: Show a box that filters the operations by tag. False by default.
+          default: false
+        maxDisplayedTags:
+          type: integer
+          description: The maximum number of tags shown. Any negative value means no limit. -1 by default.
+          default: -1
+        showExtensions:
+          type: boolean
+          description: Show the vendor extension (`x-`) fields of the specification. False by default.
+          default: false
+        showCommonExtensions:
+          type: boolean
+          description: |
+            Show the common extensions (`pattern`, `maxLength`, `minLength`, `maximum`, `minimum`) of the parameters.
+            False by default.
+          default: false
+        disableSyntaxHighlight:
+          type: boolean
+          description: Turn syntax highlighting off. False by default.
+          default: false
     DocumentationStatus:
       description: |
         Status information for a Documentation page after import.
