@@ -19,6 +19,7 @@ import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.infra.adapter.IntegrationAdapter;
+import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.IntegrationRepository;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
@@ -108,7 +109,7 @@ public class IntegrationCrudServiceImpl extends AbstractService implements Integ
                 var revision = storedState != null ? storedState.getRevision() : 0;
                 var recordedOrganizationId = storedState != null ? storedState.getRecordedOrganizationId() : null;
                 var current = IntegrationAdapter.SPECIFIC_API_INTEGRATION_ADAPTER.toEntity(stored.get()).agentStateOrInitial();
-                var changed = change.apply(current);
+                var changed = change.apply(current).streaksFrom(current, TimeProvider.instantNow());
                 if (changed.equals(current)) {
                     return Optional.of(changed);
                 }

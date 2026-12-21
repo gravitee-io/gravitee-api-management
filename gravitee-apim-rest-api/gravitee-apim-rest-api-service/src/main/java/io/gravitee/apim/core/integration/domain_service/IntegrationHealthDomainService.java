@@ -16,30 +16,48 @@
 package io.gravitee.apim.core.integration.domain_service;
 
 import io.gravitee.apim.core.DomainService;
+import io.gravitee.apim.core.application.crud_service.ApplicationCrudService;
+import io.gravitee.apim.core.cn_reservation.crud_service.CnReservationCrudService;
+import io.gravitee.apim.core.cn_reservation.model.CnReservation;
 import io.gravitee.apim.core.federated_subscription_status.crud_service.FederatedSubscriptionStatusCrudService;
 import io.gravitee.apim.core.federated_subscription_status.domain_service.FederatedAccessProperties;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.LeftoverAccessDomainService;
 import io.gravitee.apim.core.federated_subscription_status.domain_service.WatchedAccessDomainService;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus.DeletionKind;
 import io.gravitee.apim.core.integration.model.Integration;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.IntegrationHealth;
+import io.gravitee.apim.core.integration.model.IntegrationHealth.AccessLeftToRemove;
+import io.gravitee.apim.core.integration.model.IntegrationHealth.PlanNotFound;
+import io.gravitee.apim.core.integration.model.IntegrationHealth.ReservedCn;
 import io.gravitee.apim.core.integration.model.IntegrationHealth.Stuck;
+import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
+import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
 import io.gravitee.common.utils.TimeProvider;
+import io.gravitee.rest.api.model.BaseApplicationEntity;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 
-/** Counts what is stuck on the federated mTLS subscriptions of an integration, from what the status sync stored. */
+/**
+ * Counts what is stuck on the federated mTLS subscriptions of an integration, from what the status sync stored, and lists
+ * what is left to follow up.
+ */
 @DomainService
 @RequiredArgsConstructor
 public class IntegrationHealthDomainService {
@@ -47,25 +65,32 @@ public class IntegrationHealthDomainService {
     static final Duration STUCK_AFTER = Duration.ofHours(1);
     /** A subscription Not found in Solace waits for an environment admin's "Close in Gravitee only". */
     static final Duration NOT_FOUND_STUCK_AFTER = Duration.ofHours(24);
+    static final int IDS_PER_QUERY = 500;
 
     private final WatchedAccessDomainService watchedAccessDomainService;
     private final SubscriptionQueryService subscriptionQueryService;
     private final FederatedSubscriptionStatusCrudService statusCrudService;
     private final FederatedAccessProperties federatedAccessProperties;
+    private final PlanCrudService planCrudService;
+    private final CnReservationCrudService cnReservationCrudService;
+    private final ApplicationCrudService applicationCrudService;
+    private final LeftoverAccessDomainService leftoverAccessDomainService;
 
     /**
      * Only the integration's existing APIs are read, so the subscriptions of deleted APIs are not counted. Closed subscriptions
      * are read from the accesses the provider closed that are not deleted yet.
+     *
+     * @param canReadApplication whether the caller may read the application of this id
      */
-    public IntegrationHealth healthOf(Integration.ApiIntegration integration) {
+    public IntegrationHealth healthOf(Integration.ApiIntegration integration, Predicate<String> canReadApplication) {
         var apiIds = watchedAccessDomainService.apiIdsOf(integration);
-        var subscriptions = subscriptionQueryService
-            .findActiveByApiIds(apiIds)
+        var active = subscriptionQueryService.findActiveByApiIds(apiIds);
+        var subscriptions = active
             .stream()
             .filter(subscription -> subscription.getFederatedMtlsCommonName() != null)
             .toList();
         var statuses = statusCrudService
-            .findBySubscriptionIds(subscriptions.stream().map(SubscriptionEntity::getId).toList())
+            .findBySubscriptionIds(active.stream().map(SubscriptionEntity::getId).toList())
             .stream()
             .collect(Collectors.toMap(FederatedSubscriptionStatus::subscriptionId, Function.identity()));
 
@@ -102,6 +127,16 @@ public class IntegrationHealthDomainService {
             .toList();
 
         var now = TimeProvider.instantNow();
+        var state = integration.agentStateOrInitial();
+        // Before an organization is recorded, no reservation belongs to this integration
+        var reservations = state.recordedOrganizationId() == null
+            ? List.<CnReservation>of()
+            : cnReservationCrudService.findByOrganizationId(state.recordedOrganizationId());
+        // Reservations of other environments are only counted
+        var here = reservations
+            .stream()
+            .filter(reservation -> integration.environmentId().equals(reservation.environmentId()))
+            .toList();
         return new IntegrationHealth(
             subscriptions.size(),
             stuck(error, STUCK_AFTER, now),
@@ -109,8 +144,117 @@ public class IntegrationHealthDomainService {
             stuck(notFound, NOT_FOUND_STUCK_AFTER, now),
             stuck(approved, federatedAccessProperties.approvalWaitBound().plus(STUCK_AFTER), now),
             stuck(held, STUCK_AFTER, now),
-            stuck(liveOnClosed, STUCK_AFTER, now)
+            stuck(liveOnClosed, STUCK_AFTER, now),
+            oldestSuccessfulRead(state, active, statuses),
+            state.heldSince(),
+            oldest(Stream.concat(Stream.of(state.couldNotSyncSince()), statusSyncErrorSince(statuses.values()))),
+            plansNotFound(active),
+            accessesLeftToRemove(leftoverAccessDomainService.deletionsLeft(integration)),
+            reservedCns(here, integration.environmentId(), canReadApplication),
+            reservations.size() - here.size()
         );
+    }
+
+    private static Instant oldestSuccessfulRead(
+        IntegrationAgentState state,
+        List<SubscriptionEntity> subscriptions,
+        Map<String, FederatedSubscriptionStatus> statuses
+    ) {
+        if (state.held()) {
+            return null;
+        }
+        return oldest(
+            subscriptions
+                .stream()
+                .filter(subscription -> subscription.isAccepted() || subscription.isPaused())
+                .map(subscription -> statuses.get(subscription.getId()))
+                .filter(Objects::nonNull)
+                .map(status -> instant(status.lastReadAt()))
+        );
+    }
+
+    private static Instant oldest(Stream<Instant> instants) {
+        return instants.filter(Objects::nonNull).min(Comparator.naturalOrder()).orElse(null);
+    }
+
+    /** Since the first read that still fails, among those that failed enough times to raise a status sync error. */
+    private static Stream<Instant> statusSyncErrorSince(Collection<FederatedSubscriptionStatus> statuses) {
+        return statuses
+            .stream()
+            .filter(status -> status.consecutiveReadFailures() >= FederatedSubscriptionStatus.READ_FAILURES_FOR_SYNC_ERROR)
+            .map(status -> instant(status.unreadableSince()));
+    }
+
+    private List<PlanNotFound> plansNotFound(List<SubscriptionEntity> subscriptions) {
+        var planIds = subscriptions.stream().map(SubscriptionEntity::getPlanId).filter(Objects::nonNull).distinct().toList();
+        if (planIds.isEmpty()) {
+            return List.of();
+        }
+        var plans = new ArrayList<Plan>();
+        for (int from = 0; from < planIds.size(); from += IDS_PER_QUERY) {
+            plans.addAll(planCrudService.findByIds(planIds.subList(from, Math.min(from + IDS_PER_QUERY, planIds.size()))));
+        }
+        return plans
+            .stream()
+            .filter(plan -> plan.getFederatedPlanDefinition() != null && plan.getFederatedPlanDefinition().isNotFoundAtProvider())
+            .sorted(Comparator.comparing(Plan::getId))
+            .map(plan ->
+                new PlanNotFound(
+                    plan.getReferenceId(),
+                    plan.getId(),
+                    plan.getName(),
+                    instant(plan.getFederatedPlanDefinition().getNotFoundSince()),
+                    subscriptions
+                        .stream()
+                        .filter(subscription -> plan.getId().equals(subscription.getPlanId()))
+                        .map(SubscriptionEntity::getId)
+                        .sorted()
+                        .toList()
+                )
+            )
+            .toList();
+    }
+
+    private static List<AccessLeftToRemove> accessesLeftToRemove(Collection<FederatedSubscriptionStatus> statuses) {
+        return statuses
+            .stream()
+            .sorted(Comparator.comparing(FederatedSubscriptionStatus::subscriptionId))
+            .map(status ->
+                new AccessLeftToRemove(
+                    status.subscriptionId(),
+                    status.deletionKind(),
+                    status.deletionState(),
+                    status.deletionLastOutcome(),
+                    instant(status.deletionListedAt())
+                )
+            )
+            .toList();
+    }
+
+    /** The holder is named only to a caller who may read its application, with all names read in one call. */
+    private List<ReservedCn> reservedCns(List<CnReservation> reservations, String environmentId, Predicate<String> canReadApplication) {
+        var readable = reservations
+            .stream()
+            .map(CnReservation::applicationId)
+            .filter(Objects::nonNull)
+            .distinct()
+            .filter(canReadApplication)
+            .toList();
+        var names = readable.isEmpty()
+            ? Map.<String, String>of()
+            : applicationCrudService
+                .findByIds(readable, environmentId)
+                .stream()
+                .collect(Collectors.toMap(BaseApplicationEntity::getId, BaseApplicationEntity::getName));
+        return reservations
+            .stream()
+            .sorted(Comparator.comparing(CnReservation::commonName))
+            .map(reservation ->
+                readable.contains(reservation.applicationId())
+                    ? new ReservedCn(reservation.commonName(), reservation.applicationId(), names.get(reservation.applicationId()))
+                    : new ReservedCn(reservation.commonName(), null, null)
+            )
+            .toList();
     }
 
     private static Stuck stuck(List<Instant> since, Duration after, Instant now) {

@@ -40,6 +40,11 @@ public class NoOpCnReservationRepository
     }
 
     @Override
+    public List<CnReservation> findByOrganizationId(String organizationId) throws TechnicalException {
+        return List.of();
+    }
+
+    @Override
     public boolean extendCertificateExpiry(String id, Date certificateExpiry, Date updatedAt) throws TechnicalException {
         return false;
     }

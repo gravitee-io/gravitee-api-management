@@ -188,6 +188,7 @@ public class IntegrationRepositoryTest extends AbstractManagementRepositoryTest 
                         )
                     )
                     .statusSyncFailure("Status sync not started: not supported by this agent")
+                    .couldNotSyncSince(new Date(1700000120000L))
                     .build()
             )
             .build();
@@ -199,6 +200,7 @@ public class IntegrationRepositoryTest extends AbstractManagementRepositoryTest 
             .getAgentState()
             .toBuilder()
             .lastOrganizationId("org-1")
+            .heldSince(new Date(1700000180000L))
             .productPlanSettings(Map.of("evtapiprod-7qx2l", new IntegrationAgentState.ProductPlanSetting(List.of("OAUTH2"), "BUILT_IN")))
             .build();
         assertThat(integrationRepository.updateAgentState(integration.getId(), 0, "org-1", newState)).isTrue();

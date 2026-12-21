@@ -154,6 +154,13 @@ class CnReservationRepositoryTest extends AbstractManagementRepositoryTest {
                 .extracting(CnReservation::getId)
                 .containsExactlyInAnyOrder(HELD_ID, OTHER_ORGANIZATION_ID);
         }
+
+        @Test
+        void should_find_the_reservations_of_an_organization() throws Exception {
+            assertThat(cnReservationRepository.findByOrganizationId("organization-1"))
+                .extracting(CnReservation::getId)
+                .containsExactlyInAnyOrder(ALPHA_ID, HELD_ID);
+        }
     }
 
     @Nested

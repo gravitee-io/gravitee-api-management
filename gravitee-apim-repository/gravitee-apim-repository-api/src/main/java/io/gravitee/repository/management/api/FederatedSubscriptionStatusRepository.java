@@ -41,5 +41,9 @@ public interface FederatedSubscriptionStatusRepository extends CrudRepository<Fe
         String deletionState
     ) throws TechnicalException;
 
+    /** The accesses of the integration whose deletion is in one of these states. */
+    List<FederatedSubscriptionStatus> findAllByIntegrationIdAndDeletionStateIn(String integrationId, Collection<String> deletionStates)
+        throws TechnicalException;
+
     void deleteByEnvironmentId(String environmentId) throws TechnicalException;
 }

@@ -41,6 +41,7 @@ class NoOpFederatedSubscriptionStatusRepositoryTest extends AbstractNoOpReposito
         assertThat(cut.existsByOrganizationIdAndCommonNameAndStatusNot("organization-1", "consumer_alpha", "NOT_FOUND")).isFalse();
         assertThat(cut.findAllByIds(List.of("subscription-1"))).isEmpty();
         assertThat(cut.findAllByIntegrationIdAndClosedByProviderNotNullAndDeletionStateNot("integration-1", "DONE")).isEmpty();
+        assertThat(cut.findAllByIntegrationIdAndDeletionStateIn("integration-1", List.of("PENDING"))).isEmpty();
     }
 
     @Test

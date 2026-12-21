@@ -29,4 +29,6 @@ public interface CnReservationMongoRepository extends MongoRepository<CnReservat
     Optional<CnReservationMongo> findByOrganizationIdAndCommonNameKey(String organizationId, String commonNameKey);
 
     List<CnReservationMongo> findByApplicationId(String applicationId);
+
+    List<CnReservationMongo> findByOrganizationId(String organizationId);
 }

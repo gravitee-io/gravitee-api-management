@@ -51,6 +51,14 @@ public class NoOpFederatedSubscriptionStatusRepository
     }
 
     @Override
+    public List<FederatedSubscriptionStatus> findAllByIntegrationIdAndDeletionStateIn(
+        String integrationId,
+        Collection<String> deletionStates
+    ) {
+        return List.of();
+    }
+
+    @Override
     public void deleteByEnvironmentId(String environmentId) {
         // Nothing stored
     }

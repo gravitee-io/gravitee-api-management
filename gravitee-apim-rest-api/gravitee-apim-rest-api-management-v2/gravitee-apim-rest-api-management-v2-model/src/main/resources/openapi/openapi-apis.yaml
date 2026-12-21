@@ -6378,6 +6378,94 @@ components:
                     $ref: "#/components/schemas/IntegrationStuckSubscriptions"
                 liveAccessOnClosed:
                     $ref: "#/components/schemas/IntegrationStuckSubscriptions"
+                oldestSuccessfulRead:
+                    type: string
+                    format: date-time
+                    description: >-
+                        The oldest last successful status read of the accepted and paused subscriptions. Absent while the
+                        integration is held or before any read.
+                heldSince:
+                    type: string
+                    format: date-time
+                    description: When the current hold started, absent when the integration is not held
+                couldNotSyncSince:
+                    type: string
+                    format: date-time
+                    description: >-
+                        When the agent last started being unable to sync statuses (downgraded agent, status sync failure, or
+                        subscriptions whose status reads keep failing). Absent when it syncs.
+                plansNotFound:
+                    type: array
+                    description: The federated plans the provider no longer finds, with their open subscriptions
+                    items:
+                        $ref: "#/components/schemas/IntegrationPlanNotFound"
+                accessesLeftToRemove:
+                    type: array
+                    description: The access requests and app registrations left to remove at the provider
+                    items:
+                        $ref: "#/components/schemas/IntegrationAccessLeftToRemove"
+                reservedCns:
+                    type: array
+                    description: >-
+                        The certificate CNs reserved in the integration's organization from this environment. The holder
+                        application is only given to a caller who can read that application.
+                    items:
+                        $ref: "#/components/schemas/IntegrationReservedCn"
+                reservedElsewhere:
+                    type: integer
+                    description: How many certificate CNs of the integration's organization are reserved from other environments.
+        IntegrationPlanNotFound:
+            type: object
+            description: A federated plan the provider no longer finds. Read-only.
+            properties:
+                apiId:
+                    type: string
+                planId:
+                    type: string
+                planName:
+                    type: string
+                since:
+                    type: string
+                    format: date-time
+                    description: When the provider stopped finding the plan
+                subscriptionIds:
+                    type: array
+                    description: The pending, accepted and paused subscriptions of the plan
+                    items:
+                        type: string
+        IntegrationAccessLeftToRemove:
+            type: object
+            description: An access request or app registration of an ended subscription, not yet removed at the provider. Read-only.
+            properties:
+                subscriptionId:
+                    type: string
+                kind:
+                    type: string
+                    enum: [ACCESS_REQUEST, REGISTRATION]
+                state:
+                    type: string
+                    enum: [PENDING, LISTED]
+                    description: PENDING until the agent is asked to remove it, LISTED once it was asked
+                lastOutcome:
+                    type: string
+                    enum: [DELETED, SKIPPED, FAILED]
+                    description: What the agent answered on the last removal, absent before any
+                listedAt:
+                    type: string
+                    format: date-time
+                    description: When the agent was last asked to remove it
+        IntegrationReservedCn:
+            type: object
+            description: A certificate CN reserved in the integration's organization. Read-only.
+            properties:
+                commonName:
+                    type: string
+                applicationId:
+                    type: string
+                    description: The holder application, absent when the caller cannot read it
+                applicationName:
+                    type: string
+                    description: The holder application's name, absent when the caller cannot read it
         IntegrationStuckSubscriptions:
             type: object
             description: >-

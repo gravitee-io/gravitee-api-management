@@ -75,6 +75,8 @@ public class IntegrationMongo extends DeprecatedAuditable {
         private List<ProductPlanSetting> productPlanSettings;
         private List<Broker> brokers;
         private String statusSyncFailure;
+        private Date heldSince;
+        private Date couldNotSyncSince;
         private long revision;
     }
 

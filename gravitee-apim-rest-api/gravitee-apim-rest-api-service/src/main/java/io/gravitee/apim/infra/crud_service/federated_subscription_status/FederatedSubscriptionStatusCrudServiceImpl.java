@@ -122,6 +122,25 @@ public class FederatedSubscriptionStatusCrudServiceImpl implements FederatedSubs
     }
 
     @Override
+    public List<FederatedSubscriptionStatus> findDeletionsLeft(String integrationId) {
+        try {
+            return repository
+                .findAllByIntegrationIdAndDeletionStateIn(
+                    integrationId,
+                    List.of(
+                        FederatedSubscriptionStatus.DeletionState.PENDING.name(),
+                        FederatedSubscriptionStatus.DeletionState.LISTED.name()
+                    )
+                )
+                .stream()
+                .map(FederatedSubscriptionStatusAdapter.INSTANCE::toDomain)
+                .toList();
+        } catch (TechnicalException e) {
+            throw new TechnicalDomainException("An error occurred while finding the deletions left of integration " + integrationId, e);
+        }
+    }
+
+    @Override
     public void delete(String subscriptionId) {
         try {
             repository.delete(subscriptionId);

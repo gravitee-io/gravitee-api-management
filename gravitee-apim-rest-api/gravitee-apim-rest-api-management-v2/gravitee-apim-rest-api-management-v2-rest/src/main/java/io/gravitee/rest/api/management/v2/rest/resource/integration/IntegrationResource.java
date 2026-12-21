@@ -172,7 +172,14 @@ public class IntegrationResource extends AbstractResource {
                 new GetIntegrationHealthUseCase.Input(
                     integrationId,
                     GraviteeContext.getCurrentOrganization(),
-                    GraviteeContext.getCurrentEnvironment()
+                    GraviteeContext.getCurrentEnvironment(),
+                    applicationId ->
+                        hasPermission(
+                            GraviteeContext.getExecutionContext(),
+                            RolePermission.APPLICATION_DEFINITION,
+                            applicationId,
+                            RolePermissionAction.READ
+                        )
                 )
             )
             .health()

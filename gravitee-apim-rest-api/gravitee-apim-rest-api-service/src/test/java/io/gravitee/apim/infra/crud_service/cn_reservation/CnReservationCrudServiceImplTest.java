@@ -66,6 +66,13 @@ class CnReservationCrudServiceImplTest {
         }
 
         @Test
+        void should_find_the_reservations_of_an_organization() throws TechnicalException {
+            when(repository.findByOrganizationId("organization-1")).thenReturn(List.of(aRepoReservation()));
+
+            assertThat(service.findByOrganizationId("organization-1")).containsExactly(aReservation());
+        }
+
+        @Test
         void should_create_a_reservation() throws TechnicalException {
             when(repository.create(aRepoReservation())).thenReturn(aRepoReservation());
 
@@ -100,6 +107,7 @@ class CnReservationCrudServiceImplTest {
             var failure = new TechnicalException("down");
             when(repository.findByOrganizationIdAndCommonName(any(), any())).thenThrow(failure);
             when(repository.findByApplicationId(any())).thenThrow(failure);
+            when(repository.findByOrganizationId(any())).thenThrow(failure);
             when(repository.create(any())).thenThrow(failure);
             when(repository.extendCertificateExpiry(any(), any(), any())).thenThrow(failure);
             when(repository.markSent(any(), any())).thenThrow(failure);
@@ -116,6 +124,7 @@ class CnReservationCrudServiceImplTest {
                 TechnicalDomainException.class
             );
             assertThatThrownBy(() -> service.findByApplicationId("application-1")).isInstanceOf(TechnicalDomainException.class);
+            assertThatThrownBy(() -> service.findByOrganizationId("organization-1")).isInstanceOf(TechnicalDomainException.class);
             assertThatThrownBy(() -> service.create(aReservation())).isInstanceOf(TechnicalDomainException.class);
             assertThatThrownBy(() -> service.extendCertificateExpiry("reservation-1", EXPIRY, UPDATED_AT)).isInstanceOf(
                 TechnicalDomainException.class

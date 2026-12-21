@@ -142,8 +142,11 @@ public class InMemoryConfiguration {
     }
 
     @Bean
-    public SubscriptionQueryServiceInMemory subscriptionQueryService(SubscriptionCrudServiceInMemory subscriptionCrudService) {
-        return new SubscriptionQueryServiceInMemory(subscriptionCrudService);
+    public SubscriptionQueryServiceInMemory subscriptionQueryService(
+        SubscriptionCrudServiceInMemory subscriptionCrudService,
+        PlanCrudServiceInMemory planCrudService
+    ) {
+        return new SubscriptionQueryServiceInMemory(subscriptionCrudService, planCrudService);
     }
 
     @Bean

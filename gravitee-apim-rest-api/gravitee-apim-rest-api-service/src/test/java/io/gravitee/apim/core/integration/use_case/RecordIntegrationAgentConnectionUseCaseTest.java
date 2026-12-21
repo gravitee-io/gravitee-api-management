@@ -20,17 +20,28 @@ import static org.assertj.core.api.Assertions.assertThat;
 import fixtures.core.model.IntegrationFixture;
 import inmemory.IntegrationCrudServiceInMemory;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
+import io.gravitee.common.utils.TimeProvider;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class RecordIntegrationAgentConnectionUseCaseTest {
 
     private static final String INTEGRATION_ID = IntegrationFixture.BASE.id();
     private static final Set<String> IDENTITY = Set.of(IntegrationAgentState.IDENTITY);
+    private static final Instant NOW = Instant.parse("2026-12-01T10:00:00Z");
 
     IntegrationCrudServiceInMemory crudService = new IntegrationCrudServiceInMemory();
     RecordIntegrationAgentConnectionUseCase useCase = new RecordIntegrationAgentConnectionUseCase(crudService);
+
+    @AfterEach
+    void resetClock() {
+        TimeProvider.overrideClock(Clock.systemDefaultZone());
+    }
 
     @Test
     void should_record_the_first_organization_read() {
@@ -44,11 +55,12 @@ class RecordIntegrationAgentConnectionUseCaseTest {
     @Test
     void should_judge_a_connection_against_the_recorded_organization() {
         crudService.initWith(List.of(IntegrationFixture.anApiIntegration()));
+        TimeProvider.overrideClock(Clock.fixed(NOW, ZoneOffset.UTC));
 
         useCase.execute(input("org-b"));
         useCase.execute(input("org-a"));
 
-        assertThat(agentState()).isEqualTo(new IntegrationAgentState(IDENTITY, true, "org-b", "org-a", null));
+        assertThat(agentState()).isEqualTo(new IntegrationAgentState(IDENTITY, true, "org-b", "org-a", null, null, null, NOW, null));
         assertThat(agentState().held()).isTrue();
     }
 

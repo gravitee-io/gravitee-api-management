@@ -29,6 +29,8 @@ public interface CnReservationCrudService {
 
     List<CnReservation> findByApplicationId(String applicationId);
 
+    List<CnReservation> findByOrganizationId(String organizationId);
+
     /** @throws io.gravitee.apim.core.exception.TechnicalDomainException when the storage refuses or fails the write */
     CnReservation create(CnReservation reservation);
 

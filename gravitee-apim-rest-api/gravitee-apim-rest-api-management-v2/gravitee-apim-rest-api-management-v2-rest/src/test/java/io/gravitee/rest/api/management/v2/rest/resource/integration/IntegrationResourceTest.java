@@ -58,6 +58,7 @@ import io.gravitee.apim.core.membership.model.Membership;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.common.http.HttpStatusCode;
+import io.gravitee.definition.model.federation.FederatedPlan;
 import io.gravitee.node.api.license.LicenseManager;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.rest.api.management.v2.rest.model.ApisIngest;
@@ -71,11 +72,14 @@ import io.gravitee.rest.api.management.v2.rest.model.IngestedApisResponse;
 import io.gravitee.rest.api.management.v2.rest.model.IngestionPreviewResponse;
 import io.gravitee.rest.api.management.v2.rest.model.IngestionPreviewResponseApisInner;
 import io.gravitee.rest.api.management.v2.rest.model.Integration;
+import io.gravitee.rest.api.management.v2.rest.model.IntegrationAccessLeftToRemove;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationAgentState;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationBrokerCertificateOnlyIssue;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationHealth;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationIngestionResponse;
+import io.gravitee.rest.api.management.v2.rest.model.IntegrationPlanNotFound;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationProductCertificateOnlyAccess;
+import io.gravitee.rest.api.management.v2.rest.model.IntegrationReservedCn;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationReservedPrefixClientId;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationStuckSubscriptions;
 import io.gravitee.rest.api.management.v2.rest.model.Links;
@@ -631,14 +635,29 @@ public class IntegrationResourceTest extends AbstractResourceTest {
             givenASolaceIntegrationAndAnApplicationWithAReservedClientId();
             apiCrudServiceInMemory.initWith(List.of(ApiFixtures.aFederatedApi().toBuilder().environmentId(ENVIRONMENT).build()));
             var errorSince = Instant.now().minus(Duration.ofHours(2)).truncatedTo(ChronoUnit.MILLIS);
+            var readAt = errorSince.plus(Duration.ofMinutes(30));
+            var notFoundSince = errorSince.minus(Duration.ofDays(1));
+            var listedAt = errorSince.plus(Duration.ofMinutes(10));
+            var subscription = SubscriptionFixtures.aSubscription()
+                .toBuilder()
+                .apiId(ApiFixtures.aFederatedApi().getId())
+                .referenceId(ApiFixtures.aFederatedApi().getId())
+                .planId("plan-gone")
+                .build();
             subscriptionCrudServiceInMemory.initWith(
                 List.of(
-                    SubscriptionFixtures.aSubscription()
+                    subscription.toBuilder().id("subscription-1").federatedMtlsCommonName("cn").build(),
+                    subscription.toBuilder().id("subscription-closed").status(SubscriptionEntity.Status.CLOSED).build()
+                )
+            );
+            planCrudServiceInMemory.initWith(
+                List.of(
+                    PlanFixtures.aPlanHttpV4()
                         .toBuilder()
-                        .id("subscription-1")
-                        .apiId(ApiFixtures.aFederatedApi().getId())
+                        .id("plan-gone")
+                        .name("Gold")
                         .referenceId(ApiFixtures.aFederatedApi().getId())
-                        .federatedMtlsCommonName("cn")
+                        .federatedPlanDefinition(FederatedPlan.builder().id("plan-gone").notFoundSince(Date.from(notFoundSince)).build())
                         .build()
                 )
             );
@@ -649,7 +668,15 @@ public class IntegrationResourceTest extends AbstractResourceTest {
                         .integrationId(INTEGRATION_ID)
                         .status(FederatedSubscriptionStatus.Status.ERROR)
                         .statusSince(Date.from(errorSince))
-                        .lastReadAt(new Date())
+                        .lastReadAt(Date.from(readAt))
+                        .build(),
+                    FederatedSubscriptionStatus.builder()
+                        .subscriptionId("subscription-closed")
+                        .integrationId(INTEGRATION_ID)
+                        .deletionKind(FederatedSubscriptionStatus.DeletionKind.REGISTRATION)
+                        .deletionState(FederatedSubscriptionStatus.DeletionState.LISTED)
+                        .deletionLastOutcome(FederatedSubscriptionStatus.DeletionOutcome.FAILED)
+                        .deletionListedAt(Date.from(listedAt))
                         .build()
                 )
             );
@@ -666,6 +693,93 @@ public class IntegrationResourceTest extends AbstractResourceTest {
                     .approvalOverdue(none)
                     .heldApprovals(none)
                     .liveAccessOnClosed(none)
+                    .oldestSuccessfulRead(readAt.atOffset(ZoneOffset.UTC))
+                    .plansNotFound(
+                        List.of(
+                            new IntegrationPlanNotFound()
+                                .apiId(ApiFixtures.aFederatedApi().getId())
+                                .planId("plan-gone")
+                                .planName("Gold")
+                                .since(notFoundSince.atOffset(ZoneOffset.UTC))
+                                .subscriptionIds(List.of("subscription-1"))
+                        )
+                    )
+                    .accessesLeftToRemove(
+                        List.of(
+                            new IntegrationAccessLeftToRemove()
+                                .subscriptionId("subscription-closed")
+                                .kind(IntegrationAccessLeftToRemove.KindEnum.REGISTRATION)
+                                .state(IntegrationAccessLeftToRemove.StateEnum.LISTED)
+                                .lastOutcome(IntegrationAccessLeftToRemove.LastOutcomeEnum.FAILED)
+                                .listedAt(listedAt.atOffset(ZoneOffset.UTC))
+                        )
+                    )
+                    .reservedCns(List.of())
+                    .reservedElsewhere(0)
+            );
+        }
+
+        @Test
+        void should_name_the_holder_of_a_reserved_cn_to_a_caller_who_can_read_its_application() {
+            givenACnReservedInTheIntegrationOrganization();
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.APPLICATION_DEFINITION,
+                    "app-holder",
+                    RolePermissionAction.READ
+                )
+            ).thenReturn(true);
+
+            Response response = target.path("health").request().get();
+
+            assertThat(response.readEntity(IntegrationHealth.class).getReservedCns()).containsExactly(
+                new IntegrationReservedCn().commonName("consumer-a").applicationId("app-holder").applicationName("Holder app")
+            );
+        }
+
+        @Test
+        void should_hide_the_holder_of_a_reserved_cn_from_a_caller_who_cannot_read_its_application() {
+            givenACnReservedInTheIntegrationOrganization();
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.APPLICATION_DEFINITION,
+                    "app-holder",
+                    RolePermissionAction.READ
+                )
+            ).thenReturn(false);
+
+            Response response = target.path("health").request().get();
+
+            assertThat(response.readEntity(IntegrationHealth.class).getReservedCns()).containsExactly(
+                new IntegrationReservedCn().commonName("consumer-a")
+            );
+        }
+
+        private void givenACnReservedInTheIntegrationOrganization() {
+            givenASolaceIntegration(
+                io.gravitee.apim.core.integration.model.IntegrationAgentState.initial().connected(
+                    Set.of(
+                        io.gravitee.apim.core.integration.model.IntegrationAgentState.IDENTITY,
+                        io.gravitee.apim.core.integration.model.IntegrationAgentState.MTLS
+                    ),
+                    "solace-org"
+                )
+            );
+            cnReservationCrudServiceInMemory.initWith(
+                List.of(
+                    CnReservation.builder()
+                        .id("reservation-1")
+                        .organizationId("solace-org")
+                        .commonName("consumer-a")
+                        .applicationId("app-holder")
+                        .environmentId(ENVIRONMENT)
+                        .build()
+                )
+            );
+            applicationCrudServiceInMemory.initWith(
+                List.of(BaseApplicationEntity.builder().id("app-holder").name("Holder app").environmentId(ENVIRONMENT).build())
             );
         }
 
@@ -760,6 +874,18 @@ public class IntegrationResourceTest extends AbstractResourceTest {
         }
 
         private void givenASolaceIntegrationAndAnApplicationWithAReservedClientId() {
+            givenASolaceIntegration(null);
+            var application = new ApplicationEntity();
+            application.setId("app-1");
+            application.setName("Legacy app");
+            application.setEnvironmentId(ENVIRONMENT);
+            application.setSettings(
+                ApplicationSettings.builder().app(SimpleApplicationSettings.builder().clientId("gravitee-mtls-legacy").build()).build()
+            );
+            applicationQueryServiceInMemory.initWith(List.of(application));
+        }
+
+        private void givenASolaceIntegration(io.gravitee.apim.core.integration.model.IntegrationAgentState agentState) {
             var base = IntegrationFixture.anApiIntegration();
             givenAnIntegration(
                 new io.gravitee.apim.core.integration.model.Integration.ApiIntegration(
@@ -771,16 +897,8 @@ public class IntegrationResourceTest extends AbstractResourceTest {
                     base.createdAt(),
                     base.updatedAt(),
                     base.groups()
-                )
+                ).withAgentState(agentState)
             );
-            var application = new ApplicationEntity();
-            application.setId("app-1");
-            application.setName("Legacy app");
-            application.setEnvironmentId(ENVIRONMENT);
-            application.setSettings(
-                ApplicationSettings.builder().app(SimpleApplicationSettings.builder().clientId("gravitee-mtls-legacy").build()).build()
-            );
-            applicationQueryServiceInMemory.initWith(List.of(application));
         }
 
         @Test

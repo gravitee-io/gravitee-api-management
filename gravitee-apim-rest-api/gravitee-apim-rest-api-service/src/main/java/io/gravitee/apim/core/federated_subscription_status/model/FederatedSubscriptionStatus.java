@@ -146,6 +146,17 @@ public record FederatedSubscriptionStatus(
     }
 
     /**
+     * The watch of a failed approval ended: unwatched, and a deletion not done is dropped, since what it removes is gone, held by
+     * an accepted or paused subscription, or kept for a closed one.
+     */
+    public FederatedSubscriptionStatus watchEnded(Date now) {
+        if (deletionState == null || deletionState == DeletionState.DONE) {
+            return unwatched(now);
+        }
+        return unwatched(now).toBuilder().deletionState(null).deletionKind(null).deletionListedAt(null).deletionLastOutcome(null).build();
+    }
+
+    /**
      * Whether the provider closed the subscription and its access is still watched: neither released nor gone. A registration
      * deletion is asked only once the access is gone.
      */

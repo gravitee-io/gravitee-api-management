@@ -41,6 +41,8 @@ public class IntegrationAgentState {
     private Map<String, ProductPlanSetting> productPlanSettings;
     private Map<String, List<Broker>> brokers;
     private String statusSyncFailure;
+    private Date heldSince;
+    private Date couldNotSyncSince;
 
     /**
      * Incremented by every write of the state, see {@code IntegrationRepository#updateAgentState}.
