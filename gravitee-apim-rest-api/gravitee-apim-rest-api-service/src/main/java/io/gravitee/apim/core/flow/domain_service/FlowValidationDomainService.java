@@ -22,6 +22,8 @@ import io.gravitee.apim.core.api.exception.NativeApiWithMultipleFlowsException;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.flow.exception.InvalidFlowException;
+import io.gravitee.apim.core.plugin.model.ApiProtocolType;
+import io.gravitee.apim.core.plugin.model.FlowPhase;
 import io.gravitee.apim.core.plugin.model.PlatformPlugin;
 import io.gravitee.apim.core.plugin.query_service.EntrypointPluginQueryService;
 import io.gravitee.apim.core.policy.domain_service.PolicyValidationDomainService;
@@ -32,6 +34,7 @@ import io.gravitee.definition.model.v4.flow.selector.HttpSelector;
 import io.gravitee.definition.model.v4.flow.selector.Selector;
 import io.gravitee.definition.model.v4.flow.selector.SelectorType;
 import io.gravitee.definition.model.v4.flow.step.Step;
+import io.gravitee.definition.model.v4.nativeapi.NativeApi;
 import io.gravitee.definition.model.v4.nativeapi.NativeFlow;
 import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import jakarta.annotation.Nullable;
@@ -170,14 +173,52 @@ public class FlowValidationDomainService {
         return sanitizedFlows;
     }
 
-    public List<NativeFlow> validateAndSanitizeNativeV4(List<NativeFlow> flows) {
+    /**
+     * Where the flows of a native API are attached: to the API itself or to one of its plans.
+     */
+    public enum NativeFlowLevel {
+        API,
+        PLAN,
+    }
+
+    /**
+     * Validates the flows of a native API, or of one of its plans.
+     * <p>
+     * Only an MQTT API runs the {@code authenticatedConnect} phase, and the plan flows of an MQTT API cannot run
+     * {@code entrypointConnect}: the client is not authenticated yet when it runs, so no plan applies. The steps of an
+     * MQTT API must use a policy declaring the phase they sit in.
+     *
+     * @param api the definition of the API owning the flows: its listeners tell the protocol
+     */
+    public List<NativeFlow> validateAndSanitizeNativeV4(List<NativeFlow> flows, NativeApi api, NativeFlowLevel level) {
         if (flows != null) {
             if (flows.size() > 1) {
                 throw new NativeApiWithMultipleFlowsException();
             }
+            var mqtt = isMqtt(api);
             flows.forEach(flow -> {
+                if (!mqtt && !isEmpty(flow.getAuthenticatedConnect())) {
+                    throw InvalidFlowException.phaseNotAvailable(flow.getName(), "authenticatedConnect", "Kafka APIs");
+                }
+                if (mqtt && level == NativeFlowLevel.PLAN && !isEmpty(flow.getEntrypointConnect())) {
+                    throw InvalidFlowException.phaseNotAvailable(flow.getName(), "entrypointConnect", "the plans of MQTT APIs");
+                }
+                if (mqtt) {
+                    checkMqttPoliciesPhase(flow.getEntrypointConnect(), FlowPhase.ENTRYPOINT_CONNECT);
+                    checkMqttPoliciesPhase(flow.getAuthenticatedConnect(), FlowPhase.AUTHENTICATED_CONNECT);
+                    checkMqttPoliciesPhase(flow.getInteract(), FlowPhase.INTERACT);
+                    checkMqttPoliciesPhase(flow.getPublish(), FlowPhase.PUBLISH);
+                    checkMqttPoliciesPhase(flow.getSubscribe(), FlowPhase.SUBSCRIBE);
+                }
+
                 // Validate policy configuration
-                var steps = Stream.of(flow.getEntrypointConnect(), flow.getInteract(), flow.getPublish(), flow.getSubscribe())
+                var steps = Stream.of(
+                    flow.getEntrypointConnect(),
+                    flow.getAuthenticatedConnect(),
+                    flow.getInteract(),
+                    flow.getPublish(),
+                    flow.getSubscribe()
+                )
                     .filter(Objects::nonNull)
                     .flatMap(Collection::stream)
                     .toList();
@@ -186,6 +227,20 @@ public class FlowValidationDomainService {
             });
         }
         return flows;
+    }
+
+    private static boolean isMqtt(@Nullable NativeApi api) {
+        return api != null && api.isMqttNative();
+    }
+
+    private void checkMqttPoliciesPhase(@Nullable List<Step> steps, FlowPhase phase) {
+        if (steps == null) {
+            return;
+        }
+        var policyIds = steps.stream().filter(Objects::nonNull).map(Step::getPolicy).filter(Objects::nonNull).distinct().toList();
+        if (!policyIds.isEmpty()) {
+            policyValidationDomainService.validatePoliciesFlowPhase(policyIds, ApiProtocolType.NATIVE_MQTT, phase);
+        }
     }
 
     private void checkHttpSelectorsPathOperator(final Flow flow) {

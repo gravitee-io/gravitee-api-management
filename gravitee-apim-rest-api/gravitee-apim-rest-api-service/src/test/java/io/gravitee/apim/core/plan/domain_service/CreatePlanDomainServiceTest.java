@@ -47,6 +47,7 @@ import io.gravitee.apim.core.audit.model.event.PlanAuditEvent;
 import io.gravitee.apim.core.documentation.model.Page;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.flow.domain_service.FlowValidationDomainService;
+import io.gravitee.apim.core.flow.exception.InvalidFlowException;
 import io.gravitee.apim.core.plan.exception.PlanInvalidException;
 import io.gravitee.apim.core.plan.exception.UnauthorizedPlanSecurityTypeException;
 import io.gravitee.apim.core.plan.model.Plan;
@@ -58,6 +59,8 @@ import io.gravitee.definition.model.v4.flow.AbstractFlow;
 import io.gravitee.definition.model.v4.flow.Flow;
 import io.gravitee.definition.model.v4.flow.selector.ChannelSelector;
 import io.gravitee.definition.model.v4.flow.selector.HttpSelector;
+import io.gravitee.definition.model.v4.flow.step.Step;
+import io.gravitee.definition.model.v4.nativeapi.NativeFlow;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
 import io.gravitee.repository.management.model.Parameter;
@@ -469,6 +472,30 @@ class CreatePlanDomainServiceTest {
                         .createdAt(INSTANT_NOW.atZone(ZoneId.systemDefault()))
                         .build()
                 );
+        }
+
+        @Test
+        void should_refuse_entrypoint_connect_steps_on_a_plan_flow_of_an_mqtt_api() {
+            // Given
+            var mqttApi = ApiFixtures.aNativeMqttApi().toBuilder().id(API_ID).build();
+            var plan = fixtures.core.model.PlanFixtures.NativeV4.aKeyless()
+                .toBuilder()
+                .referenceId(API_ID)
+                .referenceType(GenericPlanEntity.ReferenceType.API)
+                .apiId(API_ID)
+                .build()
+                .setPlanStatus(PlanStatus.STAGING)
+                .setPlanTags(Set.of(TAG));
+            var flow = NativeFlow.builder()
+                .name("plan")
+                .entrypointConnect(List.of(Step.builder().policy("ip-filtering").configuration("{}").build()))
+                .build();
+
+            // When
+            var throwable = Assertions.catchThrowable(() -> service.create(plan, List.of(flow), mqttApi, AUDIT_INFO));
+
+            // Then
+            assertThat(throwable).isInstanceOf(InvalidFlowException.class).hasMessageContaining("not available on the plans of MQTT APIs");
         }
 
         @Test

@@ -64,6 +64,7 @@ public class AccessPoint {
         GATEWAY,
         TCP_GATEWAY,
         KAFKA_GATEWAY,
+        MQTT_GATEWAY,
         GAMMA_CONSOLE,
         GAMMA_API,
     }

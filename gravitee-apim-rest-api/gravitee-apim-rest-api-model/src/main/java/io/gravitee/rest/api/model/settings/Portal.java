@@ -63,6 +63,15 @@ public class Portal {
     @Max(65535)
     private Integer kafkaPort;
 
+    @ParameterKey(Key.PORTAL_MQTT_DOMAIN)
+    @Size(max = 192)
+    private String mqttDomain;
+
+    @ParameterKey(Key.PORTAL_MQTT_PORT)
+    @Min(1025)
+    @Max(65535)
+    private Integer mqttPort;
+
     @ParameterKey(Key.PORTAL_KAFKA_SASL_MECHANISMS)
     private List<String> kafkaSaslMechanisms;
 

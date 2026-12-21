@@ -137,6 +137,27 @@ public class FlowMapperTest {
     }
 
     @Test
+    public void should_map_authenticated_connect_steps() {
+        var repositoryFlow = new io.gravitee.repository.management.model.flow.Flow();
+        repositoryFlow.setName("mqtt-flow");
+        repositoryFlow.setEnabled(true);
+        var aclStep = new io.gravitee.repository.management.model.flow.FlowStep();
+        aclStep.setEnabled(true);
+        aclStep.setName("ACL");
+        aclStep.setPolicy("mqtt-acl");
+        aclStep.setCondition(POLICY_CONDITION);
+        aclStep.setConfiguration("{}");
+        repositoryFlow.setAuthenticatedConnect(List.of(aclStep));
+
+        var nativeFlow = flowMapper.toNativeDefinition(repositoryFlow);
+
+        assertEquals(1, nativeFlow.getAuthenticatedConnect().size());
+        assertEquals("mqtt-acl", nativeFlow.getAuthenticatedConnect().get(0).getPolicy());
+        assertEquals(POLICY_CONDITION, nativeFlow.getAuthenticatedConnect().get(0).getCondition());
+        assertTrue(nativeFlow.getEntrypointConnect().isEmpty());
+    }
+
+    @Test
     public void toRepositoryShouldRejectNullPathOperator() {
         HttpSelector httpSelector = new HttpSelector();
         httpSelector.setPath("/calls");

@@ -22,18 +22,27 @@ import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import fixtures.core.model.ApiFixtures;
 import inmemory.EntrypointPluginQueryServiceInMemory;
 import io.gravitee.apim.core.api.exception.NativeApiWithMultipleFlowsException;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.flow.domain_service.FlowValidationDomainService.NativeFlowLevel;
 import io.gravitee.apim.core.flow.exception.InvalidFlowException;
+import io.gravitee.apim.core.plugin.model.ApiProtocolType;
+import io.gravitee.apim.core.plugin.model.FlowPhase;
 import io.gravitee.apim.core.plugin.query_service.EntrypointPluginQueryService;
 import io.gravitee.apim.core.policy.domain_service.PolicyValidationDomainService;
+import io.gravitee.apim.core.policy.exception.UnexpectedPoliciesException;
 import io.gravitee.definition.model.flow.Operator;
 import io.gravitee.definition.model.v4.Api;
 import io.gravitee.definition.model.v4.ApiType;
@@ -41,6 +50,7 @@ import io.gravitee.definition.model.v4.flow.Flow;
 import io.gravitee.definition.model.v4.flow.selector.ChannelSelector;
 import io.gravitee.definition.model.v4.flow.selector.HttpSelector;
 import io.gravitee.definition.model.v4.flow.step.Step;
+import io.gravitee.definition.model.v4.nativeapi.NativeApi;
 import io.gravitee.definition.model.v4.nativeapi.NativeFlow;
 import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import java.io.IOException;
@@ -416,11 +426,136 @@ public class FlowValidationDomainServiceTest {
     @Nested
     class ValidateAndSanitizeNativeV4 {
 
+        private static final NativeApi KAFKA_API = ApiFixtures.aNativeApi().getApiDefinitionNativeV4();
+        private static final NativeApi MQTT_API = ApiFixtures.aNativeMqttApi().getApiDefinitionNativeV4();
+
+        private static Step step(String policy) {
+            return Step.builder().policy(policy).configuration("{}").build();
+        }
+
+        @ParameterizedTest
+        @EnumSource(NativeFlowLevel.class)
+        void should_refuse_authenticated_connect_steps_on_a_kafka_api(NativeFlowLevel level) {
+            var flow = NativeFlow.builder().name("kafka").authenticatedConnect(List.of(step("mqtt-acl"))).build();
+
+            var throwable = catchThrowable(() -> service.validateAndSanitizeNativeV4(List.of(flow), KAFKA_API, level));
+
+            assertThat(throwable)
+                .isInstanceOf(InvalidFlowException.class)
+                .hasMessage("The flow [kafka] has authenticatedConnect steps, a phase not available on Kafka APIs");
+        }
+
+        @Test
+        void should_refuse_entrypoint_connect_steps_on_a_plan_of_an_mqtt_api() {
+            var flow = NativeFlow.builder().name("plan").entrypointConnect(List.of(step("ip-filtering"))).build();
+
+            var throwable = catchThrowable(() -> service.validateAndSanitizeNativeV4(List.of(flow), MQTT_API, NativeFlowLevel.PLAN));
+
+            assertThat(throwable)
+                .isInstanceOf(InvalidFlowException.class)
+                .hasMessage("The flow [plan] has entrypointConnect steps, a phase not available on the plans of MQTT APIs");
+        }
+
+        @Test
+        void should_accept_both_connect_phases_on_the_flow_of_an_mqtt_api() {
+            var flow = NativeFlow.builder()
+                .entrypointConnect(List.of(step("ip-filtering")))
+                .authenticatedConnect(List.of(step("mqtt-acl")))
+                .build();
+
+            var result = service.validateAndSanitizeNativeV4(List.of(flow), MQTT_API, NativeFlowLevel.API);
+
+            assertThat(result).containsExactly(flow);
+            verify(policyValidationDomainService).validatePoliciesFlowPhase(
+                List.of("ip-filtering"),
+                ApiProtocolType.NATIVE_MQTT,
+                FlowPhase.ENTRYPOINT_CONNECT
+            );
+            verify(policyValidationDomainService).validatePoliciesFlowPhase(
+                List.of("mqtt-acl"),
+                ApiProtocolType.NATIVE_MQTT,
+                FlowPhase.AUTHENTICATED_CONNECT
+            );
+        }
+
+        @Test
+        void should_check_each_phase_of_an_mqtt_flow_against_its_own_policy_phase() {
+            var flow = NativeFlow.builder()
+                .entrypointConnect(List.of(step("p-entrypoint-connect")))
+                .authenticatedConnect(List.of(step("p-authenticated-connect")))
+                .interact(List.of(step("p-interact")))
+                .publish(List.of(step("p-publish")))
+                .subscribe(List.of(step("p-subscribe")))
+                .build();
+
+            service.validateAndSanitizeNativeV4(List.of(flow), MQTT_API, NativeFlowLevel.API);
+
+            verify(policyValidationDomainService).validatePoliciesFlowPhase(
+                List.of("p-entrypoint-connect"),
+                ApiProtocolType.NATIVE_MQTT,
+                FlowPhase.ENTRYPOINT_CONNECT
+            );
+            verify(policyValidationDomainService).validatePoliciesFlowPhase(
+                List.of("p-authenticated-connect"),
+                ApiProtocolType.NATIVE_MQTT,
+                FlowPhase.AUTHENTICATED_CONNECT
+            );
+            verify(policyValidationDomainService).validatePoliciesFlowPhase(
+                List.of("p-interact"),
+                ApiProtocolType.NATIVE_MQTT,
+                FlowPhase.INTERACT
+            );
+            verify(policyValidationDomainService).validatePoliciesFlowPhase(
+                List.of("p-publish"),
+                ApiProtocolType.NATIVE_MQTT,
+                FlowPhase.PUBLISH
+            );
+            verify(policyValidationDomainService).validatePoliciesFlowPhase(
+                List.of("p-subscribe"),
+                ApiProtocolType.NATIVE_MQTT,
+                FlowPhase.SUBSCRIBE
+            );
+        }
+
+        @Test
+        void should_accept_authenticated_connect_steps_on_a_plan_of_an_mqtt_api() {
+            var flow = NativeFlow.builder().authenticatedConnect(List.of(step("mqtt-acl"))).build();
+
+            var result = service.validateAndSanitizeNativeV4(List.of(flow), MQTT_API, NativeFlowLevel.PLAN);
+
+            assertThat(result).containsExactly(flow);
+        }
+
+        @Test
+        void should_refuse_a_step_whose_policy_does_not_declare_its_phase_on_an_mqtt_api() {
+            doThrow(new UnexpectedPoliciesException(List.of("Kafka ACL"), "NATIVE_MQTT", "PUBLISH"))
+                .when(policyValidationDomainService)
+                .validatePoliciesFlowPhase(List.of("kafka-acl"), ApiProtocolType.NATIVE_MQTT, FlowPhase.PUBLISH);
+            var flow = NativeFlow.builder().publish(List.of(step("kafka-acl"))).build();
+
+            var throwable = catchThrowable(() -> service.validateAndSanitizeNativeV4(List.of(flow), MQTT_API, NativeFlowLevel.API));
+
+            assertThat(throwable).isInstanceOf(UnexpectedPoliciesException.class);
+        }
+
+        @Test
+        void should_not_check_the_policy_phases_on_a_kafka_api() {
+            var flow = NativeFlow.builder().entrypointConnect(List.of(step("ip-filtering"))).publish(List.of(step("kafka-acl"))).build();
+
+            service.validateAndSanitizeNativeV4(List.of(flow), KAFKA_API, NativeFlowLevel.PLAN);
+
+            verify(policyValidationDomainService, never()).validatePoliciesFlowPhase(
+                anyList(),
+                any(ApiProtocolType.class),
+                any(FlowPhase.class)
+            );
+        }
+
         @Test
         void should_accept_empty_flows() {
             NativeFlow flow = new NativeFlow();
 
-            var result = service.validateAndSanitizeNativeV4(List.of(flow));
+            var result = service.validateAndSanitizeNativeV4(List.of(flow), KAFKA_API, NativeFlowLevel.API);
 
             assertThat(result).hasSize(1).containsExactly(flow);
         }
@@ -431,7 +566,7 @@ public class FlowValidationDomainServiceTest {
                 .interact(List.of(Step.builder().policy("policy").configuration("configuration").build()))
                 .build();
 
-            var result = service.validateAndSanitizeNativeV4(List.of(flow));
+            var result = service.validateAndSanitizeNativeV4(List.of(flow), KAFKA_API, NativeFlowLevel.API);
 
             assertThat(result).hasSize(1).containsExactly(flow);
         }
@@ -444,7 +579,7 @@ public class FlowValidationDomainServiceTest {
                 )
                 .build();
 
-            var result = service.validateAndSanitizeNativeV4(List.of(flow));
+            var result = service.validateAndSanitizeNativeV4(List.of(flow), KAFKA_API, NativeFlowLevel.API);
 
             assertThat(result).hasSize(1).containsExactly(flow);
         }
@@ -460,7 +595,23 @@ public class FlowValidationDomainServiceTest {
                 .interact(List.of(Step.builder().policy("my-policy").configuration("incorrect-configuration").build()))
                 .build();
 
-            var throwable = catchThrowable(() -> service.validateAndSanitizeNativeV4(List.of(flow)));
+            var throwable = catchThrowable(() -> service.validateAndSanitizeNativeV4(List.of(flow), KAFKA_API, NativeFlowLevel.API));
+
+            assertThat(throwable).isInstanceOf(InvalidDataException.class);
+        }
+
+        @Test
+        public void should_throw_exception_with_incorrect_authenticated_connect_policy_configuration() {
+            when(policyValidationDomainService.validateAndSanitizeConfiguration(eq("my-policy"), eq("incorrect-configuration"))).thenThrow(
+                InvalidDataException.class
+            );
+
+            var flow = NativeFlow.builder()
+                .name("bad_flow")
+                .authenticatedConnect(List.of(Step.builder().policy("my-policy").configuration("incorrect-configuration").build()))
+                .build();
+
+            var throwable = catchThrowable(() -> service.validateAndSanitizeNativeV4(List.of(flow), MQTT_API, NativeFlowLevel.API));
 
             assertThat(throwable).isInstanceOf(InvalidDataException.class);
         }
@@ -471,7 +622,7 @@ public class FlowValidationDomainServiceTest {
                 .interact(List.of(Step.builder().policy("policy").configuration("configuration").build()))
                 .build();
 
-            var throwable = catchThrowable(() -> service.validateAndSanitizeNativeV4(List.of(flow, flow)));
+            var throwable = catchThrowable(() -> service.validateAndSanitizeNativeV4(List.of(flow, flow), KAFKA_API, NativeFlowLevel.API));
 
             assertThat(throwable).isInstanceOf(NativeApiWithMultipleFlowsException.class);
         }

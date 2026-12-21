@@ -313,6 +313,7 @@ public class JdbcFlowRepository extends JdbcAbstractCrudRepository<Flow, String>
                 newFlow.setSubscribe(new ArrayList<>());
                 newFlow.setInteract(new ArrayList<>());
                 newFlow.setEntrypointConnect(new ArrayList<>());
+                newFlow.setAuthenticatedConnect(new ArrayList<>());
                 newFlow.setMethods(new HashSet<>());
                 newFlow.setTags(new HashSet<>());
                 newFlow.setSelectors(new ArrayList<>());
@@ -360,6 +361,9 @@ public class JdbcFlowRepository extends JdbcAbstractCrudRepository<Flow, String>
                             break;
                         case ENTRYPOINT_CONNECT:
                             steps = flow.getEntrypointConnect();
+                            break;
+                        case AUTHENTICATED_CONNECT:
+                            steps = flow.getAuthenticatedConnect();
                             break;
                         default:
                             throw new IllegalStateException("Unexpected value: " + phase);
@@ -626,6 +630,8 @@ public class JdbcFlowRepository extends JdbcAbstractCrudRepository<Flow, String>
         flow.setInteract(interactSteps);
         List<FlowStep> entrypointConnectSteps = getPhaseSteps(flow.getId(), FlowStepPhase.ENTRYPOINT_CONNECT);
         flow.setEntrypointConnect(entrypointConnectSteps);
+        List<FlowStep> authenticatedConnectSteps = getPhaseSteps(flow.getId(), FlowStepPhase.AUTHENTICATED_CONNECT);
+        flow.setAuthenticatedConnect(authenticatedConnectSteps);
 
         // Deprecated
         List<FlowStep> preSteps = getPhaseSteps(flow.getId(), FlowStepPhase.PRE);
@@ -753,6 +759,7 @@ public class JdbcFlowRepository extends JdbcAbstractCrudRepository<Flow, String>
         storePhaseSteps(flow, flow.getPublish(), FlowStepPhase.PUBLISH);
         storePhaseSteps(flow, flow.getInteract(), FlowStepPhase.INTERACT);
         storePhaseSteps(flow, flow.getEntrypointConnect(), FlowStepPhase.ENTRYPOINT_CONNECT);
+        storePhaseSteps(flow, flow.getAuthenticatedConnect(), FlowStepPhase.AUTHENTICATED_CONNECT);
     }
 
     private void storePhaseSteps(final Flow flow, final List<FlowStep> steps, final FlowStepPhase phase) {
@@ -977,5 +984,6 @@ public class JdbcFlowRepository extends JdbcAbstractCrudRepository<Flow, String>
         PUBLISH,
         INTERACT,
         ENTRYPOINT_CONNECT,
+        AUTHENTICATED_CONNECT,
     }
 }

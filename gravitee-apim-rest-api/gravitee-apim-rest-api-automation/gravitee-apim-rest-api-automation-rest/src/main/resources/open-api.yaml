@@ -2569,6 +2569,11 @@ components:
           description: Entrypoint Connect flow steps used for NATIVE APIs
           items:
             $ref: "#/components/schemas/StepV4"
+        authenticatedConnect:
+          type: array
+          description: Authenticated Connect flow steps used for NATIVE MQTT APIs, run once the client is authenticated by the plan security
+          items:
+            $ref: "#/components/schemas/StepV4"
         interact:
           type: array
           description: Interact flow steps used for NATIVE APIs
@@ -2691,6 +2696,7 @@ components:
         - $ref: "#/components/schemas/SubscriptionListener"
         - $ref: "#/components/schemas/TcpListener"
         - $ref: "#/components/schemas/KafkaListener"
+        - $ref: "#/components/schemas/MqttListener"
       discriminator:
         propertyName: type
         mapping:
@@ -2698,6 +2704,7 @@ components:
           TCP: "#/components/schemas/TcpListener"
           SUBSCRIPTION: "#/components/schemas/SubscriptionListener"
           KAFKA: "#/components/schemas/KafkaListener"
+          MQTT: "#/components/schemas/MqttListener"
     BaseListener:
       description: Base listener
       type: object
@@ -2724,6 +2731,7 @@ components:
           TCP: "#/components/schemas/TcpListener"
           SUBSCRIPTION: "#/components/schemas/SubscriptionListener"
           KAFKA: "#/components/schemas/KafkaListener"
+          MQTT: "#/components/schemas/MqttListener"
     ListenerType:
       type: string
       description: Listener type.
@@ -2734,6 +2742,7 @@ components:
         - SUBSCRIPTION
         - TCP
         - KAFKA
+        - MQTT
     LoadBalancer:
       description: Load Balancer to distribute traffic between endpoints.
       type: object
@@ -3381,6 +3390,22 @@ components:
               type: integer
               minimum: 0
               description: The port of the listener
+          required:
+            - host
+    MqttListener:
+      description: MQTT listener
+      title: "MqttListener"
+      required:
+        - type
+      allOf:
+        - $ref: "#/components/schemas/BaseListener"
+        - type: object
+          properties:
+            host:
+              description: >-
+                The host prefix the gateway MQTT server routes on, matched against the TLS SNI.
+                The client connects to {host}.{domain} on the port of the gateway MQTT server.
+              type: string
           required:
             - host
     FailoverV4:

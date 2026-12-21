@@ -516,7 +516,12 @@ public class ApiMapperTest {
                 softly.assertThat(firstEntrypoint.getConfiguration()).isEqualTo("{\n  \"nice\" : \"configuration\"\n}");
                 softly.assertThat(firstEntrypoint.getPlugins()).isEqualTo(List.of(new Plugin("entrypoint-connector", "Entrypoint type")));
 
-                var expectedFlow = FlowFixtures.aModelFlowNativeV4().toBuilder().tags(Set.of("tag1", "tag2")).build();
+                // the mapper turns a missing step list into an empty one
+                var expectedFlow = FlowFixtures.aModelFlowNativeV4()
+                    .toBuilder()
+                    .tags(Set.of("tag1", "tag2"))
+                    .authenticatedConnect(List.of())
+                    .build();
                 softly.assertThat(result.getFlows()).isNotNull().first().isEqualTo(expectedFlow);
                 io.gravitee.definition.model.v4.analytics.Analytics mappedAnalytics = result.getAnalytics();
                 softly.assertThat(mappedAnalytics.isEnabled()).isTrue();

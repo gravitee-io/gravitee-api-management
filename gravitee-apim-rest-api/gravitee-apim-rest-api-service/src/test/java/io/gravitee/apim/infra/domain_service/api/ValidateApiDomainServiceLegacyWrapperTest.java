@@ -37,6 +37,7 @@ import io.gravitee.apim.core.api.domain_service.GroupValidationService;
 import io.gravitee.apim.core.api.exception.ApiNotFoundException;
 import io.gravitee.apim.core.api.exception.InvalidApiLifecycleStateException;
 import io.gravitee.apim.core.api.exception.NativeApiWithMultipleFlowsException;
+import io.gravitee.apim.core.api.exception.NativeProtocolChangeNotAllowedException;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.cluster.domain_service.ClusterBindingPermissionDomainService;
 import io.gravitee.apim.core.cluster.domain_service.ValidateApiClusterBindingService;
@@ -438,7 +439,7 @@ class ValidateApiDomainServiceLegacyWrapperTest {
 
             doAnswer(invocation -> List.of(FlowFixtures.aNativeFlowV4()))
                 .when(flowValidationDomainService)
-                .validateAndSanitizeNativeV4(any());
+                .validateAndSanitizeNativeV4(any(), any(), any());
 
             var sanitizedResources = List.of(Resource.builder().name("sanitized").build());
             when(apiValidationService.validateAndSanitize(any())).thenReturn(sanitizedResources);
@@ -509,7 +510,11 @@ class ValidateApiDomainServiceLegacyWrapperTest {
 
             doThrow(new NativeApiWithMultipleFlowsException())
                 .when(flowValidationDomainService)
-                .validateAndSanitizeNativeV4(eq(nativeApi.getApiDefinitionNativeV4().getFlows()));
+                .validateAndSanitizeNativeV4(
+                    eq(nativeApi.getApiDefinitionNativeV4().getFlows()),
+                    eq(nativeApi.getApiDefinitionNativeV4()),
+                    eq(FlowValidationDomainService.NativeFlowLevel.API)
+                );
 
             var throwable = Assertions.catchThrowable(() ->
                 service.validateAndSanitizeForCreation(nativeApi, PRIMARY_OWNER, ENVIRONMENT_ID, ORGANIZATION_ID)
@@ -686,7 +691,7 @@ class ValidateApiDomainServiceLegacyWrapperTest {
 
             doAnswer(invocation -> List.of(FlowFixtures.aNativeFlowV4()))
                 .when(flowValidationDomainService)
-                .validateAndSanitizeNativeV4(any());
+                .validateAndSanitizeNativeV4(any(), any(), any());
 
             when(apiLifecycleStateDomainService.validateAndSanitizeForUpdate(any(), any(), any())).thenReturn(
                 Api.ApiLifecycleState.PUBLISHED
@@ -761,7 +766,11 @@ class ValidateApiDomainServiceLegacyWrapperTest {
 
             doThrow(new NativeApiWithMultipleFlowsException())
                 .when(flowValidationDomainService)
-                .validateAndSanitizeNativeV4(eq(nativeApi.getApiDefinitionNativeV4().getFlows()));
+                .validateAndSanitizeNativeV4(
+                    eq(nativeApi.getApiDefinitionNativeV4().getFlows()),
+                    eq(nativeApi.getApiDefinitionNativeV4()),
+                    eq(FlowValidationDomainService.NativeFlowLevel.API)
+                );
 
             var throwable = Assertions.catchThrowable(() ->
                 service.validateAndSanitizeForUpdate(ApiFixtures.aNativeApi(), nativeApi, PRIMARY_OWNER, ENVIRONMENT_ID, ORGANIZATION_ID)
@@ -788,6 +797,43 @@ class ValidateApiDomainServiceLegacyWrapperTest {
             );
 
             Assertions.assertThat(throwable).isInstanceOf(InvalidApiLifecycleStateException.class);
+        }
+
+        @Test
+        void should_refuse_to_turn_a_kafka_api_into_an_mqtt_api() {
+            var kafkaApi = ApiFixtures.aNativeApi();
+            var mqttApi = ApiFixtures.aNativeMqttApi();
+
+            assertThatThrownBy(() ->
+                service.validateAndSanitizeForUpdate(kafkaApi, mqttApi, PRIMARY_OWNER, ENVIRONMENT_ID, ORGANIZATION_ID)
+            )
+                .isInstanceOf(NativeProtocolChangeNotAllowedException.class)
+                .hasMessage("You are not allowed to change the protocol of a native API from [kafka] to [mqtt]");
+        }
+
+        @Test
+        void should_refuse_to_turn_an_mqtt_api_into_a_kafka_api() {
+            var mqttApi = ApiFixtures.aNativeMqttApi();
+            var kafkaApi = ApiFixtures.aNativeApi();
+
+            assertThatThrownBy(() ->
+                service.validateAndSanitizeForUpdate(mqttApi, kafkaApi, PRIMARY_OWNER, ENVIRONMENT_ID, ORGANIZATION_ID)
+            )
+                .isInstanceOf(NativeProtocolChangeNotAllowedException.class)
+                .hasMessage("You are not allowed to change the protocol of a native API from [mqtt] to [kafka]");
+        }
+
+        @Test
+        void should_update_an_mqtt_api_that_keeps_its_protocol() {
+            var result = service.validateAndSanitizeForUpdate(
+                ApiFixtures.aNativeMqttApi(),
+                ApiFixtures.aNativeMqttApi(),
+                PRIMARY_OWNER,
+                ENVIRONMENT_ID,
+                ORGANIZATION_ID
+            );
+
+            Assertions.assertThat(result.getApiDefinitionNativeV4()).isNotNull();
         }
 
         @Test

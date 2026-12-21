@@ -171,6 +171,7 @@ public class SharedPolicyGroup {
         REQUEST,
         RESPONSE,
         ENTRYPOINT_CONNECT,
+        AUTHENTICATED_CONNECT,
         INTERACT,
         PUBLISH,
         SUBSCRIBE,

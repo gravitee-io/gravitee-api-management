@@ -216,20 +216,22 @@ public class ApiProductResource extends AbstractResource {
     }
 
     /**
-     * The HTTP flow model the product and its plans store has no entrypoint connect or interact phase, so such steps would be
+     * The HTTP flow model the product and its plans store has no connect or interact phase, so such steps would be
      * dropped without a word when mapped; they are refused instead, like the publish and subscribe steps the use case
      * refuses.
      */
     static void rejectNativeSteps(List<FlowV4> flows) {
         flows
             .stream()
-            .filter(flow -> !isEmpty(flow.getEntrypointConnect()) || !isEmpty(flow.getInteract()))
+            .filter(
+                flow -> !isEmpty(flow.getEntrypointConnect()) || !isEmpty(flow.getAuthenticatedConnect()) || !isEmpty(flow.getInteract())
+            )
             .findFirst()
             .ifPresent(flow -> {
                 throw new ValidationDomainException(
                     "Flow '" +
                         flow.getName() +
-                        "' has entrypoint connect or interact steps; API Product flows only run in the request and response phases"
+                        "' has connect or interact steps; API Product flows only run in the request and response phases"
                 );
             });
     }
