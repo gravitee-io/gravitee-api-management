@@ -18,10 +18,12 @@ package io.gravitee.repository.hazelcast.ratelimit;
 import com.hazelcast.config.Config;
 import com.hazelcast.config.FileSystemXmlConfig;
 import com.hazelcast.config.FileSystemYamlConfig;
+import com.hazelcast.config.MemberAddressProviderConfig;
 import com.hazelcast.core.Hazelcast;
 import com.hazelcast.core.HazelcastInstance;
 import com.hazelcast.instance.BuildInfoProvider;
 import com.hazelcast.spi.properties.ClusterProperty;
+import com.hazelcast.spi.properties.HazelcastProperties;
 import com.hazelcast.version.Version;
 import io.gravitee.repository.ratelimit.api.RateLimitRepository;
 import io.gravitee.repository.ratelimit.api.TokenBucketRateLimitRepository;
@@ -29,6 +31,7 @@ import io.gravitee.repository.ratelimit.model.RateLimit;
 import io.gravitee.repository.ratelimit.model.TokenBucket;
 import java.io.FileNotFoundException;
 import java.util.Locale;
+import lombok.CustomLog;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -39,11 +42,15 @@ import org.springframework.context.annotation.Configuration;
  * HazelcastInstance when ratelimit.type=hazelcast is selected, so operators do not need to enable
  * any other Hazelcast subsystem.
  */
+@CustomLog
 @Configuration
 public class RateLimitRepositoryConfiguration {
 
     public static final String RATE_LIMIT_MAP = "rate-limits";
     public static final String TOKEN_BUCKET_MAP = "token-buckets";
+
+    private static final String MEMBER_BIND_ANY_WARNING =
+        "Hazelcast member [{}] is configured to listen on all network interfaces. Make sure that only the other cluster members can reach its port, for example with firewall rules. Set the Hazelcast property [{}] to false to listen on a single interface.";
 
     @Value("${ratelimit.hazelcast.config-path:${gravitee.home}/config/hazelcast-ratelimit.xml}")
     private String hazelcastConfigFilePath;
@@ -70,7 +77,22 @@ public class RateLimitRepositoryConfiguration {
         config.setProperty(ClusterProperty.SHUTDOWNHOOK_ENABLED.getName(), "false");
         config.setProperty(ClusterProperty.HEALTH_MONITORING_LEVEL.getName(), "OFF");
         config.setInstanceName(hazelcastInstanceName);
+        if (listensOnAllInterfaces(config)) {
+            log.warn(MEMBER_BIND_ANY_WARNING, hazelcastInstanceName, ClusterProperty.SOCKET_SERVER_BIND_ANY.getName());
+        }
         return Hazelcast.newHazelcastInstance(config);
+    }
+
+    /**
+     * A member address provider gives the bind address itself, and Hazelcast then ignores the bind-any property.
+     */
+    private static boolean listensOnAllInterfaces(Config config) {
+        MemberAddressProviderConfig memberAddressProviderConfig = config.getAdvancedNetworkConfig().isEnabled()
+            ? config.getAdvancedNetworkConfig().getMemberAddressProviderConfig()
+            : config.getNetworkConfig().getMemberAddressProviderConfig();
+        return (
+            !memberAddressProviderConfig.isEnabled() && new HazelcastProperties(config).getBoolean(ClusterProperty.SOCKET_SERVER_BIND_ANY)
+        );
     }
 
     @Bean
