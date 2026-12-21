@@ -36,6 +36,7 @@ import { GMD_RESOLVED_OPTIONS } from '../../services/gmd-resolved-options';
       [multiple]="multiple()"
       [searchable]="searchable()"
       [addTag]="addTag()"
+      [pattern]="pattern()"
     />
   `,
   standalone: true,
@@ -52,6 +53,7 @@ class TestHostComponent {
   multiple = input<boolean | string | undefined>(undefined);
   searchable = input<boolean | string | undefined>(undefined);
   addTag = input<boolean | string | undefined>(undefined);
+  pattern = input<string | undefined>();
 }
 
 describe('GmdSelectComponent', () => {
@@ -672,7 +674,7 @@ describe('GmdSelectComponent', () => {
 
       await harness.search('A,B');
 
-      expect(await harness.getSeparatorError()).toBeNull();
+      expect(await harness.getTypedValueError()).toBeNull();
     });
 
     it('should still suggest the matching options', async () => {
@@ -692,7 +694,7 @@ describe('GmdSelectComponent', () => {
     it('should refuse a typed value containing a comma', async () => {
       await harness.search('EGLL,LFPG');
 
-      expect(await harness.getSeparatorError()).toBe('A value cannot contain a comma.');
+      expect(await harness.getTypedValueError()).toBe('A value cannot contain a comma.');
       expect(await harness.getAddTagLabel()).toBeNull();
       await harness.pressKey('Enter');
       expect(mockStore.updateField).toHaveBeenLastCalledWith(expect.objectContaining({ value: '' }));
@@ -722,6 +724,176 @@ describe('GmdSelectComponent', () => {
 
       expect(mockStore.updateField).toHaveBeenLastCalledWith(expect.objectContaining({ value: 'anything' }));
     });
+  });
+
+  describe('pattern', () => {
+    const FORMAT_MESSAGE = 'Value does not match the required format.';
+
+    beforeEach(() => {
+      fixture.componentRef.setInput('fieldKey', 'code');
+      fixture.componentRef.setInput('options', 'KLAX,other');
+      fixture.componentRef.setInput('addTag', true);
+      fixture.componentRef.setInput('pattern', '^[A-Z]{4}$');
+      fixture.detectChanges();
+    });
+
+    it('should report a typed value that does not match while it is typed, and not add it', async () => {
+      await harness.search('eg');
+
+      expect(await harness.getTypedValueError()).toBe(FORMAT_MESSAGE);
+      expect(await harness.getAddTagLabel()).toBeNull();
+      expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toBe(FORMAT_MESSAGE);
+      expect(fixture.nativeElement.textContent).not.toContain('No results');
+      await harness.pressKey('Enter');
+      expect(mockStore.updateField).toHaveBeenLastCalledWith(expect.objectContaining({ value: '' }));
+    });
+
+    it('should add a typed value that matches', async () => {
+      await harness.search('EGLL');
+
+      expect(await harness.getTypedValueError()).toBeNull();
+      await harness.pressKey('Enter');
+      expect(mockStore.updateField).toHaveBeenLastCalledWith(expect.objectContaining({ value: 'EGLL', valid: true }));
+    });
+
+    it('should ignore the spaces around the typed value and the pattern', async () => {
+      fixture.componentRef.setInput('pattern', ' [A-Z]{4} ');
+      fixture.detectChanges();
+
+      await harness.search(' EGLL ');
+
+      expect(await harness.getTypedValueError()).toBeNull();
+      expect(await harness.getAddTagLabel()).toContain('Add "EGLL"');
+    });
+
+    it.each([true, false])('should not report an empty search (multiple: %s)', async multiple => {
+      fixture.componentRef.setInput('multiple', multiple);
+      fixture.detectChanges();
+
+      await harness.openPanel();
+
+      expect(await harness.getTypedValueError()).toBeNull();
+      expect(await harness.getAddTagLabel()).toBeNull();
+    });
+
+    it('should still say that a search without add-tag has no results', async () => {
+      fixture.componentRef.setInput('addTag', false);
+      fixture.componentRef.setInput('searchable', true);
+      fixture.detectChanges();
+
+      await harness.search('zzz');
+
+      expect(fixture.nativeElement.textContent).toContain('No results');
+    });
+
+    it('should report the comma rather than the format when the typed value has one', async () => {
+      await harness.search('a,b');
+
+      expect(await harness.getTypedValueError()).toBe('A value cannot contain a comma.');
+    });
+
+    it('should still list the options matching a typed value that is refused', async () => {
+      await harness.search('oth');
+
+      expect(await harness.getListedOptions()).toEqual(['other']);
+      expect(await harness.getTypedValueError()).toBe(FORMAT_MESSAGE);
+    });
+
+    it('should accept a listed option that does not match', async () => {
+      await harness.search('OTHER');
+
+      expect(await harness.getTypedValueError()).toBeNull();
+      await harness.pressKey('Enter');
+      expect(mockStore.updateField).toHaveBeenLastCalledWith(expect.objectContaining({ value: 'other', valid: true }));
+    });
+
+    it('should accept an option resolved for its field key that does not match', () => {
+      resolvedOptions.set({ code: ['resolved'] });
+      fixture.componentRef.setInput('options', "{#api.metadata['codes']}:KLAX");
+      fixture.componentRef.setInput('value', 'resolved');
+      fixture.detectChanges();
+
+      expect(selectComponent.validationErrors()).toEqual([]);
+    });
+
+    it.each(['EGLLX', 'xEGLL'])('should match the whole value when the pattern has no anchors (%s)', async typed => {
+      fixture.componentRef.setInput('pattern', 'EGLL|LFPG');
+      fixture.detectChanges();
+
+      await harness.search(typed);
+
+      expect(await harness.getTypedValueError()).toBe(FORMAT_MESSAGE);
+    });
+
+    it('should make the field invalid when its initial value does not match', async () => {
+      fixture.componentRef.setInput('value', 'egll');
+      fixture.detectChanges();
+      await harness.leaveCombobox();
+      fixture.detectChanges();
+
+      expect(mockStore.updateField).toHaveBeenLastCalledWith(expect.objectContaining({ valid: false, validationErrors: ['pattern'] }));
+      expect(await harness.getErrorMessages()).toEqual([FORMAT_MESSAGE]);
+    });
+
+    it('should ignore the spaces around the initial value', () => {
+      fixture.componentRef.setInput('value', ' EGLL ');
+      fixture.detectChanges();
+
+      expect(selectComponent.validationErrors()).toEqual([]);
+    });
+
+    it.each([
+      { multiple: false, expected: 'EGLL' },
+      { multiple: true, expected: 'EGLL,egll' },
+    ])(
+      'should let the user add a value that differs from a refused one by its case (multiple: $multiple)',
+      async ({ multiple, expected }) => {
+        fixture.componentRef.setInput('multiple', multiple);
+        fixture.componentRef.setInput('value', 'egll');
+        fixture.detectChanges();
+
+        await harness.search('EGLL');
+        await harness.pressKey('Enter');
+
+        expect(mockStore.updateField).toHaveBeenLastCalledWith(expect.objectContaining({ value: expected }));
+      },
+    );
+
+    it('should check each value, not the joined string, in multiple mode', () => {
+      fixture.componentRef.setInput('multiple', true);
+      fixture.componentRef.setInput('value', 'EGLL,LFPG,other');
+      fixture.detectChanges();
+      expect(selectComponent.validationErrors()).toEqual([]);
+
+      fixture.componentRef.setInput('value', 'EGLL,lfpg');
+      fixture.detectChanges();
+      expect(selectComponent.validationErrors()).toEqual(['pattern']);
+    });
+
+    it('should ignore the pattern without add-tag', () => {
+      fixture.componentRef.setInput('addTag', false);
+      fixture.componentRef.setInput('pattern', '[invalid');
+      fixture.componentRef.setInput('value', 'unknown');
+      fixture.detectChanges();
+
+      expect(selectComponent.validationErrors()).toEqual([]);
+      expect(selectComponent.configErrors()).toEqual([]);
+    });
+
+    it.each(['[invalid', 'a)(b'])(
+      'should report an invalid pattern to the form author and check nothing, as gmd-input does (%s)',
+      async pattern => {
+        fixture.componentRef.setInput('pattern', pattern);
+        fixture.detectChanges();
+
+        expect(selectComponent.configErrors()).toEqual([
+          expect.objectContaining({ code: 'invalidRegex', severity: 'error', field: 'pattern', value: pattern }),
+        ]);
+        await harness.search('anything');
+        expect(await harness.getTypedValueError()).toBeNull();
+        expect(await harness.getAddTagLabel()).toContain('Add "anything"');
+      },
+    );
   });
 
   describe('ARIA attributes', () => {

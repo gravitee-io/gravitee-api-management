@@ -22,6 +22,10 @@ import { selfClosingComponentNames } from '../components/component-name-selector
 
 const ANCHOR_CLASSNAME = 'anchor';
 
+// The attributes of an opening tag, where a quoted value may contain `/` and `>`. As in HTML, a quote only opens a value
+// after `=`, so a stray one does not hide the end of the tag.
+const TAG_ATTRIBUTES = `(?:=\\s*"[^"]*"|=\\s*'[^']*'|=(?!\\s*["'])|[^>=])*?`;
+
 @Injectable({
   providedIn: 'root',
 })
@@ -140,8 +144,8 @@ export class GraviteeMarkdownRendererService {
     let result = content;
 
     for (const componentName of selfClosingComponentNames) {
-      // NOTE: use [^>]* so we never "jump" across multiple tags until a later "/>"
-      const re = new RegExp(`<gmd-${componentName}\\b([^>]*)\\/\\s*>`, 'gi');
+      // NOTE: TAG_ATTRIBUTES stops at the end of the tag, so we never "jump" across multiple tags until a later "/>"
+      const re = new RegExp(`<gmd-${componentName}\\b(${TAG_ATTRIBUTES})\\/\\s*>`, 'gi');
       result = result.replace(re, `<gmd-${componentName}$1></gmd-${componentName}>`);
     }
 

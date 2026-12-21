@@ -228,7 +228,7 @@ export class GmdSelectComponentHarness extends ComponentHarness {
     return (await this.locatorFor('[data-testid="gmd-select-selected-count"]')()).text();
   }
 
-  async getSeparatorError(): Promise<string | null> {
+  async getTypedValueError(): Promise<string | null> {
     const error = await this.locatorForOptional('[data-testid="gmd-select-separator-error"]')();
     return error ? error.text() : null;
   }

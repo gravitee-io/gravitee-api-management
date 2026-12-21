@@ -119,6 +119,9 @@
               </span>
             </div>
           }
+          @if (typedValueError(); as message) {
+            <div class="gmd-select__typed-value-error" role="alert" data-testid="gmd-select-separator-error">{{ message }}</div>
+          }
           <ul
             #listbox
             class="gmd-select__listbox"
@@ -163,13 +166,9 @@
                 </li>
               }
             } @empty {
-              <li class="gmd-select__empty" role="presentation">
-                @if (separatorError(); as message) {
-                  <span class="gmd-select__empty--error" role="alert" data-testid="gmd-select-separator-error">{{ message }}</span>
-                } @else {
-                  No results
-                }
-              </li>
+              @if (!typedValueError()) {
+                <li class="gmd-select__empty" role="presentation">No results</li>
+              }
             }
           </ul>
         </div>

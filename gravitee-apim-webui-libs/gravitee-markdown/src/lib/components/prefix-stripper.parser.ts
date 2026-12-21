@@ -75,6 +75,8 @@ export const prefixStripperParser: HookParserEntry[] = [
   {
     component: GmdSelectComponent,
     selector: ComponentSelector.SELECT,
+    // By default the parser drops the backslashes of every attribute, which changes the meaning of `pattern`.
+    unescapeStrings: false,
   },
   {
     component: GmdCheckboxComponent,

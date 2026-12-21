@@ -25,6 +25,7 @@ import {
   parseBoolean,
   parseFlag,
   safePattern,
+  safeWholeValuePattern,
   useLengthValidation,
 } from './form-helpers';
 
@@ -186,6 +187,25 @@ describe('form-helpers', () => {
     it('should include component name in error message', () => {
       const result = safePattern('[invalid');
       expect(result.error?.message).toContain('invalid');
+    });
+  });
+
+  describe('safeWholeValuePattern', () => {
+    it.each(['a|b', ' a|b ', '^a$|^b$', '^(a|b)$'])('should only match whole values with %s', pattern => {
+      const { regex } = safeWholeValuePattern(pattern);
+
+      expect(['a', 'b', 'ab', 'xa', 'bx', ''].filter(value => regex?.test(value))).toEqual(['a', 'b']);
+    });
+
+    it.each(['[invalid', 'a)(b'])('should report %s as invalid', pattern => {
+      const { regex, error } = safeWholeValuePattern(pattern);
+
+      expect(regex).toBeUndefined();
+      expect(error?.pattern).toBe(pattern);
+    });
+
+    it.each([undefined, '', '  '])('should return neither a regex nor an error for "%s"', pattern => {
+      expect(safeWholeValuePattern(pattern)).toEqual({});
     });
   });
 
