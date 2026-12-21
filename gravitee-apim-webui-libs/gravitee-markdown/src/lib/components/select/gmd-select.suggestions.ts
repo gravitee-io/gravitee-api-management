@@ -46,8 +46,14 @@ const addTagSelect: ComponentSuggestion = {
   detail: 'Several values, suggested or typed (values outside the options are accepted)',
 };
 
+const checkedAddTagSelect: ComponentSuggestion = {
+  label: 'Select - Free Values with a Format',
+  insertText: `<gmd-select name="$1" label="$2" fieldKey="$3" multiple="true" searchable="true" add-tag="true" pattern="$4" options="Suggestion 1,Suggestion 2"></gmd-select>`,
+  detail: 'Several values, suggested or typed (each typed value must match a regular expression)',
+};
+
 export const selectConfiguration: ComponentSuggestionConfiguration = {
-  suggestions: [basicSelect, requiredSelect, formSelect, multipleSearchableSelect, addTagSelect],
+  suggestions: [basicSelect, requiredSelect, formSelect, multipleSearchableSelect, addTagSelect, checkedAddTagSelect],
   attributeSuggestions: [
     {
       label: 'name="fieldName"',
@@ -99,6 +105,11 @@ export const selectConfiguration: ComponentSuggestionConfiguration = {
       insertText: 'add-tag="true"',
       detail: 'Accepts typed values that are not in the options',
     },
+    {
+      label: 'pattern="[A-Z]{4}"',
+      insertText: 'pattern="$1"',
+      detail: 'Regular expression each typed value must match (with add-tag)',
+    },
   ],
   hoverDocumentation: {
     label: 'Select',
@@ -118,5 +129,7 @@ export const selectConfiguration: ComponentSuggestionConfiguration = {
     searchable: 'Adds a search field that filters the options (case-insensitive)',
     'add-tag':
       'Accepts a typed value that is not in the options. Without it, only the options are accepted. A typed value cannot contain a comma.',
+    pattern:
+      'Regular expression each typed value must match as a whole, checked in the browser only. Only used with add-tag. The listed options are always accepted.',
   },
 };

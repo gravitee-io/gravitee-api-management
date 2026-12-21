@@ -36,6 +36,7 @@ Dropdown select input with label, validation, and error display. It is designed 
 | `multiple`   | `boolean`             | `false`     | Allows several values (see below).        |
 | `searchable` | `boolean`             | `false`     | Adds a search field over the options.     |
 | `add-tag`    | `boolean`             | `false`     | Accepts typed values outside the options. |
+| `pattern`    | `string \| undefined` | `undefined` | RegExp a typed value must match.          |
 
 `multiple`, `searchable` and `add-tag` are HTML boolean attributes: writing the bare attribute (`multiple`) or `multiple="true"` turns it on, `multiple="false"` or no attribute leaves it off. `addTag` is accepted as well as `add-tag`.
 
@@ -64,7 +65,25 @@ Keyboard: Arrow keys move through the options, Enter picks the active one, Escap
 <gmd-select name="origin" label="Origin airports" fieldKey="origin" multiple searchable add-tag></gmd-select>
 ```
 
-The server applies the same rules when the form is submitted: with `multiple`, each value must be an option; with `add-tag`, values outside the options are accepted, and a single value with a comma is refused.
+The server applies the same rules when the form is submitted: with `multiple`, each value must be an option; with `add-tag`, values outside the options are accepted, and a single value with a comma is refused. It does not check `pattern`.
+
+### Format of the free values
+
+`pattern` is a regular expression that the values typed with `add-tag` must match. A value that does not match shows an error while it is typed and cannot be added. Without `pattern`, any typed value is accepted.
+
+`pattern` helps the user fill in the form, it is not a security control: only the browser checks it, so a subscription created by calling the API directly can hold a value that does not match.
+
+```html
+<!-- Four capital letters, or one of the options -->
+<gmd-select name="origin" label="Origin airports" fieldKey="origin" multiple add-tag pattern="[A-Z]{4}" options="KJFK,any"></gmd-select>
+```
+
+- The whole value must match, with or without `^` and `$`.
+- With `multiple`, each value is checked on its own, not the comma-separated string.
+- The listed options are always accepted, even when they do not match (`any` above).
+- `pattern` has no effect without `add-tag`, since only the options are accepted then.
+- An invalid regular expression is reported to the form author as an `invalidRegex` config error, as for `gmd-input`. The typed values are then not checked.
+- Inside the attribute, write `"` as `\x22`, and `>` as `\x3e` when it follows `]`, `--` or `--!`: the sanitizer removes an attribute containing `]>` or `-->`, and the typed values are then not checked.
 
 ## Options format
 

@@ -20,11 +20,20 @@ import { filterOptions, findOptionIgnoringCase, joinValues, splitValues } from '
 import { GmdConfigError, GmdFieldErrorCode, GmdFieldState } from '../../models/formField';
 import { GMD_RESOLVED_OPTIONS } from '../../services/gmd-resolved-options';
 import { GmdFormFieldBase } from '../form-field-base/gmd-form-field-base.component';
-import { elFallbackErrors, elOptions, emptyFieldKeyErrors, isElExpression, parseBoolean, parseFlag } from '../form-helpers';
+import {
+  elFallbackErrors,
+  elOptions,
+  emptyFieldKeyErrors,
+  isElExpression,
+  parseBoolean,
+  parseFlag,
+  safeWholeValuePattern,
+} from '../form-helpers';
 
 const MAX_VISIBLE_TAGS = 20;
 const VALUE_SEPARATOR = ',';
 const SEPARATOR_IN_VALUE_MESSAGE = 'A value cannot contain a comma.';
+const PATTERN_MISMATCH_MESSAGE = 'Value does not match the required format.';
 
 type ComboboxItem = { kind: 'create'; value: string } | { kind: 'option'; value: string };
 
@@ -50,6 +59,7 @@ export class GmdSelectComponent extends GmdFormFieldBase {
   multiple = input(false, { transform: parseFlag });
   searchable = input(false, { transform: parseFlag });
   addTag = input(false, { transform: parseFlag });
+  pattern = input<string | undefined>();
 
   // State
   protected readonly internalValue = signal<string>('');
@@ -61,13 +71,30 @@ export class GmdSelectComponent extends GmdFormFieldBase {
   private readonly listbox = viewChild<ElementRef<HTMLElement>>('listbox');
 
   // Computed
-  configErrors = computed<GmdConfigError[]>(() => [...emptyFieldKeyErrors(this.fieldKey()), ...elFallbackErrors(this.options())]);
+  // Only free values are checked, so the pattern has no effect without add-tag.
+  private readonly patternResult = computed(() => safeWholeValuePattern(this.addTag() ? this.pattern() : undefined));
+
+  configErrors = computed<GmdConfigError[]>(() => {
+    const errors = [...emptyFieldKeyErrors(this.fieldKey()), ...elFallbackErrors(this.options())];
+    const patternError = this.patternResult().error;
+    if (patternError) {
+      errors.push({
+        code: 'invalidRegex',
+        message: patternError.message,
+        severity: 'error',
+        field: 'pattern',
+        value: patternError.pattern,
+      });
+    }
+    return errors;
+  });
 
   validationErrors = computed<GmdFieldErrorCode[]>(() => {
     const errs: GmdFieldErrorCode[] = [];
-    const isEmpty = this.multiple() ? this.selectedValues().length === 0 : this.internalValue().trim().length === 0;
+    const values = this.multiple() ? this.selectedValues() : [this.internalValue().trim()].filter(value => value.length > 0);
 
-    if (this.required() && isEmpty) errs.push('required');
+    if (this.required() && values.length === 0) errs.push('required');
+    if (values.some(value => !this.isAcceptedValue(value))) errs.push('pattern');
 
     return errs;
   });
@@ -82,6 +109,9 @@ export class GmdSelectComponent extends GmdFormFieldBase {
       switch (e) {
         case 'required':
           msgs.push('This field is required.');
+          break;
+        case 'pattern':
+          msgs.push(PATTERN_MISMATCH_MESSAGE);
           break;
       }
     }
@@ -122,15 +152,19 @@ export class GmdSelectComponent extends GmdFormFieldBase {
   protected readonly isTypeable = computed(() => this.searchable() || this.addTag());
   protected readonly selectedSet = computed(() => new Set(this.multiple() ? this.selectedValues() : [this.internalValue()]));
   protected readonly filteredOptions = computed(() => filterOptions(this.optionsVM(), this.query()));
-  protected readonly separatorError = computed(() =>
-    this.addTag() && this.query().includes(VALUE_SEPARATOR) ? SEPARATOR_IN_VALUE_MESSAGE : null,
-  );
-  protected readonly tagCandidate = computed<string | null>(() => {
+  private readonly typedNewValue = computed<string | null>(() => {
     const typed = this.query().trim();
-    if (!this.addTag() || typed.length === 0 || this.separatorError()) return null;
-    const known = [...this.optionsVM(), ...this.selectedSet()];
+    if (!this.addTag() || typed.length === 0) return null;
+    const acceptedSelectedValues = [...this.selectedSet()].filter(value => this.isAcceptedValue(value));
+    const known = [...this.optionsVM(), ...acceptedSelectedValues];
     return findOptionIgnoringCase(known, typed) === undefined ? typed : null;
   });
+  protected readonly typedValueError = computed<string | null>(() => {
+    if (this.addTag() && this.query().includes(VALUE_SEPARATOR)) return SEPARATOR_IN_VALUE_MESSAGE;
+    const typed = this.typedNewValue();
+    return typed === null || this.isAcceptedValue(typed) ? null : PATTERN_MISMATCH_MESSAGE;
+  });
+  protected readonly tagCandidate = computed(() => (this.typedValueError() ? null : this.typedNewValue()));
   protected readonly items = computed<ComboboxItem[]>(() => {
     const candidate = this.tagCandidate();
     const options = this.filteredOptions().map(value => ({ kind: 'option' as const, value }));
@@ -279,6 +313,7 @@ export class GmdSelectComponent extends GmdFormFieldBase {
     this.selectedValues();
     this.multiple();
     this.required();
+    this.pattern();
     this.disabled();
   }
 
@@ -297,6 +332,11 @@ export class GmdSelectComponent extends GmdFormFieldBase {
 
   protected isDisabled(): boolean {
     return this.disabled();
+  }
+
+  private isAcceptedValue(value: string): boolean {
+    const regex = this.patternResult().regex;
+    return !regex || regex.test(value) || this.optionsVM().includes(value);
   }
 
   private revealActiveOption() {

@@ -274,6 +274,16 @@ export function safePattern(pattern: string | undefined): { regex?: RegExp; erro
 }
 
 /**
+ * Compiles a pattern that must match a whole value: `safePattern` alone also accepts a value that merely contains a
+ * match.
+ */
+export function safeWholeValuePattern(pattern: string | undefined): ReturnType<typeof safePattern> {
+  const trimmed = pattern?.trim();
+  const { regex, error } = safePattern(trimmed);
+  return regex ? { regex: new RegExp(`^(?:${trimmed})$`) } : { error };
+}
+
+/**
  * Creates normalized signals for textarea rows input.
  */
 export function normalizedRowsInput(value: () => number | string | undefined): {

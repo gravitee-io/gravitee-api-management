@@ -243,6 +243,23 @@ describe('GraviteeMarkdownViewerComponent', () => {
       expect(html).toContain('placeholder="Search or add a value"');
     });
 
+    it.each([
+      ['<gmd-select', '></gmd-select>'],
+      ['<gmd-select', ' />'],
+    ])('should pass a pattern with special characters unchanged to the select (%s … %s)', async (start, end) => {
+      const pattern = '^[^>\\/\\x00*!]*[*]?$';
+
+      await render(
+        ['x00', 'a*', '>', 'a/b', 'a!b', 'a*b']
+          .map((value, index) => `${start} fieldKey="field${index}" add-tag pattern="${pattern}" value="${value}"${end}`)
+          .join('\n\n'),
+      );
+
+      const store = TestBed.inject(GMD_FORM_STATE_STORE);
+      expect(store.fieldValues()).toHaveLength(6);
+      expect(store.invalidFields().map(field => field.fieldKey)).toEqual(['field2', 'field3', 'field4', 'field5']);
+    });
+
     it('should keep stripping the kebab-case form of the other inputs', async () => {
       const { html } = await render(`<gmd-input fieldKey="name" max-length="3" min-length="1"></gmd-input>`);
 

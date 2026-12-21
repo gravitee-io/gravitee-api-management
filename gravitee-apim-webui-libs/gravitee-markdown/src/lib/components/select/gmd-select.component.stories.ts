@@ -134,6 +134,26 @@ export const AddTag: StoryObj<GmdSelectComponent> = {
   },
 };
 
+export const AddTagWithPattern: StoryObj<GmdSelectComponent> = {
+  render: () => ({
+    template: `
+      <div style="width: 400px; min-height: 300px; display: flex; flex-direction: column; gap: 16px;">
+        <gmd-select name="origins" label="Origin airports (4 capital letters)" multiple="true" searchable="true" addTag="true" pattern="[A-Z]{4}" options="KJFK,KLAX,any"></gmd-select>
+        <gmd-select name="destination" label="Destination airport (4 capital letters)" addTag="true" pattern="[A-Z]{4}" options="KJFK,KLAX,any"></gmd-select>
+        <gmd-select name="invalid" label="Initial value with a wrong format" addTag="true" pattern="[A-Z]{4}" value="kjfk1"></gmd-select>
+      </div>
+    `,
+  }),
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'With pattern, a typed value that does not match shows an error while it is typed and cannot be added. With several values, each one is checked. The listed options are always accepted, like "any" here.',
+      },
+    },
+  },
+};
+
 export const CommonUseCases: StoryObj<GmdSelectComponent> = {
   render: () => ({
     template: `
@@ -252,6 +272,17 @@ Configure your account preferences below.
   multiple="true"
   searchable="true"
   add-tag="true"
+  options="KJFK,KLAX,KORD">
+</gmd-select>
+
+<gmd-select
+  name="destinations"
+  label="Destination airports (free values, 4 capital letters)"
+  fieldKey="destinations"
+  multiple="true"
+  searchable="true"
+  add-tag="true"
+  pattern="^[A-Z]{4}$"
   options="KJFK,KLAX,KORD">
 </gmd-select>`,
     },
