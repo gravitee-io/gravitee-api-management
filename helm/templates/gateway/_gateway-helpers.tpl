@@ -230,6 +230,22 @@ Included from always-rendered templates (e.g. deployment) so external-config ins
 {{- end -}}
 {{- end -}}
 
+{{/*
+Hazelcast member ports of the gateway, as YAML: `ratelimit` and `cluster`, each one only when that feature uses Hazelcast.
+Usage:
+{{ include "gateway.hazelcast.ports" . | fromYaml }}
+*/}}
+{{- define "gateway.hazelcast.ports" -}}
+{{- if eq .Values.ratelimit.type "hazelcast" }}
+{{- $rateLimit := dict }}
+{{- if kindIs "map" .Values.gateway.ratelimit }}{{ $rateLimit = .Values.gateway.ratelimit.hazelcast | default dict }}{{ end }}
+ratelimit: {{ $rateLimit.port | default 5901 }}
+{{- end }}
+{{- if eq (dig "cluster" "type" "" .Values.gateway) "hazelcast" }}
+cluster: {{ dig "cluster" "hazelcast" "port" 5701 .Values.gateway | default 5701 }}
+{{- end }}
+{{- end -}}
+
 {{- define "gateway.route.portalEntrypointUrl" -}}
 {{- $result := dict "url" "" -}}
 {{- $servers := default (list) .Values.gateway.servers -}}

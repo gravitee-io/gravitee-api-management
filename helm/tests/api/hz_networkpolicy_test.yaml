@@ -1,0 +1,269 @@
+suite: Test Management API Hazelcast NetworkPolicy
+templates:
+  - "api/api-hz-networkpolicy.yaml"
+  - "api/api-deployment.yaml"
+  - "api/api-configmap.yaml"
+release:
+  name: my-apim
+  namespace: unittest
+tests:
+  - it: should render nothing by default when federation is enabled
+    template: api/api-hz-networkpolicy.yaml
+    set:
+      api.federation.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should render nothing when the values have no hazelcast section
+    template: api/api-hz-networkpolicy.yaml
+    set:
+      hazelcast: null
+      api.federation.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should render nothing when enabled without federation
+    template: api/api-hz-networkpolicy.yaml
+    set:
+      hazelcast.networkPolicy.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should render nothing when the Management API is disabled
+    template: api/api-hz-networkpolicy.yaml
+    set:
+      hazelcast.networkPolicy.enabled: true
+      api.federation.enabled: true
+      api.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should render nothing when the Management API is not deployed in dbLess mode
+    template: api/api-hz-networkpolicy.yaml
+    set:
+      hazelcast.networkPolicy.enabled: true
+      api.federation.enabled: true
+      apim.dbLess: true
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: should limit the Hazelcast ports to the Management API pods
+    template: api/api-hz-networkpolicy.yaml
+    set:
+      hazelcast.networkPolicy.enabled: true
+      api.federation.enabled: true
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: NetworkPolicy
+      - equal:
+          path: metadata.name
+          value: my-apim-api-hz
+      - equal:
+          path: spec
+          value:
+            podSelector:
+              matchLabels:
+                app.kubernetes.io/name: apim
+                app.kubernetes.io/instance: my-apim
+                app.kubernetes.io/component: api
+            policyTypes:
+              - Ingress
+            ingress:
+              - from:
+                  - podSelector:
+                      matchLabels:
+                        app.kubernetes.io/name: apim
+                        app.kubernetes.io/instance: my-apim
+                        app.kubernetes.io/component: api
+                ports:
+                  - protocol: TCP
+                    port: 5701
+                  - protocol: TCP
+                    port: 5702
+              - ports:
+                  - protocol: TCP
+                    port: 8083
+                  - protocol: TCP
+                    port: 8072
+                  - protocol: TCP
+                    port: 18083
+
+  - it: should keep every other port of the Management API open
+    set:
+      hazelcast.networkPolicy.enabled: true
+      api:
+        name: mgmt
+        service:
+          internalPort: 8183
+        federation:
+          enabled: true
+          port: 8172
+        http:
+          services:
+            core:
+              http:
+                enabled: true
+                port: "18183"
+        services:
+          bridge:
+            enabled: true
+            service:
+              internalPort: 18192
+    asserts:
+      - template: api/api-deployment.yaml
+        lengthEqual:
+          path: spec.template.spec.containers[0].ports
+          count: 4
+      - template: api/api-deployment.yaml
+        equal:
+          path: spec.template.spec.containers[0].ports[0].containerPort
+          value: 8183
+      - template: api/api-deployment.yaml
+        equal:
+          path: spec.template.spec.containers[0].ports[1].containerPort
+          value: 8172
+      - template: api/api-deployment.yaml
+        equal:
+          path: spec.template.spec.containers[0].ports[2].containerPort
+          value: 18183
+      - template: api/api-deployment.yaml
+        equal:
+          path: spec.template.spec.containers[0].ports[3].containerPort
+          value: 18192
+      - template: api/api-deployment.yaml
+        equal:
+          path: spec.selector.matchLabels["app.kubernetes.io/component"]
+          value: mgmt
+      - template: api/api-hz-networkpolicy.yaml
+        equal:
+          path: spec.podSelector.matchLabels["app.kubernetes.io/component"]
+          value: mgmt
+      - template: api/api-hz-networkpolicy.yaml
+        equal:
+          path: spec.ingress[1]
+          value:
+            ports:
+              - protocol: TCP
+                port: 8183
+              - protocol: TCP
+                port: 8172
+              - protocol: TCP
+                port: 18183
+              - protocol: TCP
+                port: 18192
+
+  - it: should render only the Hazelcast rule when the other ports are not allowed
+    template: api/api-hz-networkpolicy.yaml
+    set:
+      hazelcast.networkPolicy.enabled: true
+      hazelcast.networkPolicy.allowOtherPorts: false
+      api.federation.enabled: true
+    asserts:
+      - lengthEqual:
+          path: spec.ingress
+          count: 1
+      - equal:
+          path: spec.ingress[0].ports[1].port
+          value: 5702
+
+  - it: should not open the technical API port when it is disabled
+    template: api/api-hz-networkpolicy.yaml
+    set:
+      hazelcast.networkPolicy.enabled: true
+      api.federation.enabled: true
+      api.http.services.core.http.enabled: false
+    asserts:
+      - equal:
+          path: spec.ingress[1].ports
+          value:
+            - protocol: TCP
+              port: 8083
+            - protocol: TCP
+              port: 8072
+
+  - it: should open the default technical API port when it is not set
+    template: api/api-hz-networkpolicy.yaml
+    set:
+      hazelcast.networkPolicy.enabled: true
+      api.federation.enabled: true
+      api.http.services.core.http.port: null
+    asserts:
+      - equal:
+          path: spec.ingress[1].ports
+          value:
+            - protocol: TCP
+              port: 8083
+            - protocol: TCP
+              port: 8072
+            - protocol: TCP
+              port: 18083
+
+  - it: should render the common labels and annotations
+    template: api/api-hz-networkpolicy.yaml
+    chart:
+      version: 1.2.3+build
+      appVersion: 9.8.7
+    set:
+      hazelcast.networkPolicy.enabled: true
+      api.federation.enabled: true
+      common:
+        labels:
+          critical: true
+        annotations:
+          revision: 42
+    asserts:
+      - equal:
+          path: metadata.labels
+          value:
+            app.kubernetes.io/name: apim
+            app.kubernetes.io/instance: my-apim
+            app.kubernetes.io/version: 9.8.7
+            app.kubernetes.io/component: api
+            app.kubernetes.io/managed-by: Helm
+            helm.sh/chart: apim-1.2.3_build
+            critical: "true"
+      - equal:
+          path: metadata.annotations
+          value:
+            revision: "42"
+
+  - it: should use the image tag as version and render no annotations when there are no common values
+    template: api/api-hz-networkpolicy.yaml
+    set:
+      hazelcast.networkPolicy.enabled: true
+      api.federation.enabled: true
+      api.image.tag: 4.14
+      common: null
+    asserts:
+      - equal:
+          path: metadata.labels["app.kubernetes.io/version"]
+          value: "4.14"
+      - notExists:
+          path: metadata.annotations
+
+  - it: should render no common labels when they are set to false
+    template: api/api-hz-networkpolicy.yaml
+    set:
+      hazelcast.networkPolicy.enabled: true
+      api.federation.enabled: true
+      common.labels: false
+    asserts:
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: api
+
+  - it: should render no annotations when the common annotations are empty
+    template: api/api-hz-networkpolicy.yaml
+    set:
+      hazelcast.networkPolicy.enabled: true
+      api.federation.enabled: true
+    asserts:
+      - notExists:
+          path: metadata.annotations

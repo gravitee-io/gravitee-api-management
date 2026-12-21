@@ -1,0 +1,34 @@
+{{- if and (dig "networkPolicy" "enabled" false (.Values.hazelcast | default dict)) .Values.api.enabled (not .Values.apim.dbLess) .Values.api.federation.enabled }}
+{{- /* Keep in line with the container ports of the deployment */}}
+{{- $otherPorts := list .Values.api.service.internalPort .Values.api.federation.port }}
+{{- if .Values.api.http.services.core.http.enabled }}
+{{- $otherPorts = append $otherPorts (.Values.api.http.services.core.http.port | default 18083) }}
+{{- end }}
+{{- if .Values.api.services.bridge.enabled }}
+{{- $otherPorts = append $otherPorts .Values.api.services.bridge.service.internalPort }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ template "gravitee.api.fullname" . }}-hz
+  labels:
+    app.kubernetes.io/name: {{ template "gravitee.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/version: {{ .Values.api.image.tag | default .Chart.AppVersion | quote }}
+    app.kubernetes.io/component: "{{ .Values.api.name }}"
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version | replace "+" "_" }}
+    {{- if and .Values.common .Values.common.labels }}
+    {{- range $key, $value := .Values.common.labels }}
+    {{ $key }}: {{ $value | quote }}
+    {{- end }}
+    {{- end }}
+  {{- if and .Values.common .Values.common.annotations }}
+  annotations:
+    {{- range $key, $value := .Values.common.annotations }}
+    {{ $key }}: {{ $value | quote }}
+    {{- end }}
+  {{- end }}
+spec:
+  {{- include "gravitee.hazelcast.networkPolicySpec" (dict "context" . "component" .Values.api.name "hazelcastPorts" (list 5701 5702) "otherPorts" $otherPorts) | nindent 2 }}
+{{- end }}
