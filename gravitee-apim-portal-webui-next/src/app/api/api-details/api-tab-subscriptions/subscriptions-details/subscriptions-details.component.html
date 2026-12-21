@@ -47,10 +47,11 @@
         (closeSubscription)="closeSubscription()"
       />
       @if (
-        !(detailsVM.result.planMode === 'PUSH' && detailsVM.result.subscription.status === 'ACCEPTED') &&
-        (detailsVM.result.api ||
-          (detailsVM.result.planSecurity === 'API_KEY' && detailsVM.result.canManageApiKey) ||
-          ((detailsVM.result.planSecurity === 'OAUTH2' || detailsVM.result.planSecurity === 'JWT') && detailsVM.result.clientId))
+        detailsVM.result.subscription.status !== 'ACCEPTED' ||
+        (detailsVM.result.planMode !== 'PUSH' &&
+          (detailsVM.result.api ||
+            (detailsVM.result.planSecurity === 'API_KEY' && detailsVM.result.canManageApiKey) ||
+            ((detailsVM.result.planSecurity === 'OAUTH2' || detailsVM.result.planSecurity === 'JWT') && detailsVM.result.clientId)))
       ) {
         <app-api-access
           [planSecurity]="detailsVM.result.planSecurity"

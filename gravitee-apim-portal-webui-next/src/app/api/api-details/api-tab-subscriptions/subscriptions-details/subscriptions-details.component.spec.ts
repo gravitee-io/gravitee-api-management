@@ -36,6 +36,7 @@ import { fakeApplication } from '../../../../../entities/application/application
 import { Configuration } from '../../../../../entities/configuration/configuration';
 import { UserApplicationPermissions } from '../../../../../entities/permission/permission';
 import { fakeUserApiPermissions, fakeUserApplicationPermissions } from '../../../../../entities/permission/permission.fixtures';
+import { Plan } from '../../../../../entities/plan/plan';
 import { fakePlan, fakePlansResponse } from '../../../../../entities/plan/plan.fixture';
 import { PlansResponse } from '../../../../../entities/plan/plans-response';
 import {
@@ -834,6 +835,47 @@ describe('SubscriptionsDetailsComponent', () => {
       expect(fixture.nativeElement.querySelector('[data-testid="subscription-api-label"]')).not.toBeNull();
       expect(fixture.nativeElement.querySelector('app-api-access')).toBeNull();
     });
+  });
+
+  describe('when the API is not readable', () => {
+    it.each`
+      status        | plan                                     | message
+      ${'PENDING'}  | ${{ security: 'OAUTH2' }}                | ${'Subscription in progress'}
+      ${'PAUSED'}   | ${{ security: 'JWT' }}                   | ${'Subscription paused'}
+      ${'CLOSED'}   | ${{ security: 'MTLS' }}                  | ${'Subscription closed'}
+      ${'REJECTED'} | ${{ security: 'OAUTH2' }}                | ${'Subscription rejected'}
+      ${'REJECTED'} | ${{ security: undefined, mode: 'PUSH' }} | ${'Subscription rejected'}
+    `('should still show the message of a $status subscription ($plan)', async ({ status, plan, message }) => {
+      initWithoutApi({ status }, plan);
+
+      const apiAccess = await harnessLoader.getHarness(ApiAccessHarness);
+      expect(await (await apiAccess.host()).text()).toContain(message);
+    });
+
+    it('should still show the rejection reason', async () => {
+      initWithoutApi({ status: 'REJECTED', reason: 'Quota exceeded for this application.' }, { security: 'OAUTH2' });
+
+      const apiAccess = await harnessLoader.getHarness(ApiAccessHarness);
+      expect(await apiAccess.getRejectReason()).toEqual('Quota exceeded for this application.');
+    });
+
+    it.each`
+      plan
+      ${{ security: 'MTLS' }}
+      ${{ security: undefined, mode: 'PUSH' }}
+    `('should not show the API access of an accepted subscription ($plan)', async ({ plan }) => {
+      initWithoutApi({ status: 'ACCEPTED' }, plan);
+
+      expect(await harnessLoader.getHarnessOrNull(ApiAccessHarness)).toBeNull();
+    });
+
+    function initWithoutApi(subscription: Partial<Subscription>, plan: Partial<Plan>): void {
+      expectSubscriptionWithKeys(fakeSubscription(subscription));
+      expectGetApiPermissions(undefined, false);
+      expectPlansList(fakePlansResponse({ data: [fakePlan(plan)] }));
+      expectApplicationsList(fakeApplication());
+      fixture.detectChanges();
+    }
   });
 
   describe('when documentation and api details are unavailable', () => {
