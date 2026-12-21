@@ -35,12 +35,14 @@ import io.gravitee.definition.jackson.datatype.GraviteeMapper;
 import io.gravitee.notifier.api.Notification;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.model.AlertTrigger;
+import io.gravitee.rest.api.model.alert.AlertReferenceType;
 import io.gravitee.rest.api.model.alert.AlertTriggerEntity;
 import io.gravitee.rest.api.model.alert.NewAlertTriggerEntity;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.service.exceptions.AlertConditionInvalidException;
 import io.gravitee.rest.api.service.exceptions.AlertConditionsUnsupportedException;
+import io.gravitee.rest.api.service.exceptions.AlertTemplateNotAllowedException;
 import io.gravitee.rest.api.service.exceptions.AlertUnavailableException;
 import io.gravitee.rest.api.service.exceptions.NodeAlertNotAllowedInCloudException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
@@ -292,6 +294,33 @@ public class AlertService_CreateTest extends AlertServiceTest {
 
     static Stream<List<String>> supportedConditions() {
         return Stream.of(List.of(AGGREGATION_CONDITION), List.of(THRESHOLD_CONDITION, THRESHOLD_CONDITION));
+    }
+
+    @Test
+    public void must_reject_template_when_reference_is_not_an_environment() throws Exception {
+        when(parameterService.findAsBoolean(executionContext, Key.ALERT_ENABLED, ParameterReferenceType.ORGANIZATION)).thenReturn(true);
+        when(alertTriggerProviderManager.findAll()).thenReturn(List.of(mock(TriggerProvider.class)));
+
+        for (AlertReferenceType referenceType : List.of(AlertReferenceType.API, AlertReferenceType.APPLICATION)) {
+            final NewAlertTriggerEntity alert = getNewAlertTriggerEntity(true);
+            alert.setReferenceType(referenceType);
+
+            assertThrows(AlertTemplateNotAllowedException.class, () -> alertService.create(executionContext, alert));
+        }
+
+        verify(alertTriggerRepository, never()).create(any());
+    }
+
+    @Test
+    public void must_report_alerting_unavailable_before_checking_the_template_reference() throws Exception {
+        final NewAlertTriggerEntity alert = getNewAlertTriggerEntity(true);
+        alert.setReferenceType(AlertReferenceType.API);
+
+        when(parameterService.findAsBoolean(executionContext, Key.ALERT_ENABLED, ParameterReferenceType.ORGANIZATION)).thenReturn(false);
+
+        assertThrows(AlertUnavailableException.class, () -> alertService.create(executionContext, alert));
+
+        verify(alertTriggerRepository, never()).create(any());
     }
 
     private void mustRejectUnreadableConditionAndPersistNothing(String condition) throws Exception {
