@@ -1,9 +1,5 @@
-{{- $hzActive := or (eq .Values.ratelimit.type "hazelcast") (eq (dig "cluster" "type" "" .Values.gateway) "hazelcast") -}}
-{{- $hzCfg := dict }}
-{{- if and .Values.gateway.ratelimit (kindIs "map" .Values.gateway.ratelimit) }}{{ $hzCfg = (.Values.gateway.ratelimit.hazelcast | default dict) }}{{ end }}
-{{- $hzRateLimitPort := $hzCfg.port | default 5901 }}
-{{- $hzClusterPort := dig "cluster" "hazelcast" "port" 5701 .Values.gateway }}
-{{- if $hzActive }}
+{{- $hzPorts := include "gateway.hazelcast.ports" . | fromYaml -}}
+{{- if $hzPorts }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -29,15 +25,15 @@ metadata:
 spec:
   type: "ClusterIP"
   ports:
-    {{- if eq .Values.ratelimit.type "hazelcast" }}
-    - port: {{ $hzRateLimitPort }}
-      targetPort: {{ $hzRateLimitPort }}
+    {{- if $hzPorts.ratelimit }}
+    - port: {{ $hzPorts.ratelimit }}
+      targetPort: {{ $hzPorts.ratelimit }}
       protocol: TCP
       name: {{ printf "%s-%s" (.Values.gateway.name | trunc 56 | trimSuffix "-") "hz-rl" }}
     {{- end }}
-    {{- if eq (dig "cluster" "type" "" .Values.gateway) "hazelcast" }}
-    - port: {{ $hzClusterPort }}
-      targetPort: {{ $hzClusterPort }}
+    {{- if $hzPorts.cluster }}
+    - port: {{ $hzPorts.cluster }}
+      targetPort: {{ $hzPorts.cluster }}
       protocol: TCP
       name: {{ printf "%s-%s" (.Values.gateway.name | trunc 56 | trimSuffix "-") "hz-cl" }}
     {{- end }}

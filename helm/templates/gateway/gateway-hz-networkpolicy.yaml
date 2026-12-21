@@ -1,0 +1,57 @@
+{{- $hzPorts := include "gateway.hazelcast.ports" . | fromYaml -}}
+{{- if and (dig "networkPolicy" "enabled" false (.Values.hazelcast | default dict)) .Values.gateway.enabled $hzPorts }}
+{{- $hazelcastPorts := compact (list $hzPorts.ratelimit $hzPorts.cluster) }}
+{{- /* On a port already taken, Hazelcast binds the next free one, where the other members do not look for it. Only the two
+Hazelcast ports are compared here: another port equal to one of them is left out of the open rule */}}
+{{- if ne (len $hazelcastPorts) (len (uniq $hazelcastPorts)) }}
+{{- fail "gateway.ratelimit.hazelcast.port and gateway.cluster.hazelcast.port must be different when hazelcast.networkPolicy.enabled is true" }}
+{{- end }}
+{{- /* Keep in line with the container ports of the deployment, and with the Kafka and Edge ports, which it does not declare */}}
+{{- $services := .Values.gateway.services }}
+{{- $otherPorts := list }}
+{{- if .Values.gateway.servers }}
+{{- range .Values.gateway.servers }}
+{{- $otherPorts = append $otherPorts .port }}
+{{- end }}
+{{- else }}
+{{- $otherPorts = append $otherPorts .Values.gateway.service.internalPort }}
+{{- end }}
+{{- if $services.bridge.enabled }}
+{{- $otherPorts = append $otherPorts $services.bridge.service.internalPort }}
+{{- end }}
+{{- if $services.core.http.enabled }}
+{{- $otherPorts = append $otherPorts ($services.core.http.port | default 18082) }}
+{{- end }}
+{{- $kafka := .Values.gateway.kafka }}
+{{- if $kafka.enabled }}
+{{- $otherPorts = concat $otherPorts (list $kafka.port $services.kafka.service.internalPort) }}
+{{- end }}
+{{- $edge := .Values.gateway.edge }}
+{{- if $edge.enabled }}
+{{- $otherPorts = concat $otherPorts (list $edge.port ($edge.server | default dict).port $services.edge.service.internalPort) }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ template "gravitee.gateway.fullname" . }}-hz
+  labels:
+    app.kubernetes.io/name: {{ template "gravitee.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/version: {{ .Values.gateway.image.tag | default .Chart.AppVersion | quote }}
+    app.kubernetes.io/component: "{{ .Values.gateway.name }}"
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version | replace "+" "_" }}
+    {{- if and .Values.common .Values.common.labels }}
+    {{- range $key, $value := .Values.common.labels }}
+    {{ $key }}: {{ $value | quote }}
+    {{- end }}
+    {{- end }}
+  {{- if and .Values.common .Values.common.annotations }}
+  annotations:
+    {{- range $key, $value := .Values.common.annotations }}
+    {{ $key }}: {{ $value | quote }}
+    {{- end }}
+  {{- end }}
+spec:
+  {{- include "gravitee.hazelcast.networkPolicySpec" (dict "context" . "component" .Values.gateway.name "hazelcastPorts" $hazelcastPorts "otherPorts" $otherPorts) | nindent 2 }}
+{{- end }}
