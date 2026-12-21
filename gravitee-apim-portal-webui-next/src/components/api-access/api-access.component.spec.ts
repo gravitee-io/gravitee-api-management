@@ -27,8 +27,9 @@ import { MatTooltipHarness } from '@angular/material/tooltip/testing';
 import { By } from '@angular/platform-browser';
 
 import { ApiAccessComponent } from './api-access.component';
+import { ApiAccessHarness } from './api-access.harness';
 import { Configuration } from '../../entities/configuration/configuration';
-import { Subscription } from '../../entities/subscription/subscription';
+import { Subscription, SubscriptionStatusEnum } from '../../entities/subscription/subscription';
 import { ConfigService } from '../../services/config.service';
 import { AppTestingModule, TESTING_BASE_URL } from '../../testing/app-testing.module';
 import { ConfirmDialogHarness } from '../confirm-dialog/confirm-dialog.harness';
@@ -103,6 +104,16 @@ describe('ApiAccessComponent', () => {
       expect(await selectEntrypoints?.getValueText()).toContain('my-entrypoint-url');
       expect(apiAccessShellShown()).toBeTruthy();
       expect(await commandLineShown()).toBeTruthy();
+    });
+
+    it('should show the status instead of the API access when there is a subscription that is not accepted', async () => {
+      component.planSecurity = 'KEY_LESS';
+      component.subscription = { status: 'PENDING' } as Subscription;
+      component.entrypointUrls = ['my-entrypoint-url'];
+      fixture.detectChanges();
+
+      await expectMessageTextContains('Subscription in progress');
+      expect(await commandLineShown()).toBeFalsy();
     });
   });
 
@@ -969,6 +980,42 @@ describe('ApiAccessComponent', () => {
       await expectMessageTextContains('Subscription rejected');
       expect(await revokeApiKeyButtonShown()).toBeFalsy();
     });
+
+    it('should show the rejection reason', async () => {
+      const harness = await initWithReason('REJECTED', 'Quota exceeded for this application.');
+
+      await expectMessageTextContains('Subscription rejected');
+      expect(fixture.nativeElement.textContent).toContain('Reason: Quota exceeded for this application.');
+      expect(await harness.getRejectReason()).toEqual('Quota exceeded for this application.');
+    });
+
+    it('should show the rejection reason as plain text', async () => {
+      const harness = await initWithReason('REJECTED', '<b>Not</b> allowed');
+
+      expect(await harness.getRejectReason()).toEqual('<b>Not</b> allowed');
+    });
+
+    it.each([undefined, '', '   '])('should not show a reason when it is "%s"', async reason => {
+      const harness = await initWithReason('REJECTED', reason);
+
+      await expectMessageTextContains('Subscription rejected');
+      expect(fixture.nativeElement.textContent).not.toContain('Reason:');
+      expect(await harness.getRejectReason()).toBeNull();
+    });
+
+    it.each<SubscriptionStatusEnum>(['PENDING', 'PAUSED', 'CLOSED'])('should not show a reason for a %s subscription', async status => {
+      const harness = await initWithReason(status, 'Any reason');
+
+      expect(fixture.nativeElement.textContent).not.toContain('Any reason');
+      expect(await harness.getRejectReason()).toBeNull();
+    });
+
+    async function initWithReason(status: SubscriptionStatusEnum, reason: string | undefined): Promise<ApiAccessHarness> {
+      component.planSecurity = 'API_KEY';
+      component.subscription = { status, reason } as Subscription;
+      fixture.detectChanges();
+      return await TestbedHarnessEnvironment.harnessForFixture(fixture, ApiAccessHarness);
+    }
   });
   describe('Paused', () => {
     it('should show message', async () => {

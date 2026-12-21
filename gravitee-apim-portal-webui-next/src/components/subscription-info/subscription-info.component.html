@@ -33,7 +33,7 @@
   } @else {
     <div class="subscription-info__content__subsections">
       <div class="subscription-info__content__grid">
-        @if (planSecurity !== 'KEY_LESS') {
+        @if (planSecurity !== 'KEY_LESS' || subscription) {
           <div class="subscription-info__content-row">
             <span class="next-gen-body">
               <span class="material-icons icon-small">check_circle</span>
@@ -122,7 +122,7 @@
           </span>
           <span class="next-gen-body">{{ planName }}</span>
         </div>
-        @if (api) {
+        @if (api && planSecurity) {
           <div class="subscription-info__content-row">
             <span class="next-gen-body">
               <span class="material-icons icon-small">lock</span>

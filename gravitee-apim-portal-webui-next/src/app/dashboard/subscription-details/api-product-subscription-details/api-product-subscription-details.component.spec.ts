@@ -157,6 +157,29 @@ describe('ApiProductSubscriptionDetailsComponent', () => {
     expect(await harness.getCloseButton()).toBeNull();
   });
 
+  it('should show the rejection reason of a rejected subscription', async () => {
+    const harness = await init(acceptedSubscription({ status: 'REJECTED', reason: '<b>Quota</b> exceeded for this application.' }));
+
+    expect(await harness.getCredentialsText()).toContain('This subscription request was rejected.');
+    expect(await harness.getCredentialsText()).toContain('Reason: <b>Quota</b> exceeded for this application.');
+    expect(await harness.getRejectReason()).toBe('<b>Quota</b> exceeded for this application.');
+  });
+
+  it.each([undefined, '', '   '])('should not show a rejection reason when it is "%s"', async reason => {
+    const harness = await init(acceptedSubscription({ status: 'REJECTED', reason }));
+
+    expect(await harness.getCredentialsText()).toContain('This subscription request was rejected.');
+    expect(await harness.getCredentialsText()).not.toContain('Reason:');
+    expect(await harness.getRejectReason()).toBeNull();
+  });
+
+  it.each(['PENDING', 'PAUSED', 'CLOSED'] as const)('should not show the reason of a %s subscription', async status => {
+    const harness = await init(acceptedSubscription({ status, reason: 'Any reason' }));
+
+    expect(await harness.getCredentialsText()).not.toContain('Any reason');
+    expect(await harness.getRejectReason()).toBeNull();
+  });
+
   it('should show OAuth2 application credentials once', async () => {
     const harness = await init(
       acceptedSubscription({

@@ -17,7 +17,7 @@
 -->
 @if (shouldRenderApiAccessCard()) {
   <mat-card appearance="outlined" class="api-access">
-    @if (subscription?.status === 'ACCEPTED' || planSecurity === 'KEY_LESS') {
+    @if (isAccessVisible()) {
       <mat-card-header>
         <div class="api-access__header-row">
           <div class="next-gen-h5 api-access__header" i18n="@@subscriptionDetailsApiAccessHeader">API access</div>
@@ -106,6 +106,12 @@
           }
           @case ('REJECTED') {
             <div class="next-gen-h5 api-access__message__content" i18n="@@subscriptionDetailsRejectedHeader">Subscription rejected</div>
+            @if (subscription?.reason?.trim(); as reason) {
+              <div class="next-gen-body api-access__message__reason">
+                <span class="next-gen-body-strong" i18n="@@subscriptionDetailsRejectedReason">Reason:</span>&ngsp;
+                <span data-testid="subscription-reject-reason">{{ reason }}</span>
+              </div>
+            }
           }
           @case ('PAUSED') {
             <div class="next-gen-h5 api-access__message__content" i18n="@@subscriptionDetailsPasueddHeader">Subscription paused</div>

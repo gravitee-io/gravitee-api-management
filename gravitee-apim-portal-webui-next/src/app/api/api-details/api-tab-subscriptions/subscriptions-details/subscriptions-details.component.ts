@@ -59,7 +59,8 @@ interface SubscriptionDetailsVM {
 interface SubscriptionDetailsData {
   application: Application;
   planName: string;
-  planSecurity: PlanSecurityEnum;
+  planSecurity?: PlanSecurityEnum;
+  planMode: PlanMode;
   planUsageConfiguration: PlanUsageConfiguration;
   subscription: Subscription;
   consumerStatus: SubscriptionConsumerStatusEnum;
@@ -256,6 +257,7 @@ export class SubscriptionsDetailsComponent implements OnInit {
             apiName: plan.apiName,
             planName: plan.name,
             planSecurity: plan.securityType,
+            planMode: plan.planMode,
             planUsageConfiguration: plan.usageConfiguration,
             consumerStatus: subscription.consumerStatus,
             failureCause: subscription.failureCause,
@@ -314,7 +316,7 @@ export class SubscriptionsDetailsComponent implements OnInit {
 
   private getPlanData$(planId: string): Observable<{
     name: string;
-    securityType: PlanSecurityEnum;
+    securityType?: PlanSecurityEnum;
     usageConfiguration: PlanUsageConfiguration;
     planMode: PlanMode;
     apiName?: string;
@@ -322,7 +324,8 @@ export class SubscriptionsDetailsComponent implements OnInit {
     return this.getPlanDataFromMetadata$(planId).pipe(
       map(plan => ({
         name: plan.name ?? '',
-        securityType: plan.securityType ?? 'KEY_LESS',
+        // A push plan has no security type: the gateway calls the consumer.
+        securityType: plan.planMode === 'PUSH' ? undefined : (plan.securityType ?? 'KEY_LESS'),
         usageConfiguration: plan.usageConfiguration ?? {},
         planMode: plan.planMode ?? 'STANDARD',
         apiName: plan.apiName,

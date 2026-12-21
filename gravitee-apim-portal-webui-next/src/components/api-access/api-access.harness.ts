@@ -64,6 +64,10 @@ export class ApiAccessHarness extends ComponentHarness {
     return await this.locateCopyCodeByTitle('Client Secret').then(res => res.changePasswordVisibility());
   }
 
+  public async getRejectReason(): Promise<string | null> {
+    return await this.locatorForOptional('[data-testid="subscription-reject-reason"]')().then(res => res?.text() ?? null);
+  }
+
   protected locateCopyCodeByTitle = (title: string) => this.locatorFor(CopyCodeHarness.with({ selector: `[title="${title}"]` }))();
   protected locateCopyCodeById = (id: string) => this.locatorFor(CopyCodeHarness.with({ selector: `#${id}` }))();
 }
