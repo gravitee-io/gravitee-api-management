@@ -1573,6 +1573,22 @@ public class UserServiceTest {
         userService.resetPasswordFromSourceId(EXECUTION_CONTEXT, "my@email.com", "HTTP://MY-RESET-PAGE");
     }
 
+    @Test
+    public void should_refuse_to_reset_the_password_of_an_anonymized_deleted_user() throws TechnicalException {
+        assertThrows(UserNotActiveException.class, () ->
+            userService.resetPasswordFromSourceId(EXECUTION_CONTEXT, "deleted-userId", "HTTP://MY-RESET-PAGE")
+        );
+        verify(userRepository, never()).findBySource(any(), any(), any());
+    }
+
+    @Test
+    public void should_refuse_to_reset_the_password_of_a_deleted_user() throws TechnicalException {
+        assertThrows(UserNotActiveException.class, () ->
+            userService.resetPasswordFromSourceId(EXECUTION_CONTEXT, "deleted-userId-my@email.com", "HTTP://MY-RESET-PAGE")
+        );
+        verify(userRepository, never()).findBySource(any(), any(), any());
+    }
+
     @Test(expected = UserNotInternallyManagedException.class)
     public void shouldFailWhileResettingPasswordWhenUserFoundIsNotInternallyManaged() throws TechnicalException {
         User user = new User();
@@ -2048,7 +2064,7 @@ public class UserServiceTest {
         setField(userService, "anonymizeOnDelete", true);
 
         String userId = "userId";
-        String sourceId = "sourceId";
+        String sourceId = "jane.doe@example.com";
         String organizationId = ORGANIZATION;
         String firstName = "first";
         String lastName = "last";
@@ -2115,7 +2131,7 @@ public class UserServiceTest {
                             userId.equals(user.getId()) &&
                             organizationId.equals(user.getOrganizationId()) &&
                             UserStatus.ARCHIVED.equals(user.getStatus()) &&
-                            ("deleted-" + userId + "-" + sourceId).equals(user.getSourceId()) &&
+                            ("deleted-" + userId).equals(user.getSourceId()) &&
                             !updatedAt.equals(user.getUpdatedAt()) &&
                             "Unknown".equals(user.getFirstname()) &&
                             user.getLastname().isEmpty() &&
@@ -2191,7 +2207,7 @@ public class UserServiceTest {
             assertThat(deleted.getEmail()).isNull();
             assertThat(deleted.getFirstname()).isEqualTo("Unknown");
             assertThat(deleted.getLastname()).isEmpty();
-            assertThat(deleted.getSourceId()).isNull();
+            assertThat(deleted.getSourceId()).isEqualTo("deleted-" + userId);
         });
     }
 
