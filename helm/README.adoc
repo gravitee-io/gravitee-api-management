@@ -185,6 +185,8 @@ chart).
 |`+chaos.enabled+` |Enable Chaos test |false
 |`+inMemoryAuth.enabled+` |Enable oauth login |true
 |`+ldap.enabled+` |Enable LDAP login |false
+|`+hazelcast.networkPolicy.enabled+` |Render a NetworkPolicy for the pods that run Hazelcast members (gateway with `ratelimit.type` or `gateway.cluster.type` set to `hazelcast`, Management API with `api.federation.enabled`). Their Hazelcast ports then accept connections from the pods of the same component only. `gateway.ratelimit.hazelcast.port` and `gateway.cluster.hazelcast.port` must be different. |false
+|`+hazelcast.networkPolicy.allowOtherPorts+` |With `hazelcast.networkPolicy.enabled`, also accept connections from any source on the other ports the chart knows for these pods. Set it to `false` when your own policies already allow the traffic these pods need. |true
 |===
 
 ==== MongoDB
