@@ -1890,6 +1890,30 @@ paths:
                     description: Integration deleted
                 default:
                     $ref: "#/components/responses/Error"
+    /environments/{envId}/integrations/{integrationId}/health:
+        parameters:
+            - $ref: "#/components/parameters/envIdParam"
+            - $ref: "#/components/parameters/integrationIdParam"
+        get:
+            tags:
+                - Integrations
+            summary: Get the health of an Integration
+            description: |-
+                Get what is stuck on the federated mTLS subscriptions of the Integration.
+
+                User must have the INTEGRATION_DEFINITION[READ] permission to access it.
+            operationId: getIntegrationHealth
+            responses:
+                "200":
+                    description: Health of an Integration with mTLS registrations (Solace)
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/IntegrationHealth"
+                "204":
+                    description: The Integration has no mTLS registrations
+                default:
+                    $ref: "#/components/responses/Error"
     /environments/{envId}/integrations/{integrationId}/_ingest:
         parameters:
             - $ref: "#/components/parameters/envIdParam"
@@ -6333,6 +6357,40 @@ components:
                     type: integer
                     format: int32
                     description: How many applications have an OAuth2 client id starting with the prefix reserved for the mTLS app registrations (Solace only), counting the ones the caller cannot read too.
+
+        IntegrationHealth:
+            type: object
+            description: What is stuck on the federated mTLS subscriptions of the integration's existing APIs (Solace only). Read-only.
+            properties:
+                federatedMtlsSubscriptions:
+                    type: integer
+                    format: int32
+                    description: The pending, accepted and paused federated mTLS subscriptions
+                error:
+                    $ref: "#/components/schemas/IntegrationStuckSubscriptions"
+                unknown:
+                    $ref: "#/components/schemas/IntegrationStuckSubscriptions"
+                notFound:
+                    $ref: "#/components/schemas/IntegrationStuckSubscriptions"
+                approvalOverdue:
+                    $ref: "#/components/schemas/IntegrationStuckSubscriptions"
+                heldApprovals:
+                    $ref: "#/components/schemas/IntegrationStuckSubscriptions"
+                liveAccessOnClosed:
+                    $ref: "#/components/schemas/IntegrationStuckSubscriptions"
+        IntegrationStuckSubscriptions:
+            type: object
+            description: >-
+                Subscriptions in one state past its threshold. error, unknown, approvalOverdue, heldApprovals and liveAccessOnClosed
+                count after one hour (approvalOverdue after one hour past the approval wait bound), notFound after 24 hours.
+            properties:
+                count:
+                    type: integer
+                    format: int32
+                oldestSince:
+                    type: string
+                    format: date-time
+                    description: When the oldest one entered the state, absent when none is counted
 
         IntegrationReservedPrefixClientId:
             type: object

@@ -25,6 +25,7 @@ import io.gravitee.apim.core.integration.use_case.DeleteIngestedApisUseCase;
 import io.gravitee.apim.core.integration.use_case.DeleteIntegrationUseCase;
 import io.gravitee.apim.core.integration.use_case.DiscoveryUseCase;
 import io.gravitee.apim.core.integration.use_case.GetIngestedApisUseCase;
+import io.gravitee.apim.core.integration.use_case.GetIntegrationHealthUseCase;
 import io.gravitee.apim.core.integration.use_case.GetIntegrationUseCase;
 import io.gravitee.apim.core.integration.use_case.StartIngestIntegrationApisUseCase;
 import io.gravitee.apim.core.integration.use_case.UpdateIntegrationUseCase;
@@ -114,6 +115,9 @@ public class IntegrationResource extends AbstractResource {
     private ReleaseCnReservationUseCase releaseCnReservationUseCase;
 
     @Inject
+    private GetIntegrationHealthUseCase getIntegrationHealthUseCase;
+
+    @Inject
     DeleteIngestedApisUseCase deleteIngestedApisUseCase;
 
     @Inject
@@ -156,6 +160,24 @@ public class IntegrationResource extends AbstractResource {
         }
         var username = getAuthenticatedUser();
         return GetIntegrationUseCase.ApplicationVisibility.only(() -> applicationService.findIdsByUser(executionContext, username));
+    }
+
+    @GET
+    @Path("/health")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Permissions({ @Permission(value = RolePermission.INTEGRATION_DEFINITION, acls = { RolePermissionAction.READ }) })
+    public Response getIntegrationHealth(@PathParam("integrationId") String integrationId) {
+        return getIntegrationHealthUseCase
+            .execute(
+                new GetIntegrationHealthUseCase.Input(
+                    integrationId,
+                    GraviteeContext.getCurrentOrganization(),
+                    GraviteeContext.getCurrentEnvironment()
+                )
+            )
+            .health()
+            .map(health -> Response.ok(IntegrationMapper.INSTANCE.map(health)).build())
+            .orElseGet(() -> Response.noContent().build());
     }
 
     @PUT

@@ -20,6 +20,8 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -42,6 +44,8 @@ import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -304,6 +308,51 @@ public class SubscriptionQueryServiceImplTest {
         void should_not_search_without_applications() throws TechnicalException {
             assertThat(service.findAcceptedByApplicationIds(Set.of())).isEmpty();
 
+            verify(subscriptionRepository, never()).search(any());
+        }
+    }
+
+    @Nested
+    class FindActiveByApiIds {
+
+        @Test
+        void should_search_the_active_subscriptions_of_all_given_apis() throws TechnicalException {
+            when(subscriptionRepository.search(any())).thenAnswer(invocation -> List.of(aSubscription("s1").api("api-1").build()));
+
+            var result = service.findActiveByApiIds(Set.of("api-1", "api-2"));
+
+            assertThat(result).extracting(SubscriptionEntity::getId).containsExactly("s1");
+            var captor = ArgumentCaptor.forClass(SubscriptionCriteria.class);
+            verify(subscriptionRepository).search(captor.capture());
+            assertThat(captor.getValue()).satisfies(criteria -> {
+                assertThat(criteria.getReferenceType()).isEqualTo(SubscriptionReferenceType.API);
+                assertThat(criteria.getReferenceIds()).containsExactlyInAnyOrder("api-1", "api-2");
+                assertThat(criteria.getStatuses()).containsExactlyInAnyOrder("ACCEPTED", "PENDING", "PAUSED");
+            });
+        }
+
+        @Test
+        void should_search_the_apis_in_batches() throws TechnicalException {
+            var apiIds = IntStream.rangeClosed(1, SubscriptionQueryServiceImpl.API_IDS_PER_QUERY + 1)
+                .mapToObj(i -> "api-" + i)
+                .collect(Collectors.toSet());
+            when(subscriptionRepository.search(any())).thenAnswer(invocation ->
+                List.of(aSubscription("s-" + invocation.<SubscriptionCriteria>getArgument(0).getReferenceIds().size()).build())
+            );
+
+            var result = service.findActiveByApiIds(apiIds);
+
+            assertThat(result).extracting(SubscriptionEntity::getId).containsExactlyInAnyOrder("s-500", "s-1");
+            var captor = ArgumentCaptor.forClass(SubscriptionCriteria.class);
+            verify(subscriptionRepository, times(2)).search(captor.capture());
+            assertThat(captor.getAllValues())
+                .flatExtracting(SubscriptionCriteria::getReferenceIds)
+                .containsExactlyInAnyOrderElementsOf(apiIds);
+        }
+
+        @Test
+        void should_not_search_without_apis() throws TechnicalException {
+            assertThat(service.findActiveByApiIds(Set.of())).isEmpty();
             verify(subscriptionRepository, never()).search(any());
         }
     }

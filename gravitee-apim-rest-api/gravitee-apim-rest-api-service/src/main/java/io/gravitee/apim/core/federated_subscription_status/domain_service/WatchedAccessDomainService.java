@@ -20,6 +20,7 @@ import static io.gravitee.apim.core.integration.model.IntegrationSubscription.ME
 import static io.gravitee.apim.core.integration.model.IntegrationSubscription.METADATA_REGISTRATION_ID;
 
 import io.gravitee.apim.core.DomainService;
+import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.api.model.ApiFieldFilter;
 import io.gravitee.apim.core.api.model.ApiSearchCriteria;
 import io.gravitee.apim.core.api.query_service.ApiQueryService;
@@ -33,10 +34,13 @@ import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotFoundException;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 
@@ -76,6 +80,14 @@ public class WatchedAccessDomainService {
     /** Every subscription of the integration's APIs, whatever its status. */
     public List<SubscriptionEntity> subscriptionsOf(Integration.ApiIntegration integration) {
         // ponytail: reads them all at each status report; a query by status and plan type if integrations grow large
+        return apiIdsOf(integration)
+            .stream()
+            .flatMap(apiId -> subscriptionQueryService.findAllByReferenceIdAndReferenceType(apiId, SubscriptionReferenceType.API).stream())
+            .toList();
+    }
+
+    /** The ids of the integration's existing APIs. */
+    public Set<String> apiIdsOf(Integration.ApiIntegration integration) {
         var criteria = ApiSearchCriteria.builder().integrationId(integration.id()).environmentId(integration.environmentId()).build();
         try (
             var apis = apiQueryService.search(
@@ -84,11 +96,7 @@ public class WatchedAccessDomainService {
                 ApiFieldFilter.builder().definitionExcluded(true).pictureExcluded(true).build()
             )
         ) {
-            return apis
-                .flatMap(api ->
-                    subscriptionQueryService.findAllByReferenceIdAndReferenceType(api.getId(), SubscriptionReferenceType.API).stream()
-                )
-                .toList();
+            return apis.map(Api::getId).collect(Collectors.toCollection(LinkedHashSet::new));
         }
     }
 

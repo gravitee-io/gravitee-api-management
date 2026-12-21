@@ -73,9 +73,11 @@ import io.gravitee.rest.api.management.v2.rest.model.IngestionPreviewResponseApi
 import io.gravitee.rest.api.management.v2.rest.model.Integration;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationAgentState;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationBrokerCertificateOnlyIssue;
+import io.gravitee.rest.api.management.v2.rest.model.IntegrationHealth;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationIngestionResponse;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationProductCertificateOnlyAccess;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationReservedPrefixClientId;
+import io.gravitee.rest.api.management.v2.rest.model.IntegrationStuckSubscriptions;
 import io.gravitee.rest.api.management.v2.rest.model.Links;
 import io.gravitee.rest.api.management.v2.rest.model.Pagination;
 import io.gravitee.rest.api.management.v2.rest.model.PrimaryOwner;
@@ -104,10 +106,12 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.SecurityContext;
 import java.security.Principal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -620,6 +624,75 @@ public class IntegrationResourceTest extends AbstractResourceTest {
                 )
             );
             assertThat(integration.getReservedPrefixClientIdCount()).isEqualTo(1);
+        }
+
+        @Test
+        void should_get_the_health_of_a_solace_integration() {
+            givenASolaceIntegrationAndAnApplicationWithAReservedClientId();
+            apiCrudServiceInMemory.initWith(List.of(ApiFixtures.aFederatedApi().toBuilder().environmentId(ENVIRONMENT).build()));
+            var errorSince = Instant.now().minus(Duration.ofHours(2)).truncatedTo(ChronoUnit.MILLIS);
+            subscriptionCrudServiceInMemory.initWith(
+                List.of(
+                    SubscriptionFixtures.aSubscription()
+                        .toBuilder()
+                        .id("subscription-1")
+                        .apiId(ApiFixtures.aFederatedApi().getId())
+                        .referenceId(ApiFixtures.aFederatedApi().getId())
+                        .federatedMtlsCommonName("cn")
+                        .build()
+                )
+            );
+            federatedSubscriptionStatusCrudServiceInMemory.initWith(
+                List.of(
+                    FederatedSubscriptionStatus.builder()
+                        .subscriptionId("subscription-1")
+                        .integrationId(INTEGRATION_ID)
+                        .status(FederatedSubscriptionStatus.Status.ERROR)
+                        .statusSince(Date.from(errorSince))
+                        .lastReadAt(new Date())
+                        .build()
+                )
+            );
+
+            Response response = target.path("health").request().get();
+
+            var none = new IntegrationStuckSubscriptions().count(0);
+            assertThat(response.readEntity(IntegrationHealth.class)).isEqualTo(
+                new IntegrationHealth()
+                    .federatedMtlsSubscriptions(1)
+                    .error(new IntegrationStuckSubscriptions().count(1).oldestSince(errorSince.atOffset(ZoneOffset.UTC)))
+                    .unknown(none)
+                    .notFound(none)
+                    .approvalOverdue(none)
+                    .heldApprovals(none)
+                    .liveAccessOnClosed(none)
+            );
+        }
+
+        @Test
+        void should_return_no_health_for_an_integration_without_mtls_registrations() {
+            givenAnIntegration(IntegrationFixture.anApiIntegration().withId(INTEGRATION_ID));
+
+            Response response = target.path("health").request().get();
+
+            assertThat(response).hasStatus(HttpStatusCode.NO_CONTENT_204);
+        }
+
+        @Test
+        void should_return_403_on_the_health_without_the_integration_read_permission() {
+            givenASolaceIntegrationAndAnApplicationWithAReservedClientId();
+            when(
+                permissionService.hasPermission(
+                    eq(GraviteeContext.getExecutionContext()),
+                    eq(RolePermission.INTEGRATION_DEFINITION),
+                    eq(INTEGRATION_ID),
+                    eq(RolePermissionAction.READ)
+                )
+            ).thenReturn(false);
+
+            Response response = target.path("health").request().get();
+
+            assertThat(response).hasStatus(HttpStatusCode.FORBIDDEN_403);
         }
 
         @Test

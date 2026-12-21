@@ -52,6 +52,9 @@ public interface SubscriptionQueryService {
     /** Accepted subscriptions of the applications, whatever they subscribe to and whatever their environment. */
     List<SubscriptionEntity> findAcceptedByApplicationIds(Set<String> applicationIds);
 
+    /** The pending, accepted and paused subscriptions of these APIs, in one read. */
+    List<SubscriptionEntity> findActiveByApiIds(Set<String> apiIds);
+
     List<SubscriptionEntity> findActiveByApplicationIdAndReferenceIdAndReferenceType(
         String applicationId,
         String referenceId,
