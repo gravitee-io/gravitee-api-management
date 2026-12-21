@@ -15,6 +15,8 @@
  */
 package io.gravitee.apim.core.portal_page.use_case;
 
+import static fixtures.core.model.SwaggerUiConfigurationFixtures.aSwaggerSettingsBuilder;
+import static fixtures.core.model.SwaggerUiConfigurationFixtures.aSwaggerUiConfigurationBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -52,9 +54,12 @@ import io.gravitee.apim.core.portal_page.domain_service.reconciliation.HomepageR
 import io.gravitee.apim.core.portal_page.exception.HomepageAlreadyExistsException;
 import io.gravitee.apim.core.portal_page.exception.PortalPageContentTemplateException;
 import io.gravitee.apim.core.portal_page.model.AutomationMetadata;
+import io.gravitee.apim.core.portal_page.model.DeclaredOpenApiConfiguration;
 import io.gravitee.apim.core.portal_page.model.GraviteeMarkdownPageContent;
+import io.gravitee.apim.core.portal_page.model.OpenApiConfiguration;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentType;
+import io.gravitee.apim.core.portal_page.model.RedocConfiguration;
 import io.gravitee.apim.core.portal_page.service_provider.PortalNavigationTemplatingService;
 import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
@@ -140,6 +145,33 @@ class ValidatePortalDocumentationUseCaseTest {
 
     @Nested
     class WhatTheWriteRefuses {
+
+        @Test
+        void should_report_a_swagger_block_declared_with_the_redoc_viewer() {
+            assertReportsTheWriteRefusal(
+                writeValidator,
+                configuredInput(PortalPageContentType.OPENAPI, "openapi: 3.0.0", redocWithSwaggerSettings()),
+                "a REDOC page accepts no swagger block: remove it to use the REDOC viewer"
+            );
+        }
+
+        @Test
+        void should_report_a_configuration_declared_on_a_page_that_is_not_openapi() {
+            assertReportsTheWriteRefusal(
+                writeValidator,
+                configuredInput(PortalPageContentType.GRAVITEE_MARKDOWN, "# Hello", declaredRedoc()),
+                "configuration is only supported on an OPENAPI page (was: GRAVITEE_MARKDOWN)"
+            );
+        }
+
+        @Test
+        void should_report_a_try_it_url_declared_together_with_entrypoints_as_servers() {
+            assertReportsTheWriteRefusal(
+                writeValidator,
+                configuredInput(PortalPageContentType.OPENAPI, "openapi: 3.0.0", swaggerServingEntrypoints()),
+                "tryItURL must be empty when entrypointsAsServers is true"
+            );
+        }
 
         @Test
         void should_report_blank_content_on_an_update() {
@@ -314,6 +346,7 @@ class ValidatePortalDocumentationUseCaseTest {
                 null,
                 0,
                 PortalArea.HOMEPAGE,
+                null,
                 null
             )
         );
@@ -343,6 +376,7 @@ class ValidatePortalDocumentationUseCaseTest {
             null,
             0,
             PortalArea.HOMEPAGE,
+            null,
             null
         );
 
@@ -359,6 +393,75 @@ class ValidatePortalDocumentationUseCaseTest {
             });
     }
 
+    @Test
+    void should_answer_with_the_declared_configuration_when_the_checks_accept_it() {
+        var output = useCase.execute(configuredInput(PortalPageContentType.OPENAPI, "openapi: 3.0.0", declaredSwaggerWithTryIt()));
+
+        assertThat(output.errors()).isEmpty();
+        assertThat(output.configuration()).isEqualTo(declaredSwaggerWithTryIt().stored());
+    }
+
+    @Test
+    void should_answer_without_the_declared_configuration_when_it_is_refused() {
+        var output = useCase.execute(configuredInput(PortalPageContentType.OPENAPI, "openapi: 3.0.0", redocWithSwaggerSettings()));
+
+        assertThat(output.errors()).isNotEmpty();
+        assertThat(output.configuration()).isEqualTo(new RedocConfiguration());
+    }
+
+    @Test
+    void should_answer_with_redoc_for_a_page_of_a_portal_that_does_not_exist_yet() {
+        portalCrudService.reset();
+
+        var output = useCase.execute(configuredInput(PortalPageContentType.OPENAPI, "openapi: 3.0.0", null));
+
+        assertThat(output.configuration()).isEqualTo(new RedocConfiguration());
+    }
+
+    private static DeclaredOpenApiConfiguration declaredSwaggerWithTryIt() {
+        return new DeclaredOpenApiConfiguration(
+            OpenApiConfiguration.Viewer.SWAGGER,
+            "https://api.example.com",
+            aSwaggerSettingsBuilder().tryIt(true).build()
+        );
+    }
+
+    private static CreateOrUpdatePortalDocumentationUseCase.Input configuredInput(
+        PortalPageContentType type,
+        String content,
+        DeclaredOpenApiConfiguration configuration
+    ) {
+        return new CreateOrUpdatePortalDocumentationUseCase.Input(
+            AUDIT_INFO,
+            DOC_ID,
+            PORTAL_ID,
+            "Payments API",
+            type,
+            content,
+            "/projects/alpha",
+            1,
+            null,
+            null,
+            configuration
+        );
+    }
+
+    private static DeclaredOpenApiConfiguration swaggerServingEntrypoints() {
+        return new DeclaredOpenApiConfiguration(
+            OpenApiConfiguration.Viewer.SWAGGER,
+            "https://api.example.com",
+            aSwaggerSettingsBuilder().tryIt(true).entrypointsAsServers(true).build()
+        );
+    }
+
+    private static DeclaredOpenApiConfiguration declaredRedoc() {
+        return new DeclaredOpenApiConfiguration(OpenApiConfiguration.Viewer.REDOC, "", null);
+    }
+
+    private static DeclaredOpenApiConfiguration redocWithSwaggerSettings() {
+        return new DeclaredOpenApiConfiguration(OpenApiConfiguration.Viewer.REDOC, "", aSwaggerSettingsBuilder().tryIt(true).build());
+    }
+
     private static CreateOrUpdatePortalDocumentationUseCase.Input homepageInput(String hrid, String name) {
         var id = PortalPageContentId.of(HRIDToUUID.portalDocumentation().context(AUDIT_INFO).portal(PORTAL_HRID).hrid(hrid).id());
         return new CreateOrUpdatePortalDocumentationUseCase.Input(
@@ -371,6 +474,7 @@ class ValidatePortalDocumentationUseCaseTest {
             null,
             0,
             PortalArea.HOMEPAGE,
+            null,
             null
         );
     }
@@ -413,6 +517,7 @@ class ValidatePortalDocumentationUseCaseTest {
             content,
             location,
             order,
+            null,
             null,
             null
         );

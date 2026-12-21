@@ -21,6 +21,8 @@ import io.gravitee.apim.core.portal.domain_service.PortalAutomationScopeDomainSe
 import io.gravitee.apim.core.portal.model.PortalArea;
 import io.gravitee.apim.core.portal.model.PortalId;
 import io.gravitee.apim.core.portal.validation.NavigationPathValidator;
+import io.gravitee.apim.core.portal_page.domain_service.validation.OpenApiConfigurationValidator;
+import io.gravitee.apim.core.portal_page.model.DeclaredOpenApiConfiguration;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentType;
 import io.gravitee.apim.core.validation.Validator;
@@ -49,7 +51,8 @@ public class ValidatePortalDocumentationDomainService implements Validator<Valid
         String content,
         String location,
         Integer order,
-        PortalArea area
+        PortalArea area,
+        DeclaredOpenApiConfiguration configuration
     ) implements Validator.Input {}
 
     @Override
@@ -70,6 +73,7 @@ public class ValidatePortalDocumentationDomainService implements Validator<Valid
         if (input.location() != null) {
             errors.addAll(NavigationPathValidator.validate(input.location(), "location"));
         }
+        errors.addAll(OpenApiConfigurationValidator.validate(input.configuration(), input.type()));
 
         return Result.ofBoth(input, errors);
     }

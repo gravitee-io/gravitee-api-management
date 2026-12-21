@@ -23,6 +23,7 @@ import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.query_service.PortalPageContentQueryService;
 import io.gravitee.apim.core.portal_page.use_case.CreateOrUpdatePortalDocumentationUseCase;
 import io.gravitee.apim.core.portal_page.use_case.ValidatePortalDocumentationUseCase;
+import io.gravitee.apim.rest.api.automation.mapper.DocumentationConfigurationMapper;
 import io.gravitee.apim.rest.api.automation.mapper.PortalDocumentationMapper;
 import io.gravitee.apim.rest.api.automation.model.DocumentationSpec;
 import io.gravitee.common.http.MediaType;
@@ -98,18 +99,19 @@ public class PortalDocumentationsResource extends AbstractResource {
             spec.getLocation(),
             spec.getOrder(),
             PortalDocumentationMapper.INSTANCE.toDomainArea(spec.getArea()),
-            PortalDocumentationMapper.INSTANCE.toDomainVisibility(spec.getVisibility())
+            PortalDocumentationMapper.INSTANCE.toDomainVisibility(spec.getVisibility()),
+            DocumentationConfigurationMapper.toDomainConfiguration(spec.getConfiguration())
         );
         var output = dryRun ? validatePortalDocumentationUseCase.execute(input) : createOrUpdatePortalDocumentationUseCase.execute(input);
 
-        return Response.ok(
-            PortalDocumentationMapper.INSTANCE.toDocumentationState(
-                spec,
-                output.id() != null ? output.id().toString() : null,
-                output.errors(),
-                auditInfo,
-                portalHrid
-            )
-        ).build();
+        var state = PortalDocumentationMapper.INSTANCE.toDocumentationState(
+            spec,
+            output.id() != null ? output.id().toString() : null,
+            output.errors(),
+            auditInfo,
+            portalHrid
+        );
+        state.setConfiguration(DocumentationConfigurationMapper.toWireConfiguration(output.configuration()));
+        return Response.ok(state).build();
     }
 }

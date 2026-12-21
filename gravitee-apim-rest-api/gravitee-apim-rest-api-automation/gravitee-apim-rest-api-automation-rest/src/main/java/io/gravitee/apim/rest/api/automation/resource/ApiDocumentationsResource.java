@@ -26,6 +26,7 @@ import io.gravitee.apim.core.portal_page.use_case.ValidateApiDocumentationUseCas
 import io.gravitee.apim.rest.api.automation.helpers.ApiDocumentationOwnership;
 import io.gravitee.apim.rest.api.automation.helpers.ApiIdResolver;
 import io.gravitee.apim.rest.api.automation.mapper.ApiDocumentationMapper;
+import io.gravitee.apim.rest.api.automation.mapper.DocumentationConfigurationMapper;
 import io.gravitee.apim.rest.api.automation.model.DocumentationArea;
 import io.gravitee.apim.rest.api.automation.model.DocumentationSpec;
 import io.gravitee.common.http.MediaType;
@@ -100,18 +101,19 @@ public class ApiDocumentationsResource extends AbstractResource {
             spec.getContent(),
             spec.getLocation(),
             spec.getOrder(),
-            ApiDocumentationMapper.INSTANCE.toDomainVisibility(spec.getVisibility())
+            ApiDocumentationMapper.INSTANCE.toDomainVisibility(spec.getVisibility()),
+            DocumentationConfigurationMapper.toDomainConfiguration(spec.getConfiguration())
         );
         var output = dryRun ? validateApiDocumentationUseCase.execute(input) : createOrUpdateApiDocumentationUseCase.execute(input);
 
-        return Response.ok(
-            ApiDocumentationMapper.INSTANCE.toDocumentationState(
-                spec,
-                output.id() != null ? output.id().toString() : null,
-                output.errors(),
-                auditInfo,
-                apiHrid
-            )
-        ).build();
+        var state = ApiDocumentationMapper.INSTANCE.toDocumentationState(
+            spec,
+            output.id() != null ? output.id().toString() : null,
+            output.errors(),
+            auditInfo,
+            apiHrid
+        );
+        state.setConfiguration(DocumentationConfigurationMapper.toWireConfiguration(output.configuration()));
+        return Response.ok(state).build();
     }
 }

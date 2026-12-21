@@ -15,6 +15,8 @@
  */
 package io.gravitee.apim.core.portal_page.use_case;
 
+import static fixtures.core.model.SwaggerUiConfigurationFixtures.aSwaggerSettingsBuilder;
+import static fixtures.core.model.SwaggerUiConfigurationFixtures.aSwaggerUiConfigurationBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -45,11 +47,14 @@ import io.gravitee.apim.core.portal_page.domain_service.ValidateApiDocumentation
 import io.gravitee.apim.core.portal_page.domain_service.ValidateApiDocumentationWriteDomainService;
 import io.gravitee.apim.core.portal_page.exception.ParentTypeMismatchException;
 import io.gravitee.apim.core.portal_page.exception.PortalPageContentTemplateException;
+import io.gravitee.apim.core.portal_page.model.DeclaredOpenApiConfiguration;
 import io.gravitee.apim.core.portal_page.model.NavigationItemReference;
+import io.gravitee.apim.core.portal_page.model.OpenApiConfiguration;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItemId;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationPage;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentType;
+import io.gravitee.apim.core.portal_page.model.RedocConfiguration;
 import io.gravitee.apim.core.portal_page.service_provider.PortalNavigationTemplatingService;
 import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
@@ -138,6 +143,30 @@ class ValidateApiDocumentationUseCaseTest {
             assertReportsTheWriteRefusal(
                 input("Getting Started", PortalPageContentType.GRAVITEE_MARKDOWN, "${drp.missing}", "/getting-started", 1),
                 "Invalid expression or value is missing for drp"
+            );
+        }
+
+        @Test
+        void should_report_a_configuration_declared_on_a_page_that_is_not_openapi() {
+            assertReportsTheWriteRefusal(
+                configuredInput(PortalPageContentType.GRAVITEE_MARKDOWN, "# Hello", declaredRedoc()),
+                "configuration is only supported on an OPENAPI page (was: GRAVITEE_MARKDOWN)"
+            );
+        }
+
+        @Test
+        void should_report_a_try_it_url_declared_together_with_entrypoints_as_servers() {
+            assertReportsTheWriteRefusal(
+                configuredInput(PortalPageContentType.OPENAPI, "openapi: 3.0.0", swaggerServingEntrypoints()),
+                "tryItURL must be empty when entrypointsAsServers is true"
+            );
+        }
+
+        @Test
+        void should_report_a_swagger_block_declared_with_the_redoc_viewer() {
+            assertReportsTheWriteRefusal(
+                configuredInput(PortalPageContentType.OPENAPI, "openapi: 3.0.0", redocWithSwaggerSettings()),
+                "a REDOC page accepts no swagger block: remove it to use the REDOC viewer"
             );
         }
 
@@ -245,6 +274,41 @@ class ValidateApiDocumentationUseCaseTest {
             });
     }
 
+    private static CreateOrUpdateApiDocumentationUseCase.Input configuredInput(
+        PortalPageContentType type,
+        String content,
+        DeclaredOpenApiConfiguration configuration
+    ) {
+        return new CreateOrUpdateApiDocumentationUseCase.Input(
+            AUDIT_INFO,
+            DOC_ID,
+            API_ID,
+            "Payments API",
+            type,
+            content,
+            "/payments",
+            1,
+            null,
+            configuration
+        );
+    }
+
+    private static DeclaredOpenApiConfiguration swaggerServingEntrypoints() {
+        return new DeclaredOpenApiConfiguration(
+            OpenApiConfiguration.Viewer.SWAGGER,
+            "https://api.example.com",
+            aSwaggerSettingsBuilder().tryIt(true).entrypointsAsServers(true).build()
+        );
+    }
+
+    private static DeclaredOpenApiConfiguration declaredRedoc() {
+        return new DeclaredOpenApiConfiguration(OpenApiConfiguration.Viewer.REDOC, "", null);
+    }
+
+    private static DeclaredOpenApiConfiguration redocWithSwaggerSettings() {
+        return new DeclaredOpenApiConfiguration(OpenApiConfiguration.Viewer.REDOC, "", aSwaggerSettingsBuilder().tryIt(true).build());
+    }
+
     private static CreateOrUpdateApiDocumentationUseCase.Input input(
         String name,
         PortalPageContentType type,
@@ -252,6 +316,17 @@ class ValidateApiDocumentationUseCaseTest {
         String location,
         Integer order
     ) {
-        return new CreateOrUpdateApiDocumentationUseCase.Input(AUDIT_INFO, DOC_ID, API_ID, name, type, content, location, order, null);
+        return new CreateOrUpdateApiDocumentationUseCase.Input(
+            AUDIT_INFO,
+            DOC_ID,
+            API_ID,
+            name,
+            type,
+            content,
+            location,
+            order,
+            null,
+            null
+        );
     }
 }

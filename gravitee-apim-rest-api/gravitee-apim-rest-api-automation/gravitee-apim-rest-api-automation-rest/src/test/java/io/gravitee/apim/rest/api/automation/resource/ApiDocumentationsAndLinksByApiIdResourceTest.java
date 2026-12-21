@@ -123,7 +123,11 @@ class ApiDocumentationsAndLinksByApiIdResourceTest extends AbstractResourceTest 
         @Test
         void should_write_the_documentation_on_the_api_with_that_id() {
             when(createOrUpdateApiDocumentationUseCase.execute(any())).thenReturn(
-                new CreateOrUpdateApiDocumentationUseCase.Output(PortalPageContentId.of("00000000-0000-0000-0000-0000000000c1"), List.of())
+                new CreateOrUpdateApiDocumentationUseCase.Output(
+                    PortalPageContentId.of("00000000-0000-0000-0000-0000000000c1"),
+                    List.of(),
+                    null
+                )
             );
 
             assertThat(put("documentations", "api-documentation.json", false)).isEqualTo(200);

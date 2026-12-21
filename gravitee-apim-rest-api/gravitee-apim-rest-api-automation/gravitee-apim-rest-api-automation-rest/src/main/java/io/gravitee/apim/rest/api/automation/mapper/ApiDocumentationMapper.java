@@ -84,6 +84,9 @@ public interface ApiDocumentationMapper {
         state.setOrder(meta.order().orElse(null));
         state.setArea(toWireArea(io.gravitee.apim.core.portal.model.PortalArea.TOP_NAVBAR));
         state.setVisibility(toWireVisibility(visibility));
+        if (pageContent instanceof OpenApiPageContent openApi) {
+            state.setConfiguration(DocumentationConfigurationMapper.toWireConfiguration(openApi.getViewerSettings()));
+        }
         return state;
     }
 

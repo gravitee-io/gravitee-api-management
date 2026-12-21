@@ -15,6 +15,8 @@
  */
 package io.gravitee.apim.core.portal_page.use_case;
 
+import static fixtures.core.model.SwaggerUiConfigurationFixtures.aSwaggerSettingsBuilder;
+import static fixtures.core.model.SwaggerUiConfigurationFixtures.aSwaggerUiConfigurationBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -39,8 +41,13 @@ import io.gravitee.apim.core.portal_page.domain_service.PortalPageContentValidat
 import io.gravitee.apim.core.portal_page.domain_service.ValidateApiDocumentationDomainService;
 import io.gravitee.apim.core.portal_page.domain_service.ValidateApiDocumentationWriteDomainService;
 import io.gravitee.apim.core.portal_page.model.AutomationMetadata;
+import io.gravitee.apim.core.portal_page.model.DeclaredOpenApiConfiguration;
+import io.gravitee.apim.core.portal_page.model.OpenApiConfiguration;
+import io.gravitee.apim.core.portal_page.model.OpenApiPageContent;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentType;
+import io.gravitee.apim.core.portal_page.model.RedocConfiguration;
+import io.gravitee.apim.core.portal_page.model.SwaggerUiConfiguration;
 import io.gravitee.apim.core.portal_page.service_provider.PortalNavigationTemplatingService;
 import io.gravitee.rest.api.service.common.HRIDToUUID;
 import java.util.List;
@@ -227,6 +234,146 @@ class CreateOrUpdateApiDocumentationUseCaseTest {
         assertThat(crudService.storage()).isEmpty();
     }
 
+    @Test
+    void should_store_declared_configuration_when_creating() {
+        useCase.execute(openApiInput(declaredSwagger("https://api.example.com", false)));
+
+        assertThat(storedViewerSettings()).isEqualTo(swaggerConfiguration("https://api.example.com", false));
+    }
+
+    @Test
+    void should_default_to_redoc_when_creating_without_configuration() {
+        useCase.execute(openApiInput(null));
+
+        assertThat(storedViewerSettings()).isEqualTo(new RedocConfiguration());
+    }
+
+    @Test
+    void should_keep_existing_configuration_when_omitted_on_update() {
+        useCase.execute(openApiInput(declaredSwagger("https://api.example.com", false)));
+        queryService.initWith(crudService.storage());
+
+        useCase.execute(openApiInput(null));
+
+        assertThat(storedViewerSettings()).isEqualTo(swaggerConfiguration("https://api.example.com", false));
+    }
+
+    @Test
+    void should_replace_configuration_when_declared_on_update() {
+        useCase.execute(openApiInput(declaredSwagger("https://api.example.com", false)));
+        queryService.initWith(crudService.storage());
+
+        useCase.execute(openApiInput(declaredRedoc("https://redoc.example.com")));
+
+        assertThat(storedViewerSettings()).isEqualTo(new RedocConfiguration("https://redoc.example.com"));
+    }
+
+    @Test
+    void should_reject_configuration_on_a_non_openapi_page() {
+        var throwable = catchThrowable(() ->
+            useCase.execute(
+                new CreateOrUpdateApiDocumentationUseCase.Input(
+                    AUDIT_INFO,
+                    DOC_ID,
+                    API_ID,
+                    "Getting Started",
+                    PortalPageContentType.GRAVITEE_MARKDOWN,
+                    "# Hello",
+                    "/getting-started",
+                    1,
+                    null,
+                    declaredRedoc("")
+                )
+            )
+        );
+
+        assertThat(throwable).isInstanceOf(ValidationDomainException.class);
+        assertThat(throwable.getMessage()).contains("OPENAPI");
+        assertThat(crudService.storage()).isEmpty();
+    }
+
+    @Test
+    void should_reject_try_it_url_when_entrypoints_as_servers_is_enabled() {
+        var throwable = catchThrowable(() -> useCase.execute(openApiInput(declaredSwagger("https://api.example.com", true))));
+
+        assertThat(throwable).isInstanceOf(ValidationDomainException.class);
+        assertThat(throwable.getMessage()).contains("entrypointsAsServers");
+        assertThat(crudService.storage()).isEmpty();
+    }
+
+    @Test
+    void should_reject_a_swagger_block_declared_with_the_redoc_viewer() {
+        var throwable = catchThrowable(() ->
+            useCase.execute(
+                openApiInput(new DeclaredOpenApiConfiguration(OpenApiConfiguration.Viewer.REDOC, "", aSwaggerSettingsBuilder().build()))
+            )
+        );
+
+        assertThat(throwable).isInstanceOf(ValidationDomainException.class);
+        assertThat(throwable.getMessage()).contains("REDOC page accepts no swagger block");
+        assertThat(crudService.storage()).isEmpty();
+    }
+
+    @Test
+    void should_reject_a_try_it_url_that_is_not_an_http_url() {
+        var throwable = catchThrowable(() -> useCase.execute(openApiInput(declaredSwagger("https:///petstore", false))));
+
+        assertThat(throwable).isInstanceOf(ValidationDomainException.class);
+        assertThat(throwable.getMessage()).contains("tryItURL must be empty, or an http or https URL with a host");
+        assertThat(crudService.storage()).isEmpty();
+    }
+
+    @Test
+    void should_accept_a_try_it_url_whose_scheme_is_uppercase() {
+        useCase.execute(openApiInput(declaredSwagger("HTTP://api.example.com", false)));
+
+        assertThat(crudService.storage()).hasSize(1);
+    }
+
+    @Test
+    void should_reject_a_relative_try_it_url() {
+        var throwable = catchThrowable(() -> useCase.execute(openApiInput(declaredSwagger("/my-api", false))));
+
+        assertThat(throwable).isInstanceOf(ValidationDomainException.class);
+        assertThat(throwable.getMessage()).contains("tryItURL must be empty, or an http or https URL with a host");
+        assertThat(crudService.storage()).isEmpty();
+    }
+
+    private OpenApiConfiguration storedViewerSettings() {
+        return ((OpenApiPageContent) crudService.storage().get(0)).getViewerSettings();
+    }
+
+    private static CreateOrUpdateApiDocumentationUseCase.Input openApiInput(DeclaredOpenApiConfiguration configuration) {
+        return new CreateOrUpdateApiDocumentationUseCase.Input(
+            AUDIT_INFO,
+            DOC_ID,
+            API_ID,
+            "Payments API",
+            PortalPageContentType.OPENAPI,
+            "openapi: 3.0.0",
+            "/payments",
+            1,
+            null,
+            configuration
+        );
+    }
+
+    private static DeclaredOpenApiConfiguration declaredSwagger(String tryItUrl, boolean entrypointsAsServers) {
+        return new DeclaredOpenApiConfiguration(
+            OpenApiConfiguration.Viewer.SWAGGER,
+            tryItUrl,
+            aSwaggerSettingsBuilder().tryIt(true).entrypointsAsServers(entrypointsAsServers).build()
+        );
+    }
+
+    private static DeclaredOpenApiConfiguration declaredRedoc(String tryItUrl) {
+        return new DeclaredOpenApiConfiguration(OpenApiConfiguration.Viewer.REDOC, tryItUrl, null);
+    }
+
+    private static SwaggerUiConfiguration swaggerConfiguration(String tryItUrl, boolean entrypointsAsServers) {
+        return aSwaggerUiConfigurationBuilder().tryIt(true).tryItUrl(tryItUrl).entrypointsAsServers(entrypointsAsServers).build();
+    }
+
     private static CreateOrUpdateApiDocumentationUseCase.Input input(
         String name,
         PortalPageContentType type,
@@ -234,6 +381,17 @@ class CreateOrUpdateApiDocumentationUseCaseTest {
         String location,
         Integer order
     ) {
-        return new CreateOrUpdateApiDocumentationUseCase.Input(AUDIT_INFO, DOC_ID, API_ID, name, type, content, location, order, null);
+        return new CreateOrUpdateApiDocumentationUseCase.Input(
+            AUDIT_INFO,
+            DOC_ID,
+            API_ID,
+            name,
+            type,
+            content,
+            location,
+            order,
+            null,
+            null
+        );
     }
 }

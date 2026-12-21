@@ -29,6 +29,7 @@ import io.gravitee.apim.core.portal_page.use_case.GetPortalPageContentUseCase;
 import io.gravitee.apim.core.portal_page.use_case.UpdatePortalNavigationItemUseCase;
 import io.gravitee.apim.core.portal_page.use_case.UpdatePortalPageContentConfigurationUseCase;
 import io.gravitee.apim.core.portal_page.use_case.UpdatePortalPageContentUseCase;
+import io.gravitee.apim.core.utils.HttpUrls;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.management.v2.rest.mapper.PortalNavigationItemsMapper;
 import io.gravitee.rest.api.management.v2.rest.mapper.PortalPageContentMapper;
@@ -59,8 +60,6 @@ import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.Response;
-import java.net.URI;
-import java.net.URISyntaxException;
 
 public class ApiDocumentationNavigationItemResource extends AbstractResource {
 
@@ -265,18 +264,8 @@ public class ApiDocumentationNavigationItemResource extends AbstractResource {
             case SwaggerUiConfiguration swagger -> swagger.tryItUrl();
             case RedocConfiguration redoc -> redoc.tryItUrl();
         };
-        if (!tryItUrl.isEmpty() && !isHttpUrl(tryItUrl)) {
+        if (!tryItUrl.isEmpty() && !HttpUrls.isHttpUrl(tryItUrl)) {
             throw new InvalidUrlFormatException();
-        }
-    }
-
-    private static boolean isHttpUrl(String url) {
-        try {
-            var uri = new URI(url);
-            var isHttpScheme = "http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme());
-            return isHttpScheme && uri.getRawAuthority() != null;
-        } catch (URISyntaxException e) {
-            return false;
         }
     }
 }

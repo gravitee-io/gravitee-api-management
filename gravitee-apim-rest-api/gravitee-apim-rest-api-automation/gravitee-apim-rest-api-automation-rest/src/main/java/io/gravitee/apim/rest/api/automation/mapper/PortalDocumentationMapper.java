@@ -86,6 +86,9 @@ public interface PortalDocumentationMapper {
         state.setOrder(meta.order().orElse(null));
         state.setArea(toWireArea(area));
         state.setVisibility(toWireVisibility(visibility));
+        if (pageContent instanceof OpenApiPageContent openApi) {
+            state.setConfiguration(DocumentationConfigurationMapper.toWireConfiguration(openApi.getViewerSettings()));
+        }
         return state;
     }
 

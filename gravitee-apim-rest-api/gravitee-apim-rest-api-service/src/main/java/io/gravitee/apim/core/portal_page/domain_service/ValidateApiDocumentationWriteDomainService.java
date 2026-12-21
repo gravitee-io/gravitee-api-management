@@ -24,9 +24,10 @@ import io.gravitee.apim.core.portal.model.PortalVisibility;
 import io.gravitee.apim.core.portal_page.model.AsyncApiPageContent;
 import io.gravitee.apim.core.portal_page.model.AutomationMetadata;
 import io.gravitee.apim.core.portal_page.model.GraviteeMarkdownPageContent;
+import io.gravitee.apim.core.portal_page.model.OpenApiConfiguration;
 import io.gravitee.apim.core.portal_page.model.OpenApiPageContent;
 import io.gravitee.apim.core.portal_page.model.PortalPageContent;
-import io.gravitee.apim.core.portal_page.model.RedocConfiguration;
+import io.gravitee.apim.core.portal_page.model.PortalPageContentType;
 import io.gravitee.apim.core.portal_page.model.UpdatePortalPageContent;
 import io.gravitee.apim.core.portal_page.query_service.PortalPageContentQueryService;
 import io.gravitee.apim.core.validation.Validator;
@@ -57,7 +58,13 @@ public class ValidateApiDocumentationWriteDomainService {
         }
 
         public UpdatePortalPageContent updateContent() {
-            return UpdatePortalPageContent.builder().content(sanitized.content()).build();
+            return UpdatePortalPageContent.builder().content(sanitized.content()).configuration(openApiConfiguration()).build();
+        }
+
+        public OpenApiConfiguration openApiConfiguration() {
+            return sanitized.type() == PortalPageContentType.OPENAPI
+                ? OpenApiConfigurationResolver.resolve(sanitized.configuration(), sameTypeUpdate())
+                : null;
         }
 
         public AutomationMetadata automationMetadata() {
@@ -77,10 +84,24 @@ public class ValidateApiDocumentationWriteDomainService {
             var meta = automationMetadata();
             return switch (sanitized.type()) {
                 case GRAVITEE_MARKDOWN -> new GraviteeMarkdownPageContent(id, orgId, envId, GraviteeMarkdown.of(sanitized.content()), meta);
-                case OPENAPI -> new OpenApiPageContent(id, orgId, envId, OpenApi.of(sanitized.content()), new RedocConfiguration(), meta);
+                case OPENAPI -> new OpenApiPageContent(id, orgId, envId, OpenApi.of(sanitized.content()), openApiConfiguration(), meta);
                 case ASYNCAPI -> new AsyncApiPageContent(id, orgId, envId, AsyncApi.of(sanitized.content()), meta);
             };
         }
+    }
+
+    /**
+     * The configuration the page would end up with, for an answer the checks could not produce themselves. A refused
+     * declaration is left out of the resolution, because a write that refuses it leaves the stored configuration as it
+     * is. Null for a page that is not an OpenAPI one.
+     */
+    public OpenApiConfiguration configurationFor(ValidateApiDocumentationDomainService.Input declared, boolean declarationAccepted) {
+        return declared.type() != PortalPageContentType.OPENAPI
+            ? null
+            : OpenApiConfigurationResolver.resolve(
+                declarationAccepted ? declared.configuration() : null,
+                portalPageContentQueryService.findById(declared.portalPageContentId())
+            );
     }
 
     /** The validator's errors; once it accepts, the checks against the stored page, which throw. */

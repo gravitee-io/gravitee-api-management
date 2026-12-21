@@ -18,6 +18,7 @@ package io.gravitee.apim.core.portal_page.use_case;
 import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.portal_page.domain_service.ValidateApiDocumentationWriteDomainService;
 import io.gravitee.apim.core.validation.DryRun;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 
 @UseCase
@@ -27,7 +28,14 @@ public class ValidateApiDocumentationUseCase {
     private final ValidateApiDocumentationWriteDomainService writeValidator;
 
     public CreateOrUpdateApiDocumentationUseCase.Output execute(CreateOrUpdateApiDocumentationUseCase.Input input) {
-        var errors = DryRun.errorsOf(() -> writeValidator.validate(input.toValidation()));
-        return new CreateOrUpdateApiDocumentationUseCase.Output(input.portalPageContentId(), errors);
+        var result = DryRun.resultOf(() -> writeValidator.validate(input.toValidation()), null);
+        return new CreateOrUpdateApiDocumentationUseCase.Output(
+            input.portalPageContentId(),
+            result.errors().orElseGet(List::of),
+            result
+                .value()
+                .map(ValidateApiDocumentationWriteDomainService.Validated::openApiConfiguration)
+                .orElseGet(() -> writeValidator.configurationFor(input.toValidation().declared(), result.severe().isEmpty()))
+        );
     }
 }

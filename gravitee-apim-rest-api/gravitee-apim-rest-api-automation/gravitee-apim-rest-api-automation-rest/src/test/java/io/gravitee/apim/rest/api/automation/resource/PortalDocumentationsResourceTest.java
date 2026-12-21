@@ -16,6 +16,7 @@
 package io.gravitee.apim.rest.api.automation.resource;
 
 import static fixtures.core.model.PortalPageContentFixtures.aGraviteeMarkdownPageContent;
+import static fixtures.core.model.SwaggerUiConfigurationFixtures.aSwaggerUiConfigurationBuilder;
 import static io.gravitee.rest.api.model.permissions.RolePermission.ENVIRONMENT_PORTAL;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.CREATE;
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
@@ -30,10 +31,12 @@ import static org.mockito.Mockito.when;
 
 import inmemory.PortalPageContentQueryServiceInMemory;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.portal_page.model.OpenApiConfiguration;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.use_case.CreateOrUpdatePortalDocumentationUseCase;
 import io.gravitee.apim.core.portal_page.use_case.ValidatePortalDocumentationUseCase;
 import io.gravitee.apim.core.validation.Validator;
+import io.gravitee.apim.rest.api.automation.model.DocumentationConfiguration;
 import io.gravitee.apim.rest.api.automation.model.DocumentationState;
 import io.gravitee.apim.rest.api.automation.resource.base.AbstractResourceTest;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
@@ -50,6 +53,7 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class PortalDocumentationsResourceTest extends AbstractResourceTest {
@@ -79,11 +83,62 @@ class PortalDocumentationsResourceTest extends AbstractResourceTest {
     class DryRun {
 
         @Test
+        void should_return_400_when_the_viewer_is_unknown() {
+            try (
+                var response = rootTarget()
+                    .queryParam("dryRun", true)
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("portal-documentation-unknown-viewer.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(400);
+                assertThat(response.readEntity(String.class)).contains("configuration.viewer").contains("Unexpected value 'RAPIDOC'");
+                verifyNoInteractions(validatePortalDocumentationUseCase);
+                verifyNoInteractions(createOrUpdatePortalDocumentationUseCase);
+            }
+        }
+
+        @Test
+        void should_return_400_when_doc_expansion_is_unknown() {
+            try (
+                var response = rootTarget()
+                    .queryParam("dryRun", true)
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("portal-documentation-unknown-doc-expansion.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(400);
+                assertThat(response.readEntity(String.class))
+                    .contains("configuration.swagger.docExpansion")
+                    .contains("Unexpected value 'all'");
+                verifyNoInteractions(validatePortalDocumentationUseCase);
+                verifyNoInteractions(createOrUpdatePortalDocumentationUseCase);
+            }
+        }
+
+        @Test
+        void should_return_400_when_the_viewer_is_missing() {
+            try (
+                var response = rootTarget()
+                    .queryParam("dryRun", true)
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("portal-documentation-missing-viewer.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(400);
+                assertThat(response.readEntity(String.class)).contains("configuration.viewer").contains("must not be null");
+                verifyNoInteractions(validatePortalDocumentationUseCase);
+                verifyNoInteractions(createOrUpdatePortalDocumentationUseCase);
+            }
+        }
+
+        @Test
         void should_return_populated_state_when_validation_passes() {
             when(validatePortalDocumentationUseCase.execute(any())).thenReturn(
                 new CreateOrUpdatePortalDocumentationUseCase.Output(
                     PortalPageContentId.of("00000000-0000-0000-0000-0000000000c1"),
-                    List.of()
+                    List.of(),
+                    null
                 )
             );
 
@@ -121,7 +176,8 @@ class PortalDocumentationsResourceTest extends AbstractResourceTest {
             when(validatePortalDocumentationUseCase.execute(any())).thenReturn(
                 new CreateOrUpdatePortalDocumentationUseCase.Output(
                     PortalPageContentId.of("00000000-0000-0000-0000-0000000000c1"),
-                    List.of(Validator.Error.severe("location must start with '/'"))
+                    List.of(Validator.Error.severe("location must start with '/'")),
+                    null
                 )
             );
 
@@ -156,17 +212,98 @@ class PortalDocumentationsResourceTest extends AbstractResourceTest {
                 verifyNoInteractions(createOrUpdatePortalDocumentationUseCase);
             }
         }
+
+        @Test
+        void should_answer_with_the_stored_configuration_on_a_dry_run() {
+            when(validatePortalDocumentationUseCase.execute(any())).thenReturn(
+                new CreateOrUpdatePortalDocumentationUseCase.Output(
+                    PortalPageContentId.of("00000000-0000-0000-0000-0000000000c1"),
+                    List.of(),
+                    aSwaggerUiConfigurationBuilder()
+                        .docExpansion("list")
+                        .maxDisplayedTags(5)
+                        .tryIt(true)
+                        .tryItUrl("https://api.example.com")
+                        .build()
+                )
+            );
+
+            try (
+                var response = rootTarget()
+                    .queryParam("dryRun", true)
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("portal-documentation.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                var state = response.readEntity(DocumentationState.class);
+                SoftAssertions.assertSoftly(soft -> {
+                    soft.assertThat(state.getConfiguration().getViewer()).isEqualTo(DocumentationConfiguration.ViewerEnum.SWAGGER);
+                    soft.assertThat(state.getConfiguration().getTryItURL()).isEqualTo("https://api.example.com");
+                    soft.assertThat(state.getConfiguration().getSwagger().getMaxDisplayedTags()).isEqualTo(5);
+                    soft.assertThat(state.getConfiguration().getSwagger().getDocExpansion().getValue()).isEqualTo("list");
+                });
+            }
+        }
     }
 
     @Nested
     class Run {
 
         @Test
+        void should_return_400_when_the_viewer_is_unknown() {
+            try (
+                var response = rootTarget()
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("portal-documentation-unknown-viewer.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(400);
+                assertThat(response.readEntity(String.class)).contains("configuration.viewer").contains("Unexpected value 'RAPIDOC'");
+                verifyNoInteractions(validatePortalDocumentationUseCase);
+                verifyNoInteractions(createOrUpdatePortalDocumentationUseCase);
+            }
+        }
+
+        @Test
+        void should_return_400_when_doc_expansion_is_unknown() {
+            try (
+                var response = rootTarget()
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("portal-documentation-unknown-doc-expansion.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(400);
+                assertThat(response.readEntity(String.class))
+                    .contains("configuration.swagger.docExpansion")
+                    .contains("Unexpected value 'all'");
+                verifyNoInteractions(validatePortalDocumentationUseCase);
+                verifyNoInteractions(createOrUpdatePortalDocumentationUseCase);
+            }
+        }
+
+        @Test
+        void should_return_400_when_the_viewer_is_missing() {
+            try (
+                var response = rootTarget()
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("portal-documentation-missing-viewer.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(400);
+                assertThat(response.readEntity(String.class)).contains("configuration.viewer").contains("must not be null");
+                verifyNoInteractions(validatePortalDocumentationUseCase);
+                verifyNoInteractions(createOrUpdatePortalDocumentationUseCase);
+            }
+        }
+
+        @Test
         void should_create_or_update_portal_documentation() {
             when(createOrUpdatePortalDocumentationUseCase.execute(any())).thenReturn(
                 new CreateOrUpdatePortalDocumentationUseCase.Output(
                     PortalPageContentId.of("00000000-0000-0000-0000-0000000000c1"),
-                    List.of()
+                    List.of(),
+                    null
                 )
             );
 
@@ -204,6 +341,118 @@ class PortalDocumentationsResourceTest extends AbstractResourceTest {
                 assertThat(response.getStatus()).isEqualTo(400);
             }
         }
+
+        @Test
+        void should_pass_a_swagger_block_declared_with_the_redoc_viewer_to_the_use_case() {
+            when(createOrUpdatePortalDocumentationUseCase.execute(any())).thenReturn(
+                new CreateOrUpdatePortalDocumentationUseCase.Output(
+                    PortalPageContentId.of("00000000-0000-0000-0000-0000000000c1"),
+                    List.of(),
+                    null
+                )
+            );
+
+            try (
+                var response = rootTarget()
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("portal-documentation-redoc-with-swagger.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(200);
+            }
+
+            var input = ArgumentCaptor.forClass(CreateOrUpdatePortalDocumentationUseCase.Input.class);
+            verify(createOrUpdatePortalDocumentationUseCase).execute(input.capture());
+            assertThat(input.getValue().configuration().viewer()).isEqualTo(OpenApiConfiguration.Viewer.REDOC);
+            assertThat(input.getValue().configuration().declaresSwaggerSettings()).isTrue();
+        }
+
+        @Test
+        void should_carry_the_declared_swagger_settings_to_the_write() {
+            when(createOrUpdatePortalDocumentationUseCase.execute(any())).thenReturn(
+                new CreateOrUpdatePortalDocumentationUseCase.Output(
+                    PortalPageContentId.of("00000000-0000-0000-0000-0000000000c1"),
+                    List.of(),
+                    null
+                )
+            );
+
+            try (
+                var response = rootTarget()
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("portal-documentation-swagger.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(200);
+            }
+
+            var input = ArgumentCaptor.forClass(CreateOrUpdatePortalDocumentationUseCase.Input.class);
+            verify(createOrUpdatePortalDocumentationUseCase).execute(input.capture());
+            assertThat(input.getValue().configuration().stored()).isEqualTo(
+                aSwaggerUiConfigurationBuilder()
+                    .docExpansion("list")
+                    .maxDisplayedTags(5)
+                    .tryIt(true)
+                    .tryItUrl("https://api.example.com")
+                    .build()
+            );
+        }
+
+        @Test
+        void should_leave_the_configuration_undeclared_when_the_spec_carries_none() {
+            when(createOrUpdatePortalDocumentationUseCase.execute(any())).thenReturn(
+                new CreateOrUpdatePortalDocumentationUseCase.Output(
+                    PortalPageContentId.of("00000000-0000-0000-0000-0000000000c1"),
+                    List.of(),
+                    null
+                )
+            );
+
+            try (
+                var response = rootTarget()
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("portal-documentation.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(200);
+            }
+
+            var input = ArgumentCaptor.forClass(CreateOrUpdatePortalDocumentationUseCase.Input.class);
+            verify(createOrUpdatePortalDocumentationUseCase).execute(input.capture());
+            assertThat(input.getValue().configuration()).isNull();
+        }
+
+        @Test
+        void should_answer_with_the_stored_configuration_when_the_spec_declares_none() {
+            when(createOrUpdatePortalDocumentationUseCase.execute(any())).thenReturn(
+                new CreateOrUpdatePortalDocumentationUseCase.Output(
+                    PortalPageContentId.of("00000000-0000-0000-0000-0000000000c1"),
+                    List.of(),
+                    aSwaggerUiConfigurationBuilder()
+                        .docExpansion("list")
+                        .maxDisplayedTags(5)
+                        .tryIt(true)
+                        .tryItUrl("https://api.example.com")
+                        .build()
+                )
+            );
+
+            try (
+                var response = rootTarget()
+                    .request()
+                    .accept(MediaType.APPLICATION_JSON_TYPE)
+                    .put(Entity.json(readJSON("portal-documentation.json")))
+            ) {
+                assertThat(response.getStatus()).isEqualTo(200);
+                var state = response.readEntity(DocumentationState.class);
+                SoftAssertions.assertSoftly(soft -> {
+                    soft.assertThat(state.getConfiguration().getViewer()).isEqualTo(DocumentationConfiguration.ViewerEnum.SWAGGER);
+                    soft.assertThat(state.getConfiguration().getTryItURL()).isEqualTo("https://api.example.com");
+                    soft.assertThat(state.getConfiguration().getSwagger().getMaxDisplayedTags()).isEqualTo(5);
+                    soft.assertThat(state.getConfiguration().getSwagger().getDocExpansion().getValue()).isEqualTo("list");
+                });
+            }
+        }
     }
 
     @Nested
@@ -219,7 +468,7 @@ class PortalDocumentationsResourceTest extends AbstractResourceTest {
 
         @BeforeEach
         void setUp() {
-            var output = new CreateOrUpdatePortalDocumentationUseCase.Output(documentationId, List.of());
+            var output = new CreateOrUpdatePortalDocumentationUseCase.Output(documentationId, List.of(), null);
             when(createOrUpdatePortalDocumentationUseCase.execute(any())).thenReturn(output);
             when(validatePortalDocumentationUseCase.execute(any())).thenReturn(output);
         }

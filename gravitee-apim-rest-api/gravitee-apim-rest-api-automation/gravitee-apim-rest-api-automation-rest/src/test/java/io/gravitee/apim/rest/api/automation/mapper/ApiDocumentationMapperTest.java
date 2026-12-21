@@ -15,6 +15,7 @@
  */
 package io.gravitee.apim.rest.api.automation.mapper;
 
+import static fixtures.core.model.SwaggerUiConfigurationFixtures.aSwaggerUiConfigurationBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.gravitee.apim.core.audit.model.AuditInfo;
@@ -25,6 +26,7 @@ import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentType;
 import io.gravitee.apim.core.portal_page.model.RedocConfiguration;
 import io.gravitee.apim.core.validation.Validator;
+import io.gravitee.apim.rest.api.automation.model.DocumentationConfiguration;
 import io.gravitee.apim.rest.api.automation.model.DocumentationSpec;
 import java.util.List;
 import java.util.Optional;
@@ -115,6 +117,42 @@ class ApiDocumentationMapperTest {
             soft.assertThat(state.getApiHrid()).isEqualTo("pets-api");
             soft.assertThat(state.getPortalHrid()).isNull();
             soft.assertThat(state.getErrors()).isNull();
+            soft.assertThat(state.getConfiguration().getViewer()).isEqualTo(DocumentationConfiguration.ViewerEnum.REDOC);
+            soft.assertThat(state.getConfiguration().getSwagger()).isNull();
+        });
+    }
+
+    @Test
+    void get_state_answers_every_swagger_setting_of_an_openapi_page() {
+        var meta = new AutomationMetadata(
+            AutomationMetadata.ReferenceType.API,
+            "api-id",
+            "Getting Started",
+            Optional.of("/getting-started"),
+            Optional.of(7)
+        );
+        var doc = new OpenApiPageContent(
+            DOC_ID,
+            "organization-id",
+            "environment-id",
+            OpenApi.of("openapi: 3.0.0"),
+            aSwaggerUiConfigurationBuilder()
+                .docExpansion("list")
+                .maxDisplayedTags(5)
+                .tryIt(true)
+                .tryItUrl("https://api.example.com")
+                .build(),
+            meta
+        );
+
+        var state = ApiDocumentationMapper.INSTANCE.toDocumentationState(doc, null, "getting-started", "pets-api");
+
+        SoftAssertions.assertSoftly(soft -> {
+            soft.assertThat(state.getConfiguration().getViewer()).isEqualTo(DocumentationConfiguration.ViewerEnum.SWAGGER);
+            soft.assertThat(state.getConfiguration().getTryItURL()).isEqualTo("https://api.example.com");
+            soft.assertThat(state.getConfiguration().getSwagger().getTryIt()).isTrue();
+            soft.assertThat(state.getConfiguration().getSwagger().getDocExpansion().getValue()).isEqualTo("list");
+            soft.assertThat(state.getConfiguration().getSwagger().getMaxDisplayedTags()).isEqualTo(5);
         });
     }
 
