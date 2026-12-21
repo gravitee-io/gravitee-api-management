@@ -16,7 +16,6 @@
 package io.gravitee.apim.core.portal_page.use_case;
 
 import static fixtures.core.model.SwaggerUiConfigurationFixtures.aSwaggerSettingsBuilder;
-import static fixtures.core.model.SwaggerUiConfigurationFixtures.aSwaggerUiConfigurationBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -272,6 +271,30 @@ class ValidateApiDocumentationUseCaseTest {
                 assertThat(error.isSevere()).isTrue();
                 assertThat(error.getMessage()).isEqualTo(refusal.getMessage());
             });
+    }
+
+    @Test
+    void should_answer_with_the_declared_configuration_when_the_checks_accept_it() {
+        var output = useCase.execute(configuredInput(PortalPageContentType.OPENAPI, "openapi: 3.0.0", declaredSwaggerWithTryIt()));
+
+        assertThat(output.errors()).isEmpty();
+        assertThat(output.configuration()).isEqualTo(declaredSwaggerWithTryIt().stored());
+    }
+
+    @Test
+    void should_answer_without_the_declared_configuration_when_it_is_refused() {
+        var output = useCase.execute(configuredInput(PortalPageContentType.OPENAPI, "openapi: 3.0.0", swaggerServingEntrypoints()));
+
+        assertThat(output.errors()).isNotEmpty();
+        assertThat(output.configuration()).isEqualTo(new RedocConfiguration());
+    }
+
+    private static DeclaredOpenApiConfiguration declaredSwaggerWithTryIt() {
+        return new DeclaredOpenApiConfiguration(
+            OpenApiConfiguration.Viewer.SWAGGER,
+            "https://api.example.com",
+            aSwaggerSettingsBuilder().tryIt(true).build()
+        );
     }
 
     private static CreateOrUpdateApiDocumentationUseCase.Input configuredInput(

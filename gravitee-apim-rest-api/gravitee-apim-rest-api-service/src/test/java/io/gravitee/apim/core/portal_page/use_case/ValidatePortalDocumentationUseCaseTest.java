@@ -16,7 +16,6 @@
 package io.gravitee.apim.core.portal_page.use_case;
 
 import static fixtures.core.model.SwaggerUiConfigurationFixtures.aSwaggerSettingsBuilder;
-import static fixtures.core.model.SwaggerUiConfigurationFixtures.aSwaggerUiConfigurationBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -403,7 +402,7 @@ class ValidatePortalDocumentationUseCaseTest {
 
     @Test
     void should_answer_without_the_declared_configuration_when_it_is_refused() {
-        var output = useCase.execute(configuredInput(PortalPageContentType.OPENAPI, "openapi: 3.0.0", redocWithSwaggerSettings()));
+        var output = useCase.execute(configuredInput(PortalPageContentType.OPENAPI, "openapi: 3.0.0", swaggerServingEntrypoints()));
 
         assertThat(output.errors()).isNotEmpty();
         assertThat(output.configuration()).isEqualTo(new RedocConfiguration());

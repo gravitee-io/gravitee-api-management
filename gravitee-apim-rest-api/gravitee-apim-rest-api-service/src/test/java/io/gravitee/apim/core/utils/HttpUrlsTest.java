@@ -35,6 +35,7 @@ class HttpUrlsTest {
             "http://my_host/",
             "https://[::1]:8443/petstore",
             "https://user@api.example.com/x",
+            "https://api.example.com:8443/x",
         }
     )
     void should_accept_an_absolute_http_url_with_a_host(String url) {

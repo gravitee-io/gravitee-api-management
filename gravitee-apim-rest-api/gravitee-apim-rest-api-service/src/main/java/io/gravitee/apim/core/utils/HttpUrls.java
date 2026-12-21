@@ -15,6 +15,7 @@
  */
 package io.gravitee.apim.core.utils;
 
+import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import lombok.AccessLevel;
@@ -24,7 +25,13 @@ import org.jspecify.annotations.Nullable;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class HttpUrls {
 
-    /** An absolute {@code http} or {@code https} URL carrying a host. A missing or unparsable URL is not one. */
+    /**
+     * An absolute {@code http} or {@code https} URL carrying a host. A missing or unparsable URL is not one, and
+     * neither is an authority that names only a port or only user information.
+     *
+     * <p>The host is read through {@link URI#toURL()} rather than {@link URI#getHost()}, which answers null for a name
+     * it does not consider registry-based, an internal host carrying an underscore for instance.
+     */
     public static boolean isHttpUrl(@Nullable String url) {
         if (url == null) {
             return false;
@@ -32,25 +39,9 @@ public final class HttpUrls {
         try {
             var uri = new URI(url);
             var isHttpScheme = "http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme());
-            return isHttpScheme && !host(uri.getRawAuthority()).isEmpty();
-        } catch (URISyntaxException e) {
+            return isHttpScheme && !uri.toURL().getHost().isEmpty();
+        } catch (URISyntaxException | MalformedURLException | IllegalArgumentException e) {
             return false;
         }
-    }
-
-    /**
-     * The host part of an authority, dropping the user information before it and the port after it. Read from the raw
-     * authority rather than {@code URI.getHost()}, which answers null for a name {@code java.net.URI} does not consider
-     * registry-based, an internal host carrying an underscore for instance.
-     */
-    private static String host(@Nullable String authority) {
-        if (authority == null) {
-            return "";
-        }
-        var afterUserInfo = authority.substring(authority.lastIndexOf('@') + 1);
-        var beforePort = afterUserInfo.startsWith("[")
-            ? afterUserInfo.substring(0, afterUserInfo.indexOf(']') + 1)
-            : afterUserInfo.split(":", 2)[0];
-        return beforePort;
     }
 }
