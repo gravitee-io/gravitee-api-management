@@ -205,6 +205,9 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
         if (mixesWindowBasedCondition(newAlertTrigger)) {
             throw new AlertConditionsUnsupportedException();
         }
+        if (newAlertTrigger.isTemplate() && !acceptsTemplates(newAlertTrigger.getReferenceType())) {
+            throw new AlertTemplateNotAllowedException();
+        }
 
         try {
             // Get trigger
@@ -473,6 +476,7 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
                                 executionContext.getEnvironmentId().equals(alert.getEnvironmentId())
                         )
                 )
+                .filter(template -> acceptsTemplates(template.getReferenceType()))
                 .sorted(Comparator.comparing(AlertTriggerEntity::getName))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
             LOGGER.debug("findByEvent : {} - DONE", set);
@@ -532,12 +536,7 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
                 .map(alertTriggerConverter::toAlertTriggerEntity)
                 .orElseThrow(() -> new AlertNotFoundException(alertId));
 
-            if (!alert.isTemplate()) {
-                throw new AlertTemplateInvalidException(alertId);
-            }
-            if (mixesWindowBasedCondition(alert)) {
-                throw new AlertConditionsUnsupportedException();
-            }
+            checkTemplate(alertId, alert);
 
             if (referenceType == API) {
                 List<String> apiIds = apiRepository
@@ -816,6 +815,19 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
                 throw new AlertConditionInvalidException(condition.getType().name(), "comparison");
             }
         }
+    }
+
+    private static void checkTemplate(final String alertId, final AlertTriggerEntity alert) {
+        if (!alert.isTemplate() || !acceptsTemplates(alert.getReferenceType())) {
+            throw new AlertTemplateInvalidException(alertId);
+        }
+        if (mixesWindowBasedCondition(alert)) {
+            throw new AlertConditionsUnsupportedException();
+        }
+    }
+
+    private static boolean acceptsTemplates(final AlertReferenceType referenceType) {
+        return referenceType == AlertReferenceType.ENVIRONMENT;
     }
 
     private static boolean mixesWindowBasedCondition(final Trigger trigger) {
