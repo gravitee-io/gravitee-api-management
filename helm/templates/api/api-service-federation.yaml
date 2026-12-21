@@ -27,12 +27,12 @@ metadata:
 spec:
   type: "ClusterIP"
   ports:
-    - port: 5701
-      targetPort: 5701
+    - port: {{ include "api.hazelcast.clusterPort" . }}
+      targetPort: {{ include "api.hazelcast.clusterPort" . }}
       protocol: TCP
       name: {{ printf "%s-%s" (.Values.api.name | trunc 56 | trimSuffix "-") "hz-cluster" }}
-    - port: 5702
-      targetPort: 5702
+    - port: {{ include "api.hazelcast.cachePort" . }}
+      targetPort: {{ include "api.hazelcast.cachePort" . }}
       protocol: TCP
       name: {{ printf "%s-%s" (.Values.api.name | trunc 56 | trimSuffix "-") "hz-cache" }}
   selector:

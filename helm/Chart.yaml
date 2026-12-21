@@ -30,6 +30,8 @@ annotations:
   # "changes" must be the last section in this file, because a CI job clean it after each release
   ###########
   artifacthub.io/changes: |
+    - kind: changed
+      description: "Breaking change: add `hazelcast.networkPolicy`, on by default, to limit the Hazelcast ports of the gateway and the Management API to the pods of the same component; not rendered when `networkPolicy` applies to incoming connections"
     - kind: added
       description: "Add `gateway.mqtt` to configure the native MQTT server of the gateway, with its Service port (`gateway.services.mqtt`) and the `mqtt-server` and `mqtt-readiness` probes; not rendered unless set (ESM-556)"
     - kind: changed
