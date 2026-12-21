@@ -839,6 +839,7 @@ describe('UserDetailPage', () => {
                 pausedSubscriptions: [],
                 stoppedApis: [],
                 failures: [
+                    { type: 'TOKEN', message: 'Could not be revoked' },
                     { type: 'API', id: 'api-1', message: 'Could not be stopped' },
                     { type: 'SUBSCRIPTION' },
                 ],
@@ -852,7 +853,7 @@ describe('UserDetailPage', () => {
             await waitFor(() =>
                 expect(notify.warning).toHaveBeenCalledWith(
                     expect.stringContaining(
-                        'api api-1 (Could not be stopped), subscriptions (not listed). Suspend again to retry.',
+                        'personal access tokens (Could not be revoked), api api-1 (Could not be stopped), subscriptions (not listed). Suspend again to retry.',
                     ),
                     { duration: Infinity },
                 ),

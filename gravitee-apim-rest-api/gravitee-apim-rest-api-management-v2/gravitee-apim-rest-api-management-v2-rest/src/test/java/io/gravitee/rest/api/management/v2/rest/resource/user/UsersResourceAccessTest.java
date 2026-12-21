@@ -26,6 +26,7 @@ import fixtures.core.model.SubscriptionFixtures;
 import inmemory.AuditCrudServiceInMemory;
 import inmemory.MembershipQueryServiceInMemory;
 import inmemory.PauseSubscriptionDomainServiceInMemory;
+import inmemory.PersonalAccessTokenServiceInMemory;
 import inmemory.SubscriptionQueryServiceInMemory;
 import inmemory.UserAccessServiceInMemory;
 import inmemory.UserAccessServiceInMemory.Invalidation;
@@ -35,6 +36,7 @@ import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.common.http.HttpStatusCode;
 import io.gravitee.rest.api.management.v2.rest.model.UserSuspension;
+import io.gravitee.rest.api.management.v2.rest.model.UserSuspensionFailure;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResourceTest;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
@@ -64,6 +66,9 @@ class UsersResourceAccessTest extends AbstractResourceTest {
     @Autowired
     private PauseSubscriptionDomainServiceInMemory pauseSubscriptionDomainService;
 
+    @Autowired
+    private PersonalAccessTokenServiceInMemory personalAccessTokenService;
+
     @Override
     protected String contextPath() {
         return "/organizations/" + ORGANIZATION + "/users";
@@ -77,6 +82,7 @@ class UsersResourceAccessTest extends AbstractResourceTest {
         membershipQueryService.reset();
         subscriptionQueryService.reset();
         pauseSubscriptionDomainService.reset();
+        personalAccessTokenService.reset();
     }
 
     @Nested
@@ -95,6 +101,7 @@ class UsersResourceAccessTest extends AbstractResourceTest {
             assertThat(auditCrudService.storage())
                 .extracting(AuditEntity::getEvent)
                 .containsExactly("USER_SUSPENDED", "USER_RESOURCES_HALTED");
+            assertThat(personalAccessTokenService.storage()).containsExactly(TARGET_ID);
         }
 
         @Test
@@ -106,11 +113,35 @@ class UsersResourceAccessTest extends AbstractResourceTest {
 
             assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
             assertThat(userCrudService.getBaseUser(TARGET_ID).getStatus()).isEqualTo("SUSPENDED");
+            assertThat(personalAccessTokenService.storage()).containsExactly(TARGET_ID);
             assertThat(pauseSubscriptionDomainService.storage()).isEmpty();
             assertThat(auditCrudService.storage()).extracting(AuditEntity::getEvent).containsExactly("USER_SUSPENDED");
             assertThat(response.readEntity(UserSuspension.class)).isEqualTo(
                 new UserSuspension().pausedSubscriptions(List.of()).stoppedApis(List.of()).failures(List.of())
             );
+        }
+
+        @Test
+        void should_suspend_and_halt_even_when_the_tokens_cannot_be_revoked_and_report_it_with_a_fixed_reason() {
+            givenUser(TARGET_ID, "ACTIVE");
+            givenOwnedAcceptedSubscription();
+            personalAccessTokenService.failsFor(TARGET_ID);
+
+            var response = post(TARGET_ID, "_suspend");
+
+            assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
+            assertThat(response.readEntity(UserSuspension.class)).isEqualTo(
+                new UserSuspension()
+                    .pausedSubscriptions(List.of("accepted"))
+                    .stoppedApis(List.of())
+                    .failures(
+                        List.of(new UserSuspensionFailure().type(UserSuspensionFailure.TypeEnum.TOKEN).message("Could not be revoked"))
+                    )
+            );
+            assertThat(userCrudService.getBaseUser(TARGET_ID).getStatus()).isEqualTo("SUSPENDED");
+            assertThat(auditCrudService.storage())
+                .extracting(AuditEntity::getEvent)
+                .containsExactly("USER_SUSPENDED", "USER_RESOURCES_HALTED");
         }
 
         @Test
@@ -169,6 +200,7 @@ class UsersResourceAccessTest extends AbstractResourceTest {
             assertThat(userCrudService.getBaseUser(TARGET_ID).getStatus()).isEqualTo("ACTIVE");
             assertThat(userAccessService.storage()).containsExactly(new Invalidation(ORGANIZATION, TARGET_ID));
             assertThat(auditCrudService.storage()).extracting(AuditEntity::getEvent).containsExactly("USER_REACTIVATED");
+            assertThat(personalAccessTokenService.storage()).containsExactly(TARGET_ID);
         }
 
         @Test
