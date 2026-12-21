@@ -119,7 +119,6 @@ public class AlertService_ApplyDefaultsTest extends AlertServiceTest {
         final NewAlertTriggerEntity alert = getNewAlertTriggerEntity(true);
         final AlertTrigger alertTrigger = getAlertTriggerFromNew(alert);
 
-        alertTrigger.setReferenceType(AlertReferenceType.API.name());
         alertTrigger.setDefinition(objectMapper.writeValueAsString(alert));
 
         when(alertTriggerRepository.findById(alert.getId())).thenReturn(Optional.of(alertTrigger));
@@ -129,6 +128,38 @@ public class AlertService_ApplyDefaultsTest extends AlertServiceTest {
             new Page<>(List.of(UUID.randomUUID().toString()), 0, 1, 1)
         );
 
-        alertService.applyDefaults(executionContext, alert.getId(), alert.getReferenceType());
+        alertService.applyDefaults(executionContext, alert.getId(), AlertReferenceType.API);
+
+        verify(alertTriggerRepository).create(argThat(created -> alert.getId().equals(created.getParentId())));
+    }
+
+    @Test
+    public void must_throw_AlertTemplateInvalidException_when_environment_alert_is_not_a_template()
+        throws TechnicalException, JsonProcessingException {
+        final NewAlertTriggerEntity alert = getNewAlertTriggerEntity();
+        alert.setReferenceType(AlertReferenceType.ENVIRONMENT);
+
+        when(alertTriggerRepository.findById(alert.getId())).thenReturn(Optional.of(getAlertTriggerFromNew(alert)));
+
+        assertThrows(AlertTemplateInvalidException.class, () ->
+            alertService.applyDefaults(executionContext, alert.getId(), AlertReferenceType.API)
+        );
+    }
+
+    @Test
+    public void must_throw_AlertTemplateInvalidException_when_template_is_not_defined_on_environment()
+        throws TechnicalException, JsonProcessingException {
+        for (AlertReferenceType referenceType : List.of(AlertReferenceType.API, AlertReferenceType.APPLICATION)) {
+            final NewAlertTriggerEntity alert = getNewAlertTriggerEntity(true);
+            alert.setReferenceType(referenceType);
+
+            when(alertTriggerRepository.findById(alert.getId())).thenReturn(Optional.of(getAlertTriggerFromNew(alert)));
+
+            assertThrows(AlertTemplateInvalidException.class, () ->
+                alertService.applyDefaults(executionContext, alert.getId(), AlertReferenceType.API)
+            );
+        }
+
+        verify(alertTriggerRepository, never()).create(any());
     }
 }
