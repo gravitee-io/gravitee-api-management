@@ -1700,7 +1700,8 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
             previousUser.setPassword(null);
 
             // change user datas
-            user.setSourceId(formatDeletedSourceId(user.getId(), user.getSourceId()));
+            // The id alone keeps it unique; the previous source id is often an email, which anonymization must not keep
+            user.setSourceId(anonymizeOnDelete ? "deleted-" + user.getId() : formatDeletedSourceId(user.getId(), user.getSourceId()));
             user.setStatus(UserStatus.ARCHIVED);
             user.setPassword(null);
             user.setUpdatedAt(new Date());
@@ -1722,12 +1723,6 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
             }
 
             userRepository.update(user);
-            User auditedUser = user;
-            if (anonymizeOnDelete) {
-                // The deleted source id still embeds the previous one, often an email
-                auditedUser = new User(user);
-                auditedUser.setSourceId(null);
-            }
             auditService.createOrganizationAuditLog(
                 executionContext,
                 AuditService.AuditLogData.builder()
@@ -1736,7 +1731,7 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
                     .createdAt(user.getUpdatedAt())
                     // An anonymised user leaves no personal data behind, not even in the audit
                     .oldValue(anonymizeOnDelete ? null : previousUser)
-                    .newValue(auditedUser)
+                    .newValue(user)
                     .build()
             );
 
