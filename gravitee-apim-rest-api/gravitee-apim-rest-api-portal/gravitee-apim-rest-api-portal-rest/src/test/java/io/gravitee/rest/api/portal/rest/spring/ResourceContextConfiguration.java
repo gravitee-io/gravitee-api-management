@@ -123,6 +123,7 @@ import io.gravitee.apim.core.dashboard.use_case.ListDashboardsUseCase;
 import io.gravitee.apim.core.dictionary.domain_service.DictionaryAutomationDomainService;
 import io.gravitee.apim.core.documentation.domain_service.ValidatePageSourceDomainService;
 import io.gravitee.apim.core.environment.service_provider.EnvironmentTemplateModelProvider;
+import io.gravitee.apim.core.federated_subscription_status.use_case.GetFederatedSubscriptionAccessUseCase;
 import io.gravitee.apim.core.group.crud_service.GroupCrudService;
 import io.gravitee.apim.core.group.domain_service.ValidateGroupCRDDomainService;
 import io.gravitee.apim.core.group.query_service.GroupQueryService;
@@ -1595,6 +1596,11 @@ public class ResourceContextConfiguration {
     @Bean
     public CloseSubscriptionUseCase closeSubscriptionUseCase() {
         return mock(CloseSubscriptionUseCase.class);
+    }
+
+    @Bean
+    public GetFederatedSubscriptionAccessUseCase getFederatedSubscriptionAccessUseCase() {
+        return mock(GetFederatedSubscriptionAccessUseCase.class);
     }
 
     @Bean

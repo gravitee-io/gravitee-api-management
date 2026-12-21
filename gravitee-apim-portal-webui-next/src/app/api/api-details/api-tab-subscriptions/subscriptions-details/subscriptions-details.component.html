@@ -23,8 +23,13 @@
   } @else if (detailsVM.result) {
     <div class="subscriptions-details__container">
       @if (hasCloseSubscriptionFailed()) {
-        <app-banner type="error" role="alert" data-testid="close-subscription-error" i18n="@@subscriptionDetailsCloseError">
-          The subscription could not be closed. Try again later or contact your Portal administrator.
+        <app-banner type="error" role="alert" data-testid="close-subscription-error">
+          <span i18n="@@subscriptionDetailsCloseError"
+            >The subscription could not be closed. Try again later or contact your Portal administrator.</span
+          >
+          @if (closeSubscriptionErrorDetail(); as detail) {
+            <p class="next-gen-body" data-testid="close-subscription-error-detail">{{ detail }}</p>
+          }
         </app-banner>
       }
       <app-subscription-info

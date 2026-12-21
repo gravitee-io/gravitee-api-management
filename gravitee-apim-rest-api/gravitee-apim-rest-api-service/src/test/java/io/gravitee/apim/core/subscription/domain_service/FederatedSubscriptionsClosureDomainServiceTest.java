@@ -56,6 +56,7 @@ import io.gravitee.apim.core.integration.exception.IntegrationSubscriptionExcept
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
+import io.gravitee.apim.core.subscription.exception.FederatedCloseRefusedException;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.apim.core.subscription.service_provider.FederatedSubscribeLeftoverWatch;
@@ -262,7 +263,7 @@ class FederatedSubscriptionsClosureDomainServiceTest {
         var throwable = catchThrowable(() -> service.closeAll(List.of("proxy-subscription", "federated"), AUDIT_INFO));
 
         assertThat(throwable)
-            .isInstanceOf(ValidationDomainException.class)
+            .isInstanceOf(FederatedCloseRefusedException.class)
             .hasMessage(
                 "The provider could not remove the access: the subscription is still active. Reason: the agent is not connected. " +
                     "Nothing was closed; subscriptions involved: [federated]"
@@ -398,6 +399,7 @@ class FederatedSubscriptionsClosureDomainServiceTest {
 
         assertThat(throwable)
             .isInstanceOf(ValidationDomainException.class)
+            .isNotInstanceOf(FederatedCloseRefusedException.class)
             .hasMessage(
                 "Withdrawing or rejecting the federated mTLS subscription is refused: " +
                     APPROVAL_IN_FLIGHT +
@@ -447,7 +449,7 @@ class FederatedSubscriptionsClosureDomainServiceTest {
         var throwable = catchThrowable(() -> service.closeAll(List.of("proxy-subscription", "federated"), AUDIT_INFO));
 
         assertThat(throwable)
-            .isInstanceOf(ValidationDomainException.class)
+            .isInstanceOf(FederatedCloseRefusedException.class)
             .hasMessage(
                 "The provider could not remove the access: the subscription is still active. Reason: Event Portal answered 500. " +
                     "Not closed: [federated]"

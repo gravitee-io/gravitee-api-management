@@ -751,6 +751,28 @@ describe('ApplicationTabSettingsCertificatesComponent', () => {
     expect(fixture.componentInstance.activeCertificates().map(cert => cert.id)).toEqual(['cert-1', 'cert-2']);
   });
 
+  it('should show why the backend refused the certificate deletion', async () => {
+    const refusal = 'the last active certificate cannot be removed while the application has federated mTLS subscriptions';
+    const certificates = [fakeCertificate({ id: 'cert-1' }), fakeCertificate({ id: 'cert-2' })];
+    await initWithCertificates(certificates, 2);
+
+    await clickDeleteButton();
+    const confirmDialog = await getConfirmDialog();
+    await confirmDialog?.confirm();
+
+    httpTestingController
+      .expectOne({
+        url: `${TESTING_BASE_URL}/applications/${applicationId}/certificates/${certificates[0].id}`,
+        method: 'DELETE',
+      })
+      .flush({ errors: [{ code: 'errors.validation', message: refusal, status: '400' }] }, { status: 400, statusText: 'Bad Request' });
+
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(getErrorMessage()?.textContent).toContain(refusal);
+  });
+
   it('should clear delete error when retrying certificate deletion', async () => {
     const certificates = [fakeCertificate({ id: 'cert-1' }), fakeCertificate({ id: 'cert-2' })];
     await initWithCertificates(certificates, 2);

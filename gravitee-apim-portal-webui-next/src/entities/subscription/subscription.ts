@@ -37,6 +37,34 @@ export interface Subscription {
   keys?: SubscriptionDataKeys[];
   consumerConfiguration?: SubscriptionConsumerConfiguration;
   apiProduct?: ApiProductSubscriptionDetails;
+  certificateFlag?: SubscriptionCertificateFlag;
+  federatedMtlsCommonName?: string;
+  providerAccess?: SubscriptionProviderAccess;
+  approvalHold?: SubscriptionApprovalHold;
+}
+
+export interface SubscriptionCertificateFlag {
+  type: 'NO_VALID_CERTIFICATE' | 'NO_ACTIVE_CERTIFICATE_IN_GRAVITEE';
+  brokerAcceptsUntil?: string;
+}
+
+export type FederatedAccessStatus =
+  | 'PENDING_APPROVAL'
+  | 'APPROVED'
+  | 'GRANTED'
+  | 'ERROR'
+  | 'NOT_FOUND'
+  | 'REJECTED'
+  | 'REVOKED'
+  | 'UNKNOWN';
+
+export interface SubscriptionProviderAccess {
+  status: FederatedAccessStatus;
+  lastReadAt?: string;
+}
+
+export interface SubscriptionApprovalHold {
+  since?: string;
 }
 
 export type SubscriptionReferenceType = 'API' | 'API_PRODUCT';

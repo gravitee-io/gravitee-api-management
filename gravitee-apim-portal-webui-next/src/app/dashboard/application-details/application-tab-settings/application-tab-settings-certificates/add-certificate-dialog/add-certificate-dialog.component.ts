@@ -29,6 +29,7 @@ import { MatStepper, MatStepperModule } from '@angular/material/stepper';
 import { of, switchMap, tap } from 'rxjs';
 
 import { ApplicationCertificateService } from '../../../../../../services/application-certificate.service';
+import { toUserFacingErrorDetail } from '../../../../../../utils/backend-error';
 import { fileNameWithoutExtension } from '../../../../../../utils/common.utils';
 
 export interface AddCertificateDialogData {
@@ -116,7 +117,8 @@ export class AddCertificateDialogComponent {
           this.isValidating.set(false);
           if (err.status === 400) {
             this.validateError.set(
-              $localize`:@@addCertificateValidationError:Validation failed for Certificate uploaded. Please try again`,
+              toUserFacingErrorDetail(err) ??
+                $localize`:@@addCertificateValidationError:Validation failed for Certificate uploaded. Please try again`,
             );
           } else {
             this.validateError.set(
@@ -174,7 +176,10 @@ export class AddCertificateDialogComponent {
         error: (err: HttpErrorResponse) => {
           this.isSubmitting.set(false);
           if (err.status === 400) {
-            this.submitError.set($localize`:@@addCertificateValidationError:Validation failed for Certificate uploaded. Please try again`);
+            this.submitError.set(
+              toUserFacingErrorDetail(err) ??
+                $localize`:@@addCertificateValidationError:Validation failed for Certificate uploaded. Please try again`,
+            );
           } else {
             this.submitError.set($localize`:@@addCertificateSubmitError:An error occurred. Please try again`);
           }

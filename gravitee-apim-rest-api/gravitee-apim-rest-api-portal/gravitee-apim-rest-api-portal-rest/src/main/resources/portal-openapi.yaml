@@ -2934,6 +2934,10 @@ paths:
             responses:
                 200:
                     description: Subscription updated
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Subscription"
                 403:
                     $ref: "#/components/responses/PermissionError"
                 404:
@@ -2995,6 +2999,10 @@ paths:
             responses:
                 200:
                     description: Subscription successfully updated
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Subscription"
                 403:
                     $ref: "#/components/responses/PermissionError"
                 400:
@@ -3023,6 +3031,10 @@ paths:
             responses:
                 200:
                     description: Subscription successfully resumed
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Subscription"
                 403:
                     $ref: "#/components/responses/PermissionError"
                 400:
@@ -7218,6 +7230,39 @@ components:
                     description: Last X.509 expiry the broker still accepts, set for NO_ACTIVE_CERTIFICATE_IN_GRAVITEE.
                     type: string
                     format: date-time
+        SubscriptionProviderAccess:
+            description: >-
+                Only returned with (*)/subscriptions/{subscriptionId}*, on a subscription to a federated API: its access
+                as the provider last reported it.
+            type: object
+            properties:
+                status:
+                    description: UNKNOWN when its last read failed or nothing was read yet.
+                    type: string
+                    enum:
+                        - PENDING_APPROVAL
+                        - APPROVED
+                        - GRANTED
+                        - ERROR
+                        - NOT_FOUND
+                        - REJECTED
+                        - REVOKED
+                        - UNKNOWN
+                lastReadAt:
+                    description: When the provider was last read for it.
+                    type: string
+                    format: date-time
+        SubscriptionApprovalHold:
+            description: >-
+                Only returned with (*)/subscriptions/{subscriptionId}*, while the approval of a subscription to a
+                federated mTLS plan waits for a broker check: nothing is sent to the provider yet, and Gravitee tries
+                again at each status sync.
+            type: object
+            properties:
+                since:
+                    description: When it was first held.
+                    type: string
+                    format: date-time
         Subscription:
             required:
                 - id
@@ -7314,6 +7359,15 @@ components:
                         - MANAGEMENT
                 certificateFlag:
                     $ref: '#/components/schemas/SubscriptionCertificateFlag'
+                federatedMtlsCommonName:
+                    description: >-
+                        Set on a subscription to a federated mTLS plan: the CN of the application certificate it was
+                        created with, which the broker uses as client username.
+                    type: string
+                providerAccess:
+                    $ref: '#/components/schemas/SubscriptionProviderAccess'
+                approvalHold:
+                    $ref: '#/components/schemas/SubscriptionApprovalHold'
                 ###################
                 # may be included #
                 ###################

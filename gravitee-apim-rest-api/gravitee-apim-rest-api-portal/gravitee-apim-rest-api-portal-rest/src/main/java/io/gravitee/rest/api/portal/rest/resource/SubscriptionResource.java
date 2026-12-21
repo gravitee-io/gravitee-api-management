@@ -19,6 +19,7 @@ import static io.gravitee.rest.api.model.permissions.RolePermission.APPLICATION_
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
+import io.gravitee.apim.core.federated_subscription_status.use_case.GetFederatedSubscriptionAccessUseCase;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItemViewerContext;
 import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
@@ -30,11 +31,14 @@ import io.gravitee.rest.api.model.*;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.portal.rest.mapper.ApiProductSubscriptionDetailsMapper;
+import io.gravitee.rest.api.portal.rest.mapper.DateMapper;
 import io.gravitee.rest.api.portal.rest.mapper.KeyMapper;
 import io.gravitee.rest.api.portal.rest.mapper.SubscriptionMapper;
 import io.gravitee.rest.api.portal.rest.model.Key;
 import io.gravitee.rest.api.portal.rest.model.Subscription;
+import io.gravitee.rest.api.portal.rest.model.SubscriptionApprovalHold;
 import io.gravitee.rest.api.portal.rest.model.SubscriptionConfigurationInput;
+import io.gravitee.rest.api.portal.rest.model.SubscriptionProviderAccess;
 import io.gravitee.rest.api.portal.rest.model.UpdateSubscriptionInput;
 import io.gravitee.rest.api.service.ApiKeyService;
 import io.gravitee.rest.api.service.SubscriptionService;
@@ -51,7 +55,9 @@ import jakarta.ws.rs.*;
 import jakarta.ws.rs.container.ResourceContext;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.Response;
+import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -72,6 +78,9 @@ public class SubscriptionResource extends AbstractResource {
 
     @Inject
     private FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
+
+    @Inject
+    private GetFederatedSubscriptionAccessUseCase getFederatedSubscriptionAccessUseCase;
 
     @Inject
     private SubscriptionService subscriptionService;
@@ -118,6 +127,8 @@ public class SubscriptionResource extends AbstractResource {
             )
             .map(SubscriptionMapper.INSTANCE::map)
             .ifPresent(subscription::setCertificateFlag);
+        showProviderAccess(subscription, subscriptionEntity);
+        showApprovalHold(subscription, subscriptionEntity);
         if (apiProductSubscription && include.contains(INCLUDE_API_PRODUCT)) {
             var output = getPortalApiProductSubscriptionDetailsUseCase.execute(
                 new GetPortalApiProductSubscriptionDetailsUseCase.Input(
@@ -145,6 +156,67 @@ public class SubscriptionResource extends AbstractResource {
         }
 
         return Response.ok(subscription).build();
+    }
+
+    /** A read that fails shows the subscription without its provider access, as for the certificate flag. */
+    private void showProviderAccess(Subscription subscription, SubscriptionEntity subscriptionEntity) {
+        try {
+            var output = getFederatedSubscriptionAccessUseCase.execute(
+                new GetFederatedSubscriptionAccessUseCase.Input(
+                    List.of(
+                        new GetFederatedSubscriptionAccessUseCase.Subscription(
+                            subscriptionEntity.getId(),
+                            subscriptionEntity.getApplication(),
+                            subscriptionEntity.getFederatedMtlsCommonName()
+                        )
+                    )
+                )
+            );
+            var status = output.statuses().get(subscriptionEntity.getId());
+            if (status != null) {
+                subscription.setProviderAccess(
+                    new SubscriptionProviderAccess()
+                        .status(
+                            status.unknown()
+                                ? SubscriptionProviderAccess.StatusEnum.UNKNOWN
+                                : SubscriptionProviderAccess.StatusEnum.fromValue(status.status().name())
+                        )
+                        .lastReadAt(DateMapper.INSTANCE.map(status.lastReadAt()))
+                );
+            } else if (
+                (subscriptionEntity.getStatus() == SubscriptionStatus.ACCEPTED ||
+                    subscriptionEntity.getStatus() == SubscriptionStatus.PAUSED) &&
+                subscriptionEntity.getFederatedMtlsCommonName() != null
+            ) {
+                // A live mTLS access with nothing read yet
+                subscription.setProviderAccess(new SubscriptionProviderAccess().status(SubscriptionProviderAccess.StatusEnum.UNKNOWN));
+            }
+        } catch (RuntimeException e) {
+            log.warn("Unable to read the provider access of subscription {}", subscriptionEntity.getId(), e);
+        }
+    }
+
+    /** The hold reason names brokers: a consumer only sees that the approval waits. */
+    private void showApprovalHold(Subscription subscription, SubscriptionEntity subscriptionEntity) {
+        var metadata = subscriptionEntity.getMetadata();
+        var held =
+            (subscriptionEntity.getStatus() == SubscriptionStatus.PENDING ||
+                subscriptionEntity.getStatus() == SubscriptionStatus.ACCEPTED) &&
+            metadata != null &&
+            metadata.get(FederatedSubscriptionMetadata.HELD_REASON) != null;
+        if (held) {
+            subscription.setApprovalHold(new SubscriptionApprovalHold().since(heldSince(subscriptionEntity.getId(), metadata)));
+        }
+    }
+
+    /** A hold date that cannot be read leaves the hold without its date. */
+    private OffsetDateTime heldSince(String subscriptionId, Map<String, String> metadata) {
+        try {
+            return FederatedSubscriptionMetadata.heldSince(metadata).map(DateMapper.INSTANCE::map).orElse(null);
+        } catch (NumberFormatException e) {
+            log.warn("Unreadable hold date {} of subscription {}", metadata.get(FederatedSubscriptionMetadata.HELD_SINCE), subscriptionId);
+            return null;
+        }
     }
 
     private boolean hasReadPermission(ExecutionContext executionContext, SubscriptionEntity subscription, boolean apiProductSubscription) {
@@ -214,7 +286,9 @@ public class SubscriptionResource extends AbstractResource {
         }
 
         SubscriptionEntity updatedSubscription = subscriptionService.update(executionContext, updateSubscriptionConfigurationEntity);
-        return Response.ok(withoutHold(updatedSubscription)).build();
+        Subscription subscription = SubscriptionMapper.INSTANCE.map(updatedSubscription);
+        subscription.setConsumerConfiguration(SubscriptionMapper.INSTANCE.map(updatedSubscription.getConfiguration()));
+        return Response.ok(subscription).build();
     }
 
     @POST
@@ -247,11 +321,11 @@ public class SubscriptionResource extends AbstractResource {
         return switch (subscriptionConsumerStatus) {
             case STARTED -> {
                 SubscriptionEntity updatedSubscriptionEntity = subscriptionService.resumeConsumer(executionContext, subscriptionId);
-                yield Response.ok(withoutHold(updatedSubscriptionEntity)).build();
+                yield Response.ok(SubscriptionMapper.INSTANCE.map(updatedSubscriptionEntity)).build();
             }
             case STOPPED -> {
                 SubscriptionEntity updatedSubscriptionEntity = subscriptionService.pauseConsumer(executionContext, subscriptionId);
-                yield Response.ok(withoutHold(updatedSubscriptionEntity)).build();
+                yield Response.ok(SubscriptionMapper.INSTANCE.map(updatedSubscriptionEntity)).build();
             }
             default -> Response.status(Response.Status.BAD_REQUEST).build();
         };
@@ -275,7 +349,7 @@ public class SubscriptionResource extends AbstractResource {
         }
 
         SubscriptionEntity updatedSubscriptionEntity = subscriptionService.resumeFailed(executionContext, subscriptionId);
-        return Response.ok(withoutHold(updatedSubscriptionEntity)).build();
+        return Response.ok(SubscriptionMapper.INSTANCE.map(updatedSubscriptionEntity)).build();
     }
 
     @Path("keys")
@@ -295,11 +369,5 @@ public class SubscriptionResource extends AbstractResource {
         if (apiProductSubscription && !Objects.equals(executionContext.getEnvironmentId(), subscription.getEnvironmentId())) {
             throw new SubscriptionNotFoundException(subscription.getId());
         }
-    }
-
-    /** The hold metadata tells why an approval waits: for the API's owners, not the application's users. */
-    private static SubscriptionEntity withoutHold(SubscriptionEntity subscription) {
-        subscription.setMetadata(FederatedSubscriptionMetadata.withoutHold(subscription.getMetadata()));
-        return subscription;
     }
 }

@@ -28,6 +28,7 @@ import io.gravitee.rest.api.portal.rest.provider.QueryParamExceptionMapper;
 import io.gravitee.rest.api.portal.rest.provider.ThrowableMapper;
 import io.gravitee.rest.api.portal.rest.provider.UnrecognizedPropertyExceptionMapper;
 import io.gravitee.rest.api.portal.rest.provider.domain.ConflictDomainExceptionMapper;
+import io.gravitee.rest.api.portal.rest.provider.domain.FederatedCloseRefusedExceptionMapper;
 import io.gravitee.rest.api.portal.rest.provider.domain.InvalidCertificateSigningRequestExceptionMapper;
 import io.gravitee.rest.api.portal.rest.provider.domain.NotAllowedDomainExceptionMapper;
 import io.gravitee.rest.api.portal.rest.provider.domain.NotFoundDomainExceptionMapper;
@@ -85,6 +86,7 @@ public class GraviteePortalApplication extends ResourceConfig {
         register(TechnicalDomainExceptionMapper.class);
         register(ValidationDomainExceptionMapper.class);
         register(InvalidCertificateSigningRequestExceptionMapper.class);
+        register(FederatedCloseRefusedExceptionMapper.class);
 
         register(SecurityContextFilter.class);
         register(GraviteeContextResponseFilter.class);

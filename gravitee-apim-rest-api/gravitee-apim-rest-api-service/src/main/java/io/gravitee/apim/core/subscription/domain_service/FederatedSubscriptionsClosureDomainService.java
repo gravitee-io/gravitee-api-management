@@ -41,6 +41,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.CustomLog;
@@ -129,19 +130,35 @@ public class FederatedSubscriptionsClosureDomainService {
     private void closeAll(Collection<String> subscriptionIds, AuditInfo auditInfo, Reads reads) {
         var subscriptions = subscriptionIds.stream().map(subscriptionCrudService::get).toList();
         refuseWhenBlocked(subscriptions, PENDING_REFUSED, this::pendingRefusal);
-        refuseWhenBlocked(subscriptions, FederatedCloseRefusedException.MESSAGE, subscription -> bulkCloseBlocker(subscription, reads));
+        refuseWhenBlocked(
+            subscriptions,
+            FederatedCloseRefusedException.MESSAGE,
+            subscription -> bulkCloseBlocker(subscription, reads),
+            FederatedCloseRefusedException::new
+        );
         for (int i = 0; i < subscriptions.size(); i++) {
             try {
                 // Read again: an earlier close may run long, and the subscription may change meanwhile.
                 closeSubscriptionDomainService.closeSubscription(subscriptions.get(i).getId(), auditInfo);
-            } catch (FederatedCloseRefusedException | FederatedWithdrawalRefusedException e) {
-                var notClosed = subscriptions.subList(i, subscriptions.size()).stream().map(SubscriptionEntity::getId).toList();
-                throw new ValidationDomainException(
-                    e.getMessage() + ". Not closed: " + notClosed,
-                    Map.of(SUBSCRIPTIONS_PARAMETER, String.join(",", notClosed))
-                );
+            } catch (FederatedCloseRefusedException e) {
+                throw notClosed(subscriptions, i, e, FederatedCloseRefusedException::new);
+            } catch (FederatedWithdrawalRefusedException e) {
+                throw notClosed(subscriptions, i, e, ValidationDomainException::new);
             }
         }
+    }
+
+    private static ValidationDomainException notClosed(
+        List<SubscriptionEntity> subscriptions,
+        int from,
+        ValidationDomainException refusal,
+        BiFunction<String, Map<String, String>, ValidationDomainException> refused
+    ) {
+        var notClosed = subscriptions.subList(from, subscriptions.size()).stream().map(SubscriptionEntity::getId).toList();
+        return refused.apply(
+            refusal.getMessage() + ". Not closed: " + notClosed,
+            Map.of(SUBSCRIPTIONS_PARAMETER, String.join(",", notClosed))
+        );
     }
 
     /**
@@ -259,6 +276,15 @@ public class FederatedSubscriptionsClosureDomainService {
         String refusal,
         Function<SubscriptionEntity, Optional<String>> blocker
     ) {
+        refuseWhenBlocked(subscriptions, refusal, blocker, ValidationDomainException::new);
+    }
+
+    private static void refuseWhenBlocked(
+        List<SubscriptionEntity> subscriptions,
+        String refusal,
+        Function<SubscriptionEntity, Optional<String>> blocker,
+        BiFunction<String, Map<String, String>, ValidationDomainException> refused
+    ) {
         var blocked = new ArrayList<String>();
         String reason = null;
         for (var subscription : subscriptions) {
@@ -269,7 +295,7 @@ public class FederatedSubscriptionsClosureDomainService {
             }
         }
         if (!blocked.isEmpty()) {
-            throw new ValidationDomainException(
+            throw refused.apply(
                 refusal + ". Reason: " + reason + ". Nothing was closed; subscriptions involved: " + blocked,
                 Map.of(SUBSCRIPTIONS_PARAMETER, String.join(",", blocked))
             );

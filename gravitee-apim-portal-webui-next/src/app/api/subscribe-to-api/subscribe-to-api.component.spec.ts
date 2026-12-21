@@ -1492,6 +1492,16 @@ describe('SubscribeToApiComponent', () => {
       expect(errorText()).toContain(ALREADY_SUBSCRIBED);
     });
 
+    it('should show the certificate rule and the CNs found when a federated mTLS subscription is refused', async () => {
+      const refusal =
+        'Subscribing to a federated mTLS plan is refused: the active and scheduled certificates must share one CN, found: app-cn-01, app-cn-02';
+      await (await getSubscribeButton())?.click();
+
+      failSubscription(400, 'errors.validation', refusal);
+
+      expect(errorText()).toContain(refusal);
+    });
+
     it('should keep the generic error when the backend reports an unexpected failure', async () => {
       await (await getSubscribeButton())?.click();
 
