@@ -19,6 +19,7 @@ import static io.gravitee.apim.core.integration.use_case.DiscoveryUseCase.Output
 import static io.gravitee.apim.core.integration.use_case.DiscoveryUseCase.Output.State.UPDATE;
 
 import io.gravitee.apim.core.async_job.model.AsyncJob;
+import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus.DeletionState;
 import io.gravitee.apim.core.integration.model.CertificateOnlyAccess;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationHealth;
@@ -31,6 +32,7 @@ import io.gravitee.rest.api.management.v2.rest.model.CreateIntegration;
 import io.gravitee.rest.api.management.v2.rest.model.IngestionJob;
 import io.gravitee.rest.api.management.v2.rest.model.IngestionPreviewResponse;
 import io.gravitee.rest.api.management.v2.rest.model.IngestionPreviewResponseApisInner;
+import io.gravitee.rest.api.management.v2.rest.model.IntegrationAccessLeftToRemove;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationAgentState;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationBrokerCertificateOnlyIssue;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationProductCertificateOnlyAccess;
@@ -39,6 +41,8 @@ import java.util.List;
 import java.util.Set;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+import org.mapstruct.MappingConstants;
+import org.mapstruct.ValueMapping;
 import org.mapstruct.factory.Mappers;
 import org.slf4j.Logger;
 
@@ -62,6 +66,10 @@ public interface IntegrationMapper {
     Integration.A2aIntegration mapToA2aIntegration(CreateIntegration source);
 
     IngestionJob map(AsyncJob source);
+
+    /** Only the deletions still to do are listed. */
+    @ValueMapping(source = MappingConstants.ANY_REMAINING, target = MappingConstants.NULL)
+    IntegrationAccessLeftToRemove.StateEnum map(DeletionState source);
 
     @Mapping(target = "id", expression = "java(source.id())")
     @Mapping(target = "name", expression = "java(source.name())")

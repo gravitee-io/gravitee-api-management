@@ -142,6 +142,16 @@ class FederatedSubscriptionStatusCrudServiceImplTest {
 
     @SneakyThrows
     @Test
+    void should_find_the_deletions_left_of_an_integration() {
+        when(repository.findAllByIntegrationIdAndDeletionStateIn("integration-1", List.of("PENDING", "LISTED"))).thenReturn(
+            List.of(STORED)
+        );
+
+        assertThat(service().findDeletionsLeft("integration-1")).containsExactly(STATUS);
+    }
+
+    @SneakyThrows
+    @Test
     void should_read_a_deletion_stored_without_kind_as_the_deletion_of_an_access_request() {
         when(repository.findById("subscription-1")).thenReturn(Optional.of(STORED.toBuilder().deletionKind(null).build()));
 
@@ -209,10 +219,12 @@ class FederatedSubscriptionStatusCrudServiceImplTest {
         when(repository.findAllByIntegrationIdAndClosedByProviderNotNullAndDeletionStateNot(any(), any())).thenThrow(
             new TechnicalException("down")
         );
+        when(repository.findAllByIntegrationIdAndDeletionStateIn(any(), any())).thenThrow(new TechnicalException("down"));
         doThrow(new TechnicalException("down")).when(repository).delete(any());
 
         assertThatThrownBy(() -> service().findBySubscriptionIds(List.of("subscription-1"))).isInstanceOf(TechnicalDomainException.class);
         assertThatThrownBy(() -> service().findClosedByProviderNotDeleted("integration-1")).isInstanceOf(TechnicalDomainException.class);
+        assertThatThrownBy(() -> service().findDeletionsLeft("integration-1")).isInstanceOf(TechnicalDomainException.class);
         assertThatThrownBy(() -> service().delete("subscription-1")).isInstanceOf(TechnicalDomainException.class);
     }
 

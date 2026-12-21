@@ -51,6 +51,14 @@ public class CnReservationCrudServiceInMemory implements CnReservationCrudServic
             .toList();
     }
 
+    @Override
+    public List<CnReservation> findByOrganizationId(String organizationId) {
+        return storage
+            .stream()
+            .filter(reservation -> reservation.organizationId().equals(organizationId))
+            .toList();
+    }
+
     /** Refuses a second reservation of an organization and CN, ignoring case, as the unique index and constraint do. */
     @Override
     public CnReservation create(CnReservation reservation) {

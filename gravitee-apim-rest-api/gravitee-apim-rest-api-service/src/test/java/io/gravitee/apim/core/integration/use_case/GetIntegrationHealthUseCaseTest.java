@@ -22,12 +22,16 @@ import static org.mockito.Mockito.when;
 
 import fixtures.core.model.LicenseFixtures;
 import inmemory.ApiQueryServiceInMemory;
+import inmemory.ApplicationCrudServiceInMemory;
+import inmemory.CnReservationCrudServiceInMemory;
 import inmemory.FederatedSubscriptionStatusCrudServiceInMemory;
 import inmemory.IntegrationCrudServiceInMemory;
 import inmemory.LicenseCrudServiceInMemory;
+import inmemory.PlanCrudServiceInMemory;
 import inmemory.SubscriptionCrudServiceInMemory;
 import inmemory.SubscriptionQueryServiceInMemory;
 import io.gravitee.apim.core.exception.NotAllowedDomainException;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.LeftoverAccessDomainService;
 import io.gravitee.apim.core.federated_subscription_status.domain_service.WatchedAccessDomainService;
 import io.gravitee.apim.core.integration.domain_service.IntegrationHealthDomainService;
 import io.gravitee.apim.core.integration.exception.IntegrationNotFoundException;
@@ -53,19 +57,32 @@ class GetIntegrationHealthUseCaseTest {
     private final LicenseManager licenseManager = mock(LicenseManager.class);
     private final SubscriptionQueryServiceInMemory subscriptionQueryService = new SubscriptionQueryServiceInMemory();
     private final FederatedSubscriptionStatusCrudServiceInMemory statusCrudService = new FederatedSubscriptionStatusCrudServiceInMemory();
+    private final SubscriptionCrudServiceInMemory subscriptionCrudService = new SubscriptionCrudServiceInMemory();
+    private final WatchedAccessDomainService watchedAccessDomainService = new WatchedAccessDomainService(
+        new ApiQueryServiceInMemory(),
+        subscriptionQueryService,
+        subscriptionCrudService,
+        statusCrudService
+    );
+    private final FederatedAccessPropertiesImpl properties = new FederatedAccessPropertiesImpl(15, 5, 24, 10);
     private final GetIntegrationHealthUseCase useCase = new GetIntegrationHealthUseCase(
         integrationCrudService,
         new LicenseDomainService(new LicenseCrudServiceInMemory(), licenseManager),
         new IntegrationHealthDomainService(
-            new WatchedAccessDomainService(
-                new ApiQueryServiceInMemory(),
-                subscriptionQueryService,
-                new SubscriptionCrudServiceInMemory(),
-                statusCrudService
-            ),
+            watchedAccessDomainService,
             subscriptionQueryService,
             statusCrudService,
-            new FederatedAccessPropertiesImpl(15, 5, 24, 10)
+            properties,
+            new PlanCrudServiceInMemory(),
+            new CnReservationCrudServiceInMemory(),
+            new ApplicationCrudServiceInMemory(),
+            new LeftoverAccessDomainService(
+                subscriptionQueryService,
+                subscriptionCrudService,
+                statusCrudService,
+                properties,
+                watchedAccessDomainService
+            )
         )
     );
 
@@ -79,7 +96,7 @@ class GetIntegrationHealthUseCaseTest {
     void should_return_the_health_of_an_integration_with_mtls_registrations() {
         integrationCrudService.initWith(List.of(integration("solace")));
 
-        var output = useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_ID, ENV_ID));
+        var output = useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_ID, ENV_ID, applicationId -> false));
 
         assertThat(output.health()).get().extracting(IntegrationHealth::federatedMtlsSubscriptions).isEqualTo(0);
     }
@@ -88,7 +105,7 @@ class GetIntegrationHealthUseCaseTest {
     void should_return_no_health_for_an_integration_without_mtls_registrations() {
         integrationCrudService.initWith(List.of(integration("aws-api-gateway")));
 
-        var output = useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_ID, ENV_ID));
+        var output = useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_ID, ENV_ID, applicationId -> false));
 
         assertThat(output.health()).isEmpty();
     }
@@ -97,9 +114,9 @@ class GetIntegrationHealthUseCaseTest {
     void should_throw_when_the_integration_is_in_another_environment() {
         integrationCrudService.initWith(List.of(integration("solace")));
 
-        assertThatThrownBy(() -> useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_ID, "other-env"))).isInstanceOf(
-            IntegrationNotFoundException.class
-        );
+        assertThatThrownBy(() ->
+            useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_ID, "other-env", applicationId -> false))
+        ).isInstanceOf(IntegrationNotFoundException.class);
     }
 
     @Test
@@ -107,7 +124,7 @@ class GetIntegrationHealthUseCaseTest {
         when(licenseManager.getOrganizationLicenseOrPlatform(ORGANIZATION_ID)).thenReturn(LicenseFixtures.anOssLicense());
         integrationCrudService.initWith(List.of(integration("solace")));
 
-        assertThatThrownBy(() -> useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_ID, ENV_ID))).isInstanceOf(
+        assertThatThrownBy(() -> useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_ID, ENV_ID, applicationId -> false))).isInstanceOf(
             NotAllowedDomainException.class
         );
     }

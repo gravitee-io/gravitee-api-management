@@ -505,4 +505,72 @@ class IntegrationAgentStateTest {
             assertThat(state.statusSyncFailure()).isEqualTo("failure");
         }
     }
+
+    @Nested
+    class Streaks {
+
+        private static final Instant START = Instant.parse("2026-12-21T10:00:00Z");
+        private static final Instant LATER = Instant.parse("2026-12-21T12:00:00Z");
+
+        private final IntegrationAgentState running = IntegrationAgentState.initial().connected(UPGRADED, "org-1");
+
+        private static IntegrationAgentState at(Instant now, IntegrationAgentState previous, IntegrationAgentState changed) {
+            return changed.streaksFrom(previous, now);
+        }
+
+        @Test
+        void should_start_the_hold_streak_when_the_integration_becomes_held_and_keep_its_start_while_held() {
+            var held = at(START, running, running.organizationRead(null));
+            var stillHeld = at(LATER, held, held.organizationRead("org-2"));
+
+            assertThat(running.heldSince()).isNull();
+            assertThat(held.heldSince()).isEqualTo(START);
+            assertThat(stillHeld.heldSince()).isEqualTo(START);
+        }
+
+        @Test
+        void should_end_the_hold_streak_when_the_hold_is_released() {
+            var held = at(START, running, running.organizationRead(null));
+
+            assertThat(at(LATER, held, held.organizationRead("org-1")).heldSince()).isNull();
+        }
+
+        @Test
+        void should_start_the_hold_streak_of_a_state_stored_held_without_a_start() {
+            var storedHeld = running.organizationRead(null);
+
+            assertThat(at(LATER, storedHeld, storedHeld).heldSince()).isEqualTo(LATER);
+        }
+
+        @Test
+        void should_start_the_could_not_sync_streak_on_a_downgrade_and_keep_it_while_the_status_sync_fails() {
+            var downgraded = at(START, running, running.connected(Set.of(), null));
+            var failing = at(LATER, downgraded, downgraded.connected(UPGRADED, "org-1").withStatusSyncFailure("failure"));
+
+            assertThat(downgraded.couldNotSyncSince()).isEqualTo(START);
+            assertThat(failing.couldNotSyncSince()).isEqualTo(START);
+        }
+
+        @Test
+        void should_start_the_could_not_sync_streak_on_a_status_sync_failure_and_end_it_once_the_sync_starts() {
+            var failing = at(START, running, running.withStatusSyncFailure("failure"));
+            var synced = at(LATER, failing, failing.connected(UPGRADED, "org-1"));
+
+            assertThat(failing.couldNotSyncSince()).isEqualTo(START);
+            assertThat(synced.couldNotSyncSince()).isNull();
+        }
+
+        @Test
+        void should_keep_the_streaks_through_the_other_changes() {
+            var held = at(START, running, running.organizationRead(null).withStatusSyncFailure("failure"));
+            var changed = held
+                .withBrokers(Map.of("product-1", List.of()))
+                .withProductPlanSettings(Map.of())
+                .withStatusSyncFailure("other failure")
+                .organizationRead(null);
+
+            assertThat(changed.heldSince()).isEqualTo(START);
+            assertThat(changed.couldNotSyncSince()).isEqualTo(START);
+        }
+    }
 }

@@ -20,7 +20,9 @@ import io.gravitee.repository.jdbc.orm.JdbcObjectMapper;
 import io.gravitee.repository.management.api.FederatedSubscriptionStatusRepository;
 import io.gravitee.repository.management.model.FederatedSubscriptionStatus;
 import java.sql.Types;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import lombok.CustomLog;
@@ -153,6 +155,36 @@ public class JdbcFederatedSubscriptionStatusRepository
             );
         } catch (Exception ex) {
             throw new TechnicalException("Failed to find the accesses closed by the provider of integration " + integrationId, ex);
+        }
+    }
+
+    @Override
+    public List<FederatedSubscriptionStatus> findAllByIntegrationIdAndDeletionStateIn(
+        String integrationId,
+        Collection<String> deletionStates
+    ) throws TechnicalException {
+        log.debug(
+            "JdbcFederatedSubscriptionStatusRepository.findAllByIntegrationIdAndDeletionStateIn({}, {})",
+            integrationId,
+            deletionStates
+        );
+        if (deletionStates.isEmpty()) {
+            return List.of();
+        }
+        try {
+            var args = new ArrayList<Object>();
+            args.add(integrationId);
+            args.addAll(deletionStates);
+            return jdbcTemplate.query(
+                getOrm().getSelectAllSql() +
+                    " where integration_id = ? and deletion_state in (" +
+                    String.join(", ", Collections.nCopies(deletionStates.size(), "?")) +
+                    ")",
+                getOrm().getRowMapper(),
+                args.toArray()
+            );
+        } catch (Exception ex) {
+            throw new TechnicalException("Failed to find the accesses of integration " + integrationId + " by deletion state", ex);
         }
     }
 

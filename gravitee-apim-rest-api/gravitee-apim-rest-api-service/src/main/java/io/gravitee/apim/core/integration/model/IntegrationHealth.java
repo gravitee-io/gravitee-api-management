@@ -15,19 +15,32 @@
  */
 package io.gravitee.apim.core.integration.model;
 
+import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus.DeletionKind;
+import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus.DeletionOutcome;
+import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus.DeletionState;
 import java.time.Instant;
+import java.util.List;
 
 /**
- * What is stuck on the federated mTLS subscriptions of an integration's existing APIs.
+ * What is stuck on the federated mTLS subscriptions of an integration's existing APIs, and what is left to follow up.
  *
  * @param federatedMtlsSubscriptions the pending, accepted and paused federated mTLS subscriptions
  * @param error accepted or paused, read in Error for more than one hour
  * @param unknown accepted or paused, Unknown for more than one hour: the last read failed, or nothing was read since the acceptance
  * @param notFound accepted or paused, read Not found in Solace for more than 24 hours
  * @param approvalOverdue accepted or paused, Approved and not live for more than one hour past the approval wait bound
- * @param heldApprovals pending, or accepted with a held recreation, their approval held because certificate-only access is not
+ * @param heldApprovals pending, accepted or paused, their approval or recreation held because certificate-only access is not
  *     confirmed, for more than one hour
  * @param liveAccessOnClosed closed, their access read live for more than one hour
+ * @param oldestSuccessfulRead the oldest last successful status read of the accepted and paused ones, absent while the
+ *     integration is held, as nothing is read then
+ * @param heldSince when the integration became held, absent while it is not
+ * @param couldNotSyncSince when its agent last became downgraded, or unable to start or keep its status sync, absent while
+ *     none of these lasts
+ * @param plansNotFound the plans marked "Plan not found in the latest product version", by plan id
+ * @param accessesLeftToRemove the accesses and registrations whose deletion in Event Portal is not done, by subscription id
+ * @param reservedCns the CNs reserved in the integration's recorded organization from this environment, by CN
+ * @param reservedElsewhere how many CNs of that organization are reserved from other environments
  */
 public record IntegrationHealth(
     int federatedMtlsSubscriptions,
@@ -36,7 +49,14 @@ public record IntegrationHealth(
     Stuck notFound,
     Stuck approvalOverdue,
     Stuck heldApprovals,
-    Stuck liveAccessOnClosed
+    Stuck liveAccessOnClosed,
+    Instant oldestSuccessfulRead,
+    Instant heldSince,
+    Instant couldNotSyncSince,
+    List<PlanNotFound> plansNotFound,
+    List<AccessLeftToRemove> accessesLeftToRemove,
+    List<ReservedCn> reservedCns,
+    int reservedElsewhere
 ) {
     /**
      * @param count how many subscriptions are stuck
@@ -45,4 +65,19 @@ public record IntegrationHealth(
     public record Stuck(int count, Instant oldestSince) {
         public static final Stuck NONE = new Stuck(0, null);
     }
+
+    /** @param subscriptionIds its pending, accepted and paused subscriptions */
+    public record PlanNotFound(String apiId, String planId, String planName, Instant since, List<String> subscriptionIds) {}
+
+    /** @param listedAt when the deletion was last listed to the agent, absent until it is */
+    public record AccessLeftToRemove(
+        String subscriptionId,
+        DeletionKind kind,
+        DeletionState state,
+        DeletionOutcome lastOutcome,
+        Instant listedAt
+    ) {}
+
+    /** The holding application, absent for a caller who cannot read it. */
+    public record ReservedCn(String commonName, String applicationId, String applicationName) {}
 }

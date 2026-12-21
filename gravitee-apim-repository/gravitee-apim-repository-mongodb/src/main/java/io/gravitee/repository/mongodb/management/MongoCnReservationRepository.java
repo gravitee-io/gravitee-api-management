@@ -147,6 +147,16 @@ public class MongoCnReservationRepository implements CnReservationRepository {
     }
 
     @Override
+    public List<CnReservation> findByOrganizationId(String organizationId) throws TechnicalException {
+        log.debug("MongoCnReservationRepository.findByOrganizationId({})", organizationId);
+        try {
+            return internalRepository.findByOrganizationId(organizationId).stream().map(mapper::map).toList();
+        } catch (Exception e) {
+            throw new TechnicalException("Failed to find the CN reservations of organization " + organizationId, e);
+        }
+    }
+
+    @Override
     public boolean extendCertificateExpiry(String id, Date certificateExpiry, Date updatedAt) throws TechnicalException {
         log.debug("MongoCnReservationRepository.extendCertificateExpiry({})", id);
         try {

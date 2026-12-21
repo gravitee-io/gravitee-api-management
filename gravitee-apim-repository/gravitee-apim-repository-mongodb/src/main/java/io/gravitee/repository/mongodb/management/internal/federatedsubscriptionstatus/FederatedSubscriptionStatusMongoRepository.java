@@ -16,6 +16,7 @@
 package io.gravitee.repository.mongodb.management.internal.federatedsubscriptionstatus;
 
 import io.gravitee.repository.mongodb.management.internal.model.FederatedSubscriptionStatusMongo;
+import java.util.Collection;
 import java.util.List;
 import org.springframework.data.mongodb.repository.MongoRepository;
 import org.springframework.stereotype.Repository;
@@ -32,5 +33,10 @@ public interface FederatedSubscriptionStatusMongoRepository extends MongoReposit
     List<FederatedSubscriptionStatusMongo> findAllByIntegrationIdAndClosedByProviderNotNullAndDeletionStateNot(
         String integrationId,
         String deletionState
+    );
+
+    List<FederatedSubscriptionStatusMongo> findAllByIntegrationIdAndDeletionStateIn(
+        String integrationId,
+        Collection<String> deletionStates
     );
 }

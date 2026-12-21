@@ -18,6 +18,7 @@ package inmemory;
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
+import io.gravitee.common.utils.TimeProvider;
 import java.util.*;
 import java.util.function.UnaryOperator;
 
@@ -70,7 +71,9 @@ public class IntegrationCrudServiceInMemory implements IntegrationCrudService, I
     @Override
     public Optional<IntegrationAgentState> updateAgentState(String integrationId, UnaryOperator<IntegrationAgentState> change) {
         return findApiIntegrationById(integrationId).map(integration -> {
-            var changed = change.apply(integration.agentStateOrInitial());
+            var changed = change
+                .apply(integration.agentStateOrInitial())
+                .streaksFrom(integration.agentStateOrInitial(), TimeProvider.instantNow());
             if (!changed.equals(integration.agentStateOrInitial())) {
                 storage.set(storage.indexOf(integration), integration.withAgentState(changed));
             }

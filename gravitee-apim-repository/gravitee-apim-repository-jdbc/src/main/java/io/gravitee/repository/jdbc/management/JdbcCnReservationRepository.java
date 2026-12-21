@@ -94,6 +94,16 @@ public class JdbcCnReservationRepository extends JdbcAbstractCrudRepository<CnRe
     }
 
     @Override
+    public List<CnReservation> findByOrganizationId(String organizationId) throws TechnicalException {
+        log.debug("JdbcCnReservationRepository.findByOrganizationId({})", organizationId);
+        try {
+            return jdbcTemplate.query(getOrm().getSelectAllSql() + " where organization_id = ?", getRowMapper(), organizationId);
+        } catch (Exception ex) {
+            throw new TechnicalException("Failed to find the CN reservations of organization " + organizationId, ex);
+        }
+    }
+
+    @Override
     public boolean extendCertificateExpiry(String id, Date certificateExpiry, Date updatedAt) throws TechnicalException {
         log.debug("JdbcCnReservationRepository.extendCertificateExpiry({})", id);
         try {

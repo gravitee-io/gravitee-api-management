@@ -177,6 +177,19 @@ class FederatedSubscriptionStatusTest {
     }
 
     @Test
+    void should_drop_a_deletion_not_done_and_keep_a_deletion_done_when_the_watch_ends() {
+        var listed = listedAt(NOW).deletionAnswered(DeletionOutcome.FAILED, Date.from(NOW)).watchEnded(Date.from(NOW));
+        assertThat(listed.deletionState()).isNull();
+        assertThat(listed.deletionKind()).isNull();
+        assertThat(listed.deletionLastOutcome()).isNull();
+        assertThat(listed.deletionListedAt()).isNull();
+
+        var done = listedAt(NOW).deletionAnswered(DeletionOutcome.DELETED, Date.from(NOW)).watchEnded(Date.from(NOW));
+        assertThat(done.deletionState()).isEqualTo(DeletionState.DONE);
+        assertThat(done.deletionKind()).isNotNull();
+    }
+
+    @Test
     void should_tell_a_deletion_of_one_kind_asked_then_done() {
         var registration = FederatedSubscriptionStatus.DeletionKind.REGISTRATION;
         var accessRequest = FederatedSubscriptionStatus.DeletionKind.ACCESS_REQUEST;

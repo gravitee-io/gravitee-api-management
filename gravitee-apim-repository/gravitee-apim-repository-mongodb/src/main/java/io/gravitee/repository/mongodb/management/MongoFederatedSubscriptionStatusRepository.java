@@ -152,6 +152,22 @@ public class MongoFederatedSubscriptionStatusRepository implements FederatedSubs
     }
 
     @Override
+    public List<FederatedSubscriptionStatus> findAllByIntegrationIdAndDeletionStateIn(
+        String integrationId,
+        Collection<String> deletionStates
+    ) throws TechnicalException {
+        try {
+            return internalRepository
+                .findAllByIntegrationIdAndDeletionStateIn(integrationId, deletionStates)
+                .stream()
+                .map(mapper::map)
+                .toList();
+        } catch (Exception e) {
+            throw new TechnicalException("Failed to find the accesses of integration " + integrationId + " by deletion state", e);
+        }
+    }
+
+    @Override
     public void deleteByEnvironmentId(String environmentId) throws TechnicalException {
         log.debug("MongoFederatedSubscriptionStatusRepository.deleteByEnvironmentId({})", environmentId);
         try {

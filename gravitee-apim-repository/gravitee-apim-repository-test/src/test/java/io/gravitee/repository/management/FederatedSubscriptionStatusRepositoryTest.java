@@ -96,7 +96,7 @@ class FederatedSubscriptionStatusRepositoryTest extends AbstractManagementReposi
         ).isZero();
         assertThat(
             federatedSubscriptionStatusRepository.countByIntegrationIdAndConsecutiveReadFailuresAtLeast("integration-1", 0)
-        ).isEqualTo(7);
+        ).isEqualTo(8);
     }
 
     @Test
@@ -172,6 +172,21 @@ class FederatedSubscriptionStatusRepositoryTest extends AbstractManagementReposi
                 "integration-2",
                 "DONE"
             )
+        ).isEmpty();
+    }
+
+    @Test
+    void should_find_the_accesses_of_an_integration_by_deletion_state() throws Exception {
+        assertThat(
+            federatedSubscriptionStatusRepository.findAllByIntegrationIdAndDeletionStateIn("integration-1", List.of("PENDING", "LISTED"))
+        )
+            .extracting(FederatedSubscriptionStatus::getId)
+            .containsExactlyInAnyOrder("subscription-orphan", "subscription-released");
+        assertThat(federatedSubscriptionStatusRepository.findAllByIntegrationIdAndDeletionStateIn("integration-1", List.of("DONE")))
+            .extracting(FederatedSubscriptionStatus::getId)
+            .containsExactly("subscription-deleted");
+        assertThat(
+            federatedSubscriptionStatusRepository.findAllByIntegrationIdAndDeletionStateIn("integration-2", List.of("PENDING", "LISTED"))
         ).isEmpty();
     }
 

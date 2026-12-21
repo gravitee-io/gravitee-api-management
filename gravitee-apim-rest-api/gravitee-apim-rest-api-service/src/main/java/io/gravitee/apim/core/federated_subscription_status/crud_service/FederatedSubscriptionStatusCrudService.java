@@ -32,6 +32,9 @@ public interface FederatedSubscriptionStatusCrudService {
     /** The accesses of the integration closed by the provider whose deletion is not done: watched, or released. */
     List<FederatedSubscriptionStatus> findClosedByProviderNotDeleted(String integrationId);
 
+    /** The accesses of the integration whose deletion is asked or listed, and not done yet. */
+    List<FederatedSubscriptionStatus> findDeletionsLeft(String integrationId);
+
     void delete(String subscriptionId);
 
     /** Whether one access of the integration had {@link FederatedSubscriptionStatus#READ_FAILURES_FOR_SYNC_ERROR} failed reads in a row. */

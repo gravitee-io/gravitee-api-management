@@ -453,7 +453,7 @@ public class HandleStatusReportUseCase {
      * accepted or paused federated mTLS subscription of the application may use it, or a closed one may still hold an access
      * there. A listed access request deletion waits for its outcome, so a deleted access is audited. The watch ends once the
      * registration is deleted, skipped by the agent, held by an accepted or paused subscription, or kept for a closed one: the
-     * orphan registrations take it over then. Nobody is notified.
+     * orphan registrations take it over then, and a deletion not done is dropped. Nobody is notified.
      */
     private void applyToFailedApproval(
         Integration.ApiIntegration integration,
@@ -494,7 +494,7 @@ public class HandleStatusReportUseCase {
             (registrationLeft || keptForClosed || use == RegistrationUse.HELD) &&
             leftoverAccessDomainService.subscribeOver(subscription, now)
         ) {
-            save(stored, changed.unwatched(date));
+            save(stored, changed.watchEnded(date));
             leftoverAccessDomainService.endWatch(subscription);
             return;
         }

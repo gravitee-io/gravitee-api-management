@@ -66,6 +66,19 @@ public class CnReservationCrudServiceImpl implements CnReservationCrudService {
     }
 
     @Override
+    public List<CnReservation> findByOrganizationId(String organizationId) {
+        try {
+            return cnReservationRepository
+                .findByOrganizationId(organizationId)
+                .stream()
+                .map(CnReservationAdapter.INSTANCE::toDomain)
+                .toList();
+        } catch (TechnicalException e) {
+            throw new TechnicalDomainException("An error occurred while finding the CN reservations of organization " + organizationId, e);
+        }
+    }
+
+    @Override
     public CnReservation create(CnReservation reservation) {
         try {
             log.debug("Create CN reservation {} for application {}", reservation.id(), reservation.applicationId());

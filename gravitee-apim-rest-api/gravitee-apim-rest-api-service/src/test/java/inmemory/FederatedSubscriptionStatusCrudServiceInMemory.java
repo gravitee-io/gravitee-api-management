@@ -82,6 +82,19 @@ public class FederatedSubscriptionStatusCrudServiceInMemory
     }
 
     @Override
+    public List<FederatedSubscriptionStatus> findDeletionsLeft(String integrationId) {
+        return storage
+            .stream()
+            .filter(status -> status.integrationId().equals(integrationId))
+            .filter(
+                status ->
+                    status.deletionState() == FederatedSubscriptionStatus.DeletionState.PENDING ||
+                    status.deletionState() == FederatedSubscriptionStatus.DeletionState.LISTED
+            )
+            .toList();
+    }
+
+    @Override
     public void delete(String subscriptionId) {
         storage.removeIf(status -> status.subscriptionId().equals(subscriptionId));
     }

@@ -36,6 +36,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -151,6 +152,13 @@ public class LeftoverAccessDomainService {
         return onRegistration.stream().anyMatch(subscription -> mayHoldAccess(subscription, statuses.get(subscription.getId())));
     }
 
+    /** Whether the registration of this subscription's application is still used or may still hold a closed access. */
+    private boolean registrationStillNeeded(Collection<SubscriptionEntity> subscriptions, SubscriptionEntity subscription) {
+        return (
+            registrationUse(subscription.getApplicationId()) != RegistrationUse.NONE || confirmedMayHoldAccess(subscriptions, subscription)
+        );
+    }
+
     /** Whether the subscribe of this failed approval can create nothing more: its reply bound and the margin have passed. */
     public boolean subscribeOver(SubscriptionEntity failedApproval, Instant now) {
         return FederatedSubscriptionMetadata.instantOf(failedApproval, FederatedSubscriptionMetadata.SUBSCRIBE_COMMAND_SENT_AT)
@@ -220,8 +228,7 @@ public class LeftoverAccessDomainService {
                 .filter(
                     candidate ->
                         candidate.status().deletionKind() != DeletionKind.REGISTRATION ||
-                        !(registrationUse(candidate.subscription().getApplicationId()) != RegistrationUse.NONE ||
-                            confirmedMayHoldAccess(subscriptions, candidate.subscription()))
+                        !registrationStillNeeded(subscriptions, candidate.subscription())
                 )
                 .forEach(due::add);
         }
@@ -230,6 +237,35 @@ public class LeftoverAccessDomainService {
             .filter(candidate -> candidate.status().deletionDue(now))
             .forEach(due::add);
         return due;
+    }
+
+    /**
+     * The deletions of the integration asked and not done, without the registration deletions no longer due: the registration
+     * is used by a pending, accepted or paused mTLS subscription of its application, or a closed subscription may still hold an
+     * access there. Unlike {@link #dueDeletions}, a deletion listed to the agent recently is kept.
+     */
+    public List<FederatedSubscriptionStatus> deletionsLeft(Integration.ApiIntegration integration) {
+        var left = statusCrudService.findDeletionsLeft(integration.id());
+        if (left.stream().noneMatch(status -> status.deletionKind() == DeletionKind.REGISTRATION)) {
+            return left;
+        }
+        var subscriptions = watchedAccessDomainService.subscriptionsOf(integration);
+        var byId = subscriptions.stream().collect(Collectors.toMap(SubscriptionEntity::getId, Function.identity()));
+        // One registration per application: whether it is still needed is read once per application
+        var keptByApplication = new HashMap<String, Boolean>();
+        return left
+            .stream()
+            .filter(status -> {
+                var subscription = byId.get(status.subscriptionId());
+                return (
+                    status.deletionKind() != DeletionKind.REGISTRATION ||
+                    subscription == null ||
+                    !keptByApplication.computeIfAbsent(subscription.getApplicationId(), applicationId ->
+                        registrationStillNeeded(subscriptions, subscription)
+                    )
+                );
+            })
+            .toList();
     }
 
     /**

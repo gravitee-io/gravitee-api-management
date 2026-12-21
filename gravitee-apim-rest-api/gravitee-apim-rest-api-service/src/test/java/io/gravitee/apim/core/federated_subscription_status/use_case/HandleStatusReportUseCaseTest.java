@@ -1419,6 +1419,35 @@ class HandleStatusReportUseCaseTest {
         }
 
         @Test
+        void should_drop_the_registration_deletion_asked_when_the_watch_ends_on_an_accepted_subscription_holding_the_registration() {
+            givenFailedApproval(OLD);
+            givenStatus(registrationDeletion(FederatedSubscriptionStatus.DeletionState.LISTED));
+            givenAcceptedHolder();
+
+            useCase.execute(report(failedItem(ProviderState.NOT_FOUND, FAILED)));
+
+            assertThat(watched()).isFalse();
+            var status = statusCrudService.findBySubscriptionId(FAILED).orElseThrow();
+            assertThat(status.deletionKind()).isNull();
+            assertThat(status.deletionState()).isNull();
+            assertThat(status.deletionListedAt()).isNull();
+            assertThat(statusCrudService.findDeletionsLeft(INTEGRATION_ID)).isEmpty();
+        }
+
+        @Test
+        void should_drop_the_access_request_deletion_asked_when_the_watch_ends_on_an_access_request_read_not_found() {
+            givenFailedApproval(OLD);
+            givenStatus(failedStatus().deletionAsked(FederatedSubscriptionStatus.DeletionKind.ACCESS_REQUEST, Date.from(EARLIER)));
+            givenAcceptedHolder();
+
+            useCase.execute(report(failedItem(ProviderState.NOT_FOUND, FAILED)));
+
+            assertThat(watched()).isFalse();
+            assertThat(statusCrudService.findBySubscriptionId(FAILED).orElseThrow().deletionState()).isNull();
+            assertThat(statusCrudService.findDeletionsLeft(INTEGRATION_ID)).isEmpty();
+        }
+
+        @Test
         void should_keep_watching_while_only_a_pending_subscription_uses_the_registration() {
             givenFailedApproval(OLD);
             givenMtlsSubscription(LeftoverFixtures.mtlsSubscription("pending", SubscriptionEntity.Status.PENDING, Map.of()));
@@ -1847,6 +1876,16 @@ class HandleStatusReportUseCaseTest {
 
         private Item failedItem(ProviderState state, String accessRequestId) {
             return new Item(FAILED, LeftoverFixtures.MTLS_REGISTRATION_ID, accessRequestId, state, null);
+        }
+
+        private void givenAcceptedHolder() {
+            givenMtlsSubscription(
+                LeftoverFixtures.mtlsSubscription(
+                    "holder",
+                    SubscriptionEntity.Status.ACCEPTED,
+                    Map.of("registrationId", LeftoverFixtures.MTLS_REGISTRATION_ID, "identityConfirmed", "true")
+                )
+            );
         }
 
         private FederatedSubscriptionStatus failedStatus() {

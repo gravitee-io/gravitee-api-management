@@ -34,6 +34,8 @@ public interface CnReservationRepository extends CrudRepository<CnReservation, S
 
     List<CnReservation> findByApplicationId(String applicationId) throws TechnicalException;
 
+    List<CnReservation> findByOrganizationId(String organizationId) throws TechnicalException;
+
     /** Sets the latest certificate expiry when it is later than the stored one; never lowers it. */
     boolean extendCertificateExpiry(String id, Date certificateExpiry, Date updatedAt) throws TechnicalException;
 

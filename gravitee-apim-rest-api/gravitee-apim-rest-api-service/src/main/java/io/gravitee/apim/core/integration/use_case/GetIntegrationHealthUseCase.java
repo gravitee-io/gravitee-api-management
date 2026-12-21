@@ -25,6 +25,7 @@ import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationHealth;
 import io.gravitee.apim.core.license.domain_service.LicenseDomainService;
 import java.util.Optional;
+import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
 
 /** What is stuck on the federated mTLS subscriptions of an integration; empty when it has no mTLS registrations. */
@@ -44,12 +45,13 @@ public class GetIntegrationHealthUseCase {
             .findByIdAndEnvironment(input.integrationId(), input.environmentId())
             .orElseThrow(() -> new IntegrationNotFoundException(input.integrationId()));
         if (integration instanceof Integration.ApiIntegration apiIntegration && apiIntegration.hasMtlsRegistrations()) {
-            return new Output(Optional.of(integrationHealthDomainService.healthOf(apiIntegration)));
+            return new Output(Optional.of(integrationHealthDomainService.healthOf(apiIntegration, input.canReadApplication())));
         }
         return new Output(Optional.empty());
     }
 
-    public record Input(String integrationId, String organizationId, String environmentId) {}
+    /** @param canReadApplication whether the caller may read the application of this id */
+    public record Input(String integrationId, String organizationId, String environmentId, Predicate<String> canReadApplication) {}
 
     public record Output(Optional<IntegrationHealth> health) {}
 }

@@ -36,6 +36,8 @@ import java.util.TreeMap;
  * @param brokers the brokers the agent read per provider product id, one per messaging service sorted by its id, null when
  *     it reported none
  * @param statusSyncFailure why the status sync of the current connection could not start, null when it started
+ * @param heldSince when the integration became {@link #held()}, null while it is not
+ * @param couldNotSyncSince when the agent became {@link #downgraded()} or its status sync could not start, null while neither
  */
 public record IntegrationAgentState(
     Set<String> capabilities,
@@ -44,7 +46,9 @@ public record IntegrationAgentState(
     String lastOrganizationId,
     Map<String, ProductPlanSetting> productPlanSettings,
     Map<String, List<Broker>> brokers,
-    String statusSyncFailure
+    String statusSyncFailure,
+    Instant heldSince,
+    Instant couldNotSyncSince
 ) {
     public static final String MTLS = "mtls";
     public static final String IDENTITY = "identity";
@@ -66,6 +70,28 @@ public record IntegrationAgentState(
         Map<String, ProductPlanSetting> productPlanSettings
     ) {
         this(capabilities, identityReported, recordedOrganizationId, lastOrganizationId, productPlanSettings, null, null);
+    }
+
+    public IntegrationAgentState(
+        Set<String> capabilities,
+        boolean identityReported,
+        String recordedOrganizationId,
+        String lastOrganizationId,
+        Map<String, ProductPlanSetting> productPlanSettings,
+        Map<String, List<Broker>> brokers,
+        String statusSyncFailure
+    ) {
+        this(
+            capabilities,
+            identityReported,
+            recordedOrganizationId,
+            lastOrganizationId,
+            productPlanSettings,
+            brokers,
+            statusSyncFailure,
+            null,
+            null
+        );
     }
 
     public static IntegrationAgentState initial() {
@@ -103,7 +129,9 @@ public record IntegrationAgentState(
                 lastOrganizationId,
                 productPlanSettings,
                 brokers,
-                null
+                null,
+                heldSince,
+                couldNotSyncSince
             );
         }
         return organizationRead(organizationId).withCapabilities(newCapabilities);
@@ -122,7 +150,9 @@ public record IntegrationAgentState(
             read,
             productPlanSettings,
             brokers,
-            statusSyncFailure
+            statusSyncFailure,
+            heldSince,
+            couldNotSyncSince
         );
     }
 
@@ -134,7 +164,9 @@ public record IntegrationAgentState(
             lastOrganizationId,
             productPlanSettings,
             brokers,
-            null
+            null,
+            heldSince,
+            couldNotSyncSince
         );
     }
 
@@ -186,7 +218,9 @@ public record IntegrationAgentState(
             lastOrganizationId,
             productPlanSettings,
             result,
-            statusSyncFailure
+            statusSyncFailure,
+            heldSince,
+            couldNotSyncSince
         );
     }
 
@@ -236,7 +270,9 @@ public record IntegrationAgentState(
             lastOrganizationId,
             productPlanSettings,
             brokers,
-            failure
+            failure,
+            heldSince,
+            couldNotSyncSince
         );
     }
 
@@ -264,8 +300,39 @@ public record IntegrationAgentState(
             lastOrganizationId,
             settings,
             brokers,
-            statusSyncFailure
+            statusSyncFailure,
+            heldSince,
+            couldNotSyncSince
         );
+    }
+
+    /**
+     * Dates the current streaks from the state this one replaces: a streak that goes on keeps its start, a new one starts now,
+     * and one that ended is cleared.
+     */
+    public IntegrationAgentState streaksFrom(IntegrationAgentState previous, Instant now) {
+        return new IntegrationAgentState(
+            capabilities,
+            identityReported,
+            recordedOrganizationId,
+            lastOrganizationId,
+            productPlanSettings,
+            brokers,
+            statusSyncFailure,
+            streakSince(held(), previous.heldSince(), now),
+            streakSince(couldNotSync(), previous.couldNotSyncSince(), now)
+        );
+    }
+
+    private static Instant streakSince(boolean ongoing, Instant previousSince, Instant now) {
+        if (!ongoing) {
+            return null;
+        }
+        return previousSince != null ? previousSince : now;
+    }
+
+    public boolean couldNotSync() {
+        return downgraded() || statusSyncFailure != null;
     }
 
     public boolean reportsIdentity() {

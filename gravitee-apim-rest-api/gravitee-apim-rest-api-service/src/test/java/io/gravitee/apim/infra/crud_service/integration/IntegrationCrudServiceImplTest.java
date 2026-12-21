@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -357,6 +358,7 @@ class IntegrationCrudServiceImplTest {
                     )
                 )
                 .statusSyncFailure("Status sync not started")
+                .couldNotSyncSince(ISSUE_SINCE)
                 .build();
             when(integrationRepository.findByIntegrationId(INTEGRATION_ID)).thenReturn(Optional.of(stored(stored)));
             lenient().when(integrationRepository.updateAgentState(any(), anyLong(), any(), any())).thenReturn(true);
@@ -445,6 +447,31 @@ class IntegrationCrudServiceImplTest {
 
             assertThat(service.updateAgentState(INTEGRATION_ID, state -> state)).isEmpty();
             verify(integrationRepository, never()).updateAgentState(any(), anyLong(), any(), any());
+        }
+
+        @Test
+        @SneakyThrows
+        void should_write_the_start_of_a_hold_and_keep_it_on_the_next_write() {
+            TimeProvider.overrideClock(Clock.fixed(ISSUE_SINCE.toInstant(), ZoneOffset.UTC));
+            var held = storedState(1, null).toBuilder().lastOrganizationId(null).heldSince(new Date(1600000000000L)).build();
+            when(integrationRepository.findByIntegrationId(INTEGRATION_ID)).thenReturn(
+                Optional.of(stored(storedState(1, null))),
+                Optional.of(stored(held))
+            );
+            when(integrationRepository.updateAgentState(any(), anyLong(), any(), any())).thenReturn(true);
+
+            service.updateAgentState(INTEGRATION_ID, state -> state.organizationRead(null));
+            service.updateAgentState(INTEGRATION_ID, state -> state.withStatusSyncFailure("Status sync not started"));
+
+            var captor = ArgumentCaptor.forClass(io.gravitee.repository.management.model.integration.IntegrationAgentState.class);
+            verify(integrationRepository, times(2)).updateAgentState(eq(INTEGRATION_ID), eq(1L), eq("org-1"), captor.capture());
+            assertThat(captor.getAllValues())
+                .extracting(
+                    io.gravitee.repository.management.model.integration.IntegrationAgentState::getHeldSince,
+                    io.gravitee.repository.management.model.integration.IntegrationAgentState::getCouldNotSyncSince
+                )
+                .containsExactly(tuple(ISSUE_SINCE, null), tuple(new Date(1600000000000L), ISSUE_SINCE));
+            TimeProvider.overrideClock(Clock.systemDefaultZone());
         }
 
         @Test

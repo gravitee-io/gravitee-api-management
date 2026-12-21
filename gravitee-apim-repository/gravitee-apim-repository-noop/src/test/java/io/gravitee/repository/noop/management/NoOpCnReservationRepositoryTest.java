@@ -38,6 +38,7 @@ class NoOpCnReservationRepositoryTest extends AbstractNoOpRepositoryTest {
         assertThat(cut.findAll()).isEmpty();
         assertThat(cut.findByOrganizationIdAndCommonName("organization-1", "consumer_alpha")).isEmpty();
         assertThat(cut.findByApplicationId("application-1")).isEmpty();
+        assertThat(cut.findByOrganizationId("organization-1")).isEmpty();
     }
 
     @Test
