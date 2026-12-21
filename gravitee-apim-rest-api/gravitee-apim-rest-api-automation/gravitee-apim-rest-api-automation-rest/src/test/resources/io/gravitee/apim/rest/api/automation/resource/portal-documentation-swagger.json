@@ -1,0 +1,17 @@
+{
+  "hrid": "payments-api",
+  "name": "Payments API",
+  "type": "OPENAPI",
+  "content": "openapi: 3.0.0",
+  "location": "/projects/alpha",
+  "order": 1,
+  "configuration": {
+    "viewer": "SWAGGER",
+    "tryItURL": "https://api.example.com",
+    "swagger": {
+      "tryIt": true,
+      "docExpansion": "list",
+      "maxDisplayedTags": 5
+    }
+  }
+}

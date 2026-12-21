@@ -33,8 +33,9 @@ public final class DryRun {
     }
 
     /**
-     * The same, except that a {@code notCreatedYet} refusal becomes a warning: what it misses may be created by the same apply,
-     * which the dry run of each resource cannot see.
+     * The errors of the validation a write runs before writing, with a refusal of type {@code notCreatedYet}
+     * reported as a warning instead of a severe error: what that check misses may be created by the same apply,
+     * which a dry run of a single resource cannot see. A technical failure still fails.
      */
     public static List<Validator.Error> errorsOf(
         Supplier<? extends Validator.Result<?>> validation,
@@ -45,10 +46,34 @@ public final class DryRun {
         } catch (TechnicalDomainException e) {
             throw e;
         } catch (AbstractDomainException e) {
-            if (notCreatedYet != null && notCreatedYet.isInstance(e)) {
-                return List.of(Validator.Error.warning("%s", e.getMessage()));
-            }
-            return List.of(Validator.Error.severe("%s", e.getMessage()));
+            return refusalAsErrors(e, notCreatedYet);
         }
+    }
+
+    /**
+     * Runs the validation a write runs before writing and answers its whole result: the errors it found, and the
+     * value it produced when it accepted the input, which lets a dry run report what the write would store. A
+     * refusal answers errors and no value, a {@code notCreatedYet} refusal as a warning. A technical failure still fails.
+     */
+    public static <V> Validator.Result<V> resultOf(
+        Supplier<? extends Validator.Result<V>> validation,
+        Class<? extends AbstractDomainException> notCreatedYet
+    ) {
+        try {
+            return validation.get();
+        } catch (TechnicalDomainException e) {
+            throw e;
+        } catch (AbstractDomainException e) {
+            return Validator.Result.ofErrors(refusalAsErrors(e, notCreatedYet));
+        }
+    }
+
+    private static List<Validator.Error> refusalAsErrors(
+        AbstractDomainException e,
+        Class<? extends AbstractDomainException> notCreatedYet
+    ) {
+        return notCreatedYet != null && notCreatedYet.isInstance(e)
+            ? List.of(Validator.Error.warning("%s", e.getMessage()))
+            : List.of(Validator.Error.severe("%s", e.getMessage()));
     }
 }

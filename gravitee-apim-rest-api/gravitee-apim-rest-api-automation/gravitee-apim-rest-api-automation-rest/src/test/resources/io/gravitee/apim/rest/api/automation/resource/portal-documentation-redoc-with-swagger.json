@@ -1,0 +1,14 @@
+{
+  "hrid": "payments-api",
+  "name": "Payments API",
+  "type": "OPENAPI",
+  "content": "openapi: 3.0.0",
+  "location": "/projects/alpha",
+  "order": 1,
+  "configuration": {
+    "viewer": "REDOC",
+    "swagger": {
+      "tryIt": true
+    }
+  }
+}

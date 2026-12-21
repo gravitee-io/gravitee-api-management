@@ -18,6 +18,8 @@ package io.gravitee.apim.core.portal_page.domain_service;
 import io.gravitee.apim.core.DomainService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.portal.validation.NavigationPathValidator;
+import io.gravitee.apim.core.portal_page.domain_service.validation.OpenApiConfigurationValidator;
+import io.gravitee.apim.core.portal_page.model.DeclaredOpenApiConfiguration;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentType;
 import io.gravitee.apim.core.validation.Validator;
@@ -41,7 +43,8 @@ public class ValidateApiDocumentationDomainService implements Validator<Validate
         PortalPageContentType type,
         String content,
         String location,
-        Integer order
+        Integer order,
+        DeclaredOpenApiConfiguration configuration
     ) implements Validator.Input {}
 
     @Override
@@ -60,6 +63,7 @@ public class ValidateApiDocumentationDomainService implements Validator<Validate
         if (input.location() != null) {
             errors.addAll(NavigationPathValidator.validate(input.location(), "location"));
         }
+        errors.addAll(OpenApiConfigurationValidator.validate(input.configuration(), input.type()));
 
         return Result.ofBoth(input, errors);
     }

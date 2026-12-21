@@ -23,11 +23,16 @@ import io.gravitee.apim.core.portal_page.crud_service.PortalPageContentCrudServi
 import io.gravitee.apim.core.portal_page.domain_service.ApiDocumentationSyncDomainService;
 import io.gravitee.apim.core.portal_page.domain_service.ValidateApiDocumentationDomainService;
 import io.gravitee.apim.core.portal_page.domain_service.ValidateApiDocumentationWriteDomainService;
+import io.gravitee.apim.core.portal_page.model.DeclaredOpenApiConfiguration;
+import io.gravitee.apim.core.portal_page.model.OpenApiConfiguration;
+import io.gravitee.apim.core.portal_page.model.OpenApiPageContent;
 import io.gravitee.apim.core.portal_page.model.PortalPageContent;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentType;
+import io.gravitee.apim.core.portal_page.model.RedocConfiguration;
 import io.gravitee.apim.core.validation.Validator;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 
@@ -48,7 +53,8 @@ public class CreateOrUpdateApiDocumentationUseCase {
         String content,
         String location,
         Integer order,
-        PortalVisibility visibility
+        PortalVisibility visibility,
+        DeclaredOpenApiConfiguration configuration
     ) {
         ValidateApiDocumentationWriteDomainService.Input toValidation() {
             return new ValidateApiDocumentationWriteDomainService.Input(
@@ -60,14 +66,16 @@ public class CreateOrUpdateApiDocumentationUseCase {
                     type,
                     content,
                     location,
-                    order
+                    order,
+                    configuration
                 ),
                 visibility
             );
         }
     }
 
-    public record Output(PortalPageContentId id, List<Validator.Error> errors) {}
+    /** {@code configuration} is the configuration the page ends up with, so a read of the answer sees what is stored. */
+    public record Output(PortalPageContentId id, List<Validator.Error> errors, OpenApiConfiguration configuration) {}
 
     public Output execute(Input input) {
         var validation = writeValidator.validate(input.toValidation());
@@ -97,6 +105,6 @@ public class CreateOrUpdateApiDocumentationUseCase {
 
         syncDomainService.materialize(input.auditInfo(), saved, input.visibility());
 
-        return new Output(saved.getId(), warnings);
+        return new Output(saved.getId(), warnings, saved instanceof OpenApiPageContent openApi ? openApi.getViewerSettings() : null);
     }
 }

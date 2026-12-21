@@ -1,0 +1,11 @@
+{
+  "hrid": "unknown-doc-expansion",
+  "name": "Unknown docExpansion",
+  "type": "OPENAPI",
+  "content": "openapi: 3.0.0",
+  "location": "/docs",
+  "configuration": {
+    "viewer": "SWAGGER",
+    "swagger": { "docExpansion": "all" }
+  }
+}

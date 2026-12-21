@@ -1,0 +1,10 @@
+{
+  "hrid": "missing-viewer",
+  "name": "Missing viewer",
+  "type": "OPENAPI",
+  "content": "openapi: 3.0.0",
+  "location": "/docs",
+  "configuration": {
+    "tryItURL": ""
+  }
+}

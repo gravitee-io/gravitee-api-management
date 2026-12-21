@@ -19,6 +19,7 @@ import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.portal_page.domain_service.ValidatePortalDocumentationWriteDomainService;
 import io.gravitee.apim.core.portal_page.exception.DocumentationPortalNotFoundException;
 import io.gravitee.apim.core.validation.DryRun;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 
 @UseCase
@@ -28,7 +29,14 @@ public class ValidatePortalDocumentationUseCase {
     private final ValidatePortalDocumentationWriteDomainService writeValidator;
 
     public CreateOrUpdatePortalDocumentationUseCase.Output execute(CreateOrUpdatePortalDocumentationUseCase.Input input) {
-        var errors = DryRun.errorsOf(() -> writeValidator.validate(input.toValidation()), DocumentationPortalNotFoundException.class);
-        return new CreateOrUpdatePortalDocumentationUseCase.Output(input.portalPageContentId(), errors);
+        var result = DryRun.resultOf(() -> writeValidator.validate(input.toValidation()), DocumentationPortalNotFoundException.class);
+        return new CreateOrUpdatePortalDocumentationUseCase.Output(
+            input.portalPageContentId(),
+            result.errors().orElseGet(List::of),
+            result
+                .value()
+                .map(ValidatePortalDocumentationWriteDomainService.Validated::openApiConfiguration)
+                .orElseGet(() -> writeValidator.configurationFor(input.toValidation().declared(), result.severe().isEmpty()))
+        );
     }
 }
