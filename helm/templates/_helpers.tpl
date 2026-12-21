@@ -243,6 +243,61 @@ Create volumes for plugins
 {{- end -}}
 
 {{/*
+Spec of the NetworkPolicy of a component that runs Hazelcast members.
+The Hazelcast ports accept the pods of the same component only. The other ports accept any source, unless
+`hazelcast.networkPolicy.allowOtherPorts` is false. Ports are converted to numbers, as a string is a port name here.
+Params: context, component, hazelcastPorts, otherPorts (empty entries and Hazelcast ports are ignored)
+*/}}
+{{- define "gravitee.hazelcast.networkPolicySpec" -}}
+{{- $labels := dict "app.kubernetes.io/name" (include "gravitee.name" .context) "app.kubernetes.io/instance" .context.Release.Name "app.kubernetes.io/component" .component -}}
+{{- $hazelcastPorts := list -}}
+{{- range .hazelcastPorts -}}
+{{- $hazelcastPorts = append $hazelcastPorts (int .) -}}
+{{- end -}}
+{{- $otherPorts := list -}}
+{{- range compact .otherPorts -}}
+{{- if not (has (int .) $hazelcastPorts) -}}
+{{- $otherPorts = append $otherPorts (int .) -}}
+{{- end -}}
+{{- end -}}
+podSelector:
+  matchLabels:
+    {{- toYaml $labels | nindent 4 }}
+policyTypes:
+  - Ingress
+ingress:
+  - from:
+      - podSelector:
+          matchLabels:
+            {{- toYaml $labels | nindent 12 }}
+    ports:
+      {{- range $hazelcastPorts }}
+      - protocol: TCP
+        port: {{ . }}
+      {{- end }}
+  {{- if and (dig "networkPolicy" "allowOtherPorts" true (.context.Values.hazelcast | default dict)) $otherPorts }}
+  - ports:
+      {{- range uniq $otherPorts }}
+      - protocol: TCP
+        port: {{ . }}
+      {{- end }}
+  {{- end }}
+{{- end -}}
+
+{{/*
+"true" when the NetworkPolicy of the Hazelcast ports is rendered: `hazelcast.networkPolicy.enabled` is true and the
+`networkPolicy` value does not apply to incoming connections, that is, it is empty or its `policyTypes` is set
+without Ingress. Kubernetes applies the ingress rules of a policy whose `policyTypes` is unset.
+*/}}
+{{- define "gravitee.hazelcast.networkPolicyEnabled" -}}
+{{- $chartPolicy := .Values.networkPolicy -}}
+{{- $chartIngress := and $chartPolicy (or (not $chartPolicy.policyTypes) (has "Ingress" $chartPolicy.policyTypes)) -}}
+{{- if and (dig "networkPolicy" "enabled" true (.Values.hazelcast | default dict)) (not $chartIngress) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
 Classify the configured JDBC URL family.
 */}}
 {{- define "apim.jdbcDriverFamily" -}}

@@ -370,3 +370,14 @@ https
 {{ toYaml (list "apim.example.com") }}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Hazelcast member ports of the Management API, for its cluster and its cache.
+*/}}
+{{- define "api.hazelcast.clusterPort" -}}
+5701
+{{- end -}}
+
+{{- define "api.hazelcast.cachePort" -}}
+5702
+{{- end -}}

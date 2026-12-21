@@ -66,6 +66,34 @@ networkPolicy:
 #            except:
 #              - 169.254.169.254/32
 
+hazelcast:
+  # NetworkPolicy for the pods that run Hazelcast members: the gateway when `ratelimit.type` or `gateway.cluster.type`
+  # is `hazelcast`, and the Management API when `api.federation.enabled` is true. Nothing is rendered for the others.
+  # The Hazelcast ports then accept connections from the pods of the same component and release only.
+  # It is enforced only when the network plugin of the cluster supports NetworkPolicy.
+  # Not rendered when `networkPolicy` above applies to incoming connections, that is, when its `policyTypes` is unset or
+  # contains `Ingress`: that policy then governs them on its own. An egress-only `networkPolicy` keeps it.
+  networkPolicy:
+    enabled: true
+    # Kubernetes adds up all the policies that select a pod: a connection is accepted as soon as one of them allows it.
+    # A rule without ports in your own policies therefore also covers the Hazelcast ports.
+    # - true: a second rule accepts connections from any source on the other ports the chart knows for these pods (HTTP
+    #   servers, Kafka, MQTT, Edge, bridge, technical API, federation). It also opens them if your own policies restrict
+    #   them. The bridge and technical API ports are included because the chart can expose them outside these pods
+    #   (Service, Ingress, HTTPRoute), and Prometheus reads its metrics from the technical API.
+    # - false: only the Hazelcast rule is rendered. These pods then refuse all other incoming connections, except those
+    #   that your own policies allow. Set it to false when you apply your own policies outside the chart.
+    # In both cases, add your own policy for a port the chart does not know: Kafka APIs with `routingMode: port`, or a
+    # port set through environment variables or your own configuration file.
+    # The gateway Hazelcast ports come from `gateway.ratelimit.hazelcast.port` and `gateway.cluster.hazelcast.port`: a port
+    # changed in your own configuration file must also be set there. The Management API ports are those of the Hazelcast
+    # files of the chart, 5701 and 5702: keep them in your own configuration files, or add your own policy for them.
+    # Keep each Hazelcast port different from every other port of the pod: when its port is taken, Hazelcast listens on the
+    # next free one, where the other members do not look for it. With the policy enabled, the chart fails when the two
+    # gateway Hazelcast ports are equal. It does not fail when another port of the pod equals a Hazelcast port: that port
+    # is left out of the second rule.
+    allowOtherPorts: true
+
 gamma:
   enabled: false
 

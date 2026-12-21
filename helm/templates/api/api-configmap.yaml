@@ -840,14 +840,14 @@ data:
         </cp-subsystem>
 
         <network>
-            <port>5701</port>
+            <port>{{ include "api.hazelcast.clusterPort" . }}</port>
             <join>
                 <multicast enabled="false"/>
                 <tcp-ip enabled="false"/>
                 <kubernetes enabled="true">
                     <namespace>{{ .Release.Namespace }}</namespace>
                     <service-name>{{ template "gravitee.api.fullname" . }}-hz</service-name>
-                    <service-port>5701</service-port>
+                    <service-port>{{ include "api.hazelcast.clusterPort" . }}</service-port>
                 </kubernetes>
             </join>
         </network>
@@ -877,14 +877,14 @@ data:
         </cp-subsystem>
 
         <network>
-            <port>5702</port>
+            <port>{{ include "api.hazelcast.cachePort" . }}</port>
             <join>
                 <multicast enabled="false"/>
                 <tcp-ip enabled="false"/>
                 <kubernetes enabled="true">
                     <namespace>{{ .Release.Namespace }}</namespace>
                     <service-name>{{ template "gravitee.api.fullname" . }}-hz</service-name>
-                    <service-port>5702</service-port>
+                    <service-port>{{ include "api.hazelcast.cachePort" . }}</service-port>
                 </kubernetes>
             </join>
         </network>

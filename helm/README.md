@@ -114,6 +114,8 @@ To configure common features such as:
 | `chaos.enabled`        | Enable Chaos test  | false   |
 | `inMemoryAuth.enabled` | Enable oauth login | true    |
 | `ldap.enabled`         | Enable LDAP login  | false   |
+| `hazelcast.networkPolicy.enabled` | Render a NetworkPolicy for the pods that run Hazelcast members (gateway with `ratelimit.type` or `gateway.cluster.type` set to `hazelcast`, Management API with `api.federation.enabled`). Their Hazelcast ports then accept connections from the pods of the same component only. Not rendered when `networkPolicy` is set with `policyTypes` unset or containing `Ingress`. `gateway.ratelimit.hazelcast.port` and `gateway.cluster.hazelcast.port` must be different. | true |
+| `hazelcast.networkPolicy.allowOtherPorts` | With `hazelcast.networkPolicy.enabled`, also accept connections from any source on the other ports the chart knows for these pods. Set it to `false` when you apply your own policies outside the chart and they already allow the traffic these pods need. | true |
 
 ### Management API JWT secret
 
