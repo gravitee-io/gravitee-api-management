@@ -201,7 +201,7 @@ public class AlertServiceTest {
         alert.setName("New alert");
         alert.setDescription("New alert description");
         alert.setReferenceId(UUID.randomUUID().toString());
-        alert.setReferenceType(AlertReferenceType.API);
+        alert.setReferenceType(isTemplate ? AlertReferenceType.ENVIRONMENT : AlertReferenceType.API);
         alert.setSeverity(Severity.CRITICAL);
         alert.setSource("REQUEST");
         alert.setType("API");

@@ -87,6 +87,7 @@ import io.gravitee.rest.api.service.exceptions.AlertConditionInvalidException;
 import io.gravitee.rest.api.service.exceptions.AlertConditionsUnsupportedException;
 import io.gravitee.rest.api.service.exceptions.AlertNotFoundException;
 import io.gravitee.rest.api.service.exceptions.AlertTemplateInvalidException;
+import io.gravitee.rest.api.service.exceptions.AlertTemplateNotAllowedException;
 import io.gravitee.rest.api.service.exceptions.AlertUnavailableException;
 import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
 import io.gravitee.rest.api.service.exceptions.ApplicationNotFoundException;
@@ -241,6 +242,9 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
         checkAlert(executionContext, newAlertTrigger);
         if (mixesWindowBasedCondition(newAlertTrigger)) {
             throw new AlertConditionsUnsupportedException();
+        }
+        if (newAlertTrigger.isTemplate() && !acceptsTemplates(newAlertTrigger.getReferenceType())) {
+            throw new AlertTemplateNotAllowedException();
         }
 
         try {
@@ -502,6 +506,7 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
                                 executionContext.getEnvironmentId().equals(alert.getEnvironmentId())
                         )
                 )
+                .filter(template -> acceptsTemplates(template.getReferenceType()))
                 .sorted(Comparator.comparing(AlertTriggerEntity::getName))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
             log.debug("findByEvent : {} - DONE", set);
@@ -560,12 +565,7 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
                 .map(alertTriggerConverter::toAlertTriggerEntity)
                 .orElseThrow(() -> new AlertNotFoundException(alertId));
 
-            if (!alert.isTemplate()) {
-                throw new AlertTemplateInvalidException(alertId);
-            }
-            if (mixesWindowBasedCondition(alert)) {
-                throw new AlertConditionsUnsupportedException();
-            }
+            checkTemplate(alertId, alert);
 
             if (referenceType == API) {
                 List<String> apiIds = apiRepository
@@ -880,6 +880,19 @@ public class AlertServiceImpl extends TransactionalService implements AlertServi
                 throw new AlertConditionInvalidException(condition.getType().name(), "comparison");
             }
         }
+    }
+
+    private static void checkTemplate(final String alertId, final AlertTriggerEntity alert) {
+        if (!alert.isTemplate() || !acceptsTemplates(alert.getReferenceType())) {
+            throw new AlertTemplateInvalidException(alertId);
+        }
+        if (mixesWindowBasedCondition(alert)) {
+            throw new AlertConditionsUnsupportedException();
+        }
+    }
+
+    private static boolean acceptsTemplates(final AlertReferenceType referenceType) {
+        return referenceType == AlertReferenceType.ENVIRONMENT;
     }
 
     private static boolean mixesWindowBasedCondition(final Trigger trigger) {
