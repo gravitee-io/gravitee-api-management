@@ -167,10 +167,12 @@ export class ApiAccessComponent {
     }
     return this.shouldShowApiAccessContent();
   });
-  protected readonly shouldRenderApiAccessCard = computed(() => {
-    const isAccessVisible = this.subscriptionInput()?.status === 'ACCEPTED' || this.planSecurityInput() === 'KEY_LESS';
-    return isAccessVisible ? this.hasApiAccessContent() : true;
+  // A push plan has no security type and is received here as KEY_LESS, but its subscriptions can be rejected.
+  protected readonly isAccessVisible = computed(() => {
+    const status = this.subscriptionInput()?.status;
+    return status === 'ACCEPTED' || (this.planSecurityInput() === 'KEY_LESS' && status !== 'REJECTED');
   });
+  protected readonly shouldRenderApiAccessCard = computed(() => (this.isAccessVisible() ? this.hasApiAccessContent() : true));
   protected readonly isRevokingApiKey = signal(false);
   protected readonly isRevokeApiKeyDialogOpen = signal(false);
 
