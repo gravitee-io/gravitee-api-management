@@ -41,7 +41,7 @@ Single-line text input with label, validation, and error display. It is designed
 | `required`    | `boolean`                  | `false`     | Marks the field as required.                             |
 | `minLength`   | `number \| string \| null` | `null`      | Minimum length constraint.                               |
 | `maxLength`   | `number \| string \| null` | `null`      | Maximum length constraint.                               |
-| `pattern`     | `string \| undefined`      | `undefined` | RegExp pattern constraint.                               |
+| `pattern`     | `string \| undefined`      | `undefined` | RegExp the whole value must match.                       |
 | `readonly`    | `boolean`                  | `false`     | Makes the input read-only (focusable, value submitted).  |
 | `disabled`    | `boolean`                  | `false`     | Disables the input (not focusable, value not submitted). |
 

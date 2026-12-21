@@ -82,7 +82,7 @@ export const inputConfiguration: ComponentSuggestionConfiguration = {
     {
       label: 'pattern="[A-Za-z]+"',
       insertText: 'pattern="$1"',
-      detail: 'Regular expression pattern for validation',
+      detail: 'Regular expression the whole value must match',
     },
     {
       label: 'fieldKey="key"',
@@ -106,7 +106,7 @@ export const inputConfiguration: ComponentSuggestionConfiguration = {
     required: 'Whether the field is required (true/false)',
     minLength: 'Minimum number of characters allowed',
     maxLength: 'Maximum number of characters allowed',
-    pattern: 'Regular expression pattern for value validation',
+    pattern: 'Regular expression the whole value must match',
     fieldKey: 'Field key used for validation and data collection',
     value: 'Initial/default value for the field',
   },
