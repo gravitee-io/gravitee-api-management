@@ -141,6 +141,7 @@ import io.gravitee.apim.core.member.domain_service.MemberDomainService;
 import io.gravitee.apim.core.member.domain_service.ValidateCRDMembersDomainService;
 import io.gravitee.apim.core.member.query_service.MemberQueryService;
 import io.gravitee.apim.core.membership.domain_service.ApiPortalMembershipDomainService;
+import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.membership.domain_service.MembershipDomainService;
 import io.gravitee.apim.core.membership.domain_service.PublishPlanDomainService;
 import io.gravitee.apim.core.membership.domain_service.SearchApplicationMembersDomainService;
@@ -1106,7 +1107,8 @@ public class ResourceContextConfiguration {
         ReconcileApiKeysDomainService reconcileApiKeysDomainService,
         SubscriptionCrudService subscriptionCrudService,
         ApiCrudService apiCrudService,
-        PlanCrudService planCrudService
+        PlanCrudService planCrudService,
+        ApplicationPrimaryOwnerDomainService applicationPrimaryOwnerDomainService
     ) {
         return new SubscriptionCRDDomainServiceImpl(
             subscriptionService,
@@ -1116,7 +1118,8 @@ public class ResourceContextConfiguration {
             reconcileApiKeysDomainService,
             subscriptionCrudService,
             apiCrudService,
-            planCrudService
+            planCrudService,
+            applicationPrimaryOwnerDomainService
         );
     }
 
