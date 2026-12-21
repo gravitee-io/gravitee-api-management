@@ -172,12 +172,7 @@ public class HttpClientServiceImpl extends AbstractService implements HttpClient
                                                 response.bodyHandler(buffer ->
                                                     promise.fail(
                                                         new TechnicalManagementException(
-                                                            " Error on url '" +
-                                                                uri +
-                                                                "'. Status code: " +
-                                                                response.statusCode() +
-                                                                ". Message: " +
-                                                                buffer.toString(),
+                                                            "Error on url '" + uri + "'. Status code: " + response.statusCode(),
                                                             null
                                                         )
                                                     )

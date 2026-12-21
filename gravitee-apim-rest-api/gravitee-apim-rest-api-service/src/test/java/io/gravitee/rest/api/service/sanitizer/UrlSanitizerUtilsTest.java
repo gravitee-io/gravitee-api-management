@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import io.gravitee.rest.api.service.exceptions.UrlForbiddenException;
+import java.net.InetAddress;
 import java.util.Collections;
 import org.apache.commons.text.RandomStringGenerator;
 import org.junit.jupiter.api.Test;
@@ -97,6 +98,30 @@ public class UrlSanitizerUtilsTest {
     @Test
     public void isNotPrivate() {
         assertFalse(UrlSanitizerUtils.isPrivate("https://www.gravitee.io/"));
+    }
+
+    @Test
+    public void isPrivate_when_any_resolved_address_is_private() throws Exception {
+        assertTrue(
+            UrlSanitizerUtils.isPrivate("https://mixed.example/", host ->
+                new InetAddress[] {
+                    InetAddress.getByAddress("mixed.example", InetAddress.getByName("203.0.113.10").getAddress()),
+                    InetAddress.getByAddress("mixed.example", InetAddress.getByName("127.0.0.1").getAddress()),
+                }
+            )
+        );
+    }
+
+    @Test
+    public void isNotPrivate_when_every_resolved_address_is_public() throws Exception {
+        assertFalse(
+            UrlSanitizerUtils.isPrivate("https://public.example/", host ->
+                new InetAddress[] {
+                    InetAddress.getByAddress("public.example", InetAddress.getByName("203.0.113.10").getAddress()),
+                    InetAddress.getByAddress("public.example", InetAddress.getByName("203.0.113.11").getAddress()),
+                }
+            )
+        );
     }
 
     @Test

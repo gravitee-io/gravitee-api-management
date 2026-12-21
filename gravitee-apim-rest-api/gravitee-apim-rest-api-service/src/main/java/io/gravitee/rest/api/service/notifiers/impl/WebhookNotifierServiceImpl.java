@@ -36,13 +36,17 @@ import io.gravitee.rest.api.model.PrimaryOwnerEntity;
 import io.gravitee.rest.api.model.SubscriptionEntity;
 import io.gravitee.rest.api.model.v4.api.GenericApiEntity;
 import io.gravitee.rest.api.model.v4.api.GenericApiModel;
+import io.gravitee.rest.api.service.exceptions.AbstractManagementException;
 import io.gravitee.rest.api.service.notification.ApiProductTemplateModel;
 import io.gravitee.rest.api.service.notification.Hook;
 import io.gravitee.rest.api.service.notifiers.WebNotifierService;
 import io.gravitee.rest.api.service.notifiers.WebhookNotifierPolicy;
 import io.gravitee.rest.api.service.notifiers.WebhookNotifierService;
+import io.gravitee.rest.api.service.sanitizer.UrlSanitizerUtils;
+import io.gravitee.rest.api.service.spring.ImportConfiguration;
 import io.vertx.core.json.JsonObject;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import lombok.CustomLog;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,6 +66,9 @@ public class WebhookNotifierServiceImpl implements WebhookNotifierService {
     @Autowired
     WebhookNotifierPolicy webhookNotifierPolicy;
 
+    @Autowired
+    ImportConfiguration importConfiguration;
+
     @Override
     public void trigger(final Hook hook, GenericNotificationConfig genericNotificationConfig, final Map<String, Object> params) {
         if (!webhookNotifierPolicy.isAllowed(genericNotificationConfig.getConfig())) {
@@ -69,6 +76,16 @@ public class WebhookNotifierServiceImpl implements WebhookNotifierService {
                 "Webhook notification {} not sent: webhook notifiers are disabled or its URL is not in notifiers.webhook.whitelist",
                 genericNotificationConfig.getId()
             );
+            return;
+        }
+        try {
+            UrlSanitizerUtils.checkAllowed(
+                genericNotificationConfig.getConfig(),
+                List.of(),
+                importConfiguration.isAllowImportFromPrivate()
+            );
+        } catch (AbstractManagementException e) {
+            log.warn("Webhook notification {} not sent: destination is not allowed", genericNotificationConfig.getId());
             return;
         }
 

@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import io.gravitee.repository.management.api.GenericNotificationConfigRepository;
 import io.gravitee.repository.management.model.GenericNotificationConfig;
@@ -30,6 +31,7 @@ import io.gravitee.rest.api.service.exceptions.MessageUrlForbiddenException;
 import io.gravitee.rest.api.service.exceptions.NotificationConfigNotFoundException;
 import io.gravitee.rest.api.service.exceptions.NotifierDisabledException;
 import io.gravitee.rest.api.service.notifiers.WebhookNotifierPolicy;
+import io.gravitee.rest.api.service.spring.ImportConfiguration;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,9 +55,13 @@ class GenericNotificationConfigServiceImplWebhookWhitelistTest {
     @Mock
     private GenericNotificationConfigRepository genericNotificationConfigRepository;
 
+    @Mock
+    private ImportConfiguration importConfiguration;
+
     @BeforeEach
     void setUp() throws Exception {
         useWebhookPolicy(new MockEnvironment().withProperty("notifiers.webhook.whitelist[0]", ALLOWED));
+        lenient().when(importConfiguration.isAllowImportFromPrivate()).thenReturn(true);
         lenient()
             .when(genericNotificationConfigRepository.create(any()))
             .thenAnswer(i -> i.getArgument(0));

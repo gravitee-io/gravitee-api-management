@@ -64,6 +64,8 @@ import io.gravitee.rest.api.service.notification.Hook;
 import io.gravitee.rest.api.service.notification.NotificationTemplateService;
 import io.gravitee.rest.api.service.notification.PortalHook;
 import io.gravitee.rest.api.service.notifiers.WebhookNotifierPolicy;
+import io.gravitee.rest.api.service.sanitizer.UrlSanitizerUtils;
+import io.gravitee.rest.api.service.spring.ImportConfiguration;
 import io.gravitee.rest.api.service.v4.ApiTemplateService;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -141,6 +143,9 @@ public class MessageServiceImpl extends AbstractService implements MessageServic
     private WebhookNotifierPolicy webhookNotifierPolicy;
 
     @Autowired
+    private ImportConfiguration importConfiguration;
+
+    @Autowired
     private ParameterService parameterService;
 
     @Override
@@ -215,6 +220,7 @@ public class MessageServiceImpl extends AbstractService implements MessageServic
             case HTTP:
                 String url = recipientsId.iterator().next();
                 webhookNotifierPolicy.assertAllowed(url);
+                UrlSanitizerUtils.checkAllowed(url, List.of(), importConfiguration.isAllowImportFromPrivate());
 
                 httpClientService.request(
                     HttpMethod.POST,

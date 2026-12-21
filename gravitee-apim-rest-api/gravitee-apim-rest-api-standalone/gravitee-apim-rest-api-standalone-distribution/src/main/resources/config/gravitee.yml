@@ -588,8 +588,8 @@ documentation:
     max-content-size: -1 # Max size of content in bytes to be stored in audit logs when importing an API. Default is -1 meaning their is no limit.
 
 #imports:
-  # Enable / disable import from private hosts. Enabled by default. (See https://en.wikipedia.org/wiki/Private_network)
-#  allow-from-private: true
+  # Enable / disable import from private hosts. Disabled by default. (See https://en.wikipedia.org/wiki/Private_network)
+#  allow-from-private: false
   # Empty whitelist means all urls are allowed. Note: allow-from-private is ignored when whitelist is defined.
   # Documentation page sources (http, git, GitHub, GitLab and Bitbucket fetchers) accept http, https, ssh and git urls
   # and the scp-like form user@host:path, whatever the whitelist says; local paths and file: urls are refused.

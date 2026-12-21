@@ -28,6 +28,8 @@ import io.gravitee.rest.api.service.exceptions.BadNotificationConfigException;
 import io.gravitee.rest.api.service.exceptions.NotificationConfigNotFoundException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.notifiers.WebhookNotifierPolicy;
+import io.gravitee.rest.api.service.sanitizer.UrlSanitizerUtils;
+import io.gravitee.rest.api.service.spring.ImportConfiguration;
 import java.util.Date;
 import java.util.List;
 import java.util.Objects;
@@ -54,6 +56,9 @@ public class GenericNotificationConfigServiceImpl extends AbstractService implem
 
     @Autowired
     WebhookNotifierPolicy webhookNotifierPolicy;
+
+    @Autowired
+    ImportConfiguration importConfiguration;
 
     @Override
     public GenericNotificationConfigEntity create(GenericNotificationConfigEntity entity) {
@@ -128,6 +133,7 @@ public class GenericNotificationConfigServiceImpl extends AbstractService implem
     private void assertWebhookAllowed(GenericNotificationConfigEntity entity) {
         if (WEBHOOK_NOTIFIER_ID.equals(entity.getNotifier())) {
             webhookNotifierPolicy.assertAllowed(entity.getConfig());
+            UrlSanitizerUtils.checkAllowed(entity.getConfig(), List.of(), importConfiguration.isAllowImportFromPrivate());
         }
     }
 

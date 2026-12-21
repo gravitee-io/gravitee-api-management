@@ -17,10 +17,10 @@ package io.gravitee.rest.api.service.sanitizer;
 
 import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import io.gravitee.rest.api.service.exceptions.UrlForbiddenException;
-import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.URL;
+import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.CustomLog;
@@ -66,11 +66,25 @@ public class UrlSanitizerUtils {
     }
 
     public static boolean isPrivate(String url) {
+        return isPrivate(url, InetAddress::getAllByName);
+    }
+
+    static boolean isPrivate(String url, HostResolver hostResolver) {
         try {
-            return isPrivate(Inet6Address.getByName(new URL(url).getHost()));
+            for (InetAddress address : hostResolver.resolve(new URL(url).getHost())) {
+                if (isPrivate(address)) {
+                    return true;
+                }
+            }
+            return false;
         } catch (Exception e) {
             throw new InvalidDataException("Url [" + url + "] is invalid");
         }
+    }
+
+    @FunctionalInterface
+    interface HostResolver {
+        InetAddress[] resolve(String host) throws UnknownHostException;
     }
 
     static boolean isPrivate(InetAddress inetAddress) {
