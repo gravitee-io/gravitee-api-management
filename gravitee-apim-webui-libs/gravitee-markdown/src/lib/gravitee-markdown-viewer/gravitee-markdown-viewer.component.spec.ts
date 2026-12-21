@@ -272,6 +272,19 @@ describe('GraviteeMarkdownViewerComponent', () => {
       expect(store.invalidFields().map(field => field.fieldKey)).toEqual(['field1']);
     });
 
+    it('should keep the backslashes of the values of the other fields', async () => {
+      const { values } = await render(
+        [
+          String.raw`<gmd-radio fieldKey="radio" options="D\x,other" value="D\x"></gmd-radio>`,
+          String.raw`<gmd-checkbox-group fieldKey="group" options="D\x,other" value="D\x"></gmd-checkbox-group>`,
+          String.raw`<gmd-textarea fieldKey="textarea" value="D\x"></gmd-textarea>`,
+          String.raw`<gmd-checkbox fieldKey="checkbox" false-value="D\x"></gmd-checkbox>`,
+        ].join('\n\n'),
+      );
+
+      expect(values).toEqual({ radio: 'D\\x', group: 'D\\x', textarea: 'D\\x', checkbox: 'D\\x' });
+    });
+
     it('should keep stripping the kebab-case form of the other inputs', async () => {
       const { html } = await render(`<gmd-input fieldKey="name" max-length="3" min-length="1"></gmd-input>`);
 
