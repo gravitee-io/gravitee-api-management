@@ -160,16 +160,16 @@ paths:
                 - Users
             summary: Suspend a user
             description: |
-                Block an active user at once: every session the user holds is revoked, and logins, personal access
-                tokens and session renewals are refused on every Management API node within seconds. The user keeps
-                its memberships, so a reactivation restores its access as it was.
+                Block an active user at once: every session the user holds is revoked, its personal access tokens
+                are deleted, and logins and session renewals are refused on every Management API node within seconds.
+                The user keeps its memberships; after a reactivation, it logs in again and creates new tokens.
 
                 Unless haltResources is false, what the user built also stops serving traffic: the accepted
                 subscriptions of the applications it is the primary owner of are paused, so the gateway refuses their
                 API keys and tokens, and the started APIs it is the primary owner of are stopped. Resources owned
-                through a group, and API products, are left as they are. The suspension is committed first: a
-                resource that cannot be halted does not prevent it, and is reported in the response. So is an API
-                that Kubernetes deploys to the gateways, which can only be stopped there.
+                through a group, and API products, are left as they are. The suspension is committed first: a token
+                or resource that cannot be revoked or halted does not prevent it, and is reported in the response. So is
+                an API that Kubernetes deploys to the gateways, which can only be stopped there.
 
                 Suspending a suspended user revokes again the sessions opened since, and halts again what is still
                 running, which is how to retry the failures of a previous suspension. Only an active or suspended user
@@ -197,9 +197,12 @@ paths:
                 - Users
             summary: Reactivate a suspended user
             description: |
-                Give a suspended user its access back. The sessions revoked by the suspension stay revoked: the user
-                has to log in again. The subscriptions paused and the APIs stopped by the suspension stay as they are,
-                for an administrator to resume once the account is trusted again.
+                Give a suspended user its access back. The sessions revoked by the suspension stay revoked: the user has
+                to log in again, and to create new personal access tokens. The subscriptions paused and the APIs stopped
+                by the suspension stay as they are, for an administrator to resume once the account is trusted again.
+
+                The personal access tokens that the suspension could not delete are deleted first. If that fails, the user
+                stays suspended.
 
                 Reactivating an active user changes nothing. Only an active or suspended user can be reactivated.
 
@@ -229,7 +232,7 @@ components:
                         type: string
                 failures:
                     type: array
-                    description: The resources that could not be halted, to handle by hand.
+                    description: The tokens and resources that could not be revoked or halted, to handle by hand.
                     items:
                         $ref: "#/components/schemas/UserSuspensionFailure"
             required: [pausedSubscriptions, stoppedApis, failures]
@@ -238,10 +241,10 @@ components:
             properties:
                 type:
                     type: string
-                    enum: [SUBSCRIPTION, API]
+                    enum: [SUBSCRIPTION, API, TOKEN]
                 id:
                     type: string
-                    description: The ID of the subscription or the API. Absent when the subscriptions or the APIs could not be listed.
+                    description: The ID of the subscription or the API. Absent for the tokens, and when the subscriptions or the APIs could not be listed.
                 message:
                     type: string
                     description: A short reason, such as "Could not be stopped". The details are in the server log.
