@@ -189,21 +189,45 @@ describe('SubscriptionsDetailsComponent', () => {
     });
   });
 
-  describe('subscription rejected on a push plan', () => {
-    it('should show the rejection reason instead of the API access', async () => {
-      expectSubscriptionWithKeys(fakeSubscription({ status: 'REJECTED', reason: 'Quota exceeded for this application.' }));
+  describe('subscription on a push plan', () => {
+    it.each`
+      status        | statusLabel   | message
+      ${'PENDING'}  | ${'Pending'}  | ${'Subscription in progress'}
+      ${'REJECTED'} | ${'Rejected'} | ${'Subscription rejected'}
+      ${'PAUSED'}   | ${'Paused'}   | ${'Subscription paused'}
+      ${'CLOSED'}   | ${'Closed'}   | ${'Subscription closed'}
+    `('should show the $status status instead of the API access', async ({ status, statusLabel, message }) => {
+      const apiAccessText = await initPushSubscription({ status });
+
+      expect(fixture.nativeElement.querySelector('app-subscription-info').textContent).toContain(statusLabel);
+      expect(apiAccessText).toContain(message);
+      expect(apiAccessText).not.toContain('Calling the API');
+    });
+
+    it('should show the status and the API access when accepted', async () => {
+      const apiAccessText = await initPushSubscription({ status: 'ACCEPTED' });
+
+      expect(fixture.nativeElement.querySelector('app-subscription-info').textContent).toContain('Accepted');
+      expect(apiAccessText).toContain('Calling the API');
+    });
+
+    it('should show the rejection reason', async () => {
+      await initPushSubscription({ status: 'REJECTED', reason: 'Quota exceeded for this application.' });
+
+      const apiAccess = await harnessLoader.getHarness(ApiAccessHarness);
+      expect(await apiAccess.getRejectReason()).toEqual('Quota exceeded for this application.');
+    });
+
+    async function initPushSubscription(subscription: Partial<Subscription>): Promise<string> {
+      expectSubscriptionWithKeys(fakeSubscription(subscription));
       expectGetApiPermissions();
       expectPlansList(fakePlansResponse({ data: [fakePlan({ mode: 'PUSH', security: undefined })] }));
       expectApplicationsList(fakeApplication());
       expectGetApi(fakeApi({ id: API_ID, entrypoints: ['https://gw/entrypoint'] }));
 
       const apiAccess = await harnessLoader.getHarness(ApiAccessHarness);
-      const apiAccessText = await (await apiAccess.host()).text();
-
-      expect(await apiAccess.getRejectReason()).toEqual('Quota exceeded for this application.');
-      expect(apiAccessText).toContain('Subscription rejected');
-      expect(apiAccessText).not.toContain('Calling the API');
-    });
+      return await (await apiAccess.host()).text();
+    }
   });
 
   describe('subscription accepted', () => {

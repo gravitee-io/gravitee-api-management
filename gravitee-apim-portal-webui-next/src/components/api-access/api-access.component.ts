@@ -167,10 +167,10 @@ export class ApiAccessComponent {
     }
     return this.shouldShowApiAccessContent();
   });
-  // A push plan has no security type and is received here as KEY_LESS, but its subscriptions can be rejected.
+  // A keyless plan cannot be subscribed to: KEY_LESS with a subscription is a push plan, which has no security type.
   protected readonly isAccessVisible = computed(() => {
-    const status = this.subscriptionInput()?.status;
-    return status === 'ACCEPTED' || (this.planSecurityInput() === 'KEY_LESS' && status !== 'REJECTED');
+    const subscription = this.subscriptionInput();
+    return subscription ? subscription.status === 'ACCEPTED' : this.planSecurityInput() === 'KEY_LESS';
   });
   protected readonly shouldRenderApiAccessCard = computed(() => (this.isAccessVisible() ? this.hasApiAccessContent() : true));
   protected readonly isRevokingApiKey = signal(false);
