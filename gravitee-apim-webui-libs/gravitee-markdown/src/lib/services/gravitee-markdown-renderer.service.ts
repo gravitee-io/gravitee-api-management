@@ -144,8 +144,9 @@ export class GraviteeMarkdownRendererService {
     let result = content;
 
     for (const componentName of selfClosingComponentNames) {
-      // NOTE: TAG_ATTRIBUTES stops at the end of the tag, so we never "jump" across multiple tags until a later "/>"
-      const re = new RegExp(`<gmd-${componentName}\\b(${TAG_ATTRIBUTES})\\/\\s*>`, 'gi');
+      // NOTE: the name must end there, or `checkbox` would also match `checkbox-group`.
+      // TAG_ATTRIBUTES stops at the end of the tag, so we never "jump" across multiple tags until a later "/>"
+      const re = new RegExp(`<gmd-${componentName}(?![\\w-])(${TAG_ATTRIBUTES})\\/\\s*>`, 'gi');
       result = result.replace(re, `<gmd-${componentName}$1></gmd-${componentName}>`);
     }
 

@@ -499,6 +499,16 @@ console.log(special);
       expect(renderedPattern(`${content}\n\n<gmd-input name="next" />`)).toMatchObject({ nested: 0, siblings: 1 });
     });
 
+    it('should close a checkbox group with its own tag, not with the tag of a checkbox', () => {
+      const body = new DOMParser().parseFromString(
+        service.render('<gmd-checkbox-group name="a" />\n\n<gmd-checkbox name="b" />\n\n<gmd-input name="c" />'),
+        'text/html',
+      ).body;
+
+      expect(body.querySelectorAll('gmd-checkbox-group, gmd-checkbox, gmd-input')).toHaveLength(3);
+      expect(body.querySelectorAll('gmd-checkbox-group > *, gmd-checkbox > *')).toHaveLength(0);
+    });
+
     it('should not mix the tag of a component with the self-closing tag of a later one', () => {
       const content = '<gmd-input name="a"></gmd-input>\n\n<gmd-select name="b" />\n\n<gmd-input name="c" />';
 
