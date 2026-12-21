@@ -260,6 +260,18 @@ describe('GraviteeMarkdownViewerComponent', () => {
       expect(store.invalidFields().map(field => field.fieldKey)).toEqual(['field2', 'field3', 'field4', 'field5']);
     });
 
+    it('should keep the backslashes of the pattern of an input', async () => {
+      await render(
+        ['42', 'd']
+          .map((value, index) => `<gmd-input fieldKey="field${index}" pattern="^\\d+$" value="${value}"></gmd-input>`)
+          .join('\n\n'),
+      );
+
+      const store = TestBed.inject(GMD_FORM_STATE_STORE);
+      expect(store.fieldValues()).toHaveLength(2);
+      expect(store.invalidFields().map(field => field.fieldKey)).toEqual(['field1']);
+    });
+
     it('should keep stripping the kebab-case form of the other inputs', async () => {
       const { html } = await render(`<gmd-input fieldKey="name" max-length="3" min-length="1"></gmd-input>`);
 
