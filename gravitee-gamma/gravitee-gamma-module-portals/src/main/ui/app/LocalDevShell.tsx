@@ -13,7 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { AppLayout, AppSidebar, ContentHeader, useLayoutSlots } from '@gravitee/graphene-core';
+import { AppContextBar, AppLayout, AppSidebar, ContentHeader, useLayoutSlots } from '@gravitee/graphene-core';
+import { GioDeveloperPortalIcon } from '@gravitee/graphene-core/icons';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -24,15 +25,27 @@ export function LocalDevShell({ children }: { readonly children: ReactNode }) {
 
     return (
         <AppLayout
-            defaultSidebarMode="hover-expand"
             defaultTheme="system"
             fullHeight
             viewMode={slots.viewMode}
             contextExpanded={slots.contextExpanded}
             contextSidebar={slots.contextSidebar}
             contentVariant={slots.contentVariant}
-            sidebar={<AppSidebar onLogoClick={() => navigate('/')} renderNavigation={() => slots.navigation} />}
-            subheader={<ContentHeader leading={slots.leading} breadcrumbs={slots.breadcrumbs} />}
+            breadcrumbs={slots.breadcrumbs}
+            navigation={slots.navigation}
+            appLabel="Developer Portals"
+            sidebar={<AppSidebar renderNavigation={() => slots.navigation} />}
+            header={
+                <ContentHeader
+                    appContext={
+                        <AppContextBar
+                            onLogoClick={() => navigate('/')}
+                            apps={[{ key: 'portals', label: 'Developer Portals', icon: <GioDeveloperPortalIcon /> }]}
+                            activeAppKey="portals"
+                        />
+                    }
+                />
+            }
         >
             {children}
         </AppLayout>

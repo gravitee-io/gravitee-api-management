@@ -253,26 +253,23 @@ function ShellLayoutInner({ modules }: { readonly modules: readonly GammaModule[
 
     return (
         <AppLayout
-            defaultSidebarMode="hover-expand"
             defaultTheme="system"
             fullHeight
             viewMode={slots.viewMode}
             contextExpanded={slots.contextExpanded}
             contextSidebar={slots.contextSidebar}
+            breadcrumbs={slots.breadcrumbs}
+            navigation={slots.navigation}
+            appLabel={activeAppLabel}
             contentVariant={slots.contentVariant}
             banner={slots.banner}
             bannerSticky={slots.bannerSticky}
-            sidebar={
-                <AppSidebar
-                    onLogoClick={() => navigate('/')}
-                    renderNavigation={() => slots.navigation}
-                    renderFooter={slots.footer ? () => slots.footer : undefined}
-                />
-            }
-            subheader={
+            sidebar={<AppSidebar renderNavigation={() => slots.navigation} renderFooter={slots.footer ? () => slots.footer : undefined} />}
+            header={
                 <ContentHeader
                     appContext={
                         <ShellAppContextBar
+                            onLogoClick={() => navigate('/')}
                             apps={apps}
                             // With AI Gateway alone, the logo opens it and the menu lists products only.
                             unlistedAppKey={aiGatewayPlan ? GAMMA_APP_KEY : undefined}
@@ -284,8 +281,6 @@ function ShellLayoutInner({ modules }: { readonly modules: readonly GammaModule[
                             onEnvironmentChange={handleEnvironmentChange}
                         />
                     }
-                    leading={slots.leading}
-                    breadcrumbs={slots.breadcrumbs}
                     trailing={
                         user ? (
                             <div className="flex items-center gap-3">

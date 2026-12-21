@@ -31,6 +31,17 @@ function LocationProbe() {
     return <output aria-label="Current path">{useLocation().pathname}</output>;
 }
 
+/** Tabs forward until the element named `name` has focus, as a keyboard user would. */
+async function tabTo(user: ReturnType<typeof userEvent.setup>, name: string) {
+    for (
+        let i = 0;
+        i < 20 && document.activeElement?.getAttribute('aria-label') !== name && document.activeElement?.textContent !== name;
+        i++
+    ) {
+        await user.tab();
+    }
+}
+
 function renderModule(path: string, federated = false) {
     return render(
         <MemoryRouter basename={federated ? '/console' : '/'} initialEntries={[federated ? `/console${path}` : path]}>
@@ -100,8 +111,8 @@ describe('AppRoutes', () => {
         ).toEqual(['Developer Portals', 'Dashboard']);
         expect(within(dashboardBreadcrumbs).getByRole('link', { name: 'Developer Portals' })).toHaveAttribute('href', `${hrefPrefix}/`);
 
-        await user.tab();
-        await user.tab();
+        // The top bar comes first: the Gravitee logo and the app, then the sidebar's navigation.
+        await tabTo(user, 'Dashboard');
         expect(document.activeElement).toHaveAccessibleName('Dashboard');
         expect(document.activeElement).toHaveAttribute('href', `${hrefPrefix}/`);
         expect(document.activeElement).toHaveAttribute('aria-current', 'page');

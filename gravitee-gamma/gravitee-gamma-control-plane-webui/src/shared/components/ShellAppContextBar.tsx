@@ -23,6 +23,7 @@ import {
     DropdownMenuLabel,
     DropdownMenuSeparator,
     DropdownMenuTrigger,
+    Logo,
     SelectorDropdown,
     cn,
     type AppDefinition,
@@ -44,6 +45,8 @@ export interface OtherProduct {
 export type ShellApp = AppDefinition & { readonly plan?: string };
 
 interface ShellAppContextBarProps {
+    /** The Gravitee logo that starts the path goes home. */
+    readonly onLogoClick: () => void;
     readonly apps: readonly ShellApp[];
     /** An app the menu leaves out, though it is named while it is open. */
     readonly unlistedAppKey?: string;
@@ -60,8 +63,12 @@ interface ShellAppContextBarProps {
  * organization does not have every product. Graphene's `AppSwitcher` has no sections, so its menu is composed here from
  * the same `DropdownMenu` parts and classes; with no other product, it reads as Graphene's.
  * It can go back to Graphene's once https://github.com/gravitee-io/gravitee-ui-graphene/issues/573 ships.
+ *
+ * Like Graphene's, it is a path at the start of the top bar: the Gravitee logo / the app / the environment, with a dot,
+ * separated by thin slashes.
  */
 export function ShellAppContextBar({
+    onLogoClick,
     apps,
     unlistedAppKey,
     otherProducts,
@@ -89,15 +96,19 @@ export function ShellAppContextBar({
     );
 
     return (
-        <div className="flex items-center gap-0.5">
+        <div className="flex shrink-0 items-center">
+            <button type="button" onClick={onLogoClick} className="flex shrink-0 items-center rounded-md" aria-label="Gravitee home">
+                <Logo />
+            </button>
+            <ThinSlash />
             <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                     <Button
                         variant="ghost"
                         size="sm"
-                        className="gap-1.5 px-1.5 font-semibold data-open:bg-accent data-open:text-accent-foreground"
+                        className="gap-1.5 px-1.5 font-medium data-open:bg-accent data-open:text-accent-foreground"
                     >
-                        <span className="flex size-5 shrink-0 items-center justify-center [&_svg]:size-5">{activeApp?.icon}</span>
+                        <span className="flex size-4 shrink-0 items-center justify-center [&_svg]:size-4">{activeApp?.icon}</span>
                         <span className="max-w-48 truncate text-sm">{activeApp?.label ?? 'Select app'}</span>
                         <ChevronsUpDownIcon className="size-3 shrink-0 opacity-50" />
                     </Button>
@@ -124,6 +135,7 @@ export function ShellAppContextBar({
                     )}
                 </DropdownMenuContent>
             </DropdownMenu>
+            {environments && environments.length > 0 && <ThinSlash />}
             {environments && environments.length > 0 && (
                 <EnvironmentSelector
                     environments={environments}
@@ -132,6 +144,15 @@ export function ShellAppContextBar({
                 />
             )}
         </div>
+    );
+}
+
+/** A thin slanted slash, lighter than a typed "/": it separates the path's parts without competing with them. */
+function ThinSlash() {
+    return (
+        <svg viewBox="0 0 16 24" className="h-6 w-4 shrink-0 text-border" aria-hidden>
+            <path d="M10 6 6 18" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" fill="none" />
+        </svg>
     );
 }
 
@@ -273,11 +294,11 @@ function EnvironmentSelector({
             <Button
                 variant="ghost"
                 size="sm"
-                className="gap-1 px-1.5 text-xs font-medium text-muted-foreground"
+                className="gap-1.5 px-1.5 font-medium"
                 title={activeEnvironment?.label}
                 aria-label={activeEnvironment ? `Switch environment (current: ${activeEnvironment.label})` : undefined}
             >
-                <span className="size-1.5 rounded-full bg-foreground/30" aria-hidden />
+                <span className="size-2 rounded-full bg-success" aria-hidden />
                 {activeEnvironment?.label ?? 'Select environment'}
                 <ChevronsUpDownIcon className="size-3 shrink-0 opacity-50" />
             </Button>
