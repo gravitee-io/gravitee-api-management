@@ -633,6 +633,36 @@ describe('SubscriptionsDetailsComponent', () => {
       await expectCloseErrorWithSubscriptionStillAccepted();
     });
 
+    it('should show why the close was refused', async () => {
+      await confirmClose();
+
+      httpTestingController.expectOne(url).flush(
+        {
+          errors: [
+            {
+              code: 'errors.validation',
+              message: 'The subscription cannot be withdrawn while its approval is in progress',
+              status: '400',
+            },
+          ],
+        },
+        { status: 400, statusText: 'Bad Request' },
+      );
+      fixture.detectChanges();
+
+      await expectCloseErrorWithSubscriptionStillAccepted();
+      expect(getCloseErrorDetail()?.textContent).toContain('The subscription cannot be withdrawn while its approval is in progress');
+    });
+
+    it('should show no refusal reason when close fails on the server', async () => {
+      await confirmClose();
+
+      httpTestingController.expectOne(url).flush(null, { status: 500, statusText: 'Internal Server Error' });
+      fixture.detectChanges();
+
+      expect(getCloseErrorDetail()).toBeNull();
+    });
+
     it('should show an inline error and keep the subscription details when close fails on the server', async () => {
       await confirmClose();
 
@@ -681,6 +711,10 @@ describe('SubscriptionsDetailsComponent', () => {
 
     async function closeConfirmDialog(): Promise<ConfirmDialogHarness | null> {
       return await rootLoader.getHarnessOrNull(ConfirmDialogHarness);
+    }
+
+    function getCloseErrorDetail(): HTMLElement | null {
+      return fixture.nativeElement.querySelector('[data-testid="close-subscription-error-detail"]');
     }
 
     function getCloseError(): HTMLElement | null {

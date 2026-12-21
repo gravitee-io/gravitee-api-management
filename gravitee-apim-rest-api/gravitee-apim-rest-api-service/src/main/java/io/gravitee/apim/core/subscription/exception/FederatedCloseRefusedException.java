@@ -20,6 +20,7 @@ import java.util.Map;
 
 /**
  * The provider did not confirm that it removed the access of a federated subscription: the subscription is not closed.
+ * The message carries the provider's reason; {@link #MESSAGE} alone is the part that names no provider detail.
  */
 public class FederatedCloseRefusedException extends ValidationDomainException {
 
@@ -27,5 +28,10 @@ public class FederatedCloseRefusedException extends ValidationDomainException {
 
     public FederatedCloseRefusedException(String subscriptionId, String reason) {
         super(MESSAGE + ". Reason: " + reason, Map.of("subscriptionId", subscriptionId));
+    }
+
+    /** A refusal of a close of several subscriptions: the message says which ones are not closed. */
+    public FederatedCloseRefusedException(String message, Map<String, String> parameters) {
+        super(message, parameters);
     }
 }

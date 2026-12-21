@@ -17,7 +17,12 @@
 -->
 <div class="subscription-info__header">
   <h1 class="next-gen-h3" i18n="@@subscriptionDetailsHeader">Subscription Details</h1>
-  @if (canClose() && (subscription?.status === 'ACCEPTED' || subscription?.status === 'PAUSED')) {
+  @if (
+    canClose() &&
+    (subscription?.status === 'ACCEPTED' ||
+      subscription?.status === 'PAUSED' ||
+      (subscription?.status === 'PENDING' && !!subscription?.federatedMtlsCommonName))
+  ) {
     <button mat-stroked-button color="warn" (click)="closeSubscription.emit()" data-testid="close-subscription-button">
       <span class="next-gen-small-bold" i18n="@@subscriptionDetailsCloseSubscription">Close subscription</span>
     </button>
@@ -115,6 +120,53 @@
             <span class="next-gen-body">{{ subscription.id }}</span>
           </div>
         }
+        @if (subscription?.federatedMtlsCommonName; as commonName) {
+          <div class="subscription-info__content-row">
+            <span class="next-gen-body">
+              <span class="material-icons icon-small" aria-hidden="true">badge</span>
+              <span i18n="@@subscriptionDetailsHeaderClientUsername">Client username:</span>
+            </span>
+            <span class="next-gen-body" data-testid="subscription-client-username" i18n="@@subscriptionDetailsClientUsername"
+              >Your client username is {{ commonName }}, taken from your certificate</span
+            >
+          </div>
+        }
+        @if (liveProviderAccess; as providerAccess) {
+          <div class="subscription-info__content-row">
+            <span class="next-gen-body">
+              <span class="material-icons icon-small" aria-hidden="true">cloud_sync</span>
+              <span i18n="@@subscriptionDetailsHeaderSolaceAccess">Solace access:</span>
+            </span>
+            <span class="next-gen-body" data-testid="subscription-provider-access-status">
+              @switch (providerAccess.status) {
+                @case ('PENDING_APPROVAL') {
+                  <ng-container i18n="@@subscriptionSolaceAccessPendingApproval">Pending approval</ng-container>
+                }
+                @case ('APPROVED') {
+                  <ng-container i18n="@@subscriptionSolaceAccessApproved">Approved (not live yet)</ng-container>
+                }
+                @case ('GRANTED') {
+                  <ng-container i18n="@@subscriptionSolaceAccessGranted">Granted</ng-container>
+                }
+                @case ('ERROR') {
+                  <ng-container i18n="@@subscriptionSolaceAccessError">Error</ng-container>
+                }
+                @case ('NOT_FOUND') {
+                  <ng-container i18n="@@subscriptionSolaceAccessNotFound">Not found in Solace</ng-container>
+                }
+                @case ('REJECTED') {
+                  <ng-container i18n="@@subscriptionSolaceAccessRejected">Rejected in Solace</ng-container>
+                }
+                @case ('REVOKED') {
+                  <ng-container i18n="@@subscriptionSolaceAccessRevoked">Revoked in Solace</ng-container>
+                }
+                @default {
+                  <ng-container i18n="@@subscriptionSolaceAccessUnknown">Unknown</ng-container>
+                }
+              }
+            </span>
+          </div>
+        }
         <div class="subscription-info__content-row">
           <span class="next-gen-body">
             <span class="material-icons icon-small">star</span>
@@ -171,6 +223,60 @@
         }
       </div>
     </div>
+
+    @if (subscription?.certificateFlag; as certificateFlag) {
+      <app-banner type="error">
+        @if (certificateFlag.type === 'NO_VALID_CERTIFICATE') {
+          <div role="alert" data-testid="subscription-no-valid-certificate">
+            <div class="next-gen-h5" i18n="@@subscriptionNoValidCertificateTitle">No valid certificate</div>
+            <div class="next-gen-body" i18n="@@subscriptionNoValidCertificateDescription">
+              The application has no certificate within its validity dates. Add a certificate with the CN
+              {{ subscription?.federatedMtlsCommonName }} to the application to connect again.
+            </div>
+          </div>
+        } @else {
+          <div role="alert" data-testid="subscription-no-active-certificate">
+            <div class="next-gen-h5" i18n="@@subscriptionNoActiveCertificateTitle">No active certificate in Gravitee</div>
+            @if (certificateFlag.brokerAcceptsUntil) {
+              <div class="next-gen-body" i18n="@@subscriptionNoActiveCertificateDescription">
+                The broker still accepts the last certificate until {{ certificateFlag.brokerAcceptsUntil | date: 'medium' }}. Add a
+                certificate with the CN {{ subscription?.federatedMtlsCommonName }} to the application before then.
+              </div>
+            } @else {
+              <div class="next-gen-body" i18n="@@subscriptionNoActiveCertificateNoExpiryDescription">
+                The broker still accepts the last certificate. Add a certificate with the CN
+                {{ subscription?.federatedMtlsCommonName }} to the application.
+              </div>
+            }
+          </div>
+        }
+      </app-banner>
+    }
+    @if (liveProviderAccess?.status === 'NOT_FOUND') {
+      <app-banner type="error">
+        <div role="alert" data-testid="subscription-not-found-in-solace">
+          <div class="next-gen-h5" i18n="@@subscriptionNotFoundInSolaceTitle">Not found in Solace</div>
+          <div class="next-gen-body" i18n="@@subscriptionNotFoundInSolaceDescription">
+            The access to this API no longer exists in Solace. Ask the API publisher to recreate it.
+          </div>
+        </div>
+      </app-banner>
+    }
+    @if (subscription?.approvalHold) {
+      <app-banner>
+        <div aria-live="polite" data-testid="subscription-waiting-for-broker-check">
+          <div class="next-gen-h5" i18n="@@subscriptionWaitingForBrokerCheckTitle">Waiting for a broker check</div>
+          <div class="next-gen-body" i18n="@@subscriptionWaitingForBrokerCheckDescription">
+            The approval waits until the API publisher's brokers are checked. You have nothing to do.
+          </div>
+          @if (subscription?.approvalHold?.since) {
+            <div class="next-gen-body" i18n="@@subscriptionWaitingForBrokerCheckSince">
+              Waiting since {{ subscription?.approvalHold?.since | date: 'medium' }}.
+            </div>
+          }
+        </div>
+      </app-banner>
+    }
 
     @if (consumerStatus === SubscriptionConsumerStatusEnum.FAILURE) {
       <div class="subscription-info__failure">

@@ -38,6 +38,7 @@ import {
 import { UserApplicationPermissions } from '../../../../../entities/permission/permission';
 import { ApplicationCertificateService } from '../../../../../services/application-certificate.service';
 import { ConfigService } from '../../../../../services/config.service';
+import { toUserFacingErrorDetail } from '../../../../../utils/backend-error';
 
 interface CertificateTableRow {
   certificate: ClientCertificate;
@@ -213,8 +214,11 @@ export class ApplicationTabSettingsCertificatesComponent implements OnInit {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
-        error: () => {
-          this.error.set($localize`:@@deleteCertificateError:An error occurred while deleting the certificate. Please try again`);
+        error: (err: unknown) => {
+          this.error.set(
+            toUserFacingErrorDetail(err) ??
+              $localize`:@@deleteCertificateError:An error occurred while deleting the certificate. Please try again`,
+          );
         },
       });
   }

@@ -21,7 +21,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
-import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.subscription.exception.FederatedCloseRefusedException;
 import io.gravitee.common.http.HttpStatusCode;
 import io.gravitee.rest.api.model.*;
 import io.gravitee.rest.api.model.application.TlsSettings;
@@ -42,6 +42,7 @@ import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import org.apache.http.client.utils.DateUtils;
 import org.eclipse.jetty.http.HttpHeader;
 import org.junit.jupiter.api.BeforeEach;
@@ -99,16 +100,22 @@ public class ApplicationResourceTest extends AbstractResourceTest {
 
     @Test
     public void should_refuse_archiving_while_a_federated_close_cannot_be_confirmed() {
-        doThrow(new ValidationDomainException("The provider could not remove the access: the subscription is still active"))
+        doThrow(
+            new FederatedCloseRefusedException(
+                FederatedCloseRefusedException.MESSAGE + ". Reason: Organization mismatch with org-internal. Not closed: [federated]",
+                Map.of("subscriptions", "[federated]")
+            )
+        )
             .when(applicationService)
             .archive(GraviteeContext.getExecutionContext(), APPLICATION_ID);
 
         final Response response = target(APPLICATION_ID).request().delete();
 
         assertEquals(HttpStatusCode.BAD_REQUEST_400, response.getStatus());
-        assertTrue(
-            response.readEntity(String.class).contains("The provider could not remove the access: the subscription is still active")
-        );
+        String body = response.readEntity(String.class);
+        assertTrue(body.contains(FederatedCloseRefusedException.MESSAGE));
+        assertFalse(body.contains("Organization mismatch"));
+        assertFalse(body.contains("org-internal"));
     }
 
     @Test

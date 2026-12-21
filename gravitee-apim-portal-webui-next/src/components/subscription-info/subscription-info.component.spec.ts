@@ -140,6 +140,116 @@ describe('SubscriptionInfoComponent', () => {
     });
   });
 
+  describe('federated mTLS subscription', () => {
+    const federated = (fields: Partial<Subscription>): Subscription =>
+      ({ status: 'ACCEPTED', federatedMtlsCommonName: 'consumer-app-01', ...fields }) as Subscription;
+    const text = (testId: string): string | undefined =>
+      fixture.nativeElement.querySelector(`[data-testid="${testId}"]`)?.textContent?.replace(/\s+/g, ' ').trim();
+
+    it('should show the client username taken from the certificate', async () => {
+      await init(federated({}));
+
+      expect(text('subscription-client-username')).toContain('consumer-app-01');
+    });
+
+    it('should show no client username without a federated mTLS common name', async () => {
+      await init({ status: 'ACCEPTED' } as Subscription);
+
+      expect(text('subscription-client-username')).toBeUndefined();
+    });
+
+    it.each([
+      ['PENDING_APPROVAL', 'Pending approval'],
+      ['APPROVED', 'Approved (not live yet)'],
+      ['GRANTED', 'Granted'],
+      ['ERROR', 'Error'],
+      ['NOT_FOUND', 'Not found in Solace'],
+      ['REJECTED', 'Rejected in Solace'],
+      ['REVOKED', 'Revoked in Solace'],
+      ['UNKNOWN', 'Unknown'],
+    ])('should show the %s Solace access status as "%s"', async (status, label) => {
+      await init(federated({ providerAccess: { status } as Subscription['providerAccess'] }));
+
+      expect(text('subscription-provider-access-status')).toEqual(label);
+    });
+
+    it('should tell what to do when the subscription has no valid certificate', async () => {
+      await init(federated({ certificateFlag: { type: 'NO_VALID_CERTIFICATE' } }));
+
+      expect(text('subscription-no-valid-certificate')).toContain('No valid certificate');
+      expect(text('subscription-no-valid-certificate')).toContain('consumer-app-01');
+      expect(text('subscription-no-active-certificate')).toBeUndefined();
+    });
+
+    it('should tell until when the broker accepts a certificate no longer active in Gravitee', async () => {
+      await init(federated({ certificateFlag: { type: 'NO_ACTIVE_CERTIFICATE_IN_GRAVITEE', brokerAcceptsUntil: '2027-03-01T00:00:00Z' } }));
+
+      expect(text('subscription-no-active-certificate')).toContain('No active certificate in Gravitee');
+      expect(text('subscription-no-active-certificate')).toContain('2027');
+      expect(text('subscription-no-valid-certificate')).toBeUndefined();
+    });
+
+    it('should not tell an expiry the broker did not give for a certificate no longer active in Gravitee', async () => {
+      await init(federated({ certificateFlag: { type: 'NO_ACTIVE_CERTIFICATE_IN_GRAVITEE' } }));
+
+      expect(text('subscription-no-active-certificate')).toContain('The broker still accepts the last certificate.');
+      expect(text('subscription-no-active-certificate')).toContain('consumer-app-01');
+      expect(text('subscription-no-active-certificate')).not.toContain('until');
+    });
+
+    it('should tell to ask the API publisher when the access is not found in Solace', async () => {
+      await init(federated({ providerAccess: { status: 'NOT_FOUND' } }));
+
+      expect(text('subscription-not-found-in-solace')).toContain('API publisher');
+    });
+
+    it('should show the Solace access of a paused subscription', async () => {
+      await init(federated({ status: 'PAUSED', providerAccess: { status: 'NOT_FOUND' } }));
+
+      expect(text('subscription-provider-access-status')).toEqual('Not found in Solace');
+      expect(text('subscription-not-found-in-solace')).toContain('API publisher');
+    });
+
+    it.each(['PENDING', 'CLOSED', 'REJECTED'])('should show no Solace access on a %s subscription', async status => {
+      await init(federated({ status: status as Subscription['status'], providerAccess: { status: 'NOT_FOUND' } }));
+
+      expect(text('subscription-provider-access-status')).toBeUndefined();
+      expect(text('subscription-not-found-in-solace')).toBeUndefined();
+    });
+
+    it('should show no access banner while the access is granted', async () => {
+      await init(federated({ providerAccess: { status: 'GRANTED' } }));
+
+      expect(text('subscription-not-found-in-solace')).toBeUndefined();
+      expect(text('subscription-waiting-for-broker-check')).toBeUndefined();
+    });
+
+    it('should say the approval waits for a broker check while it is held', async () => {
+      await init(federated({ status: 'PENDING', approvalHold: { since: '2026-12-19T08:00:00Z' } }));
+
+      expect(text('subscription-waiting-for-broker-check')).toContain('Waiting for a broker check');
+      expect(text('subscription-waiting-for-broker-check')).toContain('Waiting since Dec 19, 2026');
+    });
+
+    it('should not say since when a held approval waits without a date', async () => {
+      await init(federated({ status: 'PENDING', approvalHold: {} }));
+
+      expect(text('subscription-waiting-for-broker-check')).not.toContain('Waiting since');
+    });
+
+    it('should show the close button on a pending federated mTLS subscription the user can close', async () => {
+      await init(federated({ status: 'PENDING' }), { canClose: true });
+
+      expect(await harness.getCloseButton()).toBeTruthy();
+    });
+
+    it('should NOT show the close button on a pending federated mTLS subscription the user cannot close', async () => {
+      await init(federated({ status: 'PENDING' }), { canClose: false });
+
+      expect(await harness.getCloseButton()).toBeFalsy();
+    });
+  });
+
   describe('api link visibility', () => {
     const api: Api = { id: 'api-id', name: 'My API' } as Api;
     const documentationNavigationTarget: ApiDocumentationNavigationTarget = { rootId: 'root-id', navItemId: 'nav-item-id' };

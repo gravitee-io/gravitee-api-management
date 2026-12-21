@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { DatePipe } from '@angular/common';
 import { Component, EventEmitter, input, Input, OnInit, Output } from '@angular/core';
 import { MatButton } from '@angular/material/button';
 import { MatIcon } from '@angular/material/icon';
@@ -22,7 +23,12 @@ import { RouterLink } from '@angular/router';
 import { Api } from '../../entities/api/api';
 import { Application } from '../../entities/application/application';
 import { getPlanSecurityTypeLabel, PlanSecurityEnum, PlanUsageConfiguration, PlanValidationEnum } from '../../entities/plan/plan';
-import { Subscription, SubscriptionConsumerStatusEnum } from '../../entities/subscription';
+import {
+  Subscription,
+  SubscriptionConsumerStatusEnum,
+  SubscriptionProviderAccess,
+  SubscriptionStatusEnum,
+} from '../../entities/subscription';
 import { CapitalizeFirstPipe } from '../../pipe/capitalize-first.pipe';
 import { ToPeriodTimeUnitLabelPipe } from '../../pipe/time-unit.pipe';
 import { ApiDocumentationNavigationTarget } from '../../services/portal-navigation-items.service';
@@ -33,6 +39,7 @@ import { LoaderComponent } from '../loader/loader.component';
   selector: 'app-subscription-info',
   imports: [
     CapitalizeFirstPipe,
+    DatePipe,
     ToPeriodTimeUnitLabelPipe,
     BannerComponent,
     MatIcon,
@@ -105,5 +112,12 @@ export class SubscriptionInfoComponent implements OnInit {
 
   get resolvedApiName(): string | undefined {
     return this.api?.name ?? this.apiName;
+  }
+
+  get liveProviderAccess(): SubscriptionProviderAccess | undefined {
+    const status = this.subscription?.status;
+    return status === SubscriptionStatusEnum.ACCEPTED || status === SubscriptionStatusEnum.PAUSED
+      ? this.subscription?.providerAccess
+      : undefined;
   }
 }

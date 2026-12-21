@@ -47,6 +47,10 @@
                 i18n-aria-label="@@addCertificatePemAriaLabel"
                 data-testid="certificate-pem-input"
               ></textarea>
+              <mat-hint data-testid="certificate-cn-rule-hint" i18n="@@addCertificateCnRuleHint"
+                >For a federated mTLS plan, the CN is 8 to 64 characters among letters, digits, '_' and '-'. A certificate with the same CN
+                renews the current one.</mat-hint
+              >
               @if (uploadForm.controls.certificate.hasError('required') && uploadForm.controls.certificate.touched) {
                 <mat-error i18n="@@addCertificatePemRequired">Certificate is required.</mat-error>
               }

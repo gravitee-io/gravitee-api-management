@@ -50,6 +50,7 @@ import { PermissionsService } from '../../../../../services/permissions.service'
 import { PlanService } from '../../../../../services/plan.service';
 import { ApiDocumentationNavigationTarget, PortalNavigationItemsService } from '../../../../../services/portal-navigation-items.service';
 import { SubscriptionService } from '../../../../../services/subscription.service';
+import { toUserFacingErrorDetail } from '../../../../../utils/backend-error';
 
 interface SubscriptionDetailsVM {
   result?: SubscriptionDetailsData;
@@ -114,6 +115,7 @@ export class SubscriptionsDetailsComponent implements OnInit {
   isLoadingStatus: boolean = true;
 
   readonly hasCloseSubscriptionFailed = signal(false);
+  readonly closeSubscriptionErrorDetail = signal<string | null>(null);
 
   constructor(
     private subscriptionService: SubscriptionService,
@@ -152,7 +154,10 @@ export class SubscriptionsDetailsComponent implements OnInit {
       )
       .subscribe({
         next: _ => this._subscriptionDetails.next(true),
-        error: () => this.hasCloseSubscriptionFailed.set(true),
+        error: (error: unknown) => {
+          this.closeSubscriptionErrorDetail.set(toUserFacingErrorDetail(error));
+          this.hasCloseSubscriptionFailed.set(true);
+        },
       });
   }
 

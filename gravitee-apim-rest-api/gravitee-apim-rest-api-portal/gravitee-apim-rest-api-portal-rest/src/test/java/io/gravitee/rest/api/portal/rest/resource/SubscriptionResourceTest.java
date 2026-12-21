@@ -33,9 +33,12 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateFlag;
+import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
+import io.gravitee.apim.core.federated_subscription_status.use_case.GetFederatedSubscriptionAccessUseCase;
+import io.gravitee.apim.core.subscription.exception.FederatedCloseRefusedException;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.PortalApiProductSubscriptionDetails;
 import io.gravitee.apim.core.subscription.use_case.CloseSubscriptionUseCase;
 import io.gravitee.apim.core.subscription.use_case.GetPortalApiProductSubscriptionDetailsUseCase;
@@ -60,7 +63,10 @@ import io.gravitee.rest.api.portal.rest.model.UpdateSubscriptionInput;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotFoundException;
 import jakarta.ws.rs.core.Response;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Collections;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -101,12 +107,20 @@ class SubscriptionResourceTest extends AbstractResourceTest {
     @Autowired
     private FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
 
+    @Autowired
+    private GetFederatedSubscriptionAccessUseCase getFederatedSubscriptionAccessUseCase;
+
     private SubscriptionEntity subscriptionEntity;
 
     @BeforeEach
     void init() {
         resetAllMocks();
-        reset(getPortalApiProductSubscriptionDetailsUseCase, closeSubscriptionUseCase, federatedMtlsCertificateRulesDomainService);
+        reset(
+            getPortalApiProductSubscriptionDetailsUseCase,
+            closeSubscriptionUseCase,
+            federatedMtlsCertificateRulesDomainService,
+            getFederatedSubscriptionAccessUseCase
+        );
 
         subscriptionEntity = new SubscriptionEntity();
         subscriptionEntity.setId(SUBSCRIPTION);
@@ -132,6 +146,179 @@ class SubscriptionResourceTest extends AbstractResourceTest {
         doReturn(new SearchPortalSubscriptionsUseCase.Output(new Page<>(subscriptions, 0, subscriptions.size(), subscriptions.size())))
             .when(searchPortalSubscriptionsUseCase)
             .execute(any(SearchPortalSubscriptionsUseCase.Input.class));
+    }
+
+    @Nested
+    class GetFederatedSubscription {
+
+        private static final String COMMON_NAME = "consumer-app-01";
+        private static final Instant LAST_READ_AT = Instant.parse("2026-12-20T10:15:30Z");
+
+        private void mockAccess(FederatedSubscriptionStatus status) {
+            when(
+                getFederatedSubscriptionAccessUseCase.execute(
+                    new GetFederatedSubscriptionAccessUseCase.Input(
+                        List.of(new GetFederatedSubscriptionAccessUseCase.Subscription(SUBSCRIPTION, APPLICATION, COMMON_NAME))
+                    )
+                )
+            ).thenReturn(
+                new GetFederatedSubscriptionAccessUseCase.Output(
+                    status == null ? Map.of() : Map.of(SUBSCRIPTION, status),
+                    Map.of(),
+                    Instant.now(),
+                    Duration.ofMinutes(15)
+                )
+            );
+        }
+
+        private Subscription get() {
+            Response response = target(SUBSCRIPTION).request().get();
+            assertEquals(HttpStatusCode.OK_200, response.getStatus());
+            return response.readEntity(Subscription.class);
+        }
+
+        @BeforeEach
+        void federatedMtls() {
+            subscriptionEntity.setFederatedMtlsCommonName(COMMON_NAME);
+        }
+
+        @Test
+        void should_return_the_common_name_the_broker_uses_as_client_username() {
+            assertEquals(COMMON_NAME, get().getFederatedMtlsCommonName());
+        }
+
+        @Test
+        void should_return_the_provider_access_status_and_when_it_was_read() {
+            mockAccess(
+                FederatedSubscriptionStatus.builder()
+                    .subscriptionId(SUBSCRIPTION)
+                    .status(FederatedSubscriptionStatus.Status.NOT_FOUND)
+                    .lastReadAt(Date.from(LAST_READ_AT))
+                    .build()
+            );
+
+            var access = get().getProviderAccess();
+
+            assertEquals("NOT_FOUND", access.getStatus().getValue());
+            assertEquals(LAST_READ_AT, access.getLastReadAt().toInstant());
+        }
+
+        @Test
+        void should_return_unknown_when_the_last_read_failed() {
+            mockAccess(
+                FederatedSubscriptionStatus.builder()
+                    .subscriptionId(SUBSCRIPTION)
+                    .status(FederatedSubscriptionStatus.Status.GRANTED)
+                    .lastReadAt(Date.from(LAST_READ_AT))
+                    .unreadableSince(Date.from(LAST_READ_AT.plusSeconds(60)))
+                    .build()
+            );
+
+            assertEquals("UNKNOWN", get().getProviderAccess().getStatus().getValue());
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = SubscriptionStatus.class, names = { "ACCEPTED", "PAUSED" })
+        void should_return_unknown_on_a_live_mtls_subscription_not_read_yet(SubscriptionStatus status) {
+            subscriptionEntity.setStatus(status);
+            mockAccess(null);
+
+            var access = get().getProviderAccess();
+
+            assertEquals("UNKNOWN", access.getStatus().getValue());
+            assertNull(access.getLastReadAt());
+        }
+
+        @Test
+        void should_return_no_provider_access_on_a_pending_subscription_not_read_yet() {
+            subscriptionEntity.setStatus(SubscriptionStatus.PENDING);
+            mockAccess(null);
+
+            assertNull(get().getProviderAccess());
+        }
+
+        @Test
+        void should_return_the_subscription_without_provider_access_when_the_read_fails() {
+            when(getFederatedSubscriptionAccessUseCase.execute(any())).thenThrow(new IllegalStateException("repository down"));
+
+            var subscription = get();
+
+            assertEquals(SUBSCRIPTION, subscription.getId());
+            assertNull(subscription.getProviderAccess());
+        }
+
+        @Test
+        void should_return_since_when_a_pending_approval_is_held_without_its_reason() {
+            var heldSince = Instant.parse("2026-12-19T08:00:00Z");
+            subscriptionEntity.setStatus(SubscriptionStatus.PENDING);
+            subscriptionEntity.setMetadata(
+                Map.of(
+                    FederatedSubscriptionMetadata.HELD_REASON,
+                    "broker vpn-internal not confirmed",
+                    FederatedSubscriptionMetadata.HELD_SINCE,
+                    String.valueOf(heldSince.toEpochMilli())
+                )
+            );
+
+            Response response = target(SUBSCRIPTION).request().get();
+            String body = response.readEntity(String.class);
+
+            assertEquals(HttpStatusCode.OK_200, response.getStatus());
+            assertTrue(body.contains("\"approvalHold\""));
+            assertFalse(body.contains("vpn-internal"));
+            var hold = target(SUBSCRIPTION).request().get().readEntity(Subscription.class).getApprovalHold();
+            assertEquals(heldSince, hold.getSince().toInstant());
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = SubscriptionStatus.class, names = { "CLOSED", "REJECTED", "PAUSED" })
+        void should_return_no_approval_hold_on_a_subscription_no_longer_waiting_for_approval(SubscriptionStatus status) {
+            subscriptionEntity.setStatus(status);
+            subscriptionEntity.setMetadata(Map.of(FederatedSubscriptionMetadata.HELD_REASON, "held"));
+
+            assertNull(get().getApprovalHold());
+        }
+
+        @Test
+        void should_return_no_provider_access_on_an_accepted_subscription_without_mtls_not_read_yet() {
+            subscriptionEntity.setFederatedMtlsCommonName(null);
+            when(getFederatedSubscriptionAccessUseCase.execute(any())).thenReturn(
+                new GetFederatedSubscriptionAccessUseCase.Output(Map.of(), Map.of(), Instant.now(), Duration.ofMinutes(15))
+            );
+
+            assertNull(get().getProviderAccess());
+        }
+
+        @Test
+        void should_return_the_approval_hold_on_an_accepted_subscription_waiting_for_a_broker_check() {
+            subscriptionEntity.setMetadata(Map.of(FederatedSubscriptionMetadata.HELD_REASON, "held"));
+
+            var hold = get().getApprovalHold();
+
+            assertNotNull(hold);
+            assertNull(hold.getSince());
+        }
+
+        @Test
+        void should_return_the_approval_hold_without_its_date_when_the_date_cannot_be_read() {
+            subscriptionEntity.setStatus(SubscriptionStatus.PENDING);
+            subscriptionEntity.setMetadata(
+                Map.of(FederatedSubscriptionMetadata.HELD_REASON, "held", FederatedSubscriptionMetadata.HELD_SINCE, "not-a-date")
+            );
+
+            var hold = get().getApprovalHold();
+
+            assertNotNull(hold);
+            assertNull(hold.getSince());
+        }
+
+        @Test
+        void should_return_no_approval_hold_without_a_held_reason() {
+            subscriptionEntity.setStatus(SubscriptionStatus.PENDING);
+            subscriptionEntity.setMetadata(Map.of(FederatedSubscriptionMetadata.HELD_SINCE, "1766131200000"));
+
+            assertNull(get().getApprovalHold());
+        }
     }
 
     @Nested
@@ -474,6 +661,22 @@ class SubscriptionResourceTest extends AbstractResourceTest {
         }
 
         @Test
+        void should_answer_a_refused_federated_close_without_the_provider_reason() {
+            doThrow(new FederatedCloseRefusedException(SUBSCRIPTION, "Organization mismatch: reconnect the agent to org-internal"))
+                .when(closeSubscriptionUseCase)
+                .execute(any(CloseSubscriptionUseCase.Input.class));
+
+            var response = target(SUBSCRIPTION).path("_close").request().post(null);
+
+            assertEquals(HttpStatusCode.BAD_REQUEST_400, response.getStatus());
+            String body = response.readEntity(String.class);
+            assertTrue(body.contains(FederatedCloseRefusedException.MESSAGE));
+            assertTrue(body.contains("errors.validation"));
+            assertFalse(body.contains("Organization mismatch"));
+            assertFalse(body.contains("org-internal"));
+        }
+
+        @Test
         void testPermissionsForClosingASubscription() {
             reset(permissionService);
 
@@ -544,8 +747,8 @@ class SubscriptionResourceTest extends AbstractResourceTest {
 
             assertEquals(200, response.getStatus());
 
-            SubscriptionEntity subscriptionEntityResponse = response.readEntity(SubscriptionEntity.class);
-            assertEquals("{\"url\":\"my-url\"}", subscriptionEntityResponse.getConfiguration().getEntrypointConfiguration());
+            Subscription subscriptionResponse = response.readEntity(Subscription.class);
+            assertEquals(Map.of("url", "my-url"), subscriptionResponse.getConsumerConfiguration().getEntrypointConfiguration());
 
             ArgumentCaptor<UpdateSubscriptionConfigurationEntity> subscriptionCaptor = ArgumentCaptor.forClass(
                 UpdateSubscriptionConfigurationEntity.class
@@ -557,19 +760,16 @@ class SubscriptionResourceTest extends AbstractResourceTest {
         }
 
         @Test
-        void should_not_return_why_an_approval_is_held() {
-            subscriptionEntity.setMetadata(Map.of("heldReason", "broker b1 not confirmed", "heldBy", "approver", "custom", "kept"));
+        void should_not_return_the_internal_metadata_of_the_updated_subscription() {
+            givenInternalMetadata();
             when(
                 subscriptionService.update(eq(GraviteeContext.getExecutionContext()), any(UpdateSubscriptionConfigurationEntity.class))
             ).thenReturn(subscriptionEntity);
 
             Response response = target(SUBSCRIPTION).request().put(json(new UpdateSubscriptionInput()));
 
-            assertEquals(200, response.getStatus());
-            JsonNode metadata = response.readEntity(JsonNode.class).get("metadata");
-            assertEquals("kept", metadata.get("custom").asText());
-            assertFalse(metadata.has("heldReason"));
-            assertFalse(metadata.has("heldBy"));
+            assertEquals(HttpStatusCode.OK_200, response.getStatus());
+            assertNoInternalMetadata(response);
         }
     }
 
@@ -639,34 +839,6 @@ class SubscriptionResourceTest extends AbstractResourceTest {
         }
 
         @Test
-        void should_not_return_why_an_approval_is_held_on_pause() {
-            subscriptionEntity.setMetadata(Map.of("heldReason", "broker b1 not confirmed", "heldBy", "approver", "custom", "kept"));
-            when(subscriptionService.pauseConsumer(GraviteeContext.getExecutionContext(), SUBSCRIPTION)).thenReturn(subscriptionEntity);
-
-            Response response = target(SUBSCRIPTION).path("_changeConsumerStatus").queryParam("status", "STOPPED").request().post(null);
-
-            assertEquals(200, response.getStatus());
-            JsonNode metadata = response.readEntity(JsonNode.class).get("metadata");
-            assertEquals("kept", metadata.get("custom").asText());
-            assertFalse(metadata.has("heldReason"));
-            assertFalse(metadata.has("heldBy"));
-        }
-
-        @Test
-        void should_not_return_why_an_approval_is_held_on_resume() {
-            subscriptionEntity.setMetadata(Map.of("heldReason", "broker b1 not confirmed", "heldBy", "approver", "custom", "kept"));
-            when(subscriptionService.resumeConsumer(GraviteeContext.getExecutionContext(), SUBSCRIPTION)).thenReturn(subscriptionEntity);
-
-            Response response = target(SUBSCRIPTION).path("_changeConsumerStatus").queryParam("status", "STARTED").request().post(null);
-
-            assertEquals(200, response.getStatus());
-            JsonNode metadata = response.readEntity(JsonNode.class).get("metadata");
-            assertEquals("kept", metadata.get("custom").asText());
-            assertFalse(metadata.has("heldReason"));
-            assertFalse(metadata.has("heldBy"));
-        }
-
-        @Test
         void shouldHaveBadRequestIfTryingAWrongConsumerStatus() {
             Response response = target(SUBSCRIPTION).path("_changeConsumerStatus").queryParam("status", "INVALID").request().post(null);
 
@@ -690,6 +862,19 @@ class SubscriptionResourceTest extends AbstractResourceTest {
             Response response = target(SUBSCRIPTION).path("_changeConsumerStatus").queryParam("status", "STOPPED").request().post(null);
 
             assertEquals(HttpStatusCode.FORBIDDEN_403, response.getStatus());
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = SubscriptionConsumerStatus.class, names = { "STARTED", "STOPPED" })
+        void should_not_return_the_internal_metadata_of_the_subscription_whose_consumer_status_changed(SubscriptionConsumerStatus status) {
+            givenInternalMetadata();
+            when(subscriptionService.pauseConsumer(GraviteeContext.getExecutionContext(), SUBSCRIPTION)).thenReturn(subscriptionEntity);
+            when(subscriptionService.resumeConsumer(GraviteeContext.getExecutionContext(), SUBSCRIPTION)).thenReturn(subscriptionEntity);
+
+            Response response = target(SUBSCRIPTION).path("_changeConsumerStatus").queryParam("status", status.name()).request().post(null);
+
+            assertEquals(HttpStatusCode.OK_200, response.getStatus());
+            assertNoInternalMetadata(response);
         }
     }
 
@@ -730,18 +915,15 @@ class SubscriptionResourceTest extends AbstractResourceTest {
         }
 
         @Test
-        void should_not_return_why_an_approval_is_held_on_failure_resume() {
+        void should_not_return_the_internal_metadata_of_the_resumed_subscription() {
+            givenInternalMetadata();
             subscriptionEntity.setConsumerStatus(SubscriptionConsumerStatus.FAILURE);
-            subscriptionEntity.setMetadata(Map.of("heldReason", "broker b1 not confirmed", "heldBy", "approver", "custom", "kept"));
             when(subscriptionService.resumeFailed(GraviteeContext.getExecutionContext(), SUBSCRIPTION)).thenReturn(subscriptionEntity);
 
             Response response = target(SUBSCRIPTION).path("_resumeFailure").request().post(null);
 
-            assertEquals(200, response.getStatus());
-            JsonNode metadata = response.readEntity(JsonNode.class).get("metadata");
-            assertEquals("kept", metadata.get("custom").asText());
-            assertFalse(metadata.has("heldReason"));
-            assertFalse(metadata.has("heldBy"));
+            assertEquals(HttpStatusCode.OK_200, response.getStatus());
+            assertNoInternalMetadata(response);
         }
 
         @Test
@@ -763,7 +945,6 @@ class SubscriptionResourceTest extends AbstractResourceTest {
             subscriptionConfigurationInput.setEntrypointConfiguration("{\"url\":\"my-url\"}");
             updateSubscriptionInput.setConfiguration(subscriptionConfigurationInput);
 
-            SubscriptionEntity subscriptionEntity = new SubscriptionEntity();
             SubscriptionConfigurationEntity subscriptionConfigurationEntity = new SubscriptionConfigurationEntity();
             subscriptionConfigurationEntity.setEntrypointConfiguration("{\"url\":\"my-url\"}");
             subscriptionEntity.setConfiguration(subscriptionConfigurationEntity);
@@ -775,8 +956,8 @@ class SubscriptionResourceTest extends AbstractResourceTest {
 
             assertEquals(200, response.getStatus());
 
-            SubscriptionEntity subscriptionEntityResponse = response.readEntity(SubscriptionEntity.class);
-            assertEquals("{\"url\":\"my-url\"}", subscriptionEntityResponse.getConfiguration().getEntrypointConfiguration());
+            Subscription subscriptionResponse = response.readEntity(Subscription.class);
+            assertEquals(Map.of("url", "my-url"), subscriptionResponse.getConsumerConfiguration().getEntrypointConfiguration());
 
             ArgumentCaptor<UpdateSubscriptionConfigurationEntity> subscriptionCaptor = ArgumentCaptor.forClass(
                 UpdateSubscriptionConfigurationEntity.class
@@ -895,6 +1076,26 @@ class SubscriptionResourceTest extends AbstractResourceTest {
 
             private String url;
         }
+    }
+
+    private void givenInternalMetadata() {
+        subscriptionEntity.setMetadata(
+            Map.of(
+                FederatedSubscriptionMetadata.HELD_REASON,
+                "vpn-internal unreachable",
+                FederatedSubscriptionMetadata.SUBSCRIBE_COMMAND_ORGANIZATION_ID,
+                "org-internal"
+            )
+        );
+    }
+
+    private static void assertNoInternalMetadata(Response response) {
+        String body = response.readEntity(String.class);
+        assertTrue(body.contains(SUBSCRIPTION));
+        assertFalse(body.contains("vpn-internal"));
+        assertFalse(body.contains("org-internal"));
+        assertFalse(body.contains(FederatedSubscriptionMetadata.HELD_REASON));
+        assertFalse(body.contains(FederatedSubscriptionMetadata.SUBSCRIBE_COMMAND_ORGANIZATION_ID));
     }
 
     private void givenApiProductSubscription(SubscriptionStatus status) {

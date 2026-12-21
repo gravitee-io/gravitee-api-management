@@ -37,6 +37,9 @@ function makeData(overrides: Partial<AddCertificateDialogData> = {}): AddCertifi
   };
 }
 
+const CN_FORMAT_REFUSAL = "certificate 'My Cert' has the CN 'a b': a CN must be 8 to 64 characters among letters, digits, '_' and '-'";
+const CN_COLLISION_REFUSAL = "certificate 'My Cert' has the CN 'other-app-01', but the application's CN is 'consumer-app-01'";
+
 describe('AddCertificateDialogComponent', () => {
   let fixture: ComponentFixture<AddCertificateDialogComponent>;
   let harness: AddCertificateDialogHarness;
@@ -258,6 +261,58 @@ describe('AddCertificateDialogComponent', () => {
 
     expect(await harness.submitErrorText()).toBeTruthy();
     expect(dialogRef.close).not.toHaveBeenCalled();
+  });
+
+  it('should show the certificate rule the backend refused the validation with', async () => {
+    await init();
+
+    fixture.componentInstance.uploadForm.setValue({ name: 'My Cert', certificate: 'PEM' });
+    fixture.detectChanges();
+    await harness.clickContinueUpload();
+    fixture.detectChanges();
+
+    httpTestingController
+      .expectOne(VALIDATE_URL)
+      .flush(
+        { errors: [{ code: 'errors.validation', message: CN_FORMAT_REFUSAL, status: '400' }] },
+        { status: 400, statusText: 'Bad Request' },
+      );
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(await harness.validateErrorText()).toContain(CN_FORMAT_REFUSAL);
+  });
+
+  it('should show the CN collision the backend refused the certificate with', async () => {
+    await init();
+    await fillAndValidate();
+
+    await harness.clickContinueConfigure();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    await harness.clickSubmit();
+    fixture.detectChanges();
+
+    httpTestingController
+      .expectOne(CERTIFICATES_URL)
+      .flush(
+        { errors: [{ code: 'errors.validation', message: CN_COLLISION_REFUSAL, status: '400' }] },
+        { status: 400, statusText: 'Bad Request' },
+      );
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(await harness.submitErrorText()).toContain(CN_COLLISION_REFUSAL);
+  });
+
+  it('should show the CN rule of federated mTLS plans next to the certificate', async () => {
+    await init();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="certificate-cn-rule-hint"]')?.textContent).toContain('8 to 64 characters');
   });
 
   it('should fill certificate name from uploaded file name', async () => {

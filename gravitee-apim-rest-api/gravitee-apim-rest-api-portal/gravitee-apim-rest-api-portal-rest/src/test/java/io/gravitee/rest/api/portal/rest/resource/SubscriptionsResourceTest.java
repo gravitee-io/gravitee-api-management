@@ -43,6 +43,7 @@ import io.gravitee.apim.core.portal.model.PortalArea;
 import io.gravitee.apim.core.portal.model.PortalVisibility;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationApiProduct;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItemId;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.use_case.CreateSubscriptionUseCase;
 import io.gravitee.apim.core.subscription.use_case.SearchPortalSubscriptionsUseCase;
@@ -286,6 +287,43 @@ public class SubscriptionsResourceTest extends AbstractResourceTest {
         assertNotNull(subscriptionResponse.getKeys());
         assertEquals(1, subscriptionResponse.getKeys().size());
         assertEquals(key, subscriptionResponse.getKeys().get(0));
+    }
+
+    @Test
+    void should_not_return_the_internal_metadata_of_the_created_subscription() {
+        io.gravitee.rest.api.model.SubscriptionEntity created = new io.gravitee.rest.api.model.SubscriptionEntity();
+        created.setId(SUBSCRIPTION);
+        created.setStatus(SubscriptionStatus.PENDING);
+        created.setReferenceId(API);
+        created.setReferenceType("API");
+        created.setApplication(APPLICATION);
+        created.setMetadata(INTERNAL_METADATA);
+        doReturn(created).when(subscriptionService).findById(SUBSCRIPTION);
+
+        final Response response = target().request().post(Entity.json(new SubscriptionInput().application(APPLICATION).plan(PLAN)));
+
+        assertEquals(OK_200, response.getStatus());
+        assertNoInternalMetadata(response);
+    }
+
+    @Test
+    void should_not_return_the_internal_metadata_of_the_listed_subscriptions() {
+        final ApplicationListItem application = new ApplicationListItem();
+        application.setId(APPLICATION);
+        doReturn(newSet(application)).when(applicationService).findByUser(eq(GraviteeContext.getExecutionContext()), any());
+        io.gravitee.rest.api.model.SubscriptionEntity subscription = new io.gravitee.rest.api.model.SubscriptionEntity();
+        subscription.setId(SUBSCRIPTION);
+        subscription.setStatus(SubscriptionStatus.ACCEPTED);
+        subscription.setMetadata(INTERNAL_METADATA);
+        doReturn(new SearchPortalSubscriptionsUseCase.Output(new Page<>(List.of(subscription), 0, 1, 1)))
+            .when(searchPortalSubscriptionsUseCase)
+            .execute(any(SearchPortalSubscriptionsUseCase.Input.class));
+        doReturn(new Metadata()).when(subscriptionService).getMetadata(eq(GraviteeContext.getExecutionContext()), any());
+
+        final Response response = target().request().get();
+
+        assertEquals(HttpStatusCode.OK_200, response.getStatus());
+        assertNoInternalMetadata(response);
     }
 
     @Test
@@ -610,6 +648,22 @@ public class SubscriptionsResourceTest extends AbstractResourceTest {
         assertEquals(FORBIDDEN_403, target().queryParam("applicationId", APPLICATION).request().get().getStatus());
         assertEquals(OK_200, target().queryParam("apiId", API).request().get().getStatus());
         assertEquals(FORBIDDEN_403, target().queryParam("apiId", API).queryParam("applicationId", APPLICATION).request().get().getStatus());
+    }
+
+    private static final Map<String, String> INTERNAL_METADATA = Map.of(
+        FederatedSubscriptionMetadata.HELD_REASON,
+        "vpn-internal unreachable",
+        FederatedSubscriptionMetadata.SUBSCRIBE_COMMAND_ORGANIZATION_ID,
+        "org-internal"
+    );
+
+    private static void assertNoInternalMetadata(Response response) {
+        String body = response.readEntity(String.class);
+        assertTrue(body.contains(SUBSCRIPTION));
+        assertFalse(body.contains("vpn-internal"));
+        assertFalse(body.contains("org-internal"));
+        assertFalse(body.contains(FederatedSubscriptionMetadata.HELD_REASON));
+        assertFalse(body.contains(FederatedSubscriptionMetadata.SUBSCRIBE_COMMAND_ORGANIZATION_ID));
     }
 
     private static void assertPlanNotFound(Response response) {
