@@ -1825,6 +1825,15 @@ public class UserServiceTest {
         });
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "deleted-userId", "deleted-userId-my@email.com" })
+    public void should_refuse_to_reset_the_password_of_a_deleted_user(String sourceId) throws TechnicalException {
+        assertThrows(UserNotActiveException.class, () ->
+            userService.resetPasswordFromSourceId(EXECUTION_CONTEXT, sourceId, "HTTP://MY-RESET-PAGE")
+        );
+        verify(userRepository, never()).findBySource(any(), any(), any());
+    }
+
     @Test
     public void shouldFailWhileResettingPasswordWhenUserFoundIsNotInternallyManaged() throws TechnicalException {
         assertThrows(UserNotInternallyManagedException.class, () -> {
@@ -2440,7 +2449,7 @@ public class UserServiceTest {
         setField(userService, "anonymizeOnDelete", true);
 
         String userId = "userId";
-        String sourceId = "sourceId";
+        String sourceId = "jane.doe@example.com";
         String organizationId = ORGANIZATION;
         String firstName = "first";
         String lastName = "last";
@@ -2504,7 +2513,7 @@ public class UserServiceTest {
                     (userId.equals(u.getId()) &&
                         organizationId.equals(u.getOrganizationId()) &&
                         UserStatus.ARCHIVED.equals(u.getStatus()) &&
-                        ("deleted-" + userId + "-" + sourceId).equals(u.getSourceId()) &&
+                        ("deleted-" + userId).equals(u.getSourceId()) &&
                         !updatedAt.equals(u.getUpdatedAt()) &&
                         "Unknown".equals(u.getFirstname()) &&
                         u.getLastname().isEmpty() &&
@@ -2577,7 +2586,7 @@ public class UserServiceTest {
             assertThat(deleted.getEmail()).isNull();
             assertThat(deleted.getFirstname()).isEqualTo("Unknown");
             assertThat(deleted.getLastname()).isEmpty();
-            assertThat(deleted.getSourceId()).isNull();
+            assertThat(deleted.getSourceId()).isEqualTo("deleted-" + userId);
         });
     }
 
