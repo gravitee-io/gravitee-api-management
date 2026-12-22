@@ -77,6 +77,7 @@ export function shouldBuildAllFront(changedFiles: string[]): boolean {
     'nx.json',
     'yarn.lock',
     'tsconfig.base.json',
+    'eslint-angular-base.js',
     '.yarn',
     '.nvmrc',
     '.gitignore',
