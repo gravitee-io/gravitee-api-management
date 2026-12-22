@@ -35,6 +35,11 @@ describe('form-helpers', () => {
         expect(isElExpression("   {#api.metadata['key']}:A,B")).toBe(true);
       });
 
+      it('should detect an EL expression with line breaks', () => {
+        expect(isElExpression("{#api.metadata['key']}:A,\nB")).toBe(true);
+        expect(isElExpression("{#api\n.metadata['key']}:A,B")).toBe(true);
+      });
+
       it('should return false for static options', () => {
         expect(isElExpression('A,B,C')).toBe(false);
         expect(isElExpression("#{api.metadata['key']}:A,B")).toBe(false);

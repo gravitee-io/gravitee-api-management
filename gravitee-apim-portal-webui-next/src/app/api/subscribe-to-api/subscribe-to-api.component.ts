@@ -25,7 +25,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { BehaviorSubject, catchError, combineLatestWith, EMPTY, map, Observable, switchMap, tap } from 'rxjs';
 import { of } from 'rxjs/internal/observable/of';
 
-import { GMD_FORM_STATE_STORE, provideGmdFormStore } from '@gravitee/gravitee-markdown';
+import { GMD_FORM_STATE_STORE, GMD_RESOLVED_OPTIONS, provideGmdFormStore } from '@gravitee/gravitee-markdown';
 
 import { SubscribeToApiStepHeaderComponent } from './components/subscribe-to-api-step-header/subscribe-to-api-step-header.component';
 import {
@@ -46,7 +46,6 @@ import { Api } from '../../../entities/api/api';
 import { Application, ApplicationsResponse } from '../../../entities/application/application';
 import { Page } from '../../../entities/page/page';
 import { Plan } from '../../../entities/plan/plan';
-import { SubscriptionForm } from '../../../entities/portal/subscription-form';
 import { SubscriptionConsumerConfiguration } from '../../../entities/subscription';
 import { CreateSubscription, Subscription } from '../../../entities/subscription/subscription';
 import { SubscriptionsResponse } from '../../../entities/subscription/subscriptions-response';
@@ -97,7 +96,13 @@ interface CheckoutData {
   ],
   templateUrl: './subscribe-to-api.component.html',
   styleUrl: './subscribe-to-api.component.scss',
-  providers: [provideGmdFormStore()],
+  providers: [
+    provideGmdFormStore(),
+    {
+      provide: GMD_RESOLVED_OPTIONS,
+      useFactory: () => inject(SubscribeToApiComponent).resolvedOptions,
+    },
+  ],
 })
 export class SubscribeToApiComponent implements OnInit {
   private readonly store = inject(GMD_FORM_STATE_STORE);
@@ -145,7 +150,6 @@ export class SubscribeToApiComponent implements OnInit {
   subscriptionForm = toSignal(
     toObservable(this.api).pipe(
       switchMap(api => this.portalService.getSubscriptionForm(api.id)),
-      map(form => (form ? this.applyResolvedOptions(form) : null)),
       tap(form => {
         if (!form) {
           this.store.reset();
@@ -154,6 +158,7 @@ export class SubscribeToApiComponent implements OnInit {
     ),
     { initialValue: null },
   );
+  readonly resolvedOptions = computed(() => this.subscriptionForm()?.resolvedOptions ?? {});
   hasSubscriptionError = false;
   consumerConfigurationFormData = signal<ConsumerConfigurationFormData>({ value: undefined, isValid: false });
   plans$: Observable<Plan[]> = of();
@@ -494,28 +499,5 @@ export class SubscribeToApiComponent implements OnInit {
         return { applicationApiKeySubscriptions };
       }),
     );
-  }
-
-  /**
-   * Merges API-resolved option lists into `gmdContent` by parsing HTML and setting
-   * `options` on elements matched by `fieldkey`.
-   *
-   * Security note: this method does not sanitize HTML. The merged content must only
-   * be rendered by `gmd-viewer`, which sanitizes content before display.
-   * Do not bind this output to raw `innerHTML` or other unsanitized sinks.
-   */
-  private applyResolvedOptions(form: SubscriptionForm): SubscriptionForm {
-    const resolved = form.resolvedOptions ?? {};
-    if (Object.keys(resolved).length === 0) return form;
-
-    const doc = new DOMParser().parseFromString(`<body>${form.gmdContent}</body>`, 'text/html');
-    for (const [fieldKey, options] of Object.entries(resolved)) {
-      const optionsValue = options.join(',');
-      const matchingElements = doc.querySelectorAll(`[fieldkey="${fieldKey}"]`);
-      matchingElements.forEach(element => {
-        element.setAttribute('options', optionsValue);
-      });
-    }
-    return { ...form, gmdContent: doc.body.innerHTML };
   }
 }
