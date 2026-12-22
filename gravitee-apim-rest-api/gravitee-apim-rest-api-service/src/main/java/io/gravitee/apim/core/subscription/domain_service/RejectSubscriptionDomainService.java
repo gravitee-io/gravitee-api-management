@@ -35,6 +35,7 @@ import io.gravitee.apim.core.user.crud_service.UserCrudService;
 import jakarta.inject.Inject;
 import java.util.Collections;
 import java.util.Map;
+import java.util.Optional;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
 
@@ -58,17 +59,29 @@ public class RejectSubscriptionDomainService {
 
     private static final class FederatedMtlsWithdrawalUnsupported implements FederatedMtlsWithdrawalDomainService {
 
+        private static final String UNSUPPORTED = "Rejecting a federated mTLS subscription is not supported";
+
+        @Override
+        public Optional<String> withdrawalRefusal(SubscriptionEntity pending) {
+            return pending.getFederatedMtlsCommonName() != null ? Optional.of(UNSUPPORTED) : Optional.empty();
+        }
+
         @Override
         public void checkWithdrawalAllowed(SubscriptionEntity pending) {
-            if (pending.getFederatedMtlsCommonName() != null) {
-                throw new IllegalStateException("Rejecting a federated mTLS subscription is not supported");
-            }
+            withdrawalRefusal(pending).ifPresent(refusal -> {
+                throw new IllegalStateException(refusal);
+            });
         }
 
         @Override
         public SubscriptionEntity afterWithdrawal(SubscriptionEntity rejected) {
             return rejected;
         }
+    }
+
+    /** Why rejecting this pending subscription is refused now, if it is. */
+    public Optional<String> rejectRefusal(SubscriptionEntity pending) {
+        return federatedMtlsWithdrawalDomainService.withdrawalRefusal(pending);
     }
 
     public SubscriptionEntity reject(String subscriptionId, String reason, AuditInfo auditInfo) {

@@ -18,7 +18,6 @@ package io.gravitee.apim.infra.domain_service.subscription;
 import io.gravitee.apim.core.cn_reservation.domain_service.CnReservationDomainService;
 import io.gravitee.apim.core.cn_reservation.model.CnReservation;
 import io.gravitee.apim.core.cn_reservation.query_service.CnApprovalInFlightQueryService;
-import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
 import io.gravitee.apim.core.subscription.domain_service.FederatedMtlsWithdrawalDomainService;
@@ -38,8 +37,7 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class FederatedMtlsWithdrawalDomainServiceImpl implements FederatedMtlsWithdrawalDomainService {
 
-    static final String APPROVAL_IN_FLIGHT =
-        "Withdrawing or rejecting the federated mTLS subscription is refused: an approval sending its CN is in flight, retry once the agent has answered";
+    static final String APPROVAL_IN_FLIGHT = "an approval sending its CN is in flight, retry once the agent has answered";
 
     private final CnReservationDomainService cnReservationDomainService;
     private final CnApprovalInFlightQueryService cnApprovalInFlightQueryService;
@@ -49,16 +47,14 @@ public class FederatedMtlsWithdrawalDomainServiceImpl implements FederatedMtlsWi
     private final FederatedSubscribeLeftoverWatch federatedSubscribeLeftoverWatch;
 
     @Override
-    public void checkWithdrawalAllowed(SubscriptionEntity pending) {
+    public Optional<String> withdrawalRefusal(SubscriptionEntity pending) {
         var commonName = pending.getFederatedMtlsCommonName();
         if (commonName == null) {
-            return;
+            return Optional.empty();
         }
-        organizationOf(pending)
+        return organizationOf(pending)
             .filter(organizationId -> cnApprovalInFlightQueryService.isInFlight(organizationId, commonName))
-            .ifPresent(organizationId -> {
-                throw new ValidationDomainException(APPROVAL_IN_FLIGHT, Map.of("subscriptionId", pending.getId()));
-            });
+            .map(organizationId -> APPROVAL_IN_FLIGHT);
     }
 
     @Override

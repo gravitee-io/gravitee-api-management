@@ -26,6 +26,7 @@ import io.gravitee.apim.core.subscription.query_service.SolaceNotFoundQueryServi
 import io.gravitee.apim.core.subscription.service_provider.FederatedSubscribeLeftoverWatch;
 import io.gravitee.common.event.EventManager;
 import io.gravitee.common.event.impl.EventManagerImpl;
+import java.util.Optional;
 import org.mockito.Mockito;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -62,8 +63,9 @@ public class FakeConfiguration {
     public FederatedMtlsWithdrawalDomainService federatedMtlsWithdrawalDomainService() {
         return new FederatedMtlsWithdrawalDomainService() {
             @Override
-            public void checkWithdrawalAllowed(SubscriptionEntity pending) {
+            public Optional<String> withdrawalRefusal(SubscriptionEntity pending) {
                 // nothing is in flight
+                return Optional.empty();
             }
 
             @Override

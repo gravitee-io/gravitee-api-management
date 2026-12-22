@@ -26,6 +26,7 @@ import io.gravitee.apim.core.integration.exception.IntegrationAgentRefusedExcept
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
 import io.gravitee.apim.core.subscription.exception.FederatedCloseRefusedException;
+import io.gravitee.apim.core.subscription.exception.FederatedWithdrawalRefusedException;
 import io.gravitee.apim.core.subscription.model.FederatedAccessRequest;
 import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
@@ -35,10 +36,12 @@ import io.gravitee.rest.api.model.context.OriginContext;
 import io.reactivex.rxjava3.core.Single;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
@@ -53,6 +56,7 @@ import lombok.RequiredArgsConstructor;
 public class FederatedSubscriptionsClosureDomainService {
 
     private static final String SUBSCRIPTIONS_PARAMETER = "subscriptions";
+    private static final String PENDING_REFUSED = "A pending subscription cannot be rejected";
 
     static final String LEFTOVERS_WARNING =
         "Access at the provider may remain for subscriptions closed in Gravitee only, closed by the provider and not released, " +
@@ -69,11 +73,18 @@ public class FederatedSubscriptionsClosureDomainService {
 
     /** Why the provider cannot confirm the close of this subscription now, if it cannot. */
     public Optional<String> closeBlocker(SubscriptionEntity subscription, String integrationId) {
+        return closeBlocker(subscription, integrationId, agentStatus(integrationId));
+    }
+
+    private IntegrationAgent.Status agentStatus(String integrationId) {
         // An unknown reading is not a blocker: the close command's own time-out decides.
-        var status = integrationAgent
+        return integrationAgent
             .getAgentStatusFor(integrationId)
             .timeout(IntegrationAgent.STATUS_READ_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS, Single.just(IntegrationAgent.Status.CONNECTED))
             .blockingGet();
+    }
+
+    private Optional<String> closeBlocker(SubscriptionEntity subscription, String integrationId, IntegrationAgent.Status status) {
         if (status != IntegrationAgent.Status.CONNECTED) {
             return Optional.of("the agent is not connected");
         }
@@ -108,31 +119,22 @@ public class FederatedSubscriptionsClosureDomainService {
 
     /**
      * Closes the subscriptions one by one. Refused as a whole, nothing closed, while the provider cannot confirm the close
-     * of one of the federated ones; a close refused midway keeps the closes done and reports the rest, and running the
-     * action again resumes, the closed ones being skipped.
+     * of one of the federated ones or a pending one cannot be rejected; a close refused midway keeps the closes done and
+     * reports the rest, and running the action again resumes, the closed ones being skipped.
      */
     public void closeAll(Collection<String> subscriptionIds, AuditInfo auditInfo) {
+        closeAll(subscriptionIds, auditInfo, new Reads());
+    }
+
+    private void closeAll(Collection<String> subscriptionIds, AuditInfo auditInfo, Reads reads) {
         var subscriptions = subscriptionIds.stream().map(subscriptionCrudService::get).toList();
-        var blocked = new ArrayList<String>();
-        String reason = null;
-        for (var subscription : subscriptions) {
-            var blocker = bulkCloseBlocker(subscription);
-            if (blocker.isPresent()) {
-                blocked.add(subscription.getId());
-                reason = reason == null ? blocker.get() : reason;
-            }
-        }
-        if (!blocked.isEmpty()) {
-            throw new ValidationDomainException(
-                FederatedCloseRefusedException.MESSAGE + ". Reason: " + reason + ". Nothing was closed; subscriptions involved: " + blocked,
-                Map.of(SUBSCRIPTIONS_PARAMETER, String.join(",", blocked))
-            );
-        }
+        refuseWhenBlocked(subscriptions, PENDING_REFUSED, this::pendingRefusal);
+        refuseWhenBlocked(subscriptions, FederatedCloseRefusedException.MESSAGE, subscription -> bulkCloseBlocker(subscription, reads));
         for (int i = 0; i < subscriptions.size(); i++) {
             try {
                 // Read again: an earlier close may run long, and the subscription may change meanwhile.
                 closeSubscriptionDomainService.closeSubscription(subscriptions.get(i).getId(), auditInfo);
-            } catch (FederatedCloseRefusedException e) {
+            } catch (FederatedCloseRefusedException | FederatedWithdrawalRefusedException e) {
                 var notClosed = subscriptions.subList(i, subscriptions.size()).stream().map(SubscriptionEntity::getId).toList();
                 throw new ValidationDomainException(
                     e.getMessage() + ". Not closed: " + notClosed,
@@ -145,13 +147,16 @@ public class FederatedSubscriptionsClosureDomainService {
     /**
      * Closes in Gravitee only the federated subscriptions whose close the provider cannot confirm, once the caller
      * acknowledged that their access may remain; the others are closed as {@link #closeAll} does. Without the
-     * acknowledgement nothing is closed and the refusal lists the access requests that may remain.
+     * acknowledgement nothing is closed and the refusal lists the access requests that may remain. Refused as a whole,
+     * nothing closed, while a pending one cannot be rejected.
      */
     public void closeAllOrInGraviteeOnly(Collection<String> subscriptionIds, boolean acknowledged, AuditInfo auditInfo) {
-        var unconfirmable = subscriptionIds
+        var reads = new Reads();
+        var subscriptions = subscriptionIds.stream().map(subscriptionCrudService::get).toList();
+        refuseWhenBlocked(subscriptions, PENDING_REFUSED, this::pendingRefusal);
+        var unconfirmable = subscriptions
             .stream()
-            .map(subscriptionCrudService::get)
-            .filter(subscription -> bulkCloseBlocker(subscription).isPresent())
+            .filter(subscription -> bulkCloseBlocker(subscription, reads).isPresent())
             .toList();
         if (!unconfirmable.isEmpty() && !acknowledged) {
             throw new ValidationDomainException(
@@ -169,7 +174,7 @@ public class FederatedSubscriptionsClosureDomainService {
             );
             federatedSubscribeLeftoverWatch.watchClosedInGraviteeOnly(closed);
         });
-        closeAll(subscriptionIds, auditInfo);
+        closeAll(subscriptionIds, auditInfo, reads);
     }
 
     /**
@@ -249,13 +254,43 @@ public class FederatedSubscriptionsClosureDomainService {
             .collect(Collectors.joining(", "));
     }
 
-    private Optional<String> bulkCloseBlocker(SubscriptionEntity subscription) {
-        return federatedIntegrationIdOf(subscription).flatMap(integrationId ->
-            closeBlocker(subscription, integrationId).or(() -> closeSubscriptionDomainService.notFoundRefusal(subscription))
+    private static void refuseWhenBlocked(
+        List<SubscriptionEntity> subscriptions,
+        String refusal,
+        Function<SubscriptionEntity, Optional<String>> blocker
+    ) {
+        var blocked = new ArrayList<String>();
+        String reason = null;
+        for (var subscription : subscriptions) {
+            var blocking = blocker.apply(subscription);
+            if (blocking.isPresent()) {
+                blocked.add(subscription.getId());
+                reason = reason == null ? blocking.get() : reason;
+            }
+        }
+        if (!blocked.isEmpty()) {
+            throw new ValidationDomainException(
+                refusal + ". Reason: " + reason + ". Nothing was closed; subscriptions involved: " + blocked,
+                Map.of(SUBSCRIPTIONS_PARAMETER, String.join(",", blocked))
+            );
+        }
+    }
+
+    private Optional<String> pendingRefusal(SubscriptionEntity subscription) {
+        return subscription.getStatus() == SubscriptionEntity.Status.PENDING
+            ? closeSubscriptionDomainService.pendingCloseRefusal(subscription)
+            : Optional.empty();
+    }
+
+    private Optional<String> bulkCloseBlocker(SubscriptionEntity subscription, Reads reads) {
+        return federatedIntegrationIdOf(subscription, reads).flatMap(integrationId ->
+            closeBlocker(subscription, integrationId, reads.statuses.computeIfAbsent(integrationId, this::agentStatus)).or(() ->
+                closeSubscriptionDomainService.notFoundRefusal(subscription)
+            )
         );
     }
 
-    private Optional<String> federatedIntegrationIdOf(SubscriptionEntity subscription) {
+    private Optional<String> federatedIntegrationIdOf(SubscriptionEntity subscription, Reads reads) {
         if (
             subscription.getStatus() != SubscriptionEntity.Status.ACCEPTED && subscription.getStatus() != SubscriptionEntity.Status.PAUSED
         ) {
@@ -264,6 +299,15 @@ public class FederatedSubscriptionsClosureDomainService {
         var apiId = subscription.referenceIdOrApiId();
         return apiId == null
             ? Optional.empty()
-            : apiCrudService.findById(apiId).flatMap(FederatedSubscriptionsClosureDomainService::integrationIdOf);
+            : reads.apis
+                .computeIfAbsent(apiId, apiCrudService::findById)
+                .flatMap(FederatedSubscriptionsClosureDomainService::integrationIdOf);
+    }
+
+    /** The APIs and agent statuses read once for the whole action. */
+    private record Reads(Map<String, Optional<Api>> apis, Map<String, IntegrationAgent.Status> statuses) {
+        Reads() {
+            this(new HashMap<>(), new HashMap<>());
+        }
     }
 }

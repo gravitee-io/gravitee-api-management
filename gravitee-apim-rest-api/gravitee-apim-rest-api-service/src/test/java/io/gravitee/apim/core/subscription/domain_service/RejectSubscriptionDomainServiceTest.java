@@ -534,5 +534,6 @@ public class RejectSubscriptionDomainServiceTest {
             .isInstanceOf(IllegalStateException.class)
             .hasMessage("Rejecting a federated mTLS subscription is not supported");
         assertThat(subscriptionCrudService.get("federated-mtls-subscription").getStatus()).isEqualTo(SubscriptionEntity.Status.PENDING);
+        assertThat(cut.rejectRefusal(pending)).contains("Rejecting a federated mTLS subscription is not supported");
     }
 }

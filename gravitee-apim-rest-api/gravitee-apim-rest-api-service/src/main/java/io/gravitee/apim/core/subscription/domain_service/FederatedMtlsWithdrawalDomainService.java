@@ -15,16 +15,27 @@
  */
 package io.gravitee.apim.core.subscription.domain_service;
 
+import io.gravitee.apim.core.subscription.exception.FederatedWithdrawalRefusedException;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
+import java.util.Optional;
 
 /**
  * The withdrawal, or the reject, of a pending federated mTLS subscription: no command is sent to the agent.
  */
 public interface FederatedMtlsWithdrawalDomainService {
+    String REFUSED = "Withdrawing or rejecting the federated mTLS subscription is refused: ";
+
+    /** Why the withdrawal of this pending subscription is refused now, if it is: an approval sending its CN is in flight. */
+    Optional<String> withdrawalRefusal(SubscriptionEntity pending);
+
     /**
-     * @throws io.gravitee.apim.core.exception.ValidationDomainException while an approval sending its CN is in flight
+     * @throws FederatedWithdrawalRefusedException while an approval sending its CN is in flight
      */
-    void checkWithdrawalAllowed(SubscriptionEntity pending);
+    default void checkWithdrawalAllowed(SubscriptionEntity pending) {
+        withdrawalRefusal(pending).ifPresent(reason -> {
+            throw new FederatedWithdrawalRefusedException(pending.getId(), REFUSED + reason);
+        });
+    }
 
     /**
      * Once the subscription is stored as rejected: marks it as possibly subscribed when an approval became in flight

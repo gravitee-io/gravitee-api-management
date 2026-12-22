@@ -19,6 +19,7 @@ import static fixtures.core.model.MembershipFixtures.anApplicationPrimaryOwnerUs
 import static io.gravitee.apim.core.subscription.model.SubscriptionEntity.Status.ACCEPTED;
 import static io.gravitee.apim.core.subscription.model.SubscriptionEntity.Status.CLOSED;
 import static io.gravitee.apim.core.subscription.model.SubscriptionEntity.Status.PAUSED;
+import static io.gravitee.apim.core.subscription.model.SubscriptionEntity.Status.PENDING;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -64,12 +65,15 @@ import io.gravitee.definition.model.federation.FederatedApi;
 import io.gravitee.rest.api.model.PrimaryOwnerEntity;
 import io.gravitee.rest.api.service.common.UuidString;
 import io.reactivex.rxjava3.core.Completable;
+import io.reactivex.rxjava3.core.Single;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -83,6 +87,7 @@ class FederatedSubscriptionsClosureDomainServiceTest {
     private static final String APPLICATION_ID = "application-id";
     private static final String INTEGRATION_ID = "integration-id";
     private static final String PROXY_API_ID = "proxy-api";
+    private static final String APPROVAL_IN_FLIGHT = "an approval sending its CN is in flight";
 
     private final SubscriptionCrudServiceInMemory subscriptionCrudService = new SubscriptionCrudServiceInMemory();
     private final Set<String> failingAuditEvents = new HashSet<>();
@@ -97,10 +102,24 @@ class FederatedSubscriptionsClosureDomainServiceTest {
     };
     private final TriggerNotificationDomainServiceInMemory triggerNotificationService = new TriggerNotificationDomainServiceInMemory();
     private final ApplicationCrudServiceInMemory applicationCrudService = new ApplicationCrudServiceInMemory();
-    private final ApiCrudServiceInMemory apiCrudService = new ApiCrudServiceInMemory();
+    private int apiReads;
+    private final ApiCrudServiceInMemory apiCrudService = new ApiCrudServiceInMemory() {
+        @Override
+        public Optional<Api> findById(String id) {
+            apiReads++;
+            return super.findById(id);
+        }
+    };
     private final ApiKeyCrudServiceInMemory apiKeyCrudService = new ApiKeyCrudServiceInMemory();
     private Runnable onUnsubscribe = () -> {};
+    private int agentStatusReads;
     private final IntegrationAgentInMemory integrationAgent = new IntegrationAgentInMemory() {
+        @Override
+        public Single<Status> getAgentStatusFor(String integrationId) {
+            agentStatusReads++;
+            return super.getAgentStatusFor(integrationId);
+        }
+
         @Override
         public Completable unsubscribe(String integrationId, FederatedApi api, SubscriptionEntity subscription) {
             onUnsubscribe.run();
@@ -114,6 +133,7 @@ class FederatedSubscriptionsClosureDomainServiceTest {
     private final Set<String> failingWatchEnds = new HashSet<>();
     private final List<SubscriptionEntity> watchedClosedInGraviteeOnly = new ArrayList<>();
     private final List<String> notFoundInSolace = new ArrayList<>();
+    private final Set<String> approvalsInFlight = new HashSet<>();
     private Api federatedApi;
     private FederatedSubscriptionsClosureDomainService service;
 
@@ -130,18 +150,34 @@ class FederatedSubscriptionsClosureDomainServiceTest {
             roleQueryService,
             userCrudService
         );
+        var rejectSubscriptionDomainService = new RejectSubscriptionDomainService(
+            subscriptionCrudService,
+            auditDomainService,
+            new TriggerNotificationDomainServiceInMemory(),
+            userCrudService,
+            applicationPrimaryOwnerDomainService
+        );
+        rejectSubscriptionDomainService.setFederatedMtlsWithdrawalDomainService(
+            new FederatedMtlsWithdrawalDomainService() {
+                @Override
+                public Optional<String> withdrawalRefusal(SubscriptionEntity pending) {
+                    return approvalsInFlight.contains(pending.getId()) || approvalsInFlight.contains(pending.getFederatedMtlsCommonName())
+                        ? Optional.of(APPROVAL_IN_FLIGHT)
+                        : Optional.empty();
+                }
+
+                @Override
+                public SubscriptionEntity afterWithdrawal(SubscriptionEntity rejected) {
+                    return rejected;
+                }
+            }
+        );
         var closeSubscriptionDomainService = new CloseSubscriptionDomainService(
             subscriptionCrudService,
             applicationCrudService,
             auditDomainService,
             triggerNotificationService,
-            new RejectSubscriptionDomainService(
-                subscriptionCrudService,
-                auditDomainService,
-                new TriggerNotificationDomainServiceInMemory(),
-                userCrudService,
-                applicationPrimaryOwnerDomainService
-            ),
+            rejectSubscriptionDomainService,
             new RevokeApiKeyDomainService(
                 apiKeyCrudService,
                 new ApiKeyQueryServiceInMemory(apiKeyCrudService),
@@ -280,6 +316,121 @@ class FederatedSubscriptionsClosureDomainServiceTest {
         service.closeAll(List.of("federated"), AUDIT_INFO);
 
         assertThat(subscriptionCrudService.get("federated").getStatus()).isEqualTo(SubscriptionEntity.Status.REJECTED);
+    }
+
+    @Test
+    void should_refuse_as_a_whole_while_an_approval_of_a_pending_subscription_is_in_flight() {
+        givenSubscriptions(
+            aSubscription("federated", federatedApi.getId(), ACCEPTED),
+            aSubscription("pending", federatedApi.getId(), PENDING)
+        );
+        approvalsInFlight.add("pending");
+
+        var throwable = catchThrowable(() -> service.closeAll(List.of("federated", "pending"), AUDIT_INFO));
+
+        assertThat(throwable)
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessage(
+                "A pending subscription cannot be rejected. Reason: " +
+                    APPROVAL_IN_FLIGHT +
+                    ". Nothing was closed; subscriptions involved: [pending]"
+            );
+        assertThat(subscriptionCrudService.storage()).extracting(SubscriptionEntity::getStatus).containsExactly(ACCEPTED, PENDING);
+    }
+
+    @Test
+    void should_close_an_accepted_subscription_sharing_the_cn_of_an_approval_in_flight() {
+        givenSubscriptions(
+            aSubscription("accepted", federatedApi.getId(), ACCEPTED).toBuilder().federatedMtlsCommonName("shared-cn").build()
+        );
+        integrationCrudService.initWith(
+            List.of(
+                IntegrationFixture.anApiIntegration().withAgentState(
+                    IntegrationAgentState.initial().connected(
+                        Set.of(IntegrationAgentState.IDENTITY, IntegrationAgentState.MTLS),
+                        ORGANIZATION_ID
+                    )
+                )
+            )
+        );
+        approvalsInFlight.add("shared-cn");
+
+        service.closeAll(List.of("accepted"), AUDIT_INFO);
+
+        assertThat(subscriptionCrudService.storage()).extracting(SubscriptionEntity::getStatus).containsExactly(CLOSED);
+    }
+
+    @Test
+    void should_close_nothing_in_gravitee_only_while_an_approval_of_a_pending_subscription_is_in_flight() {
+        givenSubscriptions(
+            aSubscription("federated", federatedApi.getId(), ACCEPTED),
+            aSubscription("pending", federatedApi.getId(), PENDING)
+        );
+        notFoundInSolace.add("federated");
+        approvalsInFlight.add("pending");
+
+        var throwable = catchThrowable(() -> service.closeAllOrInGraviteeOnly(List.of("federated", "pending"), true, AUDIT_INFO));
+
+        assertThat(throwable)
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessage(
+                "A pending subscription cannot be rejected. Reason: " +
+                    APPROVAL_IN_FLIGHT +
+                    ". Nothing was closed; subscriptions involved: [pending]"
+            );
+        assertThat(subscriptionCrudService.storage()).extracting(SubscriptionEntity::getStatus).containsExactly(ACCEPTED, PENDING);
+        assertThat(watchedClosedInGraviteeOnly).isEmpty();
+    }
+
+    @Test
+    void should_report_the_rest_when_an_approval_starts_while_closing() {
+        givenSubscriptions(
+            aSubscription("federated", federatedApi.getId(), ACCEPTED),
+            aSubscription("pending", federatedApi.getId(), PENDING),
+            aSubscription("federated-2", federatedApi.getId(), ACCEPTED)
+        );
+        onUnsubscribe = () -> approvalsInFlight.add("pending");
+
+        var throwable = catchThrowable(() -> service.closeAll(List.of("federated", "pending", "federated-2"), AUDIT_INFO));
+
+        assertThat(throwable)
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessage(
+                "Withdrawing or rejecting the federated mTLS subscription is refused: " +
+                    APPROVAL_IN_FLIGHT +
+                    ". Not closed: [pending, federated-2]"
+            );
+        assertThat(((ValidationDomainException) throwable).getParameters()).containsEntry("subscriptions", "pending,federated-2");
+        assertThat(subscriptionCrudService.get("federated").getStatus()).isEqualTo(CLOSED);
+        assertThat(subscriptionCrudService.get("pending").getStatus()).isEqualTo(PENDING);
+    }
+
+    @Test
+    void should_read_each_api_and_agent_status_once_per_call() {
+        givenSubscriptions(
+            aSubscription("federated", federatedApi.getId(), ACCEPTED),
+            aSubscription("federated-2", federatedApi.getId(), PAUSED),
+            aSubscription("federated-3", federatedApi.getId(), ACCEPTED)
+        );
+        integrationAgent.configureAgentFor(INTEGRATION_ID, IntegrationAgent.Status.DISCONNECTED);
+
+        catchThrowable(() -> service.closeAll(List.of("federated", "federated-2", "federated-3"), AUDIT_INFO));
+
+        assertThat(apiReads).isOne();
+        assertThat(agentStatusReads).isOne();
+    }
+
+    @Test
+    void should_read_each_agent_status_once_when_closing_in_gravitee_only_what_the_provider_cannot_confirm() {
+        givenSubscriptions(
+            aSubscription("federated", federatedApi.getId(), ACCEPTED),
+            aSubscription("federated-2", federatedApi.getId(), PAUSED)
+        );
+
+        service.closeAllOrInGraviteeOnly(List.of("federated", "federated-2"), true, AUDIT_INFO);
+
+        assertThat(subscriptionCrudService.storage()).extracting(SubscriptionEntity::getStatus).containsOnly(CLOSED);
+        assertThat(agentStatusReads).isOne();
     }
 
     @Test
