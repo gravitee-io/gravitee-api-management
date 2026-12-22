@@ -156,6 +156,11 @@ public class InMemoryConfiguration {
     }
 
     @Bean
+    public PersonalAccessTokenServiceInMemory personalAccessTokenService() {
+        return new PersonalAccessTokenServiceInMemory();
+    }
+
+    @Bean
     public UserDomainServiceInMemory userDomainService() {
         return new UserDomainServiceInMemory();
     }
