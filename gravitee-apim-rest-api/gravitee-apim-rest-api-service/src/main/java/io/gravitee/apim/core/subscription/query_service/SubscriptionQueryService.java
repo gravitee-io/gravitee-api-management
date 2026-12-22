@@ -18,6 +18,7 @@ package io.gravitee.apim.core.subscription.query_service;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 public interface SubscriptionQueryService {
     List<SubscriptionEntity> findExpiredSubscriptions();
@@ -29,4 +30,7 @@ public interface SubscriptionQueryService {
     List<SubscriptionEntity> findActiveByApplicationIdAndApiId(String applicationId, String apiId);
 
     Optional<SubscriptionEntity> findByIdAndApiId(String subscriptionId, String apiId);
+
+    /** Accepted subscriptions of the applications, whatever they subscribe to and whatever their environment. */
+    List<SubscriptionEntity> findAcceptedByApplicationIds(Set<String> applicationIds);
 }

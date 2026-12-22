@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 public class SubscriptionQueryServiceInMemory implements SubscriptionQueryService, InMemoryAlternative<SubscriptionEntity> {
 
@@ -68,6 +69,15 @@ public class SubscriptionQueryServiceInMemory implements SubscriptionQueryServic
                     ).contains(subscription.getStatus()) &&
                     subscription.getPlanId().equals(planId)
             )
+            .toList();
+    }
+
+    @Override
+    public List<SubscriptionEntity> findAcceptedByApplicationIds(Set<String> applicationIds) {
+        return storage
+            .stream()
+            .filter(s -> applicationIds.contains(s.getApplicationId()))
+            .filter(s -> s.getStatus() == SubscriptionEntity.Status.ACCEPTED)
             .toList();
     }
 

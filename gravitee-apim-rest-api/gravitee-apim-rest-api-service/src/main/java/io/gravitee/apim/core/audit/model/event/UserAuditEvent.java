@@ -18,4 +18,6 @@ package io.gravitee.apim.core.audit.model.event;
 public enum UserAuditEvent implements AuditEvent {
     USER_SUSPENDED,
     USER_REACTIVATED,
+    /** What the suspension of a user halted, and what it could not halt. */
+    USER_RESOURCES_HALTED,
 }
