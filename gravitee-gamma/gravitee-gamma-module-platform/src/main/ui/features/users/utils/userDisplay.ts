@@ -69,6 +69,7 @@ export function statusBadgeVariant(status: string | undefined): StatusBadgeVaria
         case 'ARCHIVED':
             return 'warning';
         case 'REJECTED':
+        case 'SUSPENDED':
             return 'destructive';
         default:
             return 'secondary';
