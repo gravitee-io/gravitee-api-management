@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 public class UserQueryServiceInMemory implements UserQueryService, InMemoryAlternative<BaseUserEntity> {
 
@@ -52,7 +53,7 @@ public class UserQueryServiceInMemory implements UserQueryService, InMemoryAlter
         return storage
             .stream()
             .filter(user -> organizationId.equals(user.getOrganizationId()))
-            .filter(user -> "ACTIVE".equals(user.getStatus()) || "PENDING".equals(user.getStatus()))
+            .filter(user -> Set.of("ACTIVE", "PENDING", "SUSPENDED").contains(user.getStatus()))
             .filter(user -> !IdpSource.CLOUD_TOKEN.equals(user.getSource()))
             .count();
     }
