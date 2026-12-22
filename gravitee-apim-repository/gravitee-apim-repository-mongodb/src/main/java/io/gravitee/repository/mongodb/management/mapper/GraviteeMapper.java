@@ -21,6 +21,7 @@ import io.gravitee.repository.management.model.*;
 import io.gravitee.repository.management.model.flow.Flow;
 import io.gravitee.repository.management.model.integration.IntegrationAgentState;
 import io.gravitee.repository.mongodb.management.internal.model.*;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -279,42 +280,48 @@ public interface GraviteeMapper {
         return map;
     }
 
-    default List<IntegrationMongo.Broker> toBrokerList(Map<String, IntegrationAgentState.Broker> brokers) {
+    default List<IntegrationMongo.Broker> toBrokerList(Map<String, List<IntegrationAgentState.Broker>> brokers) {
         if (brokers == null) {
             return null;
         }
         return brokers
             .entrySet()
             .stream()
-            .map(entry -> {
-                var broker = new IntegrationMongo.Broker();
-                broker.setProductId(entry.getKey());
-                broker.setMessagingServiceId(entry.getValue().getMessagingServiceId());
-                broker.setCloudServiceId(entry.getValue().getCloudServiceId());
-                broker.setServiceState(entry.getValue().getServiceState());
-                broker.setBasicAuth(entry.getValue().getBasicAuth());
-                broker.setManagementPort(entry.getValue().getManagementPort());
-                return broker;
-            })
+            .flatMap(entry ->
+                entry
+                    .getValue()
+                    .stream()
+                    .map(stored -> {
+                        var broker = new IntegrationMongo.Broker();
+                        broker.setProductId(entry.getKey());
+                        broker.setMessagingServiceId(stored.getMessagingServiceId());
+                        broker.setCloudServiceId(stored.getCloudServiceId());
+                        broker.setServiceState(stored.getServiceState());
+                        broker.setBasicAuth(stored.getBasicAuth());
+                        broker.setManagementPort(stored.getManagementPort());
+                        return broker;
+                    })
+            )
             .toList();
     }
 
-    default Map<String, IntegrationAgentState.Broker> toBrokerMap(List<IntegrationMongo.Broker> brokers) {
+    default Map<String, List<IntegrationAgentState.Broker>> toBrokerMap(List<IntegrationMongo.Broker> brokers) {
         if (brokers == null) {
             return null;
         }
-        var map = new HashMap<String, IntegrationAgentState.Broker>();
+        var map = new HashMap<String, List<IntegrationAgentState.Broker>>();
         brokers.forEach(broker ->
-            map.put(
-                broker.getProductId(),
-                new IntegrationAgentState.Broker(
-                    broker.getMessagingServiceId(),
-                    broker.getCloudServiceId(),
-                    broker.getServiceState(),
-                    broker.getBasicAuth(),
-                    broker.getManagementPort()
+            map
+                .computeIfAbsent(broker.getProductId(), productId -> new ArrayList<>())
+                .add(
+                    new IntegrationAgentState.Broker(
+                        broker.getMessagingServiceId(),
+                        broker.getCloudServiceId(),
+                        broker.getServiceState(),
+                        broker.getBasicAuth(),
+                        broker.getManagementPort()
+                    )
                 )
-            )
         );
         return map;
     }

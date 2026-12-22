@@ -308,7 +308,7 @@ class IntegrationCrudServiceImplTest {
 
         @Test
         @SneakyThrows
-        void should_write_nothing_when_a_report_repeats_the_stored_brokers_and_settings() {
+        void should_write_nothing_when_a_report_repeats_the_stored_brokers_in_another_order_and_settings() {
             var stored = storedState(
                 1,
                 Map.of(
@@ -323,12 +323,21 @@ class IntegrationCrudServiceImplTest {
                 .brokers(
                     Map.of(
                         PRODUCT_P,
-                        new io.gravitee.repository.management.model.integration.IntegrationAgentState.Broker(
-                            "ms-1",
-                            "cs-1",
-                            "EXISTS",
-                            "ENABLED",
-                            "REACHABLE"
+                        List.of(
+                            new io.gravitee.repository.management.model.integration.IntegrationAgentState.Broker(
+                                "ms-1",
+                                "cs-1",
+                                "EXISTS",
+                                "ENABLED",
+                                "REACHABLE"
+                            ),
+                            new io.gravitee.repository.management.model.integration.IntegrationAgentState.Broker(
+                                "ms-2",
+                                "cs-2",
+                                "EXISTS",
+                                "DISABLED",
+                                null
+                            )
                         )
                     )
                 )
@@ -340,7 +349,15 @@ class IntegrationCrudServiceImplTest {
             service.updateAgentState(INTEGRATION_ID, state ->
                 state
                     .organizationRead("org-1")
-                    .withBrokers(Map.of(PRODUCT_P, new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", "REACHABLE")))
+                    .withBrokers(
+                        Map.of(
+                            PRODUCT_P,
+                            List.of(
+                                new IntegrationAgentState.Broker("ms-2", "cs-2", "EXISTS", "DISABLED", null),
+                                new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", "REACHABLE")
+                            )
+                        )
+                    )
                     .withProductPlanSettings(
                         Map.of(
                             PRODUCT_P,
@@ -361,7 +378,9 @@ class IntegrationCrudServiceImplTest {
 
             service.updateAgentState(INTEGRATION_ID, state ->
                 state
-                    .withBrokers(Map.of(PRODUCT_P, new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", "REACHABLE")))
+                    .withBrokers(
+                        Map.of(PRODUCT_P, List.of(new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", "REACHABLE")))
+                    )
                     .withStatusSyncFailure("Status sync not started")
             );
 
@@ -370,12 +389,14 @@ class IntegrationCrudServiceImplTest {
             assertThat(captor.getValue().getBrokers()).containsExactly(
                 Map.entry(
                     PRODUCT_P,
-                    new io.gravitee.repository.management.model.integration.IntegrationAgentState.Broker(
-                        "ms-1",
-                        "cs-1",
-                        "EXISTS",
-                        "ENABLED",
-                        "REACHABLE"
+                    List.of(
+                        new io.gravitee.repository.management.model.integration.IntegrationAgentState.Broker(
+                            "ms-1",
+                            "cs-1",
+                            "EXISTS",
+                            "ENABLED",
+                            "REACHABLE"
+                        )
                     )
                 )
             );
