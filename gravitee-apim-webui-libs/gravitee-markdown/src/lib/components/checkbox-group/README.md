@@ -32,7 +32,7 @@ A checkbox group component that allows users to select multiple options from a l
 - Comma-separated: `"Option 1,Option 2,Option 3"`
 - EL expression with fallback: `"{#api.metadata['features']}:Authentication,Rate Limiting,Analytics"`
 
-When options use EL, the fallback list is used for preview/editing contexts where runtime values cannot be resolved.
+When options use EL, the fallback list is used for preview/editing contexts where runtime values cannot be resolved. Provide `GMD_RESOLVED_OPTIONS` to show the options resolved for the field's `fieldKey` instead, as the Developer Portal does. An `options` attribute containing `]>` or `-->` is removed by the sanitizer: write `] >` in the expression.
 If no fallback is provided for an EL expression, the component reports a `missingElFallback` config error.
 
 ## Value serialization
