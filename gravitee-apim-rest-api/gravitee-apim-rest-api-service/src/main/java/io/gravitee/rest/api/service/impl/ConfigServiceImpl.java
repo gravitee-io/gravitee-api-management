@@ -52,8 +52,10 @@ import io.gravitee.rest.api.service.validator.SenderSettingsValidator;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import lombok.CustomLog;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -391,10 +393,6 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
         );
         validateSenderSettings(portalSettingsEntity.getEmail(), storedEmail, false);
         Object[] objects = getObjectArray(portalSettingsEntity);
-<<<<<<< HEAD
-        saveConfigByReference(executionContext, objects, executionContext.getEnvironmentId(), ParameterReferenceType.ENVIRONMENT);
-=======
-        var previousPortalUrl = portalAddressDomainService.portalUrl(executionContext.getEnvironmentId());
         saveConfigByReference(
             executionContext,
             objects,
@@ -402,32 +400,13 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
             ParameterReferenceType.ENVIRONMENT,
             false,
             withInheritedSendersKept(
-                keysLockedByInstallation(),
+                Set.of(),
                 portalSettingsEntity.getEmail(),
                 storedEmail,
                 executionContext.getEnvironmentId(),
                 ParameterReferenceType.ENVIRONMENT
             )
         );
-        // ParameterService memoizes each key for the request: forget the portal URL read above, so the saved one is resolved.
-        GraviteeContext.getCurrentParameters().remove(Key.PORTAL_URL);
-        ensureDefaultPortal(executionContext);
-        portalAddressDomainService.followPortalUrl(executionContext.getEnvironmentId(), previousPortalUrl);
-        defaultPortalDomainService.linkUnlinkedPortals(executionContext.getEnvironmentId());
-    }
-
-    /**
-     * A default portal postponed for want of a resolvable URL is created as soon as the portal URL setting makes it
-     * resolvable. An environment with several portals and no default one (the Automation API allows it) keeps its settings
-     * saved.
-     */
-    private void ensureDefaultPortal(ExecutionContext executionContext) {
-        try {
-            defaultPortalDomainService.ensureDefault(executionContext.getOrganizationId(), executionContext.getEnvironmentId());
-        } catch (SeveralPortalsInEnvironmentException e) {
-            log.warn("No default portal ensured for environment [{}]: {}", executionContext.getEnvironmentId(), e.getMessage());
-        }
->>>>>>> 3d9589d (fix(rest-api): keep inherited branded senders inherited on settings save)
     }
 
     @Override
@@ -446,9 +425,6 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
             objects,
             executionContext.getOrganizationId(),
             ParameterReferenceType.ORGANIZATION,
-<<<<<<< HEAD
-            trialInstance
-=======
             trialInstance,
             withInheritedSendersKept(
                 Set.of(),
@@ -457,7 +433,6 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
                 executionContext.getOrganizationId(),
                 ParameterReferenceType.ORGANIZATION
             )
->>>>>>> 3d9589d (fix(rest-api): keep inherited branded senders inherited on settings save)
         );
     }
 
@@ -492,45 +467,52 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
         );
     }
 
-    private void saveConfigByReference(
-        ExecutionContext executionContext,
-        Object[] objects,
-        String referenceId,
-        ParameterReferenceType referenceType
-    ) {
-        saveConfigByReference(executionContext, objects, referenceId, referenceType, false);
-    }
-
-<<<<<<< HEAD
-    private void saveConfigByReference(
-        ExecutionContext executionContext,
-        Object[] objects,
-=======
-    private boolean isKeptAsStored(ParameterKey parameterKey, Object value, Set<Key> keysKeptAsStored) {
-        return keysKeptAsStored.contains(parameterKey.value()) || (parameterKey.keepWhenAbsent() && value == null);
-    }
-
     /**
      * The settings pages send back the From and the branded senders they display even when they are inherited. Storing
-     * them would pin today's inherited value at this scope, so the scope would stop following the Organization or
-     * email.default_from.
+     * them would pin today's inherited value at this scope, so the scope would stop following the Organization or the
+     * default value.
      */
     private Set<Key> withInheritedSendersKept(
         Set<Key> keysKeptAsStored,
         Email submitted,
         Email inEffect,
->>>>>>> 3d9589d (fix(rest-api): keep inherited branded senders inherited on settings save)
+        String referenceId,
+        ParameterReferenceType referenceType
+    ) {
+        Set<Key> keys = new HashSet<>(keysKeptAsStored);
+        if (
+            submitted.getFrom() != null &&
+            submitted.getFrom().equals(inEffect.getFrom()) &&
+            !parameterService.existsOnScope(Key.EMAIL_FROM, referenceId, referenceType)
+        ) {
+            keys.add(Key.EMAIL_FROM);
+        }
+        if (
+            submitted.getBrandedSenders().equals(inEffect.getBrandedSenders()) &&
+            !parameterService.existsOnScope(Key.EMAIL_BRANDED_SENDERS, referenceId, referenceType)
+        ) {
+            keys.add(Key.EMAIL_BRANDED_SENDERS);
+        }
+        return keys;
+    }
+
+    private void saveConfigByReference(
+        ExecutionContext executionContext,
+        Object[] objects,
         String referenceId,
         ParameterReferenceType referenceType,
-        boolean isTrialInstance
+        boolean isTrialInstance,
+        Set<Key> keysKeptAsStored
     ) {
-<<<<<<< HEAD
         for (Object o : objects) {
             for (Field f : o.getClass().getDeclaredFields()) {
                 ParameterKey parameterKey = f.getAnnotation(ParameterKey.class);
                 if (parameterKey != null) {
                     // do not save parameters that are hidden for trial instances
                     if (isTrialInstance && parameterKey.value().isHiddenForTrial()) {
+                        continue;
+                    }
+                    if (keysKeptAsStored.contains(parameterKey.value())) {
                         continue;
                     }
                     boolean accessible = f.isAccessible();
@@ -573,42 +555,6 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
                     f.setAccessible(accessible);
                 }
             }
-=======
-        Set<Key> keys = new HashSet<>(keysKeptAsStored);
-        if (
-            submitted.getFrom() != null &&
-            submitted.getFrom().equals(inEffect.getFrom()) &&
-            !parameterService.existsOnScope(Key.EMAIL_FROM, referenceId, referenceType)
-        ) {
-            keys.add(Key.EMAIL_FROM);
-        }
-        if (
-            submitted.getBrandedSenders().equals(inEffect.getBrandedSenders()) &&
-            !parameterService.existsOnScope(Key.EMAIL_BRANDED_SENDERS, referenceId, referenceType)
-        ) {
-            keys.add(Key.EMAIL_BRANDED_SENDERS);
-        }
-        return keys;
-    }
-
-    private Set<Key> keysLockedByInstallation() {
-        return defaultApplicationCreationPolicy.isLockedByInstallation() ? Set.of(Key.APPLICATION_DEFAULT_APPLICATION_ENABLED) : Set.of();
-    }
-
-    private void applyInstallationLocks(PortalSettingsEntity portalSettingsEntity) {
-        if (defaultApplicationCreationPolicy.isLockedByInstallation()) {
-            portalSettingsEntity
-                .getMetadata()
-                .add(PortalSettingsEntity.METADATA_READONLY, Key.APPLICATION_DEFAULT_APPLICATION_ENABLED.key());
-            portalSettingsEntity.getApplication().setDefaultApplication(new Enabled(false));
-        }
-    }
-
-    private void rejectDefaultApplicationWhileLocked(PortalSettingsEntity portalSettingsEntity) {
-        Enabled defaultApplication = portalSettingsEntity.getApplication().getDefaultApplication();
-        if (defaultApplicationCreationPolicy.isLockedByInstallation() && defaultApplication != null && defaultApplication.isEnabled()) {
-            throw new DefaultApplicationCreationLockedException();
->>>>>>> 3d9589d (fix(rest-api): keep inherited branded senders inherited on settings save)
         }
     }
 
