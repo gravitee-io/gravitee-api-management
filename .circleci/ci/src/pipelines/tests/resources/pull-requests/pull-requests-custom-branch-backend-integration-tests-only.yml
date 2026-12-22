@@ -254,6 +254,7 @@ jobs:
           name: Check graphene versions across bundled Gamma modules
           command: npx ts-node src/graphene-versions/check.ts
           working_directory: .circleci/ci
+      - cmd-notify-on-failure
   job-test-integration:
     machine:
       image: ubuntu-2204:current

@@ -61,7 +61,7 @@ export class NightlyWorkflow {
 
       // A pull request skips it when it touches neither the Gamma UI nor the distribution, and a push
       // does not run it: this is what covers the branch itself.
-      checkGrapheneVersionsJob(dynamicConfig),
+      checkGrapheneVersionsJob(dynamicConfig, environment),
 
       // The nx lint & test suites below do not check formatting — this one does. 'all' rather than
       // the pull-request scope: on the reference branch there is no base to compare against.
