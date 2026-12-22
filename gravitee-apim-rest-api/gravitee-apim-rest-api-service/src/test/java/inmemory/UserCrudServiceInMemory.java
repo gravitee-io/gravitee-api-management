@@ -17,10 +17,14 @@ package inmemory;
 
 import io.gravitee.apim.core.user.crud_service.UserCrudService;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
+import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -28,6 +32,7 @@ import java.util.stream.Collectors;
 public class UserCrudServiceInMemory implements UserCrudService, InMemoryAlternative<BaseUserEntity> {
 
     private final List<BaseUserEntity> storage = new ArrayList<>();
+    private final Map<String, Date> sessionsCutOffs = new HashMap<>();
 
     @Override
     public Optional<BaseUserEntity> findBaseUserById(String userId) {
@@ -55,6 +60,18 @@ public class UserCrudServiceInMemory implements UserCrudService, InMemoryAlterna
     }
 
     @Override
+    public BaseUserEntity updateAccess(String userId, String status, Optional<Date> sessionsValidAfter) {
+        var updated = getBaseUser(userId).toBuilder().status(status).updatedAt(Date.from(TimeProvider.now().toInstant())).build();
+        sessionsValidAfter.ifPresent(cutOff -> sessionsCutOffs.put(userId, cutOff));
+        storage.replaceAll(user -> user.getId().equals(userId) ? updated : user);
+        return updated;
+    }
+
+    public Optional<Date> getSessionsValidAfter(String userId) {
+        return Optional.ofNullable(sessionsCutOffs.get(userId));
+    }
+
+    @Override
     public void initWith(List<BaseUserEntity> items) {
         storage.addAll(items);
     }
@@ -62,6 +79,7 @@ public class UserCrudServiceInMemory implements UserCrudService, InMemoryAlterna
     @Override
     public void reset() {
         storage.clear();
+        sessionsCutOffs.clear();
     }
 
     @Override
