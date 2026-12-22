@@ -163,6 +163,10 @@ jobs:
                       DIFF_REF="${GIT_COMMON_COMMIT_HASH:-${GIT_BASE_BRANCH:-}}"
                       if [ -n "${DIFF_REF}" ] && git diff --quiet "${DIFF_REF}...HEAD" -- ':/.circleci'; then
                         echo "Nothing changed under .circleci/ since ${DIFF_REF}, skipping."
+                        # The poms say which suites a change must run. The distribution is another reactor.
+                        if ! git diff --quiet "${DIFF_REF}...HEAD" -- ':(top,glob)**/pom.xml' ':(top,exclude)gravitee-apim-distribution'; then
+                          npx jest module-dependencies
+                        fi
                         exit 0
                       fi
                       npm run lint && npm run test
