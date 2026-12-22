@@ -59,7 +59,8 @@ export class NightlyWorkflow {
       // push, since the environment runs them.
       ...chainguardFipsImageJobs(dynamicConfig, environment),
 
-      // A push does not run it: this is what covers the branch itself.
+      // A pull request skips it when it touches neither the Gamma UI nor the distribution, and a push
+      // does not run it: this is what covers the branch itself.
       checkGrapheneVersionsJob(dynamicConfig),
 
       // The nx lint & test suites below do not check formatting — this one does. 'all' rather than
