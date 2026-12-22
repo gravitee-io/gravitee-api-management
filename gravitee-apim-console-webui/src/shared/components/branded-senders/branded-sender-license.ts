@@ -22,7 +22,8 @@ import { ApimFeature } from '../gio-license/gio-license-data';
 
 export const BRANDED_SENDER_LICENSE_OPTIONS: LicenseOptions = { feature: ApimFeature.APIM_BRANDED_SENDER };
 
-export const BRANDED_SENDER_LOCK_MESSAGE = 'Sending from your own address requires the branded sender feature';
+export const BRANDED_SENDER_LOCK_MESSAGE =
+  'Sending from your own address requires the branded sender feature. Without it, emails are sent from the platform address.';
 
 /**
  * On a multi-tenant installation, only an organization whose license has the branded sender feature may change its
