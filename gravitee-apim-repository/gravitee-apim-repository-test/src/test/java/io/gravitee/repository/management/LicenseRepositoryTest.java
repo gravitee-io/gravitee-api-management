@@ -20,11 +20,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.gravitee.repository.management.api.search.LicenseCriteria;
 import io.gravitee.repository.management.api.search.builder.PageableBuilder;
 import io.gravitee.repository.management.model.License;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 public class LicenseRepositoryTest extends AbstractManagementRepositoryTest {
 
@@ -116,6 +121,45 @@ public class LicenseRepositoryTest extends AbstractManagementRepositoryTest {
             )
             .getContent();
         assertThat(licenses.size()).as("License count should be 3").isEqualTo(3L);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 100, 142, 210 })
+    void should_read_all_matching_licenses_in_bounded_pages(int licenseCount) throws Exception {
+        final int pageSize = 100;
+        final Date updatedAt = Date.from(Instant.parse("2025-01-01T00:00:00Z"));
+        final List<String> expectedIds = new ArrayList<>();
+        for (int i = licenseCount - 1; i >= 0; i--) {
+            String referenceId = "paginated-org-" + i;
+            expectedIds.add(referenceId);
+            licenseRepository.create(
+                License.builder()
+                    .referenceId(referenceId)
+                    .referenceType(License.ReferenceType.ORGANIZATION)
+                    .license("test-license")
+                    .createdAt(updatedAt)
+                    .updatedAt(updatedAt)
+                    .build()
+            );
+        }
+        var criteria = LicenseCriteria.builder().referenceType(License.ReferenceType.ORGANIZATION).from(updatedAt.getTime()).build();
+        var fetchedIds = new ArrayList<String>();
+        int pageNumber = 0;
+        for (int offset = 0; offset < licenseCount; offset += pageSize) {
+            var page = licenseRepository.findByCriteria(criteria, new PageableBuilder().pageNumber(pageNumber).pageSize(pageSize).build());
+            assertThat(page.getPageNumber()).isEqualTo(pageNumber);
+            assertThat(page.getTotalElements()).isEqualTo(licenseCount);
+            assertThat(page.getContent()).hasSize(Math.min(pageSize, licenseCount - offset));
+            page.getContent().stream().map(License::getReferenceId).forEach(fetchedIds::add);
+            pageNumber++;
+        }
+        var pastLastPage = licenseRepository.findByCriteria(
+            criteria,
+            new PageableBuilder().pageNumber(pageNumber).pageSize(pageSize).build()
+        );
+        assertThat(pastLastPage.getTotalElements()).isEqualTo(licenseCount);
+        assertThat(pastLastPage.getContent()).isEmpty();
+        assertThat(fetchedIds).containsExactlyInAnyOrderElementsOf(expectedIds);
     }
 
     @Test
