@@ -28,9 +28,11 @@ import io.gravitee.rest.api.model.permissions.SystemRole;
 import io.gravitee.rest.api.security.authentication.UserLimitAuthenticationException;
 import io.gravitee.rest.api.service.MembershipService;
 import io.gravitee.rest.api.service.RoleService;
+import io.gravitee.rest.api.service.UserAccessGuard;
 import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.MembershipAlreadyExistsException;
+import io.gravitee.rest.api.service.exceptions.UserNotActiveException;
 import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -45,6 +47,7 @@ import org.apache.commons.codec.binary.Base64;
 import org.apache.commons.codec.binary.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationListener;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.event.AuthenticationSuccessEvent;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -66,6 +69,9 @@ public class AuthenticationSuccessListener implements ApplicationListener<Authen
     @Autowired
     private RoleService roleService;
 
+    @Autowired
+    private UserAccessGuard userAccessGuard;
+
     @Override
     public void onApplicationEvent(AuthenticationSuccessEvent event) {
         final UserDetails details = (UserDetails) event.getAuthentication().getPrincipal();
@@ -76,6 +82,8 @@ public class AuthenticationSuccessListener implements ApplicationListener<Authen
                 details.getSourceId(),
                 false
             );
+            // Before the profile is written: a suspended user's login changes nothing.
+            refuseIfNotActive(() -> userAccessGuard.assertCanAct(registeredUser.getId()));
             updateRegisteredUser(registeredUser, details);
             // Principal username is the technical identifier of the user
             // Dirty hack because spring security is requiring a username...
@@ -131,8 +139,17 @@ public class AuthenticationSuccessListener implements ApplicationListener<Authen
             log.debug("MembershipAlreadyExistsException ignored in AuthenticationSuccessListener: {}", e.getMessage(), e);
         }
 
-        userService.connect(GraviteeContext.getExecutionContext(), details.getUsername());
+        refuseIfNotActive(() -> userService.connect(GraviteeContext.getExecutionContext(), details.getUsername()));
         SecurityContextHolder.getContext().setAuthentication(event.getAuthentication());
+    }
+
+    private static void refuseIfNotActive(Runnable check) {
+        try {
+            check.run();
+        } catch (UserNotActiveException e) {
+            // An AuthenticationException, so that the login is answered with a 401 rather than an error.
+            throw new DisabledException(e.getMessage(), e);
+        }
     }
 
     public String computePicture(final byte[] pictureData) {

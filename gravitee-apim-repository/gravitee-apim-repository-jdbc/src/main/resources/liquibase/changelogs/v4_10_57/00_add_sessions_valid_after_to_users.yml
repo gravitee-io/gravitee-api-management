@@ -1,0 +1,15 @@
+databaseChangeLog:
+  - changeSet:
+      id: 4.10.57_00_add_sessions_valid_after_to_users
+      author: GraviteeSource Team
+      preConditions:
+        - onFail: MARK_RAN
+        - not:
+            - columnExists:
+                columnName: sessions_valid_after
+                tableName: ${gravitee_prefix}users
+      changes:
+        - addColumn:
+            tableName: ${gravitee_prefix}users
+            columns:
+              - column: {name: sessions_valid_after, type: timestamp(6), constraints: { nullable: true } }
