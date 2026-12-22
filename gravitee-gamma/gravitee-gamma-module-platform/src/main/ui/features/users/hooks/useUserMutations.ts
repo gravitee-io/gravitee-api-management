@@ -23,9 +23,11 @@ import {
     createOrganizationUserToken,
     deleteOrganizationUser,
     processUserRegistration,
+    reactivateOrganizationUser,
     removeUserFromGroup,
     resetOrganizationUserPassword,
     revokeOrganizationUserToken,
+    suspendOrganizationUser,
     updateOrganizationUserRoles,
     updateOrganizationUserServiceAccount,
     updateUserGroupMembership,
@@ -191,5 +193,28 @@ export function useUpdateOrganizationUserRoles(userId: string | undefined) {
 export function useResetOrganizationUserPassword(userId: string | undefined) {
     return useMutation({
         mutationFn: () => resetOrganizationUserPassword(userId!),
+    });
+}
+
+export function useSuspendOrganizationUser(userId: string | undefined) {
+    const queryClient = useQueryClient();
+
+    return useMutation({
+        mutationFn: (haltResources: boolean) => suspendOrganizationUser(userId!, haltResources),
+        // The suspension may hold even though the call failed: show the status as it is now.
+        onSettled: () => {
+            void queryClient.invalidateQueries({ queryKey: organizationUserKeys.all });
+        },
+    });
+}
+
+export function useReactivateOrganizationUser(userId: string | undefined) {
+    const queryClient = useQueryClient();
+
+    return useMutation({
+        mutationFn: () => reactivateOrganizationUser(userId!),
+        onSettled: () => {
+            void queryClient.invalidateQueries({ queryKey: organizationUserKeys.all });
+        },
     });
 }
