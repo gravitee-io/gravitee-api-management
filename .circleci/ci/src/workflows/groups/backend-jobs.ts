@@ -19,7 +19,7 @@ import { analysisJobFor, BACKEND_SUITES, suiteJobFor } from './analysed-projects
 import { checkGrapheneVersionsJob } from './check-graphene-versions-job';
 import { CircleCIEnvironment } from '../../pipelines';
 import { config } from '../../config';
-import { shouldBuildBackend, shouldBuildGammaUI, shouldCheckGrapheneVersions } from './changed-files';
+import { shouldBuildBackend, shouldBuildGammaUI, shouldCheckGrapheneVersions, shouldTestIntegrationTests } from './changed-files';
 import { expandedJobNames, REPOSITORY_MATRICES, repositoryTestJobFor } from './repository-matrices';
 
 /**
@@ -47,13 +47,14 @@ export function backendJobs(
   const validateBackendJob = ValidateJob.create(dynamicConfig, environment);
   dynamicConfig.addJob(validateBackendJob);
 
-  // On a filtered pull request no image is built from the distributions, and the integration tests
-  // resolve theirs from the Maven cache: the graphene check is the only one to read them.
+  // On a filtered pull request no image is built from the distributions. Two jobs still read them:
+  // the integration tests need both, the graphene check only the Management API one.
+  const runsIntegrationTests = !filterJobs || shouldTestIntegrationTests(environment.changedFiles);
   const checksGrapheneVersions = !filterJobs || shouldCheckGrapheneVersions(environment.changedFiles);
   const buildBackendJob = BuildBackendJob.create(dynamicConfig, environment, {
     gammaUi: !filterJobs || shouldBuildGammaUI(environment.changedFiles),
-    managementApiDistribution: checksGrapheneVersions,
-    gatewayDistribution: !filterJobs,
+    managementApiDistribution: runsIntegrationTests || checksGrapheneVersions,
+    gatewayDistribution: runsIntegrationTests,
   });
   dynamicConfig.addJob(buildBackendJob);
 
