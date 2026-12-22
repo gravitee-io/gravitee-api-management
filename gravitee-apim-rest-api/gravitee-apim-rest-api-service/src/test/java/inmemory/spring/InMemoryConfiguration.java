@@ -141,6 +141,11 @@ public class InMemoryConfiguration {
     }
 
     @Bean
+    public UserAccessServiceInMemory userAccessService() {
+        return new UserAccessServiceInMemory();
+    }
+
+    @Bean
     public UserDomainServiceInMemory userDomainService() {
         return new UserDomainServiceInMemory();
     }
