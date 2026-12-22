@@ -1,0 +1,9 @@
+databaseChangeLog:
+  - changeSet:
+      id: 4.15.0_12_add_approvals_in_flight_to_cn_reservations
+      author: GraviteeSource Team
+      changes:
+        - addColumn:
+            tableName: ${gravitee_prefix}cn_reservations
+            columns:
+              - column: {name: approvals_in_flight, type: integer, defaultValueNumeric: 0, constraints: { nullable: false } }

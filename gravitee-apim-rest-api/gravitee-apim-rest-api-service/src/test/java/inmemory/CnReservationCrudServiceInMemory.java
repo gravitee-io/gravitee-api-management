@@ -21,7 +21,9 @@ import io.gravitee.apim.core.exception.TechnicalDomainException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Predicate;
@@ -30,6 +32,7 @@ import java.util.function.UnaryOperator;
 public class CnReservationCrudServiceInMemory implements CnReservationCrudService, InMemoryAlternative<CnReservation> {
 
     final ArrayList<CnReservation> storage = new ArrayList<>();
+    private final Map<String, Integer> approvalsInFlight = new HashMap<>();
 
     @Override
     public Optional<CnReservation> findByOrganizationIdAndCommonName(String organizationId, String commonName) {
@@ -83,16 +86,26 @@ public class CnReservationCrudServiceInMemory implements CnReservationCrudServic
         return replace(
             id,
             reservation -> true,
-            reservation -> reservation.toBuilder().approvalInFlightUntil(until).updatedAt(updatedAt).build()
+            reservation -> {
+                var current = reservation.approvalInFlightUntil();
+                var counted = current != null && current.after(updatedAt);
+                approvalsInFlight.put(id, counted ? approvalsInFlight.getOrDefault(id, 0) + 1 : 1);
+                var latest = counted && current.after(until) ? current : until;
+                return reservation.toBuilder().approvalInFlightUntil(latest).updatedAt(updatedAt).build();
+            }
         );
     }
 
     @Override
-    public boolean clearApprovalInFlight(String id, Date until) {
+    public boolean clearApprovalInFlight(String id) {
         return replace(
             id,
-            reservation -> Objects.equals(reservation.approvalInFlightUntil(), until),
-            reservation -> reservation.toBuilder().approvalInFlightUntil(null).build()
+            reservation -> reservation.approvalInFlightUntil() != null,
+            reservation -> {
+                var others = approvalsInFlight.getOrDefault(id, 0) - 1;
+                approvalsInFlight.put(id, Math.max(others, 0));
+                return others > 0 ? reservation : reservation.toBuilder().approvalInFlightUntil(null).build();
+            }
         );
     }
 
@@ -120,12 +133,14 @@ public class CnReservationCrudServiceInMemory implements CnReservationCrudServic
     @Override
     public void initWith(List<CnReservation> items) {
         storage.clear();
+        approvalsInFlight.clear();
         storage.addAll(items);
     }
 
     @Override
     public void reset() {
         storage.clear();
+        approvalsInFlight.clear();
     }
 
     @Override

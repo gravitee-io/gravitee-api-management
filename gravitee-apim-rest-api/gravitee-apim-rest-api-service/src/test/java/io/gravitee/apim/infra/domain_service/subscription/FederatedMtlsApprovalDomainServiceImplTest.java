@@ -205,9 +205,24 @@ class FederatedMtlsApprovalDomainServiceImplTest {
     }
 
     @Test
+    void should_keep_an_earlier_approval_in_flight_when_a_later_one_ends() {
+        var earlier = service.prepare(subscription, plan, CALLER);
+        TimeProvider.overrideClock(Clock.fixed(NOW.plusSeconds(10), ZoneOffset.UTC));
+        var later = service.prepare(subscription, plan, CALLER);
+
+        service.finish(later, true);
+
+        assertThat(cnReservationCrudService.storage().getFirst().approvalInFlightUntil()).isEqualTo(later.approvalInFlightUntil());
+
+        service.finish(earlier, true);
+
+        assertThat(cnReservationCrudService.storage().getFirst().approvalInFlightUntil()).isNull();
+    }
+
+    @Test
     void should_leave_the_approval_to_its_time_bound_when_ending_it_fails() {
         var failingStore = mock(CnReservationCrudService.class);
-        when(failingStore.clearApprovalInFlight("reservation-id", IN_FLIGHT_UNTIL)).thenThrow(new TechnicalDomainException("down"));
+        when(failingStore.clearApprovalInFlight("reservation-id")).thenThrow(new TechnicalDomainException("down"));
         var failing = new FederatedMtlsApprovalDomainServiceImpl(
             certificateRulesDomainService,
             cnReservationDomainService,
@@ -220,7 +235,7 @@ class FederatedMtlsApprovalDomainServiceImplTest {
         assertThatCode(() ->
             failing.finish(new Approval(ORGANIZATION, CN, "reservation-id", IN_FLIGHT_UNTIL, false, Date.from(NOW)), false)
         ).doesNotThrowAnyException();
-        verify(failingStore).clearApprovalInFlight("reservation-id", IN_FLIGHT_UNTIL);
+        verify(failingStore).clearApprovalInFlight("reservation-id");
     }
 
     @Test
