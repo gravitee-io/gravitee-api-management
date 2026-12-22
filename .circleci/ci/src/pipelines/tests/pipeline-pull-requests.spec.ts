@@ -15,6 +15,7 @@
  */
 import * as fs from 'fs';
 import { generatePullRequestsConfig } from '../pipeline-pull-requests';
+import { CircleCIEnvironment } from '../circleci-environment';
 
 describe('Pull requests workflow tests', () => {
   // CI hands the base branch over as a remote ref (`origin/<base>`), as the custom-branch row does.
@@ -70,4 +71,48 @@ describe('Pull requests workflow tests', () => {
       expect(result.stringify()).toStrictEqual(expected);
     },
   );
+
+  describe('jobs and steps a change skips', () => {
+    const generatedFor = (environment: Partial<CircleCIEnvironment>) =>
+      generatePullRequestsConfig({
+        action: 'pull_requests',
+        apimVersionPath: './src/pipelines/tests/resources/common/pom.xml',
+        baseBranch: 'master',
+        branch: 'APIM-1234-my-custom-branch',
+        sha1: '784ff35ca',
+        changedFiles: [],
+        buildNum: '1234',
+        buildId: '1234',
+        graviteeioVersion: '',
+        isDryRun: false,
+        ...environment,
+      }).stringify();
+
+    it.each`
+      property                             | runs
+      ${'gravitee-connector-http.version'} | ${false}
+      ${'gravitee-node.version'}           | ${true}
+    `('a bump of $property alone runs Test repository: $runs', ({ property, runs }) => {
+      const generated = generatedFor({
+        changedFiles: ['pom.xml'],
+        changedVersionProperties: [property],
+        changesOnlyVersionProperties: true,
+      });
+
+      expect(generated.includes('name: Test repository')).toBe(runs);
+      expect(generated.includes('- Test repository')).toBe(runs);
+      expect(generated).toContain('name: Test gateway');
+    });
+
+    it.each`
+      pin            | apimVersionPath                                          | builds
+      ${'published'} | ${'./src/pipelines/tests/resources/common/pom.xml'}      | ${false}
+      ${'snapshot'}  | ${'./src/utils/tests/resources/snapshot-pinned/pom.xml'} | ${true}
+    `('a distribution-only change on a $pin core pin builds the core: $builds', ({ apimVersionPath, builds }) => {
+      const generated = generatedFor({ apimVersionPath, changedFiles: ['gravitee-apim-distribution/pom.xml'] });
+
+      expect(generated.includes('name: Build core')).toBe(builds);
+      expect(generated).toContain('name: Build distribution');
+    });
+  });
 });
