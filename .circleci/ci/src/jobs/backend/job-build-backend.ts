@@ -26,6 +26,7 @@ import { config } from '../../config';
 import { CircleCIEnvironment } from '../../pipelines';
 import { computeApimVersion, isSupportBranchOrMaster, mavenParallelism, pinsPublishedCore } from '../../utils';
 import { assemblesPinnedCore } from '../../workflows/groups/changed-files';
+import { fetchJacocoCli, JACOCO_CLI_REPOSITORY } from './coverage-report';
 
 /** What the jobs downstream read of this one. Everything, unless a pull request says otherwise. */
 export interface BuildBackendOutputs {
@@ -124,9 +125,12 @@ export class BuildBackendJob {
           MAVEN_OPTS: '-Xmx2048m',
         },
       }),
+      // Resolved once here for every test job that reports coverage, rather than once in each. Those
+      // jobs only run on a core this one built.
+      ...(buildsCore ? [fetchJacocoCli()] : []),
       new reusable.ReusedCommand(notifyOnFailureCmd),
       new commands.cache.Save({
-        paths: ['~/.m2/repository/io/gravitee/apim', '~/.m2/repository/io/gravitee/gamma'],
+        paths: ['~/.m2/repository/io/gravitee/apim', '~/.m2/repository/io/gravitee/gamma', ...(buildsCore ? [JACOCO_CLI_REPOSITORY] : [])],
         key: `${config.cache.prefix}-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}`,
         when: 'on_success',
       }),
