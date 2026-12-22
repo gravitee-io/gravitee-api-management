@@ -15,9 +15,11 @@
  */
 package io.gravitee.rest.api.management.v2.rest.resource.user;
 
+import io.gravitee.apim.core.user.domain_service.halt.HaltUserResourcesDomainService.Failure;
 import io.gravitee.apim.core.user.use_case.GetUserApisUseCase;
 import io.gravitee.apim.core.user.use_case.GetUserApplicationsUseCase;
 import io.gravitee.apim.core.user.use_case.GetUserGroupsUseCase;
+import io.gravitee.apim.core.user.use_case.HaltUserResourcesUseCase;
 import io.gravitee.apim.core.user.use_case.ReactivateUserUseCase;
 import io.gravitee.apim.core.user.use_case.SuspendUserUseCase;
 import io.gravitee.common.http.MediaType;
@@ -27,6 +29,8 @@ import io.gravitee.rest.api.management.v2.rest.model.UserApplication;
 import io.gravitee.rest.api.management.v2.rest.model.UserApplicationsResponse;
 import io.gravitee.rest.api.management.v2.rest.model.UserGroup;
 import io.gravitee.rest.api.management.v2.rest.model.UserGroupsResponse;
+import io.gravitee.rest.api.management.v2.rest.model.UserSuspension;
+import io.gravitee.rest.api.management.v2.rest.model.UserSuspensionFailure;
 import io.gravitee.rest.api.management.v2.rest.pagination.PaginationInfo;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResource;
 import io.gravitee.rest.api.management.v2.rest.resource.param.PaginationParam;
@@ -37,6 +41,7 @@ import io.gravitee.rest.api.rest.annotation.Permissions;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.BeanParam;
+import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
@@ -44,6 +49,7 @@ import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.Response;
+import java.util.ArrayList;
 import java.util.List;
 
 public class UserResource extends AbstractResource {
@@ -59,6 +65,9 @@ public class UserResource extends AbstractResource {
 
     @Inject
     private SuspendUserUseCase suspendUserUseCase;
+
+    @Inject
+    private HaltUserResourcesUseCase haltUserResourcesUseCase;
 
     @Inject
     private ReactivateUserUseCase reactivateUserUseCase;
@@ -178,9 +187,29 @@ public class UserResource extends AbstractResource {
     @POST
     @Path("/_suspend")
     @Permissions({ @Permission(value = RolePermission.ORGANIZATION_USERS, acls = RolePermissionAction.UPDATE) })
-    public Response suspendUser(@PathParam("userId") String userId) {
-        suspendUserUseCase.execute(new SuspendUserUseCase.Input(userId, getAuditInfo()));
-        return Response.noContent().build();
+    @Produces(MediaType.APPLICATION_JSON)
+    public UserSuspension suspendUser(
+        @PathParam("userId") String userId,
+        @QueryParam("haltResources") @DefaultValue("true") boolean haltResources
+    ) {
+        var auditInfo = getAuditInfo();
+        // Two use cases, two transactions: the suspension is committed before anything is halted.
+        suspendUserUseCase.execute(new SuspendUserUseCase.Input(userId, auditInfo));
+        var failures = new ArrayList<Failure>();
+        var suspension = new UserSuspension().pausedSubscriptions(List.of()).stoppedApis(List.of());
+        if (haltResources) {
+            var halted = haltUserResourcesUseCase.execute(new HaltUserResourcesUseCase.Input(userId, auditInfo)).haltedResources();
+            suspension.pausedSubscriptions(halted.pausedSubscriptionIds()).stoppedApis(halted.stoppedApiIds());
+            failures.addAll(halted.failures());
+        }
+        return suspension.failures(failures.stream().map(UserResource::toUserSuspensionFailure).toList());
+    }
+
+    private static UserSuspensionFailure toUserSuspensionFailure(Failure failure) {
+        return new UserSuspensionFailure()
+            .type(UserSuspensionFailure.TypeEnum.fromValue(failure.type().name()))
+            .id(failure.id())
+            .message(failure.message());
     }
 
     @POST
