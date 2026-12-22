@@ -163,6 +163,7 @@ describe('predicates on full paths', () => {
       'yarn.lock',
       'nx.json',
       'tsconfig.base.json',
+      'eslint-angular-base.js',
       '.yarnrc.yml',
       '.yarn/patches/swagger-ui.patch',
       '.nvmrc',
