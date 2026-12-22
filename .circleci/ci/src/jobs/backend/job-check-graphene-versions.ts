@@ -13,9 +13,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Command, Job, commands } from '../../circleci-config';
+import { Command, commands, Config, Job, reusable } from '../../circleci-config';
+import { NotifyOnFailureCommand } from '../../commands';
 import { config } from '../../config';
 import { NodeLtsExecutor } from '../../executors';
+import { CircleCIEnvironment } from '../../pipelines';
 
 /**
  * Compares the graphene versions the bundled Gamma modules register into the Module Federation
@@ -26,7 +28,10 @@ import { NodeLtsExecutor } from '../../executors';
  * needs no download, credential or registry access of its own — hence the `requires` on that job.
  */
 export class CheckGrapheneVersionsJob {
-  public static create(): Job {
+  public static create(dynamicConfig: Config, environment: CircleCIEnvironment): Job {
+    const notifyOnFailureCmd = NotifyOnFailureCommand.get(dynamicConfig, environment);
+    dynamicConfig.addReusableCommand(notifyOnFailureCmd);
+
     const steps: Command[] = [
       new commands.Checkout(),
       new commands.workspace.Attach({ at: '.' }),
@@ -49,6 +54,7 @@ export class CheckGrapheneVersionsJob {
         command: 'npx ts-node src/graphene-versions/check.ts',
         working_directory: '.circleci/ci',
       }),
+      new reusable.ReusedCommand(notifyOnFailureCmd),
     ];
     return new Job('job-check-graphene-versions', NodeLtsExecutor.create('small'), steps);
   }

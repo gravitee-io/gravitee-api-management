@@ -37,6 +37,25 @@ describe('Nightly', () => {
     expect(result.stringify()).toStrictEqual(expected);
   });
 
+  it('should notify when the graphene check fails', () => {
+    const nightly = generateNightlyConfig({
+      action: 'nightly',
+      baseBranch: 'master',
+      branch: 'master',
+      sha1: '784ff35ca',
+      changedFiles: [],
+      buildNum: '1234',
+      buildId: '1234',
+      graviteeioVersion: '4.2.0',
+      isDryRun: false,
+      apimVersionPath: './src/pipelines/tests/resources/common/pom-snapshot.xml',
+    }).stringify();
+
+    // From the job's definition to the next one.
+    const job = nightly.match(/\n {2}job-check-graphene-versions:\n(?: {4}.*\n)+/)?.[0];
+    expect(job).toContain('- cmd-notify-on-failure');
+  });
+
   // Both consumers derive from `analysed-projects.ts`, so the equality below cannot drift on its
   // own. What earns its keep is the count: a project dropped from the shared list leaves the
   // nightly and every pull request at once, which is the failure this epic exists to prevent.

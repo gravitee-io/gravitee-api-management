@@ -15,11 +15,12 @@
  */
 import { Config, workflow } from '../../circleci-config';
 import { CheckGrapheneVersionsJob } from '../../jobs';
+import { CircleCIEnvironment } from '../../pipelines';
 import { config } from '../../config';
 
 /** Reads the Management API distribution, so it needs `Build backend` to persist that one. */
-export function checkGrapheneVersionsJob(dynamicConfig: Config): workflow.WorkflowJob {
-  const job = CheckGrapheneVersionsJob.create();
+export function checkGrapheneVersionsJob(dynamicConfig: Config, environment: CircleCIEnvironment): workflow.WorkflowJob {
+  const job = CheckGrapheneVersionsJob.create(dynamicConfig, environment);
   dynamicConfig.addJob(job);
   return new workflow.WorkflowJob(job, {
     name: 'Check graphene versions',
