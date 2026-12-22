@@ -163,6 +163,22 @@ public class LicenseRepositoryTest extends AbstractManagementRepositoryTest {
     }
 
     @Test
+    public void shouldFindAllMatchingLicensesWithoutPage() throws Exception {
+        var criteria = LicenseCriteria.builder().referenceType(License.ReferenceType.ORGANIZATION).build();
+        var expected = licenseRepository
+            .findAll()
+            .stream()
+            .filter(license -> license.getReferenceType() == License.ReferenceType.ORGANIZATION)
+            .toList();
+
+        var licenses = licenseRepository.findByCriteria(criteria, null);
+
+        assertThat(expected).isNotEmpty();
+        assertThat(licenses.getTotalElements()).isEqualTo(expected.size());
+        assertThat(licenses.getContent()).containsExactlyInAnyOrderElementsOf(expected);
+    }
+
+    @Test
     public void shouldFindByReferenceTypeAndId() throws Exception {
         final Collection<License> licenses = licenseRepository
             .findByCriteria(
