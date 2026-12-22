@@ -108,6 +108,7 @@ describeIfV4EmulationEngine('API - V4 - Proxy - Import - Gravitee Definition - O
               response: [],
               publish: [],
               entrypointConnect: [],
+              authenticatedConnect: [],
               interact: [],
               subscribe: [],
               tags: ['test-tag'],

@@ -69,6 +69,7 @@ describeIfV4EmulationEngine('API - V4 - Native Kafka - Import - Gravitee Definit
               enabled: true,
               name: 'Cool cat',
               entrypointConnect: [],
+              authenticatedConnect: [],
               interact: [],
               publish: [],
               subscribe: [],
