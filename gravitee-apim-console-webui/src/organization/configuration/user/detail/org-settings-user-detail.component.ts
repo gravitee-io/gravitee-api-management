@@ -370,7 +370,8 @@ export class OrgSettingsUserDetailComponent implements OnInit, OnDestroy {
           content: `
           Are you sure you want to reactivate <strong>${this.user.displayName}</strong>?
           <br><br>
-          The user can log in again. The subscriptions paused and the APIs stopped by the suspension stay as they are.
+          The user can log in again, and has to create new personal access tokens: the suspension deleted them.
+          The subscriptions paused and the APIs stopped by the suspension stay as they are.
           `,
           confirmButton: 'Reactivate',
         },
@@ -539,11 +540,14 @@ export class OrgSettingsUserDetailComponent implements OnInit, OnDestroy {
     const failures = suspension.failures
       .map((failure) => {
         const reason = failure.message ? ` (${failure.message})` : '';
+        if (failure.type === 'TOKEN') {
+          return `personal access tokens${reason}`;
+        }
         return failure.id ? `${failure.type.toLowerCase()} ${failure.id}${reason}` : `${failure.type.toLowerCase()}s (not listed)`;
       })
       .join(', ');
     this.snackBarService.error(
-      `User "${this.user.displayName}" has been suspended (${halted}), but these could not be halted: ${failures}. Suspend again to retry.`,
+      `User "${this.user.displayName}" has been suspended (${halted}), but these could not be revoked or halted: ${failures}. Suspend again to retry.`,
     );
   }
 
