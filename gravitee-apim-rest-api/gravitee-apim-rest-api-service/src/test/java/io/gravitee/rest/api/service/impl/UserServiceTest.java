@@ -118,6 +118,9 @@ public class UserServiceTest {
     private UserServiceImpl userService = new UserServiceImpl();
 
     @Mock
+    private UserAccessGuard userAccessGuard;
+
+    @Mock
     private PasswordValidator passwordValidator;
 
     @Mock
@@ -934,6 +937,16 @@ public class UserServiceTest {
     }
 
     @Test
+    public void should_refuse_to_connect_a_user_suspended_since_its_access_was_checked() throws TechnicalException {
+        when(user.getStatus()).thenReturn(UserStatus.SUSPENDED);
+        when(userRepository.findById(USER_NAME)).thenReturn(of(user));
+
+        assertThrows(UserNotActiveException.class, () -> userService.connect(EXECUTION_CONTEXT, USER_NAME));
+        verify(userRepository, never()).update(any());
+        verify(applicationService, never()).create(any(), any(), any());
+    }
+
+    @Test
     public void shouldCreateDefaultApplicationWhenNotExistingInEnvironment() throws TechnicalException {
         setField(userService, "defaultApplicationForFirstConnection", true);
         when(user.getLastConnectionAt()).thenReturn(null);
@@ -1274,7 +1287,7 @@ public class UserServiceTest {
 
     @Test
     public void should_refuse_to_finalize_the_password_reset_of_a_user_who_is_not_active() throws TechnicalException {
-        for (UserStatus status : List.of(UserStatus.ARCHIVED, UserStatus.PENDING, UserStatus.REJECTED)) {
+        for (UserStatus status : List.of(UserStatus.ARCHIVED, UserStatus.PENDING, UserStatus.REJECTED, UserStatus.SUSPENDED)) {
             reset(userRepository, emailService);
             stubJwtSettings();
             User notActiveUser = new User();
@@ -1295,7 +1308,7 @@ public class UserServiceTest {
 
     @Test
     public void should_refuse_to_reset_the_password_of_a_user_who_is_not_active() throws TechnicalException {
-        for (UserStatus status : List.of(UserStatus.ARCHIVED, UserStatus.PENDING, UserStatus.REJECTED)) {
+        for (UserStatus status : List.of(UserStatus.ARCHIVED, UserStatus.PENDING, UserStatus.REJECTED, UserStatus.SUSPENDED)) {
             reset(userRepository, emailService);
             User notActiveUser = new User();
             notActiveUser.setId(USER_NAME);
@@ -2057,6 +2070,10 @@ public class UserServiceTest {
         verify(portalNotificationConfigService, times(1)).deleteByUser(user.getId());
         verify(genericNotificationConfigService, times(1)).deleteByUser(eq(user));
         verify(tokenService, times(1)).revokeByUser(EXECUTION_CONTEXT, userId);
+        // Once the change is saved, or a read in between caches the old state again.
+        var inOrder = inOrder(userRepository, userAccessGuard);
+        inOrder.verify(userRepository).update(any(User.class));
+        inOrder.verify(userAccessGuard).invalidate(ORGANIZATION, userId);
     }
 
     @Test
@@ -2147,6 +2164,10 @@ public class UserServiceTest {
         verify(portalNotificationConfigService, times(1)).deleteByUser(user.getId());
         verify(genericNotificationConfigService, times(1)).deleteByUser(eq(user));
         verify(tokenService, times(1)).revokeByUser(EXECUTION_CONTEXT, userId);
+        // Once the change is saved, or a read in between caches the old state again.
+        var inOrder = inOrder(userRepository, userAccessGuard);
+        inOrder.verify(userRepository).update(any(User.class));
+        inOrder.verify(userAccessGuard).invalidate(ORGANIZATION, userId);
     }
 
     @Test
@@ -2281,6 +2302,24 @@ public class UserServiceTest {
 
         userService.createOrUpdateUserFromSocialIdentityProvider(EXECUTION_CONTEXT, identityProvider, userInfo, accessToken, idToken);
         verify(userRepository, times(1)).update(refEq(user));
+    }
+
+    @Test
+    public void should_write_nothing_when_a_suspended_user_logs_in_with_an_identity_provider() throws IOException, TechnicalException {
+        reset(identityProvider, userRepository);
+        mockDefaultEnvironment();
+        User user = mockUser();
+        when(userRepository.findBySource(null, user.getSourceId(), ORGANIZATION)).thenReturn(Optional.of(user));
+        doThrow(new UserNotActiveException(user.getId())).when(userAccessGuard).assertCanAct(user.getId());
+        String userInfo = IOUtils.toString(read("/oauth2/json/user_info_response_body.json"), Charset.defaultCharset());
+
+        assertThrows(UserNotActiveException.class, () ->
+            userService.createOrUpdateUserFromSocialIdentityProvider(EXECUTION_CONTEXT, identityProvider, userInfo, null, null)
+        );
+
+        verify(userRepository, never()).update(any(User.class));
+        verify(userRepository, never()).create(any(User.class));
+        verifyNoInteractions(membershipService);
     }
 
     private User mockUser() {
@@ -3735,6 +3774,41 @@ public class UserServiceTest {
     }
 
     @Test
+    public void should_invalidate_the_access_of_a_user_whose_status_changes() throws TechnicalException {
+        User existingUser = new User();
+        existingUser.setId(USER_NAME);
+        existingUser.setOrganizationId(ORGANIZATION);
+        existingUser.setStatus(UserStatus.ACTIVE);
+        when(userRepository.findById(USER_NAME)).thenReturn(of(existingUser));
+        when(userRepository.update(any(User.class))).thenAnswer(returnsFirstArg());
+        UpdateUserEntity updateUserEntity = new UpdateUserEntity();
+        updateUserEntity.setStatus(UserStatus.ARCHIVED.name());
+
+        userService.update(EXECUTION_CONTEXT, USER_NAME, updateUserEntity);
+
+        // Once the change is saved, or a read in between caches the old state again.
+        var inOrder = inOrder(userRepository, userAccessGuard);
+        inOrder.verify(userRepository).update(any(User.class));
+        inOrder.verify(userAccessGuard).invalidate(ORGANIZATION, USER_NAME);
+    }
+
+    @Test
+    public void should_not_invalidate_the_access_of_a_user_whose_status_is_unchanged() throws TechnicalException {
+        User existingUser = new User();
+        existingUser.setId(USER_NAME);
+        existingUser.setOrganizationId(ORGANIZATION);
+        existingUser.setStatus(UserStatus.ACTIVE);
+        when(userRepository.findById(USER_NAME)).thenReturn(of(existingUser));
+        when(userRepository.update(any(User.class))).thenAnswer(returnsFirstArg());
+        UpdateUserEntity updateUserEntity = new UpdateUserEntity();
+        updateUserEntity.setFirstname("Jane");
+
+        userService.update(EXECUTION_CONTEXT, USER_NAME, updateUserEntity);
+
+        verify(userAccessGuard, never()).invalidate(any(), any());
+    }
+
+    @Test
     public void shouldUpdateServiceAccountStatus() throws TechnicalException {
         User existingUser = new User();
         existingUser.setId(USER_NAME);
@@ -3767,5 +3841,40 @@ public class UserServiceTest {
         when(userRepository.findById(USER_NAME)).thenReturn(of(existingUser));
 
         userService.updateServiceAccountStatus(EXECUTION_CONTEXT, USER_NAME, true);
+    }
+
+    @Test
+    public void should_refuse_to_connect_a_user_who_may_not_act() throws TechnicalException {
+        doThrow(new UserNotActiveException(USER_NAME)).when(userAccessGuard).assertCanAct(USER_NAME);
+
+        assertThrows(UserNotActiveException.class, () -> userService.connect(EXECUTION_CONTEXT, USER_NAME));
+        verify(userRepository, never()).update(any());
+    }
+
+    @Test
+    public void should_refuse_to_finalize_the_registration_of_a_suspended_user() throws TechnicalException {
+        when(
+            mockParameterService.findAsBoolean(
+                EXECUTION_CONTEXT,
+                Key.PORTAL_USERCREATION_ENABLED,
+                ENVIRONMENT,
+                ParameterReferenceType.ENVIRONMENT
+            )
+        ).thenReturn(Boolean.TRUE);
+        when(environment.getProperty("jwt.secret")).thenReturn(JWT_SECRET);
+        when(passwordValidator.validate(anyString())).thenReturn(true);
+        User user = new User();
+        user.setId(USER_NAME);
+        user.setEmail(EMAIL);
+        user.setOrganizationId(ORGANIZATION);
+        user.setStatus(UserStatus.SUSPENDED);
+        when(userRepository.findById(USER_NAME)).thenReturn(Optional.of(user));
+
+        RegisterUserEntity userEntity = new RegisterUserEntity();
+        userEntity.setToken(createJWT(System.currentTimeMillis() / 1000 + 100, USER_REGISTRATION.name()));
+        userEntity.setPassword(PASSWORD);
+
+        assertThrows(UserStateConflictException.class, () -> userService.finalizeRegistration(EXECUTION_CONTEXT, userEntity));
+        verify(userRepository, never()).update(any());
     }
 }

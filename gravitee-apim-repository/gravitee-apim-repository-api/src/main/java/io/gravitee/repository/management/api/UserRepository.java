@@ -20,7 +20,9 @@ import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.search.Pageable;
 import io.gravitee.repository.management.api.search.UserCriteria;
 import io.gravitee.repository.management.model.User;
+import io.gravitee.repository.management.model.UserStatus;
 import java.util.Collection;
+import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -73,4 +75,24 @@ public interface UserRepository extends CrudRepository<User, String> {
      * @throws TechnicalException
      */
     List<String> deleteByOrganizationId(String organizationId) throws TechnicalException;
+
+    /**
+     * Update a {@link User}, except its access: the sessions cut-off is left as it is, a {@link UserStatus#SUSPENDED} user
+     * stays suspended unless the update archives it, and no other user becomes suspended. An update made from an older copy
+     * of the user therefore undoes neither a suspension nor a reactivation; {@link #updateAccess} is the way to change the
+     * access.
+     */
+    @Override
+    User update(User user) throws TechnicalException;
+
+    /**
+     * Change the access of a user, without reading it first. An {@link UserStatus#ARCHIVED} user is left as it is.
+     *
+     * @param status the new status
+     * @param sessionsValidAfter the date before which the sessions of the user are refused, or {@code null} to keep the
+     *                           current one
+     * @param updatedAt the date of the change
+     * @return the updated user, or empty when no user has this id, or when it is archived
+     */
+    Optional<User> updateAccess(String userId, UserStatus status, Date sessionsValidAfter, Date updatedAt) throws TechnicalException;
 }
