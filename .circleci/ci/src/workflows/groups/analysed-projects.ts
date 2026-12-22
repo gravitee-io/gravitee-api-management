@@ -31,6 +31,7 @@ import {
 import { CircleCIEnvironment } from '../../pipelines';
 import { config } from '../../config';
 import {
+  RootPomChange,
   shouldBuildConsole,
   shouldBuildPortal,
   shouldBuildPortalNext,
@@ -62,7 +63,7 @@ export interface Suite {
   /** Workflow job name, and what a downstream gate waits on. */
   suiteName: string;
   createSuite: (dynamicConfig: Config, environment: CircleCIEnvironment) => Job;
-  predicate: (changedFiles: string[]) => boolean;
+  predicate: (changedFiles: string[], rootPom?: RootPomChange) => boolean;
   /** The analysis that reads this suite's coverage report. Absent when no analysis does. */
   sonar?: {
     /** Sonar project directory, holding its `sonar-project.properties`. */

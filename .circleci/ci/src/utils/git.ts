@@ -54,7 +54,9 @@ const removeDuplicate = (path: string, index: number, arr: string[]) => arr.inde
  * @return {string[]} Property names, such as `postgresql.version`, each listed once
  */
 export const changedVersionProperties = async (from: string, to = 'HEAD'): Promise<string[]> =>
-  toChangedVersionProperties(await run('git', ['--no-pager', 'diff', '-U0', `${from}...${to}`, '--', ':(top)pom.xml']));
+  toChangedVersionProperties(await run('git', rootPomDiffArgs(from, to)));
+
+const rootPomDiffArgs = (from: string, to: string) => ['--no-pager', 'diff', '-U0', `${from}...${to}`, '--', ':(top)pom.xml'];
 
 const VERSION_PROPERTY_LINE = /^([+-])\s*<([A-Za-z0-9_.-]+\.version)>([^<]*)</;
 
@@ -70,6 +72,21 @@ export const toChangedVersionProperties = (stdout: string): string[] => {
   return [...new Set([...values['-'].keys(), ...values['+'].keys()])].filter(
     (property) => values['-'].get(property) !== values['+'].get(property),
   );
+};
+
+/**
+ * Whether a branch changes nothing in the root pom but version properties.
+ * @param from sha of the commit where to start
+ * @param to sha of the commit where to stop. Choose HEAD if undefined
+ */
+export const changesOnlyVersionProperties = async (from: string, to = 'HEAD'): Promise<boolean> =>
+  toChangesOnlyVersionProperties(await run('git', rootPomDiffArgs(from, to)));
+
+// The `---` and `+++` headers name the file; anything else a diff without context adds or removes is
+// a line of the pom. A blank or a comment counts as a change like any other.
+export const toChangesOnlyVersionProperties = (stdout: string): boolean => {
+  const lines = stdout.split('\n').filter((line) => /^[+-]/.test(line) && !/^(--- |\+\+\+ )/.test(line));
+  return lines.length > 0 && lines.every((line) => VERSION_PROPERTY_LINE.test(line));
 };
 
 /**
