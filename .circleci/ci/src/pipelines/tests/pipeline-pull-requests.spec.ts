@@ -116,11 +116,14 @@ describe('Pull requests workflow tests', () => {
     });
 
     it.each`
-      changedFile                                         | ui       | check    | distributions
-      ${'gravitee-gamma/gravitee-gamma-module-apim/a.ts'} | ${true}  | ${true}  | ${['rest-api']}
-      ${'gravitee-apim-distribution/pom.xml'}             | ${false} | ${true}  | ${['rest-api', 'gateway']}
-      ${'gravitee-apim-rest-api/pom.xml'}                 | ${false} | ${false} | ${[]}
-      ${'pom.xml'}                                        | ${false} | ${false} | ${[]}
+      changedFile                                          | ui       | check    | distributions
+      ${'gravitee-gamma/gravitee-gamma-module-apim/a.ts'}  | ${true}  | ${true}  | ${['rest-api']}
+      ${'package.json'}                                    | ${true}  | ${true}  | ${['rest-api']}
+      ${'yarn.lock'}                                       | ${true}  | ${true}  | ${['rest-api']}
+      ${'gravitee-apim-webui-libs/gravitee-markdown/a.ts'} | ${true}  | ${true}  | ${['rest-api']}
+      ${'gravitee-apim-distribution/pom.xml'}              | ${false} | ${true}  | ${['rest-api', 'gateway']}
+      ${'gravitee-apim-rest-api/pom.xml'}                  | ${false} | ${false} | ${[]}
+      ${'pom.xml'}                                         | ${false} | ${false} | ${[]}
     `(
       '$changedFile builds the Gamma UI: $ui, checks graphene: $check, persists $distributions',
       ({ changedFile, ui, check, distributions }) => {
@@ -165,6 +168,17 @@ describe('Pull requests workflow tests', () => {
       expect(/name: Test gamma UI$/m.test(generated)).toBe(ui);
       // The required check waits on it.
       expect(generated.includes('- Test gamma UI')).toBe(ui);
+    });
+
+    it('a change to yarn.lock alone builds the backend without running its test suites', () => {
+      const generated = generatedFor({ changedFiles: ['yarn.lock'] });
+
+      expect(generated).toContain('name: Build backend');
+      expect(generated).not.toMatch(/name: (Test (definition|gateway|rest-api|repository|plugins|reporters|gamma$)|Integration tests)/m);
+    });
+
+    it.each(['gravitee-apim-console-webui/a.ts', 'helm/values.yaml'])('%s does not build the backend', (changedFile) => {
+      expect(generatedFor({ changedFiles: [changedFile] })).not.toContain('name: Build backend');
     });
 
     it.each(['master', '4.1.x', 'APIM-1234-run-e2e'])('%s builds and persists everything', (branch) => {
