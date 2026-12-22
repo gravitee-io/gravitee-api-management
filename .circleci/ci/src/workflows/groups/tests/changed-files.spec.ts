@@ -25,6 +25,7 @@ import {
   shouldBuildPortal,
   shouldBuildPortalNext,
   shouldBuildWebuiLibs,
+  shouldCheckGrapheneVersions,
   shouldTestDefinition,
   shouldTestGamma,
   shouldTestGateway,
@@ -161,6 +162,10 @@ describe('predicates on full paths', () => {
       'package.json',
       'yarn.lock',
       'nx.json',
+      'tsconfig.base.json',
+      '.yarnrc.yml',
+      '.yarn/patches/swagger-ui.patch',
+      '.nvmrc',
       '.gitignore',
       '.prettierrc',
       '.circleci/config.yml',
@@ -175,8 +180,13 @@ describe('predicates on full paths', () => {
       expect(answers(file)).toEqual([true, true, true, true]);
     });
 
+    it('are left alone by the root pom, Gamma included', () => {
+      expect(answers('pom.xml')).toEqual([false, false, false, false]);
+      expect(shouldBuildBackend(['pom.xml'])).toBe(true);
+      expect(shouldBuildGammaUI(['pom.xml'])).toBe(false);
+    });
+
     it.each([
-      'pom.xml',
       '.circleci/ci/src/jobs/backend/job-build-backend.ts',
       '.circleci/ci/src/jobs/helm/job-test-apim-charts.ts',
       '.circleci/ci/src/jobs/test-container/job-jdbc-test-container.ts',
@@ -196,6 +206,22 @@ describe('predicates on full paths', () => {
     });
   });
 
+  describe('the Gamma UI and the graphene check', () => {
+    it.each([
+      ['gravitee-gamma/gravitee-gamma-module-apim/src/main/ui/a.ts', true, true],
+      ['gravitee-apim-webui-libs/gravitee-markdown/src/a.ts', true, true],
+      ['yarn.lock', true, true],
+      ['.circleci/ci/src/jobs/backend/job-build-backend.ts', true, true],
+      ['gravitee-apim-distribution/pom.xml', false, true],
+      ['pom.xml', false, false],
+      ['gravitee-apim-rest-api/pom.xml', false, false],
+      ['gravitee-apim-console-webui/src/a.ts', false, false],
+    ])('%s builds the UI: %s, checks graphene: %s', (file, buildsUi, checksGraphene) => {
+      expect(shouldBuildGammaUI([file])).toBe(buildsUi);
+      expect(shouldCheckGrapheneVersions([file])).toBe(checksGraphene);
+    });
+  });
+
   // Every other predicate answers per module, so what it returns for full paths
   // must be what it returned when only the first segment reached it.
   describe('matches the answer for the module directory alone', () => {
@@ -208,6 +234,7 @@ describe('predicates on full paths', () => {
       shouldBuildPortal,
       shouldBuildPortalNext,
       shouldBuildWebuiLibs,
+      shouldCheckGrapheneVersions,
       shouldTestDefinition,
       shouldTestGamma,
       shouldTestGateway,

@@ -27,8 +27,15 @@ import { CircleCIEnvironment } from '../../pipelines';
 import { computeApimVersion, isSupportBranchOrMaster, mavenParallelism, pinsPublishedCore } from '../../utils';
 import { assemblesPinnedCore } from '../../workflows/groups/changed-files';
 
+/** What the jobs downstream read of this one. Everything, unless a pull request says otherwise. */
+export interface BuildBackendOutputs {
+  gammaUi: boolean;
+}
+
+const ALL_OUTPUTS: BuildBackendOutputs = { gammaUi: true };
+
 export class BuildBackendJob {
-  public static create(dynamicConfig: Config, environment: CircleCIEnvironment): Job {
+  public static create(dynamicConfig: Config, environment: CircleCIEnvironment, outputs: BuildBackendOutputs = ALL_OUTPUTS): Job {
     const jobName = 'job-build';
 
     const restoreMavenJobCacheCmd = RestoreMavenJobCacheCommand.get(environment);
@@ -59,11 +66,13 @@ export class BuildBackendJob {
     // generating it there catches the failure before the release does.
     const javadoc = isSupportBranchOrMaster(environment.branch) ? ' -DwithJavadoc' : '';
 
+    const gammaUi = outputs.gammaUi ? '' : ' -Dskip.ui.build=true';
+
     const coreBuild: Command[] = buildsCore
       ? [
           new commands.Run({
             name: 'Build core',
-            command: `mvn -s ${config.maven.settingsFile} clean install --no-transfer-progress --update-snapshots -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=false ${mavenParallelism('large')} -P all-modules${javadoc}`,
+            command: `mvn -s ${config.maven.settingsFile} clean install --no-transfer-progress --update-snapshots -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=false ${mavenParallelism('large')} -P all-modules${gammaUi}${javadoc}`,
             environment: {
               BUILD_ID: environment.buildId,
               BUILD_NUMBER: environment.buildNum,

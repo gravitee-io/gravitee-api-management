@@ -19,7 +19,7 @@ import { analysisJobFor, BACKEND_SUITES, suiteJobFor } from './analysed-projects
 import { checkGrapheneVersionsJob } from './check-graphene-versions-job';
 import { CircleCIEnvironment } from '../../pipelines';
 import { config } from '../../config';
-import { shouldBuildBackend } from './changed-files';
+import { shouldBuildBackend, shouldBuildGammaUI, shouldCheckGrapheneVersions } from './changed-files';
 import { expandedJobNames, REPOSITORY_MATRICES, repositoryTestJobFor } from './repository-matrices';
 
 /**
@@ -47,7 +47,10 @@ export function backendJobs(
   const validateBackendJob = ValidateJob.create(dynamicConfig, environment);
   dynamicConfig.addJob(validateBackendJob);
 
-  const buildBackendJob = BuildBackendJob.create(dynamicConfig, environment);
+  const checksGrapheneVersions = !filterJobs || shouldCheckGrapheneVersions(environment.changedFiles);
+  const buildBackendJob = BuildBackendJob.create(dynamicConfig, environment, {
+    gammaUi: !filterJobs || shouldBuildGammaUI(environment.changedFiles),
+  });
   dynamicConfig.addJob(buildBackendJob);
 
   jobs.push(
@@ -65,8 +68,10 @@ export function backendJobs(
   );
   requires.push('Build backend');
 
-  jobs.push(checkGrapheneVersionsJob(dynamicConfig));
-  requires.push('Check graphene versions');
+  if (checksGrapheneVersions) {
+    jobs.push(checkGrapheneVersionsJob(dynamicConfig));
+    requires.push('Check graphene versions');
+  }
 
   // Created on the first project that survives the predicate: a pipeline that analyses nothing
   // must not emit an analysis job definition no workflow references.
