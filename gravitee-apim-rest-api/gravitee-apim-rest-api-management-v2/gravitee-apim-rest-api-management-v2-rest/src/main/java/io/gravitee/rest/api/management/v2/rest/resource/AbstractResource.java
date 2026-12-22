@@ -423,9 +423,10 @@ public abstract class AbstractResource {
     protected AuditInfo getAuditInfo() {
         var executionContext = GraviteeContext.getExecutionContext();
         var user = getAuthenticatedUserDetails();
+        // An organization-level request has no environment, which getEnvironmentId() refuses.
         return AuditInfo.builder()
             .organizationId(executionContext.getOrganizationId())
-            .environmentId(executionContext.getEnvironmentId())
+            .environmentId(executionContext.hasEnvironmentId() ? executionContext.getEnvironmentId() : null)
             .actor(AuditActor.builder().userId(user.getUsername()).userSource(user.getSource()).userSourceId(user.getSourceId()).build())
             .build();
     }
