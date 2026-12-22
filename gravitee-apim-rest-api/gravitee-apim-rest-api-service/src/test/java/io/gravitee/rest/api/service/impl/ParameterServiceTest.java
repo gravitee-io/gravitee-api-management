@@ -1787,4 +1787,51 @@ public class ParameterServiceTest {
             return parameter;
         }
     }
+
+    @Nested
+    class InstallationSenders {
+
+        @Test
+        void should_serve_the_built_in_defaults_when_gravitee_yml_sets_no_sender() {
+            Map<String, List<String>> senders = findInstallationSenders();
+
+            assertEquals(
+                Map.of(
+                    EMAIL_FROM.key(),
+                    List.of(EMAIL_FROM.defaultValue()),
+                    EMAIL_BRANDED_SENDERS.key(),
+                    List.of(EMAIL_BRANDED_SENDERS.defaultValue())
+                ),
+                senders
+            );
+            verifyNoInteractions(parameterRepository);
+        }
+
+        @Test
+        void should_serve_the_default_from_when_gravitee_yml_sets_only_the_default_from() {
+            when(environment.getProperty("email.default_from")).thenReturn("noreply@platform.example");
+
+            assertEquals(List.of("noreply@platform.example"), findInstallationSenders().get(EMAIL_FROM.key()));
+            verifyNoInteractions(parameterRepository);
+        }
+
+        @Test
+        void should_serve_the_from_when_gravitee_yml_sets_the_from() {
+            lenient().when(environment.getProperty("email.default_from")).thenReturn("noreply@platform.example");
+            when(environment.containsProperty(EMAIL_FROM.key())).thenReturn(true);
+            when(environment.getProperty(EMAIL_FROM.key())).thenReturn("noreply@installation.example");
+
+            assertEquals(List.of("noreply@installation.example"), findInstallationSenders().get(EMAIL_FROM.key()));
+            verifyNoInteractions(parameterRepository);
+        }
+
+        private Map<String, List<String>> findInstallationSenders() {
+            return parameterService.findAll(
+                List.of(EMAIL_FROM, EMAIL_BRANDED_SENDERS),
+                null,
+                io.gravitee.rest.api.model.parameters.ParameterReferenceType.SYSTEM,
+                GraviteeContext.getExecutionContext()
+            );
+        }
+    }
 }

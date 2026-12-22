@@ -1766,6 +1766,30 @@ class ConfigServiceTest {
         }
 
         @Test
+        void should_refuse_a_new_from_in_an_environment_of_a_locked_organization() {
+            lenient().when(brandedSenderPolicy.isLocked("org-1")).thenReturn(true);
+            PortalSettingsEntity settings = new PortalSettingsEntity();
+            settings.getEmail().setFrom("Example <noreply@example.com>");
+
+            assertThatThrownBy(() -> configService.save(new ExecutionContext("org-1", "env-1"), settings)).isInstanceOf(
+                ForbiddenFeatureException.class
+            );
+            verify(mockParameterService, never()).save(any(ExecutionContext.class), any(Key.class), anyString(), any(), any());
+        }
+
+        @Test
+        void should_refuse_a_new_branded_sender_in_an_environment_of_a_locked_organization() {
+            lenient().when(brandedSenderPolicy.isLocked("org-1")).thenReturn(true);
+            PortalSettingsEntity settings = new PortalSettingsEntity();
+            settings.getEmail().setBrandedSenders(List.of(brandedSender("noreply@example.com")));
+
+            assertThatThrownBy(() -> configService.save(new ExecutionContext("org-1", "env-1"), settings)).isInstanceOf(
+                ForbiddenFeatureException.class
+            );
+            verify(mockParameterService, never()).save(any(ExecutionContext.class), any(Key.class), anyString(), any(), any());
+        }
+
+        @Test
         void should_refuse_a_new_from_in_organization_settings() {
             ConsoleSettingsEntity settings = new ConsoleSettingsEntity();
             settings.getEmail().setFrom("Example <noreply@example.com>");
