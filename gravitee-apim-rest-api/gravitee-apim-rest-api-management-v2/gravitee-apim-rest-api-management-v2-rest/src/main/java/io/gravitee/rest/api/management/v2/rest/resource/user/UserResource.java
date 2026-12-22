@@ -19,6 +19,8 @@ import io.gravitee.apim.core.user.use_case.GetUserApiProductsUseCase;
 import io.gravitee.apim.core.user.use_case.GetUserApisUseCase;
 import io.gravitee.apim.core.user.use_case.GetUserApplicationsUseCase;
 import io.gravitee.apim.core.user.use_case.GetUserGroupsUseCase;
+import io.gravitee.apim.core.user.use_case.ReactivateUserUseCase;
+import io.gravitee.apim.core.user.use_case.SuspendUserUseCase;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.management.v2.rest.model.UserApi;
 import io.gravitee.rest.api.management.v2.rest.model.UserApiProduct;
@@ -39,6 +41,7 @@ import io.gravitee.rest.api.service.common.GraviteeContext;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.BeanParam;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
@@ -59,6 +62,12 @@ public class UserResource extends AbstractResource {
 
     @Inject
     private GetUserGroupsUseCase getUserGroupsUseCase;
+
+    @Inject
+    private SuspendUserUseCase suspendUserUseCase;
+
+    @Inject
+    private ReactivateUserUseCase reactivateUserUseCase;
 
     @GET
     @Path("/apis")
@@ -212,5 +221,21 @@ public class UserResource extends AbstractResource {
                 .pagination(PaginationInfo.computePaginationInfo(output.totalCount(), data.size(), paginationParam))
                 .links(computePaginationLinks(output.totalCount(), paginationParam))
         ).build();
+    }
+
+    @POST
+    @Path("/_suspend")
+    @Permissions({ @Permission(value = RolePermission.ORGANIZATION_USERS, acls = RolePermissionAction.UPDATE) })
+    public Response suspendUser(@PathParam("userId") String userId) {
+        suspendUserUseCase.execute(new SuspendUserUseCase.Input(userId, getAuditInfo()));
+        return Response.noContent().build();
+    }
+
+    @POST
+    @Path("/_reactivate")
+    @Permissions({ @Permission(value = RolePermission.ORGANIZATION_USERS, acls = RolePermissionAction.UPDATE) })
+    public Response reactivateUser(@PathParam("userId") String userId) {
+        reactivateUserUseCase.execute(new ReactivateUserUseCase.Input(userId, getAuditInfo()));
+        return Response.noContent().build();
     }
 }

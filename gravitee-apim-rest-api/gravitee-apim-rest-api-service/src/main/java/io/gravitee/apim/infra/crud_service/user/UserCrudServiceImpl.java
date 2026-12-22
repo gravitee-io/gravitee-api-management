@@ -19,11 +19,15 @@ import io.gravitee.apim.core.user.crud_service.UserCrudService;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.apim.core.user.model.EncodedPassword;
 import io.gravitee.apim.infra.adapter.UserAdapter;
+import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.UserRepository;
 import io.gravitee.repository.management.model.User;
+import io.gravitee.repository.management.model.UserStatus;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
+import io.gravitee.rest.api.service.exceptions.UserStateConflictException;
+import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -124,6 +128,25 @@ public class UserCrudServiceImpl implements UserCrudService {
             return UserAdapter.INSTANCE.fromUser(userRepository.update(repoUser));
         } catch (TechnicalException ex) {
             log.error("An error occurs while trying to update user with password [userId={}]", user.getId(), ex);
+            throw new TechnicalManagementException(ex);
+        }
+    }
+
+    @Override
+    public BaseUserEntity updateAccess(String userId, String status, Optional<Date> sessionsValidAfter) {
+        try {
+            log.debug("Update user access [userId={}, status={}]", userId, status);
+            return userRepository
+                .updateAccess(
+                    userId,
+                    UserStatus.valueOf(status),
+                    sessionsValidAfter.orElse(null),
+                    Date.from(TimeProvider.now().toInstant())
+                )
+                .map(UserAdapter.INSTANCE::fromUser)
+                .orElseThrow(() -> new UserStateConflictException("User " + userId + " was deleted in the meantime"));
+        } catch (TechnicalException ex) {
+            log.error("An error occurs while trying to update the access of user [userId={}]", userId, ex);
             throw new TechnicalManagementException(ex);
         }
     }
