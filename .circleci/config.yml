@@ -176,6 +176,7 @@ jobs:
                       fi
                       npm run lint && npm run test
                       bash ../scripts/tests/upload-to-feed.test.sh
+                      python3 ../scripts/tests/select-integration-tests.test.py
             - run:
                   name: Generate config
                   working_directory: .circleci/ci

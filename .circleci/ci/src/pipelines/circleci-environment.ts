@@ -36,6 +36,11 @@ export type CircleCIEnvironment = {
   changedVersionProperties?: string[];
   /** Whether those properties are all the branch changes in the root pom. Absent when unknown. */
   changesOnlyVersionProperties?: boolean;
+  /**
+   * The version properties the branch changes in the distribution pom, when it changes nothing else
+   * there. Empty or absent otherwise.
+   */
+  bumpedDistributionVersions?: string[];
   apimVersionPath: string;
   /**
    * Every tag the repository carries, read once in `index.ts` for the actions that need it — which
