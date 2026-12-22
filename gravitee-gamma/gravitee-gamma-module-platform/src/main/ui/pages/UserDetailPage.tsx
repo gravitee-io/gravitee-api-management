@@ -67,13 +67,16 @@ function describeSuspension(displayName: string, suspension: UserSuspension): { 
     }
     const failures = suspension.failures.map(describeFailure).join(', ');
     return {
-        message: `User "${displayName}" has been suspended (${halted}), but these could not be halted: ${failures}. Suspend again to retry.`,
+        message: `User "${displayName}" has been suspended (${halted}), but these could not be revoked or halted: ${failures}. Suspend again to retry.`,
         complete: false,
     };
 }
 
 function describeFailure(failure: UserSuspensionFailure): string {
-    const what = `${failure.type.toLowerCase()}${failure.id ? ` ${failure.id}` : 's (not listed)'}`;
+    const what =
+        failure.type === 'TOKEN'
+            ? 'personal access tokens'
+            : `${failure.type.toLowerCase()}${failure.id ? ` ${failure.id}` : 's (not listed)'}`;
     return failure.message ? `${what} (${failure.message})` : what;
 }
 
@@ -413,7 +416,8 @@ export function UserDetailPage() {
                     title={isSuspendedUser ? 'Suspend user again' : 'Suspend user'}
                     description={
                         <>
-                            <strong>{userDisplayName}</strong> loses access at once: the user is signed out and can no longer sign in.
+                            <strong>{userDisplayName}</strong> loses access at once: the user is signed out, can no longer sign in, and
+                            their personal access tokens are deleted. After a reactivation, the user signs in again and creates new tokens.
                             {isSuspendedUser ? (
                                 <>
                                     <br />
@@ -454,7 +458,8 @@ export function UserDetailPage() {
                         <>
                             Are you sure you want to reactivate <strong>{userDisplayName}</strong>?
                             <br />
-                            The user can sign in again. The subscriptions and APIs paused or stopped by the suspension stay as they are.
+                            The user can sign in again, and has to create new personal access tokens: the suspension deleted them. The
+                            subscriptions and APIs paused or stopped by the suspension stay as they are.
                         </>
                     }
                     confirmLabel="Reactivate"
