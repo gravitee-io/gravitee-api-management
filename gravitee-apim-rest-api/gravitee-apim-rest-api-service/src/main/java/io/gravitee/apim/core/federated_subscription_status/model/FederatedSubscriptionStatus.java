@@ -26,7 +26,7 @@ import lombok.Builder;
  * @param organizationId the provider organization the integration recorded
  * @param commonName the common name of a federated mTLS subscription, lower case; null for other subscriptions and once
  *     the access was deleted in the provider, so that the common name can be used again
- * @param status the status last read successfully, null until a read succeeded
+ * @param status the status last read successfully, null until a read succeeded and again once the access was recreated
  * @param message the provider's message for that status, null when it gave none
  * @param statusSince when the stored status was first read
  * @param lastReadAt when a read last succeeded
@@ -179,6 +179,19 @@ public record FederatedSubscriptionStatus(
             .commonName(deleted ? null : commonName)
             .deletionState(deleted ? DeletionState.DONE : deletionState)
             .deletionLastOutcome(outcome)
+            .updatedAt(now)
+            .build();
+    }
+
+    /** Recreated in the provider: nothing is known of the new access until it is read, and a new issue notifies again. */
+    public FederatedSubscriptionStatus recreated(Date now) {
+        return toBuilder()
+            .status(null)
+            .message(null)
+            .statusSince(null)
+            .unreadableSince(null)
+            .consecutiveReadFailures(0)
+            .notifiedStatus(null)
             .updatedAt(now)
             .build();
     }

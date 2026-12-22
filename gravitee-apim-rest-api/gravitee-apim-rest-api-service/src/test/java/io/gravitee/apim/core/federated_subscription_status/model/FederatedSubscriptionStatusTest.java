@@ -107,6 +107,19 @@ class FederatedSubscriptionStatusTest {
     }
 
     @Test
+    void should_show_a_recreated_access_unknown_and_notify_its_next_issue() {
+        var notified = CLOSED_BY_PROVIDER.read(FederatedSubscriptionStatus.Status.NOT_FOUND, "gone", Date.from(NOW)).notified();
+
+        var recreated = notified.recreated(Date.from(NOW));
+
+        assertThat(recreated.unknown()).isTrue();
+        assertThat(recreated.status()).isNull();
+        assertThat(recreated.message()).isNull();
+        assertThat(recreated.lastReadAt()).isEqualTo(Date.from(NOW));
+        assertThat(recreated.read(FederatedSubscriptionStatus.Status.NOT_FOUND, null, Date.from(NOW)).needsNotification()).isTrue();
+    }
+
+    @Test
     void should_show_unknown_until_read_and_after_a_failed_read_with_the_last_status_kept() {
         var read = CLOSED_BY_PROVIDER.toBuilder().closedByProvider(null).build();
         assertThat(read.unknown()).isTrue();

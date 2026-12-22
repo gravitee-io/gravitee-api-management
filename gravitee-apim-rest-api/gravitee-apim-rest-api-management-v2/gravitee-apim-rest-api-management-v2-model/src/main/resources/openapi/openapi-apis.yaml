@@ -2478,6 +2478,36 @@ paths:
                                 $ref: "#/components/schemas/Subscription"
                 default:
                     $ref: "#/components/responses/Error"
+    /environments/{envId}/apis/{apiId}/subscriptions/{subscriptionId}/_recreate:
+        parameters:
+            - $ref: "#/components/parameters/envIdParam"
+            - $ref: "#/components/parameters/apiIdParam"
+            - $ref: "#/components/parameters/subscriptionIdParam"
+        post:
+            tags:
+                - API Subscriptions
+            summary: Recreate in Solace the access of a federated API subscription shown Not found
+            description: |-
+                Send the subscribe command again for an accepted subscription whose access Solace no longer shows, once
+                Solace confirmed where its access request lived. An mTLS subscription sends the CN it was created with, an
+                OAuth2 subscription the client id recorded on its access, which the application must still have. The new
+                access request is recorded on the subscription, and its status is shown at the next status sync.
+
+                Refused with a 400, before anything is sent, for any other subscription, while the integration is held or
+                the agent is downgraded or not connected. When Solace fails, the subscription is unchanged and the 400
+                carries Solace's error.
+
+                User must have the API_SUBSCRIPTION[UPDATE] permission.
+            operationId: recreateApiSubscriptionAccess
+            responses:
+                "200":
+                    description: Access recreated
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Subscription"
+                default:
+                    $ref: "#/components/responses/Error"
     /environments/{envId}/apis/{apiId}/subscriptions/{subscriptionId}/_close-in-gravitee-only:
         parameters:
             - $ref: "#/components/parameters/envIdParam"

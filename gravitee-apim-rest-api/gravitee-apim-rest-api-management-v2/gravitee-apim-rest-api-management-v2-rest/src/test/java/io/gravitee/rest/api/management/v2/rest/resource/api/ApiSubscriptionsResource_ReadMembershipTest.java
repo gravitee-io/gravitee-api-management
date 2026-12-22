@@ -33,6 +33,7 @@ import io.gravitee.rest.api.model.v4.api.ApiEntity;
 import io.gravitee.rest.api.service.SubscriptionService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.v4.ApiAuthorizationService;
+import jakarta.ws.rs.client.Entity;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
@@ -95,6 +96,17 @@ class ApiSubscriptionsResource_ReadMembershipTest extends AbstractNonAdminApiRes
 
         assertThat(response).hasStatus(FORBIDDEN_403).asError().hasHttpStatus(FORBIDDEN_403);
         verifyNoInteractions(subscriptionService);
+    }
+
+    @ParameterizedTest(name = "POST {0}")
+    @ValueSource(strings = { "_release", "_recreate" })
+    void should_refuse_an_access_action_to_a_member_whose_role_only_reads_the_api(String action) {
+        givenAnApiOwnedByAGroup();
+        givenADirectMembership(READ_ONLY_ROLE_ID, false);
+
+        var response = rootTarget(API + "/subscriptions/" + SUBSCRIPTION + "/" + action).request().post(Entity.json(null));
+
+        assertThat(response).hasStatus(FORBIDDEN_403).asError().hasHttpStatus(FORBIDDEN_403);
     }
 
     @Test

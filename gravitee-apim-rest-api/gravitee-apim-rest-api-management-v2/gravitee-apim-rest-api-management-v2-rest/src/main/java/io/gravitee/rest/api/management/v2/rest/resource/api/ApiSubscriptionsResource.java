@@ -22,6 +22,7 @@ import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtl
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.federated_subscription_status.use_case.GetFederatedSubscriptionAccessUseCase;
+import io.gravitee.apim.core.federated_subscription_status.use_case.RecreateFederatedAccessUseCase;
 import io.gravitee.apim.core.federated_subscription_status.use_case.ReleaseFederatedAccessUseCase;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.apim.core.subscription.model.crd.SubscriptionCRDSpec;
@@ -129,6 +130,9 @@ public class ApiSubscriptionsResource extends AbstractResource {
 
     @Inject
     private GetFederatedSubscriptionAccessUseCase getFederatedSubscriptionAccessUseCase;
+
+    @Inject
+    private RecreateFederatedAccessUseCase recreateFederatedAccessUseCase;
 
     @Inject
     private AcceptSubscriptionUseCase acceptSubscriptionUsecase;
@@ -604,6 +608,19 @@ public class ApiSubscriptionsResource extends AbstractResource {
         );
         var released = result.subscription();
         return withFederatedAccess(subscriptionMapper.map(released), released.getApplicationId(), released.getFederatedMtlsCommonName());
+    }
+
+    @POST
+    @Path("/{subscriptionId}/_recreate")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Permissions({ @Permission(value = RolePermission.API_SUBSCRIPTION, acls = { RolePermissionAction.UPDATE }) })
+    public Response recreateApiSubscriptionAccess(@PathParam("subscriptionId") String subscriptionId) {
+        requireCanManageApi(apiId);
+        var result = recreateFederatedAccessUseCase.execute(
+            new RecreateFederatedAccessUseCase.Input(apiId, subscriptionId, getAuditInfo())
+        );
+        var recreated = result.subscription();
+        return withFederatedAccess(subscriptionMapper.map(recreated), recreated.getApplicationId(), recreated.getFederatedMtlsCommonName());
     }
 
     @POST
