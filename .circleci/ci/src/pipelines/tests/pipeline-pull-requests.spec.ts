@@ -119,7 +119,7 @@ describe('Pull requests workflow tests', () => {
     it.each`
       changedFile                                         | ui       | check    | distributions
       ${'gravitee-gamma/gravitee-gamma-module-apim/a.ts'} | ${true}  | ${true}  | ${['rest-api']}
-      ${'gravitee-apim-distribution/pom.xml'}             | ${false} | ${true}  | ${['rest-api']}
+      ${'gravitee-apim-distribution/pom.xml'}             | ${false} | ${true}  | ${['rest-api', 'gateway']}
       ${'gravitee-apim-rest-api/pom.xml'}                 | ${false} | ${false} | ${[]}
       ${'pom.xml'}                                        | ${false} | ${false} | ${[]}
     `(
@@ -139,6 +139,18 @@ describe('Pull requests workflow tests', () => {
         );
       },
     );
+
+    it.each`
+      changedFile                                         | runs
+      ${'gravitee-apim-distribution/pom.xml'}             | ${true}
+      ${'gravitee-gamma/gravitee-gamma-module-apim/a.ts'} | ${false}
+      ${'gravitee-apim-rest-api/pom.xml'}                 | ${false}
+    `('$changedFile runs the integration tests, which read the gateway distribution: $runs', ({ changedFile, runs }) => {
+      const generated = generatedFor({ changedFiles: [changedFile] });
+
+      expect(/name: Integration tests$/m.test(generated)).toBe(runs);
+      expect(generated.includes('standalone-gateway/target/distribution')).toBe(runs);
+    });
 
     it.each`
       changedFile                                          | java     | ui
