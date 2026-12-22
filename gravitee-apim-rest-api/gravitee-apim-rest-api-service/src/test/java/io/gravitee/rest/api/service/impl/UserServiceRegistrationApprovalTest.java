@@ -60,6 +60,7 @@ import io.gravitee.rest.api.service.OrganizationService;
 import io.gravitee.rest.api.service.ParameterService;
 import io.gravitee.rest.api.service.PasswordValidator;
 import io.gravitee.rest.api.service.RoleService;
+import io.gravitee.rest.api.service.UserAccessGuard;
 import io.gravitee.rest.api.service.UserMetadataService;
 import io.gravitee.rest.api.service.builder.EmailNotificationBuilder;
 import io.gravitee.rest.api.service.common.ExecutionContext;
@@ -156,6 +157,9 @@ class UserServiceRegistrationApprovalTest {
     @Mock
     private UserConverter userConverter;
 
+    @Mock
+    private UserAccessGuard userAccessGuard;
+
     @BeforeEach
     void setUp() {
         when(userConverter.toUser(any(NewExternalUserEntity.class))).thenCallRealMethod();
@@ -246,6 +250,15 @@ class UserServiceRegistrationApprovalTest {
         userService.processRegistration(CONSOLE_CONTEXT, USER_ID, false);
 
         assertThat(capturedEmails()).noneMatch(this::isRegistrationEmail).anyMatch(this::isRequestProcessedEmail);
+    }
+
+    @Test
+    void should_invalidate_the_access_of_a_rejected_user() throws TechnicalException {
+        givenPendingUser(null);
+
+        userService.processRegistration(CONSOLE_CONTEXT, USER_ID, false);
+
+        verify(userAccessGuard).invalidate(ORGANIZATION, USER_ID);
     }
 
     @Test

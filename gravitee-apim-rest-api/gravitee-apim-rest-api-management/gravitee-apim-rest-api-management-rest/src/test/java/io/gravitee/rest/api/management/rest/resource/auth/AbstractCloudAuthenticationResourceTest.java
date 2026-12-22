@@ -23,9 +23,11 @@ import static io.gravitee.rest.api.management.rest.resource.auth.CockpitAuthenti
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.auth0.jwt.JWT;
@@ -46,9 +48,11 @@ import io.gravitee.rest.api.management.rest.resource.AbstractResourceTest;
 import io.gravitee.rest.api.model.UserEntity;
 import io.gravitee.rest.api.security.cookies.CookieGenerator;
 import io.gravitee.rest.api.security.filter.TokenAuthenticationFilter;
+import io.gravitee.rest.api.service.UserAccessGuard;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.JWTHelper;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
+import io.gravitee.rest.api.service.exceptions.UserNotActiveException;
 import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
 import io.gravitee.rest.api.service.v4.ApiSearchService;
 import jakarta.ws.rs.core.Response;
@@ -67,6 +71,9 @@ import org.apache.http.client.utils.URLEncodedUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
@@ -99,6 +106,9 @@ public abstract class AbstractCloudAuthenticationResourceTest extends AbstractRe
     @Autowired
     private CookieGenerator cookieGenerator;
 
+    @Autowired
+    private UserAccessGuard userAccessGuard;
+
     @Override
     protected String contextPath() {
         return "";
@@ -117,7 +127,7 @@ public abstract class AbstractCloudAuthenticationResourceTest extends AbstractRe
     public void init() {
         System.setProperty(getPropertyPrefix() + ".enabled", "true");
         configureKeystore();
-        reset(userService, cookieGenerator);
+        reset(userService, cookieGenerator, userAccessGuard);
     }
 
     @AfterEach
@@ -162,6 +172,22 @@ public abstract class AbstractCloudAuthenticationResourceTest extends AbstractRe
         );
         final Response response = rootTarget(PATH).queryParam("token", jwt).request().get();
         assertEquals(HttpStatusCode.FORBIDDEN_403, response.getStatus());
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = { "portal", "gamma" })
+    public void should_refuse_a_user_who_may_not_act_before_issuing_a_session(String application) {
+        UserEntity userEntity = mockUserEntity();
+        String jwt = this.generateJWT(userEntity.getId(), ORGANIZATION_ID, ENVIRONMENT_ID, "audience", null, null, application);
+        when(userService.findBySource(ORGANIZATION_ID, "cockpit", userEntity.getId(), true)).thenReturn(userEntity);
+        doThrow(new UserNotActiveException(userEntity.getId())).when(userAccessGuard).assertCanAct(userEntity.getId());
+
+        final Response response = rootTarget(PATH).queryParam("token", jwt).request().get();
+
+        assertEquals(HttpStatusCode.FORBIDDEN_403, response.getStatus());
+        verifyNoInteractions(cookieGenerator);
+        verify(userService, never()).connect(any(), any());
     }
 
     @Test

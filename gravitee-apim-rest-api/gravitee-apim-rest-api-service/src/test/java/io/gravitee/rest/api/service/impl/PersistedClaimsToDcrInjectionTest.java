@@ -48,6 +48,7 @@ import io.gravitee.rest.api.service.EnvironmentService;
 import io.gravitee.rest.api.service.MembershipService;
 import io.gravitee.rest.api.service.OrganizationService;
 import io.gravitee.rest.api.service.RoleService;
+import io.gravitee.rest.api.service.UserAccessGuard;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.converter.UserConverter;
@@ -102,6 +103,9 @@ public class PersistedClaimsToDcrInjectionTest {
 
     @InjectMocks
     private UserServiceImpl userService = new UserServiceImpl();
+
+    @Mock
+    private UserAccessGuard userAccessGuard;
 
     @InjectMocks
     private ClientRegistrationServiceImpl clientRegistrationService = new ClientRegistrationServiceImpl();

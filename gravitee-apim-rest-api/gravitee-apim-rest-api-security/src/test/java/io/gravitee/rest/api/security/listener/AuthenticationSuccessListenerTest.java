@@ -16,6 +16,7 @@
 package io.gravitee.rest.api.security.listener;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.*;
 
 import io.gravitee.rest.api.idp.api.authentication.UserDetails;
@@ -23,8 +24,10 @@ import io.gravitee.rest.api.model.*;
 import io.gravitee.rest.api.model.permissions.RoleScope;
 import io.gravitee.rest.api.service.MembershipService;
 import io.gravitee.rest.api.service.RoleService;
+import io.gravitee.rest.api.service.UserAccessGuard;
 import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.UserNotActiveException;
 import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
 import java.io.IOException;
 import java.net.URISyntaxException;
@@ -42,6 +45,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.event.AuthenticationSuccessEvent;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -66,6 +70,9 @@ public class AuthenticationSuccessListenerTest {
 
     @Mock
     private RoleService roleServiceMock;
+
+    @Mock
+    private UserAccessGuard userAccessGuardMock;
 
     @Mock
     private AuthenticationSuccessEvent eventMock;
@@ -112,6 +119,37 @@ public class AuthenticationSuccessListenerTest {
         verify(userServiceMock, never()).create(eq(GraviteeContext.getExecutionContext()), any(NewExternalUserEntity.class), anyBoolean());
         verify(userServiceMock, times(1)).connect(GraviteeContext.getExecutionContext(), userDetailsMock.getUsername());
         verify(userDetailsMock, times(1)).setOrganizationId(ORG_ID);
+    }
+
+    @Test
+    void should_refuse_the_login_of_a_user_who_may_not_act() {
+        when(eventMock.getAuthentication()).thenReturn(authenticationMock);
+        when(authenticationMock.getPrincipal()).thenReturn(userDetailsMock);
+        when(userDetailsMock.getSource()).thenReturn(USERSOURCE);
+        when(userDetailsMock.getSourceId()).thenReturn(USERSOURCEID);
+        when(userDetailsMock.getUsername()).thenReturn(USERNAME);
+        when(userServiceMock.findBySource(any(), eq(USERSOURCE), eq(USERSOURCEID), eq(false))).thenReturn(userEntity);
+        when(userServiceMock.connect(any(), eq(USERNAME))).thenThrow(new UserNotActiveException(USERNAME));
+
+        assertThrows(DisabledException.class, () -> listener.onApplicationEvent(eventMock));
+    }
+
+    @Test
+    void should_refuse_a_suspended_user_before_writing_its_profile() {
+        when(eventMock.getAuthentication()).thenReturn(authenticationMock);
+        when(authenticationMock.getPrincipal()).thenReturn(userDetailsMock);
+        when(userDetailsMock.getSource()).thenReturn(USERSOURCE);
+        when(userDetailsMock.getSourceId()).thenReturn(USERSOURCEID);
+        when(userDetailsMock.getFirstname()).thenReturn("New first name");
+        when(userEntity.getId()).thenReturn(USERNAME);
+        when(userEntity.getFirstname()).thenReturn("Old first name");
+        when(userServiceMock.findBySource(any(), eq(USERSOURCE), eq(USERSOURCEID), eq(false))).thenReturn(userEntity);
+        doThrow(new UserNotActiveException(USERNAME)).when(userAccessGuardMock).assertCanAct(USERNAME);
+
+        assertThrows(DisabledException.class, () -> listener.onApplicationEvent(eventMock));
+
+        verify(userServiceMock).findBySource(any(), eq(USERSOURCE), eq(USERSOURCEID), eq(false));
+        verifyNoMoreInteractions(userServiceMock);
     }
 
     @Test
