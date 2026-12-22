@@ -57,7 +57,7 @@ class UserQueryServiceImplTest {
     }
 
     @Test
-    void should_count_the_active_and_pending_people_of_the_organization() throws TechnicalException {
+    void should_count_the_active_pending_and_suspended_people_of_the_organization() throws TechnicalException {
         when(userRepository.search(any(), any())).thenReturn(new Page<>(List.<User>of(), 0, 1, 7));
 
         assertThat(cut.countPeople(ORG_ID)).isEqualTo(7);
@@ -66,7 +66,11 @@ class UserQueryServiceImplTest {
         var pageable = ArgumentCaptor.forClass(Pageable.class);
         verify(userRepository).search(criteria.capture(), pageable.capture());
         assertThat(criteria.getValue().getOrganizationId()).isEqualTo(ORG_ID);
-        assertThat(criteria.getValue().getStatuses()).containsExactlyInAnyOrder(UserStatus.ACTIVE, UserStatus.PENDING);
+        assertThat(criteria.getValue().getStatuses()).containsExactlyInAnyOrder(
+            UserStatus.ACTIVE,
+            UserStatus.PENDING,
+            UserStatus.SUSPENDED
+        );
         assertThat(criteria.getValue().getExcludedSources()).containsExactly("cloud-token");
         assertThat(criteria.getValue().getExcludedServiceAccountSource()).isEqualTo("gravitee");
         assertThat(pageable.getValue().pageSize()).isEqualTo(1);
