@@ -15,12 +15,13 @@
  */
 import { HarnessLoader } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
-import { Component, input } from '@angular/core';
+import { Component, input, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { GmdCheckboxGroupComponent } from './gmd-checkbox-group.component';
 import { GmdCheckboxGroupComponentHarness } from './gmd-checkbox-group.component.harness';
 import { GMD_FORM_STATE_STORE } from '../../services/gmd-form-state.store';
+import { GMD_RESOLVED_OPTIONS } from '../../services/gmd-resolved-options';
 
 @Component({
   template: `
@@ -55,16 +56,21 @@ describe('GmdCheckboxGroupComponent', () => {
   let harness: GmdCheckboxGroupComponentHarness;
 
   let mockStore: { updateField: jest.Mock; removeField: jest.Mock };
+  const resolvedOptions = signal<Record<string, string[]>>({});
 
   beforeEach(async () => {
     mockStore = {
       updateField: jest.fn(),
       removeField: jest.fn(),
     };
+    resolvedOptions.set({});
 
     await TestBed.configureTestingModule({
       imports: [TestHostComponent],
-      providers: [{ provide: GMD_FORM_STATE_STORE, useValue: mockStore }],
+      providers: [
+        { provide: GMD_FORM_STATE_STORE, useValue: mockStore },
+        { provide: GMD_RESOLVED_OPTIONS, useValue: resolvedOptions },
+      ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(TestHostComponent);
@@ -112,6 +118,33 @@ describe('GmdCheckboxGroupComponent', () => {
       expect(options).toEqual(['France', 'Spain']);
     });
 
+    it('should show the options resolved for its field key instead of the EL fallback', () => {
+      resolvedOptions.set({ country: ['France', 'Germany', 'Italy'] });
+      fixture.componentRef.setInput('fieldKey', 'country');
+      fixture.componentRef.setInput('options', "{#api.metadata['countries']}:France,Spain");
+      fixture.detectChanges();
+
+      expect(checkboxGroupComponent.optionsVM()).toEqual(['France', 'Germany', 'Italy']);
+    });
+
+    it('should keep the EL fallback when no options are resolved for its field key', () => {
+      resolvedOptions.set({ other: ['Germany'], country: [] });
+      fixture.componentRef.setInput('fieldKey', 'country');
+      fixture.componentRef.setInput('options', "{#api.metadata['countries']}:France,Spain");
+      fixture.detectChanges();
+
+      expect(checkboxGroupComponent.optionsVM()).toEqual(['France', 'Spain']);
+    });
+
+    it('should ignore resolved options when its options are not an EL expression', () => {
+      resolvedOptions.set({ country: ['Germany'] });
+      fixture.componentRef.setInput('fieldKey', 'country');
+      fixture.componentRef.setInput('options', 'France,Spain');
+      fixture.detectChanges();
+
+      expect(checkboxGroupComponent.optionsVM()).toEqual(['France', 'Spain']);
+    });
+
     it('should parse comma-separated options', () => {
       fixture.componentRef.setInput('options', 'option1,option2,option3');
       fixture.detectChanges();
@@ -146,6 +179,15 @@ describe('GmdCheckboxGroupComponent', () => {
   });
 
   describe('Config errors', () => {
+    it('should report a missing EL fallback even when options are resolved for its field key', () => {
+      resolvedOptions.set({ country: ['France', 'Germany'] });
+      fixture.componentRef.setInput('fieldKey', 'country');
+      fixture.componentRef.setInput('options', "{#api.metadata['countries']}");
+      fixture.detectChanges();
+
+      expect(checkboxGroupComponent.configErrors()).toContainEqual(expect.objectContaining({ code: 'missingElFallback' }));
+    });
+
     it('should return missingElFallback when EL options have no fallback values', () => {
       fixture.componentRef.setInput('fieldKey', 'country');
       fixture.componentRef.setInput('options', "{#api.metadata['countries']}");
