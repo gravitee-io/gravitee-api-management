@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import {
+  bumpedDistributionVersions,
   chainsDistributionRelease,
   changedFiles,
   changedVersionProperties,
@@ -122,10 +123,22 @@ const versionProperties = comparedWithBase
 const onlyVersionProperties = comparedWithBase
   ? changesOnlyVersionProperties(diffRef(GIT_COMMON_COMMIT_HASH, GIT_BASE_BRANCH))
   : Promise.resolve(false);
+const distributionVersions = comparedWithBase
+  ? bumpedDistributionVersions(diffRef(GIT_COMMON_COMMIT_HASH, GIT_BASE_BRANCH))
+  : Promise.resolve([]);
 
-Promise.all([changed, versionProperties, onlyVersionProperties, dockerTagAsLatest, releasedTags, supportBranches, releaseDistributionAfter])
+Promise.all([
+  changed,
+  versionProperties,
+  onlyVersionProperties,
+  distributionVersions,
+  dockerTagAsLatest,
+  releasedTags,
+  supportBranches,
+  releaseDistributionAfter,
+])
   .then(
-    ([changes, properties, onlyProperties, tagAsLatest, tags, branches, distributionAfter]) =>
+    ([changes, properties, onlyProperties, bumpedVersions, tagAsLatest, tags, branches, distributionAfter]) =>
       ({
         baseBranch: GIT_BASE_BRANCH,
         branch: CIRCLE_BRANCH,
@@ -145,6 +158,7 @@ Promise.all([changed, versionProperties, onlyVersionProperties, dockerTagAsLates
         changedFiles: changes,
         changedVersionProperties: properties,
         changesOnlyVersionProperties: onlyProperties,
+        bumpedDistributionVersions: bumpedVersions,
         apimVersionPath: APIM_VERSION_PATH ?? '/home/circleci/project/pom.xml',
         dockerTagAsLatest: tagAsLatest,
         releasedTags: tags,
