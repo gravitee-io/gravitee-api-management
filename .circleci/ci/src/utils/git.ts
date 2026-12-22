@@ -56,7 +56,8 @@ const removeDuplicate = (path: string, index: number, arr: string[]) => arr.inde
 export const changedVersionProperties = async (from: string, to = 'HEAD'): Promise<string[]> =>
   toChangedVersionProperties(await run('git', rootPomDiffArgs(from, to)));
 
-const rootPomDiffArgs = (from: string, to: string) => ['--no-pager', 'diff', '-U0', `${from}...${to}`, '--', ':(top)pom.xml'];
+const rootPomDiffArgs = (from: string, to: string) => pomDiffArgs('pom.xml', from, to);
+const pomDiffArgs = (pom: string, from: string, to: string) => ['--no-pager', 'diff', '-U0', `${from}...${to}`, '--', `:(top)${pom}`];
 
 const VERSION_PROPERTY_LINE = /^([+-])\s*<([A-Za-z0-9_.-]+\.version)>([^<]*)</;
 
@@ -88,6 +89,18 @@ export const toChangesOnlyVersionProperties = (stdout: string): boolean => {
   const lines = stdout.split('\n').filter((line) => /^[+-]/.test(line) && !/^(--- |\+\+\+ )/.test(line));
   return lines.length > 0 && lines.every((line) => VERSION_PROPERTY_LINE.test(line));
 };
+
+/**
+ * The version properties a branch changes in the distribution pom, where the bundled plugins are
+ * pinned. Empty as soon as the branch changes anything else in that pom.
+ * @param from sha of the commit where to start
+ * @param to sha of the commit where to stop. Choose HEAD if undefined
+ */
+export const bumpedDistributionVersions = async (from: string, to = 'HEAD'): Promise<string[]> =>
+  toBumpedVersions(await run('git', pomDiffArgs('gravitee-apim-distribution/pom.xml', from, to)));
+
+export const toBumpedVersions = (stdout: string): string[] =>
+  toChangesOnlyVersionProperties(stdout) ? toChangedVersionProperties(stdout) : [];
 
 /**
  * Every tag the remote carries.
