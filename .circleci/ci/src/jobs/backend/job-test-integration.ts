@@ -25,7 +25,9 @@ import {
 } from '../../commands';
 import { CircleCIEnvironment } from '../../pipelines';
 import { computeApimVersion } from '../../utils';
-import { assemblesPinnedCore } from '../../workflows/groups/changed-files';
+import { assemblesPinnedCore, bumpedPluginVersions } from '../../workflows/groups/changed-files';
+
+const SELECTED_TESTS = '/tmp/selected-tests';
 
 export class TestIntegrationJob {
   private static jobName = 'job-test-integration';
@@ -44,6 +46,9 @@ export class TestIntegrationJob {
     // Same rule as job-build-backend: a distribution-only change is tested against the core it pins.
     const coreVersion = assemblesPinnedCore(environment.changedFiles) ? '' : ` -Dapim.core.version=${computeApimVersion(environment)}`;
 
+    const bumpedPlugins = bumpedPluginVersions(environment);
+    const selects = bumpedPlugins.length > 0;
+
     const steps: Command[] = [
       new commands.Checkout(),
       ...withJdk(dynamicConfig, executor),
@@ -53,6 +58,7 @@ export class TestIntegrationJob {
       new commands.cache.Restore({
         keys: [`${config.cache.prefix}-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}`],
       }),
+      ...(selects ? [TestIntegrationJob.selectTests(bumpedPlugins, coreVersion)] : []),
       new commands.Run({
         name: 'Run tests',
         command: `cd gravitee-apim-distribution/gravitee-apim-distribution-integration-tests
@@ -60,10 +66,10 @@ export class TestIntegrationJob {
 circleci tests glob "src/test/java/**/*Test.java" | sed -e 's#^src/test/java/\\(.*\\)\\.java#\\1#' | tr "/" "." > all-tests
 
 # List all tests to run on this executor
-cat all-tests | circleci tests split --split-by=timings --timings-type=classname --time-default=10s > tests-to-run
+cat ${selects ? SELECTED_TESTS : 'all-tests'} | circleci tests split --split-by=timings --timings-type=classname --time-default=10s > tests-to-run
 
 # Compute exclusion list (use grep to invert the include list to an exclude list)
-cat all-tests | grep -xvf tests-to-run > /tmp/ignore_list
+cat all-tests | grep -xvf tests-to-run > /tmp/ignore_list${selects ? ' || true' : ''}
 
 # Add * add the end of each line of ignore_list to also exclude all inner classes
 sed -i 's/$/*/' /tmp/ignore_list
@@ -89,7 +95,21 @@ find . -type f -regex ".*/target/surefire-reports/.*xml" -exec cp {} ~/test-resu
     ];
 
     return new Job(TestIntegrationJob.jobName, executor, steps, {
-      parallelism: 3,
+      // What a plugin bump needs is a fraction of the suite: not worth setting up three machines.
+      parallelism: selects ? 1 : 3,
+    });
+  }
+
+  /**
+   * Keeps the test classes that reach a bumped plugin, from the compiled classes, so nothing has to be
+   * declared or maintained. Compiling here is not extra work: `Run tests` reuses the classes.
+   */
+  private static selectTests(bumpedPlugins: string[], coreVersion: string): commands.Run {
+    return new commands.Run({
+      name: 'Select the tests of the bumped plugins',
+      command: `cd gravitee-apim-distribution/gravitee-apim-distribution-integration-tests
+mvn --fail-fast -s ../../.gravitee.settings.xml test-compile dependency:build-classpath --no-transfer-progress -nsu${coreVersion} -Dskip.validation=true -Dgravitee.archrules.skip=true -Dmdep.includeScope=test -Dmdep.outputFile=/tmp/test-classpath
+python3 ../../.circleci/scripts/select-integration-tests.py --classpath /tmp/test-classpath --output ${SELECTED_TESTS} ${bumpedPlugins.join(' ')}`,
     });
   }
 }
