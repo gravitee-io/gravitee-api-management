@@ -39,7 +39,7 @@ Dropdown select input with label, validation, and error display. It is designed 
 - Comma-separated: `"Basic,Pro,Enterprise"`
 - EL expression with fallback: `"{#api.metadata['plans']}:Basic,Pro,Enterprise"`
 
-When options use EL, the fallback list is used for preview/editing contexts where runtime values cannot be resolved.
+When options use EL, the fallback list is used for preview/editing contexts where runtime values cannot be resolved. Provide `GMD_RESOLVED_OPTIONS` to show the options resolved for the field's `fieldKey` instead, as the Developer Portal does. An `options` attribute containing `]>` or `-->` is removed by the sanitizer: write `] >` in the expression.
 If no fallback is provided for an EL expression, the component reports a `missingElFallback` config error.
 
 ## Theming
