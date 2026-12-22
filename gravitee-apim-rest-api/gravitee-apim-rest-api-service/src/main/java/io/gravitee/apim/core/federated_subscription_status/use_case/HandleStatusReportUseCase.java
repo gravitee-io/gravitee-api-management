@@ -50,6 +50,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
 
@@ -69,6 +70,16 @@ public class HandleStatusReportUseCase {
     static final int MAX_OUTCOMES = 1_000;
     static final int MAX_ID_LENGTH = 128;
     static final int MAX_MESSAGE_LENGTH = 500;
+    private static final Pattern CONTROL_CHARACTER = Pattern.compile("[\\p{Cntrl}\\p{Cf}\\p{Zl}\\p{Zp}]");
+    private static final IntegrationAgentState.Broker UNRESOLVED_BROKER = new IntegrationAgentState.Broker(
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+    );
     static final String TOO_LARGE_MESSAGE = "Status report too large";
     static final String NO_INTEGRATION_MESSAGE = "Status report refused: the agent is not connected to an API integration";
     static final String STOPPED_MESSAGE = "Status sync stopped: %s";
@@ -149,25 +160,56 @@ public class HandleStatusReportUseCase {
         return state.withBrokers(validBrokers(input.brokers())).withProductPlanSettings(validSettings(input.productPlanSettings()));
     }
 
-    /** A broker whose product or service id is longer than {@link #MAX_ID_LENGTH} is not stored. */
+    /**
+     * A broker whose service id is longer than {@link #MAX_ID_LENGTH}, or holds control characters, is stored unresolved, without
+     * its ids, so that its product stays held; a product whose id is longer is not stored. A Message VPN name that is longer, or
+     * holds control characters, is stored blank and the broker kept.
+     */
     private static Map<String, List<IntegrationAgentState.Broker>> validBrokers(Map<String, List<IntegrationAgentState.Broker>> brokers) {
         if (brokers == null) {
             return null;
         }
         var valid = new HashMap<String, List<IntegrationAgentState.Broker>>();
         brokers.forEach((productId, productBrokers) -> {
-            var validProductBrokers = validId(productId) && productBrokers != null
-                ? productBrokers.stream().filter(HandleStatusReportUseCase::validBroker).toList()
-                : List.<IntegrationAgentState.Broker>of();
-            if (!validProductBrokers.isEmpty()) {
-                valid.put(productId, validProductBrokers);
+            if (validId(productId)) {
+                valid.put(productId, validProductBrokers(productBrokers));
             }
         });
         return valid;
     }
 
+    private static List<IntegrationAgentState.Broker> validProductBrokers(List<IntegrationAgentState.Broker> productBrokers) {
+        if (productBrokers == null) {
+            return List.of();
+        }
+        return productBrokers
+            .stream()
+            .map(broker -> validBroker(broker) ? withValidVpnName(broker) : UNRESOLVED_BROKER)
+            .toList();
+    }
+
+    private static boolean shortAndPrintable(String name) {
+        return name.length() <= MAX_ID_LENGTH && !CONTROL_CHARACTER.matcher(name).find();
+    }
+
     private static boolean validBroker(IntegrationAgentState.Broker broker) {
         return broker != null && optionalId(broker.messagingServiceId()) && optionalId(broker.cloudServiceId());
+    }
+
+    private static IntegrationAgentState.Broker withValidVpnName(IntegrationAgentState.Broker broker) {
+        var name = broker.msgVpnName();
+        if (name == null || shortAndPrintable(name)) {
+            return broker;
+        }
+        return new IntegrationAgentState.Broker(
+            broker.messagingServiceId(),
+            broker.cloudServiceId(),
+            broker.serviceState(),
+            broker.basicAuth(),
+            broker.managementPort(),
+            broker.issueSince(),
+            ""
+        );
     }
 
     private static Map<String, ProductPlanSetting> validSettings(Map<String, ProductPlanSetting> settings) {
@@ -184,7 +226,7 @@ public class HandleStatusReportUseCase {
     }
 
     private static boolean optionalId(String id) {
-        return id == null || id.length() <= MAX_ID_LENGTH;
+        return id == null || shortAndPrintable(id);
     }
 
     private static String stoppedReason(IntegrationAgentState state) {

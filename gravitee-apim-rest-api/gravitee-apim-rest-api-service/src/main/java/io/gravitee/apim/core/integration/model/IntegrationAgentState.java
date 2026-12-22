@@ -15,6 +15,9 @@
  */
 package io.gravitee.apim.core.integration.model;
 
+import io.gravitee.common.utils.TimeProvider;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -72,8 +75,18 @@ public record IntegrationAgentState(
     /**
      * One messaging service of a provider product, as the agent last read it. The states are the agent's names, kept as
      * read so that a value added by a newer agent is not lost; both are null when the service has no cloud service id.
+     * {@code issueSince} is when the broker entered its certificate-only issue, null while it has none. {@code msgVpnName}
+     * is the Message VPN of the service from the agent's last read that returned it, null until one did.
      */
-    public record Broker(String messagingServiceId, String cloudServiceId, String serviceState, String basicAuth, String managementPort) {}
+    public record Broker(
+        String messagingServiceId,
+        String cloudServiceId,
+        String serviceState,
+        String basicAuth,
+        String managementPort,
+        Instant issueSince,
+        String msgVpnName
+    ) {}
 
     /**
      * The agent connected with these capabilities and this organization read (null or blank when the read failed).
@@ -126,34 +139,45 @@ public record IntegrationAgentState(
     }
 
     /**
-     * Records the brokers of a report, keyed by the provider's product id, one per messaging service. A report without brokers
-     * (null) changes nothing, an empty one clears them. The brokers of a product are kept one per messaging service, sorted by
-     * its id, so that the same read in another order changes nothing. A product reported with no messaging service keeps its
-     * last brokers. An entry without product id is skipped.
+     * Records the brokers of a report, keyed by the provider's product id. A report without brokers (null) changes nothing.
+     * Otherwise the report is the full list: a stored product it does not name stays, with no broker, so that it is still
+     * listed and held as unresolved. The brokers of a product are kept one per messaging service, sorted by its id, so that
+     * the same read in another order changes nothing; a broker without messaging service id is kept after them, unresolved,
+     * and a product reported with none is kept with no broker. An entry without product id is skipped. A broker keeps the time
+     * it entered its certificate-only issue while the issue stays the same; a new issue starts now, and no issue clears it.
+     * A broker reported without Message VPN name, as after a failed read, keeps the last one.
      */
     public IntegrationAgentState withBrokers(Map<String, List<Broker>> reported) {
         if (reported == null) {
             return this;
         }
         var stored = brokers != null ? brokers : Map.<String, List<Broker>>of();
+        var now = TimeProvider.instantNow();
         var result = new HashMap<String, List<Broker>>();
+        stored.keySet().forEach(productId -> result.put(productId, List.of()));
         reported.forEach((productId, productBrokers) -> {
             if (productId == null || productBrokers == null) {
                 return;
             }
+            var previous = previousByService(stored.get(productId));
             var byService = new TreeMap<String, Broker>();
+            var withoutService = new ArrayList<Broker>();
             productBrokers
                 .stream()
-                .filter(broker -> broker != null && broker.messagingServiceId() != null)
-                .forEach(broker -> byService.put(broker.messagingServiceId(), broker));
-            var last = stored.get(productId);
-            if (byService.isEmpty() && last != null) {
-                result.put(productId, last);
-            } else if (byService.isEmpty()) {
-                result.put(productId, productBrokers.stream().filter(Objects::nonNull).toList());
-            } else {
-                result.put(productId, List.copyOf(byService.values()));
-            }
+                .filter(Objects::nonNull)
+                .forEach(broker -> {
+                    if (broker.messagingServiceId() != null) {
+                        byService.put(broker.messagingServiceId(), broker);
+                    } else {
+                        withoutService.add(broker);
+                    }
+                });
+            var merged = new ArrayList<Broker>();
+            byService.values().forEach(broker -> merged.add(merge(broker, previous.get(broker.messagingServiceId()), now)));
+            withoutService.forEach(broker ->
+                merged.add(withStartAndVpnName(broker, issueSince(broker, previous.get(null), now), broker.msgVpnName()))
+            );
+            result.put(productId, List.copyOf(merged));
         });
         return new IntegrationAgentState(
             capabilities,
@@ -164,6 +188,44 @@ public record IntegrationAgentState(
             result,
             statusSyncFailure
         );
+    }
+
+    /** The stored brokers by messaging service id, the first one without id under the null key. */
+    private static Map<String, Broker> previousByService(List<Broker> last) {
+        var previous = new HashMap<String, Broker>();
+        if (last != null) {
+            last
+                .stream()
+                .filter(Objects::nonNull)
+                .forEach(broker -> previous.putIfAbsent(broker.messagingServiceId(), broker));
+        }
+        return previous;
+    }
+
+    private static Broker merge(Broker broker, Broker previous, Instant now) {
+        var msgVpnName = broker.msgVpnName() == null && previous != null ? previous.msgVpnName() : broker.msgVpnName();
+        return withStartAndVpnName(broker, issueSince(broker, previous, now), msgVpnName);
+    }
+
+    private static Broker withStartAndVpnName(Broker broker, Instant issueSince, String msgVpnName) {
+        return new Broker(
+            broker.messagingServiceId(),
+            broker.cloudServiceId(),
+            broker.serviceState(),
+            broker.basicAuth(),
+            broker.managementPort(),
+            issueSince,
+            msgVpnName
+        );
+    }
+
+    private static Instant issueSince(Broker broker, Broker previous, Instant now) {
+        var issue = CertificateOnlyAccess.issueOf(broker);
+        if (issue == null) {
+            return null;
+        }
+        var keep = previous != null && previous.issueSince() != null && CertificateOnlyAccess.issueOf(previous) == issue;
+        return keep ? previous.issueSince() : now;
     }
 
     public IntegrationAgentState withStatusSyncFailure(String failure) {
@@ -213,6 +275,15 @@ public record IntegrationAgentState(
     /** mTLS subscriptions rely on recorded identities, so an agent without {@link #IDENTITY} gets none. */
     public boolean mtlsSupported() {
         return reportsIdentity() && capabilities.contains(MTLS);
+    }
+
+    /** The brokers the agent last read behind one provider product, empty when it reported none for that product. */
+    public List<Broker> brokersOf(String productId) {
+        if (brokers == null || productId == null) {
+            return List.of();
+        }
+        var productBrokers = brokers.get(productId);
+        return productBrokers != null ? productBrokers : List.of();
     }
 
     public boolean downgraded() {

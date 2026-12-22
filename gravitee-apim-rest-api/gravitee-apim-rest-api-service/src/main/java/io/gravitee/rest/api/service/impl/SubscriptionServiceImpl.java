@@ -44,6 +44,7 @@ import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.federated_subscription_status.crud_service.FederatedSubscriptionStatusCrudService;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
+import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessDomainService;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.plan.domain_service.PlanExcludedGroupsDomainService;
 import io.gravitee.apim.core.subscription.domain_service.AcceptSubscriptionDomainService;
@@ -192,6 +193,9 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
     private static final String RFC_3339_DATE_FORMAT = "yyyy-MM-dd'T'HH:mm:ss.SSSZ";
     private static final FastDateFormat dateFormatter = FastDateFormat.getInstance(RFC_3339_DATE_FORMAT);
     private static final String separator = ";";
+    /** Shown to the consumer: why the product is held is for the API owner and the integration admin. */
+    static final String FEDERATED_MTLS_SUBSCRIBE_HELD_MESSAGE =
+        "Subscribing to a federated mTLS plan is refused: the plan does not accept new subscriptions for now";
 
     @Lazy
     @Autowired
@@ -256,6 +260,9 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
 
     @Autowired
     private ApplicationPrimaryOwnerDomainService applicationPrimaryOwnerDomainService;
+
+    @Autowired
+    private CertificateOnlyAccessDomainService certificateOnlyAccessDomainService;
 
     @Autowired
     private RejectSubscriptionDomainService rejectSubscriptionDomainService;
@@ -730,6 +737,12 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             String clientCertificate = null;
             String federatedMtlsCommonName = null;
             if (planSecurityType == PlanSecurityType.MTLS) {
+                if (certificateOnlyAccessDomainService.holdReason(plan).isPresent()) {
+                    throw new ValidationDomainException(
+                        FEDERATED_MTLS_SUBSCRIBE_HELD_MESSAGE,
+                        Map.of("applicationId", application, "planId", plan)
+                    );
+                }
                 federatedMtlsCommonName = federatedMtlsCertificateRulesDomainService
                     .checkSubscribe(plan, application, federatedMtlsCaller(executionContext))
                     .orElse(null);

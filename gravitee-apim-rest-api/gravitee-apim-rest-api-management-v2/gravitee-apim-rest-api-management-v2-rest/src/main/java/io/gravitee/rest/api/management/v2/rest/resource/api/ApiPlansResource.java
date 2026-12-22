@@ -19,6 +19,7 @@ import static java.util.Comparator.comparingInt;
 
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessDomainService;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.plan.model.PlanUpdates;
 import io.gravitee.apim.core.plan.use_case.CreatePlanUseCase;
@@ -41,6 +42,7 @@ import io.gravitee.rest.api.management.v2.rest.model.CreatePlanV2;
 import io.gravitee.rest.api.management.v2.rest.model.CreatePlanV4;
 import io.gravitee.rest.api.management.v2.rest.model.DefinitionVersion;
 import io.gravitee.rest.api.management.v2.rest.model.Error;
+import io.gravitee.rest.api.management.v2.rest.model.PlanFederated;
 import io.gravitee.rest.api.management.v2.rest.model.PlanSecurityType;
 import io.gravitee.rest.api.management.v2.rest.model.PlanStatus;
 import io.gravitee.rest.api.management.v2.rest.model.PlansResponse;
@@ -139,6 +141,9 @@ public class ApiPlansResource extends AbstractResource {
     @Inject
     private GroupService groupService;
 
+    @Inject
+    private CertificateOnlyAccessDomainService certificateOnlyAccessDomainService;
+
     @PathParam("apiId")
     private String apiId;
 
@@ -201,7 +206,7 @@ public class ApiPlansResource extends AbstractResource {
         List<GenericPlanEntity> paginationData = computePaginationData(plans, paginationParam);
 
         return new PlansResponse()
-            .data(planMapper.convert(paginationData))
+            .data(planMapper.convert(paginationData).stream().map(this::withCertificateOnlyAccessMark).toList())
             .pagination(PaginationInfo.computePaginationInfo(plans.size(), paginationData.size(), paginationParam))
             .links(computePaginationLinks(plans.size(), paginationParam));
     }
@@ -263,9 +268,20 @@ public class ApiPlansResource extends AbstractResource {
             return Response.status(Response.Status.NOT_FOUND).entity(planNotFoundError(planId)).build();
         }
 
-        Response.ResponseBuilder builder = Response.ok(planMapper.mapGenericPlan(filterSensitiveData(planEntity)));
+        Response.ResponseBuilder builder = Response.ok(
+            withCertificateOnlyAccessMark(planMapper.mapGenericPlan(filterSensitiveData(planEntity)))
+        );
         Date updatedAt = resolvePlanUpdatedAt(planEntity);
         return applyCacheHeaders(builder, updatedAt).build();
+    }
+
+    private io.gravitee.rest.api.management.v2.rest.model.Plan withCertificateOnlyAccessMark(
+        io.gravitee.rest.api.management.v2.rest.model.Plan plan
+    ) {
+        if (plan.getActualInstance() instanceof PlanFederated federated) {
+            certificateOnlyAccessDomainService.notCheckedOnAllBrokers(federated.getId()).ifPresent(federated::setCertificateOnlyAccess);
+        }
+        return plan;
     }
 
     private static Date resolvePlanUpdatedAt(GenericPlanEntity planEntity) {

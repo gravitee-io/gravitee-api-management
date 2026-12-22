@@ -36,11 +36,14 @@ import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.integration.model.ProductPlanSetting;
+import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.IntegrationRepository;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -48,12 +51,15 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import lombok.SneakyThrows;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 class IntegrationCrudServiceImplTest {
+
+    private static final Date ISSUE_SINCE = new Date(1700000000000L);
 
     IntegrationRepository integrationRepository;
 
@@ -63,6 +69,11 @@ class IntegrationCrudServiceImplTest {
     void setUp() {
         integrationRepository = mock(IntegrationRepository.class);
         service = new IntegrationCrudServiceImpl(integrationRepository);
+    }
+
+    @AfterEach
+    void resetClock() {
+        TimeProvider.overrideClock(Clock.systemDefaultZone());
     }
 
     @Nested
@@ -329,13 +340,17 @@ class IntegrationCrudServiceImplTest {
                                 "cs-1",
                                 "EXISTS",
                                 "ENABLED",
-                                "REACHABLE"
+                                "REACHABLE",
+                                ISSUE_SINCE,
+                                "vpn-1"
                             ),
                             new io.gravitee.repository.management.model.integration.IntegrationAgentState.Broker(
                                 "ms-2",
                                 "cs-2",
                                 "EXISTS",
                                 "DISABLED",
+                                null,
+                                null,
                                 null
                             )
                         )
@@ -353,8 +368,8 @@ class IntegrationCrudServiceImplTest {
                         Map.of(
                             PRODUCT_P,
                             List.of(
-                                new IntegrationAgentState.Broker("ms-2", "cs-2", "EXISTS", "DISABLED", null),
-                                new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", "REACHABLE")
+                                new IntegrationAgentState.Broker("ms-2", "cs-2", "EXISTS", "DISABLED", null, null, null),
+                                new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", "REACHABLE", null, null)
                             )
                         )
                     )
@@ -373,13 +388,17 @@ class IntegrationCrudServiceImplTest {
         @Test
         @SneakyThrows
         void should_write_the_brokers_and_the_status_sync_failure() {
+            TimeProvider.overrideClock(Clock.fixed(ISSUE_SINCE.toInstant(), ZoneOffset.UTC));
             when(integrationRepository.findByIntegrationId(INTEGRATION_ID)).thenReturn(Optional.of(stored(storedState(1, null))));
             when(integrationRepository.updateAgentState(any(), anyLong(), any(), any())).thenReturn(true);
 
             service.updateAgentState(INTEGRATION_ID, state ->
                 state
                     .withBrokers(
-                        Map.of(PRODUCT_P, List.of(new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", "REACHABLE")))
+                        Map.of(
+                            PRODUCT_P,
+                            List.of(new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", "REACHABLE", null, "vpn-1"))
+                        )
                     )
                     .withStatusSyncFailure("Status sync not started")
             );
@@ -395,7 +414,9 @@ class IntegrationCrudServiceImplTest {
                             "cs-1",
                             "EXISTS",
                             "ENABLED",
-                            "REACHABLE"
+                            "REACHABLE",
+                            ISSUE_SINCE,
+                            "vpn-1"
                         )
                     )
                 )

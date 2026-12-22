@@ -215,7 +215,9 @@ public class StatusReportCommandHandler implements CommandHandler<StatusReportCo
                             broker.cloudServiceId(),
                             nameOf(broker.serviceState()),
                             nameOf(broker.basicAuth()),
-                            nameOf(broker.managementPort())
+                            nameOf(broker.managementPort()),
+                            null,
+                            broker.msgVpnName()
                         )
                     )
             );

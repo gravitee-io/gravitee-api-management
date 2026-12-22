@@ -27,6 +27,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.mapstruct.*;
 
 /**
@@ -288,21 +289,33 @@ public interface GraviteeMapper {
             .entrySet()
             .stream()
             .flatMap(entry ->
-                entry
-                    .getValue()
-                    .stream()
-                    .map(stored -> {
-                        var broker = new IntegrationMongo.Broker();
-                        broker.setProductId(entry.getKey());
-                        broker.setMessagingServiceId(stored.getMessagingServiceId());
-                        broker.setCloudServiceId(stored.getCloudServiceId());
-                        broker.setServiceState(stored.getServiceState());
-                        broker.setBasicAuth(stored.getBasicAuth());
-                        broker.setManagementPort(stored.getManagementPort());
-                        return broker;
-                    })
+                entry.getValue().isEmpty() ? Stream.of(noBroker(entry.getKey())) : toBrokers(entry.getKey(), entry.getValue())
             )
             .toList();
+    }
+
+    private static IntegrationMongo.Broker noBroker(String productId) {
+        var broker = new IntegrationMongo.Broker();
+        broker.setProductId(productId);
+        broker.setNoBroker(true);
+        return broker;
+    }
+
+    private static Stream<IntegrationMongo.Broker> toBrokers(String productId, List<IntegrationAgentState.Broker> brokers) {
+        return brokers
+            .stream()
+            .map(stored -> {
+                var broker = new IntegrationMongo.Broker();
+                broker.setProductId(productId);
+                broker.setMessagingServiceId(stored.getMessagingServiceId());
+                broker.setCloudServiceId(stored.getCloudServiceId());
+                broker.setServiceState(stored.getServiceState());
+                broker.setBasicAuth(stored.getBasicAuth());
+                broker.setManagementPort(stored.getManagementPort());
+                broker.setIssueSince(stored.getIssueSince());
+                broker.setMsgVpnName(stored.getMsgVpnName());
+                return broker;
+            });
     }
 
     default Map<String, List<IntegrationAgentState.Broker>> toBrokerMap(List<IntegrationMongo.Broker> brokers) {
@@ -310,19 +323,23 @@ public interface GraviteeMapper {
             return null;
         }
         var map = new HashMap<String, List<IntegrationAgentState.Broker>>();
-        brokers.forEach(broker ->
-            map
-                .computeIfAbsent(broker.getProductId(), productId -> new ArrayList<>())
-                .add(
-                    new IntegrationAgentState.Broker(
-                        broker.getMessagingServiceId(),
-                        broker.getCloudServiceId(),
-                        broker.getServiceState(),
-                        broker.getBasicAuth(),
-                        broker.getManagementPort()
-                    )
+        brokers.forEach(broker -> {
+            var productBrokers = map.computeIfAbsent(broker.getProductId(), productId -> new ArrayList<>());
+            if (Boolean.TRUE.equals(broker.getNoBroker())) {
+                return;
+            }
+            productBrokers.add(
+                new IntegrationAgentState.Broker(
+                    broker.getMessagingServiceId(),
+                    broker.getCloudServiceId(),
+                    broker.getServiceState(),
+                    broker.getBasicAuth(),
+                    broker.getManagementPort(),
+                    broker.getIssueSince(),
+                    broker.getMsgVpnName()
                 )
-        );
+            );
+        });
         return map;
     }
 

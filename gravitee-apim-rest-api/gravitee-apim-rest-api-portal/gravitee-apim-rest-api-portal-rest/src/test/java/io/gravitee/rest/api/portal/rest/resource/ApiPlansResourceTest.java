@@ -25,8 +25,19 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 
 import com.jayway.jsonpath.JsonPath;
+import fixtures.core.model.IntegrationFixture;
+import inmemory.ApiCrudServiceInMemory;
+import inmemory.IntegrationCrudServiceInMemory;
+import inmemory.PlanCrudServiceInMemory;
+import io.gravitee.apim.core.api.model.Api;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
+import io.gravitee.definition.model.DefinitionVersion;
+import io.gravitee.definition.model.federation.FederatedPlan;
+import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.rest.api.model.*;
 import io.gravitee.rest.api.model.api.ApiEntity;
+import io.gravitee.rest.api.model.context.OriginContext;
+import io.gravitee.rest.api.model.federation.FederatedApiEntity;
 import io.gravitee.rest.api.model.v4.api.GenericApiEntity;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.portal.rest.model.Error;
@@ -41,8 +52,10 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * @author Florent CHAMFROY (florent.chamfroy at graviteesource.com)
@@ -55,8 +68,24 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
     protected PlanEntity plan2;
     protected PlanEntity planWrongStatus;
 
+    @Autowired
+    private PlanCrudServiceInMemory planCrudService;
+
+    @Autowired
+    private ApiCrudServiceInMemory apiCrudService;
+
+    @Autowired
+    private IntegrationCrudServiceInMemory integrationCrudService;
+
     protected String contextPath() {
         return "apis/";
+    }
+
+    @AfterEach
+    void tearDown() {
+        planCrudService.reset();
+        apiCrudService.reset();
+        integrationCrudService.reset();
     }
 
     @BeforeEach
@@ -112,6 +141,72 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
         List<Plan> plans = plansResponse.getData();
         assertNotNull(plans);
         assertEquals(2, plans.size());
+    }
+
+    @Test
+    void should_hide_a_federated_mtls_plan_whose_product_is_not_confirmed_certificate_only() {
+        doReturn(true).when(groupService).isUserAuthorizedToAccessApiData(any(), any(), any());
+        var federatedApi = FederatedApiEntity.builder().id(API).visibility(Visibility.PUBLIC).build();
+        when(apiSearchService.findGenericById(GraviteeContext.getExecutionContext(), API, false, false, false)).thenReturn(federatedApi);
+        when(accessControlService.canConsumeApiFromPortal(GraviteeContext.getExecutionContext(), federatedApi)).thenReturn(true);
+        // A federated mTLS plan whose API and integration are unknown: its brokers cannot be resolved.
+        planCrudService.initWith(List.of(federatedMtlsPlan(plan1.getId())));
+
+        final Response response = target(API).path("plans").request().get();
+
+        assertEquals(OK_200, response.getStatus());
+        assertThat(response.readEntity(PlansResponse.class).getData()).extracting(Plan::getId).containsExactly(plan2.getId());
+    }
+
+    @Test
+    void should_list_a_federated_mtls_plan_whose_product_is_confirmed_certificate_only() {
+        doReturn(true).when(groupService).isUserAuthorizedToAccessApiData(any(), any(), any());
+        var federatedApi = FederatedApiEntity.builder().id(API).visibility(Visibility.PUBLIC).build();
+        when(apiSearchService.findGenericById(GraviteeContext.getExecutionContext(), API, false, false, false)).thenReturn(federatedApi);
+        when(accessControlService.canConsumeApiFromPortal(GraviteeContext.getExecutionContext(), federatedApi)).thenReturn(true);
+        planCrudService.initWith(List.of(federatedMtlsPlan(plan1.getId())));
+        apiCrudService.initWith(
+            List.of(Api.builder().id(API).name("Orders").originContext(new OriginContext.Integration("integration-1")).build())
+        );
+        var confirmed = new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "DISABLED", null, null, null);
+        integrationCrudService.initWith(
+            List.of(
+                IntegrationFixture.anApiIntegration()
+                    .withId("integration-1")
+                    .withAgentState(IntegrationAgentState.initial().withBrokers(Map.of("product-1", List.of(confirmed))))
+            )
+        );
+
+        final Response response = target(API).path("plans").request().get();
+
+        assertEquals(OK_200, response.getStatus());
+        assertThat(response.readEntity(PlansResponse.class).getData())
+            .extracting(Plan::getId)
+            .containsExactlyInAnyOrder(plan1.getId(), plan2.getId());
+    }
+
+    @Test
+    void should_not_hide_a_plan_of_an_api_that_is_not_federated() {
+        doReturn(true).when(groupService).isUserAuthorizedToAccessApiData(any(), any(), any());
+        planCrudService.initWith(List.of(federatedMtlsPlan(plan1.getId())));
+
+        final Response response = target(API).path("plans").request().get();
+
+        assertEquals(OK_200, response.getStatus());
+        assertThat(response.readEntity(PlansResponse.class).getData())
+            .extracting(Plan::getId)
+            .containsExactlyInAnyOrder(plan1.getId(), plan2.getId());
+    }
+
+    private static io.gravitee.apim.core.plan.model.Plan federatedMtlsPlan(String id) {
+        var definition = FederatedPlan.builder().id(id).stableId("product-1").security(PlanSecurity.builder().type("mtls").build()).build();
+        return io.gravitee.apim.core.plan.model.Plan.builder()
+            .id(id)
+            .referenceId(API)
+            .referenceType(GenericPlanEntity.ReferenceType.API)
+            .definitionVersion(DefinitionVersion.FEDERATED)
+            .federatedPlanDefinition(definition)
+            .build();
     }
 
     @Test

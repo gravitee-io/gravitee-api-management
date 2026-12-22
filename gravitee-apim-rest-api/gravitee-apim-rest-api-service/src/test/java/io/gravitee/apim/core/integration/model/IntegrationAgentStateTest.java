@@ -18,14 +18,21 @@ package io.gravitee.apim.core.integration.model;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.entry;
+import static org.assertj.core.api.Assertions.tuple;
 
 import fixtures.core.model.IntegrationFixture;
+import io.gravitee.common.utils.TimeProvider;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -265,9 +272,22 @@ class IntegrationAgentStateTest {
             "ms-1",
             "cs-1",
             "EXISTS",
-            "ENABLED",
-            "REACHABLE"
+            "DISABLED",
+            "REACHABLE",
+            null,
+            null
         );
+        private static final Instant T0 = Instant.parse("2026-12-01T10:00:00Z");
+
+        @BeforeEach
+        void fixClock() {
+            TimeProvider.overrideClock(Clock.fixed(T0, ZoneOffset.UTC));
+        }
+
+        @AfterEach
+        void resetClock() {
+            TimeProvider.overrideClock(Clock.systemDefaultZone());
+        }
 
         @Test
         void should_resume_a_hold_on_a_matching_organization_read() {
@@ -291,37 +311,166 @@ class IntegrationAgentStateTest {
         }
 
         @Test
-        void should_keep_the_brokers_when_the_report_carries_none_and_clear_them_on_an_empty_list() {
+        void should_keep_the_brokers_when_the_report_carries_none_and_keep_absent_products_without_broker() {
             var state = IntegrationAgentState.initial().withBrokers(Map.of("product-1", List.of(BROKER)));
 
             var kept = new AtomicReference<IntegrationAgentState>();
             assertThatCode(() -> kept.set(state.withBrokers(null))).doesNotThrowAnyException();
             assertThat(kept.get().brokers()).containsExactly(entry("product-1", List.of(BROKER)));
-            assertThat(state.withBrokers(Map.of()).brokers()).isEmpty();
+            assertThat(state.withBrokers(Map.of()).brokers()).containsExactly(entry("product-1", List.of()));
         }
 
         @Test
-        void should_keep_the_last_broker_of_a_product_reported_without_messaging_service() {
-            var noService = new IntegrationAgentState.Broker(null, null, "READ_FAILED", null, null);
+        void should_hold_a_confirmed_product_the_next_report_does_not_name() {
+            var state = IntegrationAgentState.initial()
+                .withBrokers(Map.of("product-1", List.of(BROKER)))
+                .withBrokers(Map.of("product-2", List.of(BROKER)));
+
+            assertThat(state.brokers()).containsOnly(entry("product-1", List.of()), entry("product-2", List.of(BROKER)));
+            assertThat(CertificateOnlyAccess.of("product-1", state.brokersOf("product-1")).confirmed()).isFalse();
+        }
+
+        @Test
+        void should_replace_the_brokers_of_a_product_reported_without_messaging_service() {
+            var noService = new IntegrationAgentState.Broker(null, null, "READ_FAILED", null, null, null, null);
             var state = IntegrationAgentState.initial()
                 .withBrokers(Map.of("product-1", List.of(BROKER)))
                 .withBrokers(Map.of("product-1", List.of(noService), "product-2", List.of(noService)));
 
-            assertThat(state.brokers()).containsOnly(entry("product-1", List.of(BROKER)), entry("product-2", List.of(noService)));
+            var unresolved = new IntegrationAgentState.Broker(null, null, "READ_FAILED", null, null, T0, null);
+            assertThat(state.brokers()).containsOnly(entry("product-1", List.of(unresolved)), entry("product-2", List.of(unresolved)));
+            assertThat(CertificateOnlyAccess.of("product-1", state.brokersOf("product-1")).confirmed()).isFalse();
         }
 
         @Test
-        void should_keep_one_broker_per_messaging_service_of_a_product_sorted_by_service() {
-            var disabled = new IntegrationAgentState.Broker("ms-2", "cs-2", "EXISTS", "DISABLED", null);
-            var noCloudService = new IntegrationAgentState.Broker("ms-0", null, null, null, null);
-            var noService = new IntegrationAgentState.Broker(null, null, "READ_FAILED", null, null);
-            var reread = new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "DISABLED", null);
+        void should_keep_a_broker_without_messaging_service_after_the_others_and_hold_the_product() {
+            var noService = new IntegrationAgentState.Broker(null, null, "READ_FAILED", null, null, null, null);
+            var state = IntegrationAgentState.initial().withBrokers(Map.of("product-1", List.of(noService, BROKER)));
+
+            assertThat(state.brokersOf("product-1")).containsExactly(
+                BROKER,
+                new IntegrationAgentState.Broker(null, null, "READ_FAILED", null, null, T0, null)
+            );
+            assertThat(CertificateOnlyAccess.of("product-1", state.brokersOf("product-1")).confirmed()).isFalse();
+        }
+
+        @Test
+        void should_keep_the_issue_start_of_a_broker_without_messaging_service_while_its_issue_stays() {
+            var enabled = new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", "REACHABLE", null, null);
+            var noService = new IntegrationAgentState.Broker(null, null, "READ_FAILED", null, null, null, null);
+            var first = IntegrationAgentState.initial().withBrokers(Map.of("product-1", List.of(enabled, noService)));
+            TimeProvider.overrideClock(Clock.fixed(T0.plusSeconds(60), ZoneOffset.UTC));
+
+            var next = first.withBrokers(Map.of("product-1", List.of(enabled, noService)));
+
+            assertThat(next.brokersOf("product-1")).extracting(IntegrationAgentState.Broker::issueSince).containsExactly(T0, T0);
+        }
+
+        @Test
+        void should_keep_one_broker_per_messaging_service_of_a_product_sorted_by_service_and_the_others_after() {
+            var disabled = new IntegrationAgentState.Broker("ms-2", "cs-2", "EXISTS", "DISABLED", null, null, null);
+            var noCloudService = new IntegrationAgentState.Broker("ms-0", null, null, null, null, null, null);
+            var noService = new IntegrationAgentState.Broker(null, null, "READ_FAILED", null, null, null, null);
+            var reread = new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "DISABLED", null, null, null);
 
             var state = IntegrationAgentState.initial().withBrokers(
                 Map.of("product-1", Arrays.asList(disabled, BROKER, null, noService, noCloudService, reread))
             );
 
-            assertThat(state.brokers()).containsOnly(entry("product-1", List.of(noCloudService, reread, disabled)));
+            assertThat(state.brokers()).containsOnly(
+                entry(
+                    "product-1",
+                    List.of(
+                        new IntegrationAgentState.Broker("ms-0", null, null, null, null, T0, null),
+                        reread,
+                        disabled,
+                        new IntegrationAgentState.Broker(null, null, "READ_FAILED", null, null, T0, null)
+                    )
+                )
+            );
+        }
+
+        @Test
+        void should_start_a_certificate_only_issue_at_its_first_read_and_keep_its_start_while_it_stays_the_same() {
+            var enabled = new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", "REACHABLE", null, null);
+            var first = IntegrationAgentState.initial().withBrokers(Map.of("product-1", List.of(enabled)));
+
+            TimeProvider.overrideClock(Clock.fixed(T0.plusSeconds(600), ZoneOffset.UTC));
+            var second = first.withBrokers(Map.of("product-1", List.of(enabled)));
+
+            assertThat(first.brokersOf("product-1")).extracting(IntegrationAgentState.Broker::issueSince).containsExactly(T0);
+            assertThat(second.brokersOf("product-1")).extracting(IntegrationAgentState.Broker::issueSince).containsExactly(T0);
+        }
+
+        @Test
+        void should_start_the_issue_of_a_broker_stored_without_a_start_at_the_next_report() {
+            var storedWithoutStart = new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", "REACHABLE", null, null);
+            var stored = new IntegrationAgentState(null, false, null, null, null, Map.of("product-1", List.of(storedWithoutStart)), null);
+
+            TimeProvider.overrideClock(Clock.fixed(T0.plusSeconds(600), ZoneOffset.UTC));
+            var next = stored.withBrokers(Map.of("product-1", List.of(storedWithoutStart)));
+
+            assertThat(next.brokersOf("product-1"))
+                .extracting(IntegrationAgentState.Broker::issueSince)
+                .containsExactly(T0.plusSeconds(600));
+        }
+
+        @Test
+        void should_restart_a_changed_certificate_only_issue_and_clear_a_resolved_one() {
+            var enabled = new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", "REACHABLE", null, null);
+            var readFailed = new IntegrationAgentState.Broker("ms-1", "cs-1", "READ_FAILED", null, null, null, null);
+            var disabled = new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "DISABLED", "REACHABLE", null, null);
+            var disabledReportedWithStart = new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "DISABLED", "REACHABLE", T0, null);
+            var first = IntegrationAgentState.initial().withBrokers(Map.of("product-1", List.of(enabled)));
+
+            TimeProvider.overrideClock(Clock.fixed(T0.plusSeconds(600), ZoneOffset.UTC));
+            var changed = first.withBrokers(Map.of("product-1", List.of(readFailed)));
+            var resolved = changed.withBrokers(Map.of("product-1", List.of(disabledReportedWithStart)));
+
+            assertThat(changed.brokersOf("product-1"))
+                .extracting(IntegrationAgentState.Broker::issueSince)
+                .containsExactly(T0.plusSeconds(600));
+            assertThat(resolved.brokersOf("product-1")).containsExactly(disabled);
+        }
+
+        @Test
+        void should_store_the_message_vpn_name_of_each_broker_and_take_a_new_one() {
+            var first = IntegrationAgentState.initial().withBrokers(
+                Map.of("product-1", List.of(new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", null, null, "vpn-a")))
+            );
+            var renamed = first.withBrokers(
+                Map.of("product-1", List.of(new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", null, null, "vpn-b")))
+            );
+
+            assertThat(first.brokersOf("product-1")).extracting(IntegrationAgentState.Broker::msgVpnName).containsExactly("vpn-a");
+            assertThat(renamed.brokersOf("product-1")).extracting(IntegrationAgentState.Broker::msgVpnName).containsExactly("vpn-b");
+        }
+
+        @Test
+        void should_keep_the_last_message_vpn_name_of_a_broker_reported_without_one() {
+            var read = IntegrationAgentState.initial().withBrokers(
+                Map.of(
+                    "product-1",
+                    List.of(
+                        new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", null, null, "vpn-a"),
+                        new IntegrationAgentState.Broker("ms-2", "cs-2", "EXISTS", "ENABLED", null, null, "vpn-b")
+                    )
+                )
+            );
+
+            var readFailed = read.withBrokers(
+                Map.of(
+                    "product-1",
+                    List.of(
+                        new IntegrationAgentState.Broker("ms-1", "cs-1", "READ_FAILED", null, null, null, null),
+                        new IntegrationAgentState.Broker("ms-3", "cs-3", "READ_FAILED", null, null, null, null)
+                    )
+                )
+            );
+
+            assertThat(readFailed.brokersOf("product-1"))
+                .extracting(IntegrationAgentState.Broker::messagingServiceId, IntegrationAgentState.Broker::msgVpnName)
+                .containsExactly(tuple("ms-1", "vpn-a"), tuple("ms-3", null));
         }
 
         @Test
