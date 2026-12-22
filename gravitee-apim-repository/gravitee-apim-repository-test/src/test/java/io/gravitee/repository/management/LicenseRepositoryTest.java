@@ -159,7 +159,7 @@ public class LicenseRepositoryTest extends AbstractManagementRepositoryTest {
         );
         assertThat(pastLastPage.getTotalElements()).isEqualTo(licenseCount);
         assertThat(pastLastPage.getContent()).isEmpty();
-        assertThat(fetchedIds).containsExactlyInAnyOrderElementsOf(expectedIds);
+        assertThat(fetchedIds).containsExactlyElementsOf(expectedIds.stream().sorted().toList());
     }
 
     @Test
