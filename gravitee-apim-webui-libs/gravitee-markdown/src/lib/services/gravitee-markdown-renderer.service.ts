@@ -124,7 +124,7 @@ export class GraviteeMarkdownRendererService {
    * @returns The HTML content with gmd-blocks transformed
    */
   public preprocessGmdBlocks(html: string): string {
-    return html.replace(/<gmd-md(?:\s+[^>]+)?>([\s\S]*?)<\/gmd-md>/gi, (match, rawContent) => {
+    return html.replace(/<gmd-md(?:\s[^>]*)?>([\s\S]*?)<\/gmd-md\s*>/gi, (match, rawContent) => {
       const attributes = this.extractAttributesFromGmdMdTag(match);
       const normalized = normalizeIndentation(rawContent);
       const rendered = marked(normalized) as string;
@@ -159,8 +159,8 @@ export class GraviteeMarkdownRendererService {
    * @returns The attributes string with leading space, or empty string if no attributes
    */
   private extractAttributesFromGmdMdTag(tag: string): string {
-    const attributesMatch = tag.match(/<gmd-md\s+(.+?)>/);
-    return attributesMatch ? ` ${attributesMatch[1]}` : '';
+    const attributes = tag.match(/^<gmd-md\s([^>]*)>/i)?.[1].trim();
+    return attributes ? ` ${attributes}` : '';
   }
 
   /**
