@@ -456,7 +456,7 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
             executionContext.getEnvironmentId(),
             ParameterReferenceType.ENVIRONMENT,
             false,
-            withInheritedFromKept(
+            withInheritedSendersKept(
                 keysLockedByInstallation(),
                 portalSettingsEntity.getEmail(),
                 storedEmail,
@@ -502,7 +502,7 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
             executionContext.getOrganizationId(),
             ParameterReferenceType.ORGANIZATION,
             trialInstance,
-            withInheritedFromKept(
+            withInheritedSendersKept(
                 Set.of(),
                 consoleSettingsEntity.getEmail(),
                 storedEmail,
@@ -643,25 +643,31 @@ public class ConfigServiceImpl extends AbstractService implements ConfigService 
     }
 
     /**
-     * The settings pages send back the From they display even when it is inherited. Storing it would pin today's
-     * inherited value at this scope, so the scope would stop following the Organization From or email.default_from.
+     * The settings pages send back the From and the branded senders they display even when they are inherited. Storing
+     * them would pin today's inherited value at this scope, so the scope would stop following the Organization or
+     * email.default_from.
      */
-    private Set<Key> withInheritedFromKept(
+    private Set<Key> withInheritedSendersKept(
         Set<Key> keysKeptAsStored,
         Email submitted,
         Email inEffect,
         String referenceId,
         ParameterReferenceType referenceType
     ) {
-        boolean inheritedFromSentBack =
+        Set<Key> keys = new HashSet<>(keysKeptAsStored);
+        if (
             submitted.getFrom() != null &&
             submitted.getFrom().equals(inEffect.getFrom()) &&
-            !parameterService.existsOnScope(Key.EMAIL_FROM, referenceId, referenceType);
-        if (!inheritedFromSentBack) {
-            return keysKeptAsStored;
+            !parameterService.existsOnScope(Key.EMAIL_FROM, referenceId, referenceType)
+        ) {
+            keys.add(Key.EMAIL_FROM);
         }
-        Set<Key> keys = new HashSet<>(keysKeptAsStored);
-        keys.add(Key.EMAIL_FROM);
+        if (
+            submitted.getBrandedSenders().equals(inEffect.getBrandedSenders()) &&
+            !parameterService.existsOnScope(Key.EMAIL_BRANDED_SENDERS, referenceId, referenceType)
+        ) {
+            keys.add(Key.EMAIL_BRANDED_SENDERS);
+        }
         return keys;
     }
 
