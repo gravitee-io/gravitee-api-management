@@ -28,7 +28,7 @@ import { publishAndDeployJobs } from './groups/publish-and-deploy-jobs';
 import { devEnvironmentJobs } from './groups/dev-environment-jobs';
 import { backendJobs } from './groups/backend-jobs';
 import { frontendJobs } from './groups/frontend-jobs';
-import { changedModules, shouldBuildHelm } from './groups/changed-files';
+import { shouldBuildHelm, touchesDistribution } from './groups/changed-files';
 
 export class PullRequestsWorkflow {
   static create(dynamicConfig: Config, environment: CircleCIEnvironment): Workflow {
@@ -113,10 +113,7 @@ export class PullRequestsWorkflow {
     requires.push(...frontend.requires);
 
     // Force validation workflow in case only distribution pom.xml has changed
-    if (
-      !requires.includes('Build backend') &&
-      changedModules(environment.changedFiles).some((file) => file.includes('gravitee-apim-distribution'))
-    ) {
+    if (!requires.includes('Build backend') && touchesDistribution(environment.changedFiles)) {
       addValidationJob = true;
       requires.push('Build backend');
     }
