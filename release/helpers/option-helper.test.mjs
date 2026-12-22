@@ -262,6 +262,15 @@ describe('parseArguments', () => {
     assert.equal(parsed['with-distribution'], true);
   });
 
+  it('does not let --allow-outdated-core swallow the line that follows it', () => {
+    process.argv = ['node', 'cli.js', 'steps/prepare_distribution_release.mjs', '--allow-outdated-core', '4.14'];
+
+    const parsed = parseArguments();
+
+    assert.deepEqual(parsed._, ['4.14']);
+    assert.equal(parsed['allow-outdated-core'], true);
+  });
+
   it('leaves out the arguments meant for zx itself', () => {
     process.argv = ['node', 'cli.js', '--quiet', 'steps/prepare_core_release.mjs', '4.14'];
 

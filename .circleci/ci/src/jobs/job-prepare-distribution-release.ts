@@ -28,6 +28,12 @@ const WEBUI_BUILD_FILES = [
   'gravitee-gamma/gravitee-gamma-control-plane-webui/build.json',
 ];
 
+/** The core fixes come with a test in either module: the first runs the pinned core, the second the core of the branch. */
+const INTEGRATION_TESTS = [
+  'gravitee-apim-distribution/gravitee-apim-distribution-integration-tests',
+  'gravitee-apim-gateway/gravitee-apim-gateway-integration-tests',
+];
+
 /**
  * Commits the distribution's release version, tags it, and reopens the branch on the next
  * development version. Publishing is not here: pushing the tag starts the lane that does it.
@@ -66,7 +72,7 @@ git config --global user.email "\${GIT_USER_EMAIL}"`,
       }),
       new commands.Run({
         name: `Tag ${tag} ${environment.isDryRun ? '- Dry Run' : ''}`,
-        command: `${afterCorePin ? PrepareDistributionReleaseJob.moveToBranchHead(environment) : ''}# The distribution's own pom, never the root's: the core releases under its own tag, and what
+        command: `${afterCorePin ? PrepareDistributionReleaseJob.moveToBranchHead(environment) : ''}${PrepareDistributionReleaseJob.checkPinnedCore(environment)}# The distribution's own pom, never the root's: the core releases under its own tag, and what
 # this assembles is the pin, which a reviewed pull request advances.
 sed -i "s#<changelist>.*</changelist>#<changelist></changelist>#" gravitee-apim-distribution/pom.xml
 
@@ -117,6 +123,54 @@ if ! grep -q "<revision>${version.full}</revision>" gravitee-apim-distribution/p
   echo "gravitee-apim-distribution/pom.xml on ${environment.branch} no longer carries ${environment.graviteeioVersion}."
   echo "The distribution has been released since the core was tagged. Release it with prepare_distribution_release."
   exit 1
+fi
+
+`;
+  }
+
+  /**
+   * Refuses to release a distribution whose pinned core misses a fix the branch already carries.
+   *
+   * No integration test runs on a release, so nothing else would notice. A commit that changes both
+   * the core and an integration test is taken as such a fix; the other core commits are listed only,
+   * since releasing without the very latest core is a legitimate choice. The core is what the root
+   * pom builds. `build.json` is left out: it carries the version of a UI, which ships from the branch.
+   * So are the integration tests: a commit that only adds or moves some leaves nothing to release.
+   *
+   * Each commit is judged alone: a fix whose integration test lands in another commit is listed only.
+   *
+   * Checked here rather than by the release command: after a core release, a commit can land between
+   * the core tag and this one.
+   */
+  private static checkPinnedCore(environment: CircleCIEnvironment): string {
+    const { major, minor } = parse(environment.graviteeioVersion).version;
+    return `PIN=$(sed -n 's:.*<apim.core.version>\\(.*\\)</apim.core.version>.*:\\1:p' gravitee-apim-distribution/pom.xml)
+git fetch --no-tags origin "refs/tags/core_\${PIN}:refs/tags/core_\${PIN}"
+CORE_MODULES=$(sed -n 's:.*<module>\\(.*\\)</module>.*:\\1:p' pom.xml | sort -u)
+MISSING_FIXES=""
+OTHER_COMMITS=""
+for commit in $(git rev-list --no-merges --fixed-strings --invert-grep --grep='[skip ci]' "core_\${PIN}..HEAD" -- pom.xml \${CORE_MODULES} ':(exclude)*/build.json' ${INTEGRATION_TESTS.map((path) => `':(exclude)${path}'`).join(' ')}); do
+  line="  $(git log -1 --format='%h %s' "\${commit}")"
+  if [ -n "$(git show --name-only --format= "\${commit}" -- ${INTEGRATION_TESTS.join(' ')})" ]; then
+    MISSING_FIXES="\${MISSING_FIXES}\${line}"$'\\n'
+  else
+    OTHER_COMMITS="\${OTHER_COMMITS}\${line}"$'\\n'
+  fi
+done
+if [ -n "\${OTHER_COMMITS}" ]; then
+  echo "Core commits this release does not ship, core \${PIN} being older:"
+  printf '%s' "\${OTHER_COMMITS}"
+fi
+if [ -n "\${MISSING_FIXES}" ]; then
+  echo "Core commits that came with an integration test, missing from core \${PIN}:"
+  printf '%s' "\${MISSING_FIXES}"
+${
+  environment.allowOutdatedCore
+    ? '  echo "Released without them, as asked with --allow-outdated-core."'
+    : `  echo "Release the core first: yarn prepare_core_and_distribution_release ${major}.${minor}"
+  echo "To release without them: yarn prepare_distribution_release ${major}.${minor} --allow-outdated-core"
+  exit 1`
+}
 fi
 
 `;
