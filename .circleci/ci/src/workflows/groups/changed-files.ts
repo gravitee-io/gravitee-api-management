@@ -67,7 +67,17 @@ function affectsFrontendJobs(file: string): boolean {
  * nothing Maven produces.
  */
 export function shouldBuildAllFront(changedFiles: string[]): boolean {
-  const frontDepsIdentifiers = ['package.json', 'nx.json', 'yarn.lock', '.gitignore', '.prettierrc'];
+  // '.yarn' stands for both the patches directory and .yarnrc.yml.
+  const frontDepsIdentifiers = [
+    'package.json',
+    'nx.json',
+    'yarn.lock',
+    'tsconfig.base.json',
+    '.yarn',
+    '.nvmrc',
+    '.gitignore',
+    '.prettierrc',
+  ];
   return (
     changedModules(changedFiles).some((file) => frontDepsIdentifiers.some((identifier) => file.includes(identifier))) ||
     // Full paths: the exclusions are subtrees of .circleci.
@@ -112,12 +122,24 @@ export function shouldBuildPortal(changedFiles: string[]): boolean {
   );
 }
 
+/**
+ * Drives the Gamma frontend jobs, and whether `Build backend` builds the UI of the Gamma modules.
+ *
+ * Any .circleci file counts, unlike for the other frontends: `Build backend` is what builds that UI.
+ * The web libs do too, as a Gamma module embeds gravitee-markdown.
+ */
 export function shouldBuildGammaUI(changedFiles: string[]): boolean {
   return (
-    shouldBuildAll(changedFiles) ||
     shouldBuildAllFront(changedFiles) ||
-    changedModules(changedFiles).some((file) => file.includes(config.components.gamma.rootDir))
+    changedModules(changedFiles).some((file) =>
+      ['.circleci', 'gravitee-apim-webui-libs', config.components.gamma.rootDir].some((identifier) => file.includes(identifier)),
+    )
   );
+}
+
+/** The distribution pins the Gamma modules released from other repositories, each with its own graphene. */
+export function shouldCheckGrapheneVersions(changedFiles: string[]): boolean {
+  return shouldBuildGammaUI(changedFiles) || changedModules(changedFiles).some((file) => file.includes('gravitee-apim-distribution'));
 }
 
 export function shouldBuildBackend(changedFiles: string[]): boolean {
