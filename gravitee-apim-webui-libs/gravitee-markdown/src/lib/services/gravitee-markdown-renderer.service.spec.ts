@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import { TestBed } from '@angular/core/testing';
+import { marked } from 'marked';
 
 import { GraviteeMarkdownRendererService } from './gravitee-markdown-renderer.service';
 
@@ -403,7 +404,7 @@ console.log(special);
 
 > Final blockquote to test parsing`,
         expected:
-          '<h1 id="special-characters-test">Special Characters Test</h1>\n<blockquote>\n<p>This is a blockquote at root level<br>It spans multiple lines<br>And should render properly</p>\n</blockquote>\n<ul>\n<li>List item with special characters: &gt; &lt; * #</li>\n<li>Another item with symbols: @ $ % ^ &amp;</li>\n</ul>\n<h2 id="code-with-special-characters">Code with special characters</h2>\n<pre><code class="language-javascript">// This code contains special characters\nconst special = &quot;&amp;gt; &amp;lt; * # @ $ % ^ &amp;amp;&quot;;\nconsole.log(special);\n</code></pre>\n<blockquote>\n<p>Final blockquote to test parsing</p>\n</blockquote>\n',
+          '<h1 id="special-characters-test">Special Characters Test</h1>\n<blockquote>\n<p>This is a blockquote at root level<br>It spans multiple lines<br>And should render properly</p>\n</blockquote>\n<ul>\n<li>List item with special characters: &gt; &lt; * #</li>\n<li>Another item with symbols: @ $ % ^ &amp;</li>\n</ul>\n<h2 id="code-with-special-characters">Code with special characters</h2>\n<pre><code class="language-javascript">// This code contains special characters\nconst special = &quot;&gt; &lt; * # @ $ % ^ &amp;&quot;;\nconsole.log(special);\n</code></pre>\n<blockquote>\n<p>Final blockquote to test parsing</p>\n</blockquote>\n',
       },
     ];
 
@@ -473,6 +474,47 @@ console.log(special);
       expect(result).toContain('<gmd-input name="test2"></gmd-input>');
       expect(result).toContain('<gmd-input name="test3"></gmd-input>');
       expect(result).toContain('<gmd-input name="test4"></gmd-input>');
+    });
+  });
+
+  describe('Special characters', () => {
+    it.each([
+      { case: 'inline code', content: '`a < b && c > d`' },
+      { case: 'a code block', content: '```\na < b && c > d\n```' },
+      { case: 'inline code in a table', content: '| a |\n|---|\n| `a < b && c > d` |' },
+      { case: 'inline code in a gmd-md', content: '<gmd-md>\n`a < b && c > d`\n</gmd-md>' },
+    ])('should escape $case once', ({ content }) => {
+      expect(service.render(content)).toMatch(/<code>a &lt; b &amp;&amp; c &gt; d\n?<\/code>/);
+    });
+
+    it.each(['`a &lt; &quot;b&quot;`', '<gmd-md>`a &lt; &quot;b&quot;`</gmd-md>'])(
+      'should read the entities of the code in %s as characters',
+      content => {
+        const body = new DOMParser().parseFromString(service.render(content), 'text/html').body;
+
+        expect(body.querySelector('code')?.textContent).toEqual('a < "b"');
+      },
+    );
+
+    it('should escape the characters after a backslash once', () => {
+      expect(service.render('a \\< b \\> c \\& d')).toContain('<p>a &lt; b &gt; c &amp; d</p>');
+    });
+
+    it('should give the code as written to the marked extensions of the host application', () => {
+      const defaults = marked.defaults;
+      marked.use({
+        walkTokens: token => {
+          if (token.type === 'code') {
+            token.text = `host(${token.text})`;
+          }
+        },
+      });
+
+      try {
+        expect(service.render('```\na < b\n```')).toContain('host(a &lt; b)');
+      } finally {
+        marked.setOptions(defaults);
+      }
     });
   });
 
