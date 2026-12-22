@@ -108,6 +108,11 @@ public class CloseSubscriptionDomainService {
         return solaceNotFoundQueryService.isNotFound(subscription) ? Optional.of(NOT_FOUND_REASON) : Optional.empty();
     }
 
+    /** Why the close, a reject, of this pending subscription is refused now, if it is. */
+    public Optional<String> pendingCloseRefusal(SubscriptionEntity pending) {
+        return rejectSubscriptionDomainService.rejectRefusal(pending);
+    }
+
     @Inject
     public void setSolaceNotFoundQueryService(SolaceNotFoundQueryService solaceNotFoundQueryService) {
         this.solaceNotFoundQueryService = solaceNotFoundQueryService;
