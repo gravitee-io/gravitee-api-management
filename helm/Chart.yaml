@@ -30,6 +30,8 @@ annotations:
   # "changes" must be the last section in this file, because a CI job clean it after each release
   ###########
   artifacthub.io/changes: |
+    - kind: added
+      description: "Allow operators to disable Portal UI resolution with portal.uiResolverEnabled while retaining the Portal API proxy (PORTAL-437)"
     - kind: changed
       description: "Use the Portal API for portal UI routing, mount each UI's configuration in its own directory and probe Nginx independently of tenant routing (PORTAL-65)"
     - kind: changed

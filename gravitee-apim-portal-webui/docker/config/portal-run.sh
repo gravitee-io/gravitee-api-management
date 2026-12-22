@@ -17,6 +17,12 @@
 
 set -eu
 
+resolver_enabled=${PORTAL_UI_RESOLVER_ENABLED-true}
+case "$resolver_enabled" in
+    true|false) ;;
+    *) echo "Invalid PORTAL_UI_RESOLVER_ENABLED. Expected true or false." >&2; exit 1 ;;
+esac
+
 html=/usr/share/nginx/html
 templates=/etc/nginx/portal
 www=/rw.mount/www
@@ -98,7 +104,6 @@ if [ -n "${PORTAL_API_INTERNAL_URL:-}" ]; then
     authority=${PORTAL_API_INTERNAL_URL#*://}
     export PORTAL_API_ORIGIN="${PORTAL_API_INTERNAL_URL%%:*}://${authority%%/*}"
     export PORTAL_API_PATH="${PORTAL_API_INTERNAL_URL#"$PORTAL_API_ORIGIN"}"
-    envsubst '$PORTAL_API_ORIGIN $PORTAL_API_PATH $PORTAL_ENVIRONMENT_ID' < "$templates/portal-routing.conf" > "$conf/routing.inc"
     envsubst '$PORTAL_API_INTERNAL_URL' < "$templates/portal-api.conf" > "$conf/api.inc"
     case "$PORTAL_API_ORIGIN" in
         https://*) cat >> "$conf/api.inc" <<'TLS'
@@ -109,8 +114,18 @@ TLS
         ;;
     esac
 else
-    echo "No container-reachable Portal API URL configured. Using DEFAULT_PORTAL. Set PORTAL_API_INTERNAL_URL to enable environment selection." >&2
     echo 'location ^~ /portal/ { return 404; }' > "$conf/api.inc"
+fi
+
+# Disabling UI resolution must leave the Portal API proxy available for bootstrap and login.
+if [ "$resolver_enabled" = true ] && [ -n "${PORTAL_API_INTERNAL_URL:-}" ]; then
+    envsubst '$PORTAL_API_ORIGIN $PORTAL_API_PATH $PORTAL_ENVIRONMENT_ID' < "$templates/portal-routing.conf" > "$conf/routing.inc"
+else
+    if [ "$resolver_enabled" = false ]; then
+        echo "Portal UI resolver disabled. Using DEFAULT_PORTAL=$DEFAULT_PORTAL." >&2
+    else
+        echo "No container-reachable Portal API URL configured. Using DEFAULT_PORTAL. Set PORTAL_API_INTERNAL_URL to enable environment selection." >&2
+    fi
     cat > "$conf/routing.inc" <<'LEGACY'
 rewrite ^/next/assets/config\.json$ /_portal-internal/next/config.json last;
 rewrite ^/next/(build\.json|oauth2-redirect\.html)$ /_portal-internal/next/$1 last;

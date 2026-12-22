@@ -403,6 +403,70 @@ tests:
           path: spec.template.spec.containers[0].env
           count: 4
 
+  - it: Should disable UI resolution independently of the Portal API proxy
+    template: portal/portal-deployment.yaml
+    set:
+      fullnameOverride: example
+      portal.uiResolverEnabled: false
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PORTAL_UI_RESOLVER_ENABLED
+            value: "false"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PORTAL_API_INTERNAL_URL
+            value: http://example-api:83/portal
+
+  - it: Should preserve explicit resolver enablement
+    template: portal/portal-deployment.yaml
+    set:
+      portal.uiResolverEnabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PORTAL_UI_RESOLVER_ENABLED
+            value: "true"
+
+  - it: Should reject non-boolean portal.uiResolverEnabled
+    template: portal/portal-deployment.yaml
+    set:
+      portal.uiResolverEnabled: "false"
+    asserts:
+      - failedTemplate:
+          errorMessage: portal.uiResolverEnabled must be a boolean
+
+  - it: Should reject conflicting resolver settings
+    template: portal/portal-deployment.yaml
+    set:
+      portal:
+        uiResolverEnabled: false
+        env:
+          - name: PORTAL_UI_RESOLVER_ENABLED
+            value: "true"
+    asserts:
+      - failedTemplate:
+          errorMessage: Set PORTAL_UI_RESOLVER_ENABLED only once
+
+  - it: Should accept the flag through legacy extraEnvs when the chart setting is unset
+    template: portal/portal-deployment.yaml
+    set:
+      portal.deployment.extraEnvs:
+        - name: PORTAL_UI_RESOLVER_ENABLED
+          value: "false"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PORTAL_UI_RESOLVER_ENABLED
+            value: "false"
+      - lengthEqual:
+          path: spec.template.spec.containers[0].env
+          count: 5
+
   - it: Should set DEFAULT_PORTAL environment variable with classic value by default
     template: portal/portal-deployment.yaml
     asserts:

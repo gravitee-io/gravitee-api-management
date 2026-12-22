@@ -52,7 +52,7 @@ Set `PORTAL_API_INTERNAL_URL` to the Portal API base reachable from Nginx, such 
 The browser continues to use `PORTAL_API_URL`. Without an explicit upstream, Nginx uses an absolute, non-loopback
 `PORTAL_API_URL`. A relative or local browser URL alone preserves deployment-wide routing for older installations.
 Configure an internal address to enable environment selection. A configured resolver outage propagates an error.
-The upstream must support `GET` and `HEAD` on `/ui/_routing` and recognize the public host, including nonstandard ports.
+With UI resolution enabled, the upstream must support `GET` and `HEAD` on `/ui/_routing` and recognize the public host, including nonstandard ports.
 The ingress must preserve that host and strip the deployment prefix. Use `/_portal-health` for container probes.
 
 The resolver selects the root document, runtime configuration, build metadata and Swagger callback.
@@ -64,6 +64,43 @@ Copied resources resolve against the selected entry: behind a prefix-stripping p
 `PORTAL_BASE_HREF=/apim-portal/`, the same sprite is available at `/apim-portal/icons/action.svg`
 and `/apim-portal/classic/icons/action.svg`. The runtime configuration and Swagger OAuth callback
 also resolve against the entry base.
+
+== Temporarily disable Portal UI resolution
+
+The standard, Chainguard and FIPS images use the same startup script. `PORTAL_UI_RESOLVER_ENABLED` defaults to
+`true` when omitted. Set it to exactly `false` to skip UI resolver requests while keeping the configured
+`/portal/` proxy. Empty values and other spellings fail startup. Resolver failures never activate this mode.
+
+All hosts on the deployment use `DEFAULT_PORTAL` at the main URL and on unprefixed deep links.
+Use `classic` or `next`. Missing or invalid defaults select Classic.
+Explicit `/classic/` and `/next/` entries serve their respective applications.
+Runtime configuration, build metadata and Swagger callbacks follow the selected entry.
+Static files, configuration mounts and deployment prefixes are unchanged.
+
+Before switching a shared Cloud deployment, verify that every domain can safely use that default.
+Nginx no longer validates the host or Next access through the resolver before serving the document.
+Keep ingress host restrictions and application and API access controls in place.
+A Classic default cannot select Next automatically for a dedicated Next-only portal.
+Do not switch if a host could open the wrong portal or access disabled content.
+Check registered login and logout URLs for the selected entry, including the public prefix.
+Avoid switching during an authorization flow that returns to an unprefixed URL.
+
+. Keep the current image and API settings. For Docker, recreate the container with
+  `-e PORTAL_UI_RESOLVER_ENABLED=false -e DEFAULT_PORTAL=classic` or choose `next`.
+  In the MongoDB Quick Setup, set the same variables under `portal_ui.environment` and run
+  `docker compose up -d --no-deps --force-recreate portal_ui` with the same image version.
+  For Helm, set `portal.uiResolverEnabled: false` and `portal.defaultPortal` and roll out the deployment.
+. Wait for all replicas to restart with the new configuration. Check for `Portal UI resolver disabled`
+  and verify that UI navigation no longer calls `/portal/ui/_routing`. A restart with the old environment
+  does not pick up a changed variable.
+. Reload each portal. Check the root and explicit entries, bootstrap environment and portal IDs,
+  protected content, login, logout and Swagger callbacks. Check the API separately from `/_portal-health`.
+. Once the resolver works again, set the variable to `true` or remove it, recreate the containers
+  and verify the saved preferences on each host. No preference or database change is required.
+
+The browser still needs a working Portal API for bootstrap and authentication. The configured proxy
+still needs a valid, resolvable upstream. For incompatible packaging, mounts or backend versions,
+restore compatible image and deployment versions together.
 
 == Testing Nginx
 
@@ -85,6 +122,9 @@ Run `sh docker/tests/mounts.sh portal-routing-test` to check the image defaults,
 mounts, mixed installations and legacy precedence. Each routing test also simulates a reused volume
 containing obsolete files from an earlier build. The script also checks startup with an empty configuration,
 legacy deployments with only a browser URL, and a configured but unreachable resolver.
+The suite checks both resolver states and switches from dynamic to static routing and back on the same
+writable volume. Run it against each image variant before release. It uses a test upstream.
+Verify real tenant isolation and authentication separately.
 
 For the MongoDB Quick Setup, the browser reaches the Portal API at `http://localhost:8083/portal`.
 Nginx reaches the same API over the Compose network at `http://management_api:8083/portal`. Preserve the

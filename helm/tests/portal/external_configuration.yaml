@@ -55,12 +55,18 @@ tests:
     template: portal/portal-deployment.yaml
     set:
       portal:
+        uiResolverEnabled: false
         enforceEnvironmentId: TEST
         extraVolumes: |
           - name: config
             secret:
               secretName: external-portal
     asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PORTAL_UI_RESOLVER_ENABLED
+            value: "false"
       - contains:
           path: spec.template.spec.containers[0].env
           content:
