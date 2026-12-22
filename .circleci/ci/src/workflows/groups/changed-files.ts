@@ -45,11 +45,33 @@ export function shouldBuildAll(changedFiles: string[]): boolean {
   );
 }
 
+/**
+ * The parts of the CI project no frontend job is made of.
+ *
+ * Listing what is left out rather than what counts errs the safe way: a file added anywhere else in
+ * .circleci wakes the frontend jobs without anyone remembering to add it here.
+ */
+const CI_PATHS_WITHOUT_FRONTEND = [
+  /^\.circleci\/ci\/src\/jobs\/(backend|helm|test-container)\//,
+  /^\.circleci\/ci\/src\/workflows\/workflow-[^/]*release\.ts$/,
+  // The generator's own specs and fixtures: the setup job runs them, whatever they describe.
+  /^\.circleci\/ci\/src\/(.+\/)?tests\//,
+];
+
+function affectsFrontendJobs(file: string): boolean {
+  return file.split('/')[0] === '.circleci' && !CI_PATHS_WITHOUT_FRONTEND.some((path) => path.test(file));
+}
+
+/**
+ * The root pom is left out: the frontend projects are linted, tested and built by yarn, and read
+ * nothing Maven produces.
+ */
 export function shouldBuildAllFront(changedFiles: string[]): boolean {
-  const frontDepsIdentifiers = ['package.json', 'nx.json', 'yarn.lock'];
+  const frontDepsIdentifiers = ['package.json', 'nx.json', 'yarn.lock', '.gitignore', '.prettierrc'];
   return (
-    shouldBuildAll(changedFiles) ||
-    changedModules(changedFiles).some((file) => frontDepsIdentifiers.some((identifier) => file.includes(identifier)))
+    changedModules(changedFiles).some((file) => frontDepsIdentifiers.some((identifier) => file.includes(identifier))) ||
+    // Full paths: the exclusions are subtrees of .circleci.
+    changedFiles.some(affectsFrontendJobs)
   );
 }
 
@@ -91,7 +113,11 @@ export function shouldBuildPortal(changedFiles: string[]): boolean {
 }
 
 export function shouldBuildGammaUI(changedFiles: string[]): boolean {
-  return shouldBuildAllFront(changedFiles) || changedModules(changedFiles).some((file) => file.includes(config.components.gamma.rootDir));
+  return (
+    shouldBuildAll(changedFiles) ||
+    shouldBuildAllFront(changedFiles) ||
+    changedModules(changedFiles).some((file) => file.includes(config.components.gamma.rootDir))
+  );
 }
 
 export function shouldBuildBackend(changedFiles: string[]): boolean {
