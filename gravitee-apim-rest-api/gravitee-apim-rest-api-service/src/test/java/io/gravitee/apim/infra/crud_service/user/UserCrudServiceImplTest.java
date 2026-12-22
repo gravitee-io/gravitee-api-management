@@ -26,11 +26,14 @@ import io.gravitee.apim.core.user.model.EncodedPassword;
 import io.gravitee.apim.core.user.model.IdpSource;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.model.User;
+import io.gravitee.repository.management.model.UserStatus;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
+import io.gravitee.rest.api.service.exceptions.UserStateConflictException;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
+import java.util.Optional;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -260,6 +263,65 @@ public class UserCrudServiceImplTest {
             userRepository.failsWith(new TechnicalException("error"));
 
             var throwable = catchThrowable(() -> service.update(BaseUserEntity.builder().id("user-id").build()));
+
+            assertThat(throwable).isInstanceOf(TechnicalManagementException.class);
+        }
+    }
+
+    @Nested
+    class UpdateAccess {
+
+        @Test
+        void should_write_the_status_and_the_cut_off_and_keep_the_rest_of_the_user() {
+            var stored = aRepositoryUser();
+            stored.setPassword("$2a$hashed");
+            stored.setLoginCount(7L);
+            stored.setIsServiceAccount(false);
+            userRepository.initWith(List.of(stored));
+            var cutOff = Date.from(Instant.parse("2024-06-01T00:00:00Z"));
+
+            var result = service.updateAccess("user-id", "SUSPENDED", Optional.of(cutOff));
+
+            var updated = userRepository.storage().get("user-id");
+            SoftAssertions.assertSoftly(soft -> {
+                soft.assertThat(updated.getStatus()).isEqualTo(UserStatus.SUSPENDED);
+                soft.assertThat(updated.getSessionsValidAfter()).isEqualTo(cutOff);
+                soft.assertThat(updated.getPassword()).isEqualTo("$2a$hashed");
+                soft.assertThat(updated.getLoginCount()).isEqualTo(7L);
+                soft.assertThat(updated.getIsServiceAccount()).isFalse();
+                soft.assertThat(result.getStatus()).isEqualTo("SUSPENDED");
+            });
+        }
+
+        @Test
+        void should_keep_the_stored_cut_off_when_none_is_given() {
+            var stored = aRepositoryUser();
+            var cutOff = Date.from(Instant.parse("2024-06-01T00:00:00Z"));
+            stored.setSessionsValidAfter(cutOff);
+            userRepository.initWith(List.of(stored));
+
+            service.updateAccess("user-id", "ACTIVE", Optional.empty());
+
+            assertThat(userRepository.storage().get("user-id").getSessionsValidAfter()).isEqualTo(cutOff);
+        }
+
+        @Test
+        void should_answer_a_conflict_when_the_user_was_deleted_in_the_meantime() {
+            var stored = aRepositoryUser();
+            stored.setStatus(UserStatus.ARCHIVED);
+            userRepository.initWith(List.of(stored));
+
+            var throwable = catchThrowable(() -> service.updateAccess("user-id", "SUSPENDED", Optional.of(new Date())));
+
+            assertThat(throwable).isInstanceOf(UserStateConflictException.class);
+            assertThat(userRepository.storage().get("user-id").getStatus()).isEqualTo(UserStatus.ARCHIVED);
+        }
+
+        @Test
+        void should_throw_when_repository_fails() {
+            userRepository.failsWith(new TechnicalException("error"));
+
+            var throwable = catchThrowable(() -> service.updateAccess("user-id", "SUSPENDED", Optional.of(new Date())));
 
             assertThat(throwable).isInstanceOf(TechnicalManagementException.class);
         }
