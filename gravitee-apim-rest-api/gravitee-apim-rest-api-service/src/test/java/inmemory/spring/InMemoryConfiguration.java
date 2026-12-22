@@ -147,6 +147,11 @@ public class InMemoryConfiguration {
     }
 
     @Bean
+    public UserAccessServiceInMemory userAccessService() {
+        return new UserAccessServiceInMemory();
+    }
+
+    @Bean
     public UserQueryServiceInMemory userQueryService(UserCrudServiceInMemory userCrudService) {
         return new UserQueryServiceInMemory(userCrudService);
     }
