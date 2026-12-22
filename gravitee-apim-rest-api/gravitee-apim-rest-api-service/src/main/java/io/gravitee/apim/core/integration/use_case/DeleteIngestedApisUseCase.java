@@ -43,7 +43,9 @@ import io.gravitee.common.utils.TimeProvider;
 import io.reactivex.rxjava3.core.Flowable;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
@@ -80,7 +82,7 @@ public class DeleteIngestedApisUseCase {
                 ApiFieldFilter.builder().pictureExcluded(true).definitionExcluded(true).build()
             )
             .toList();
-        closeSubscriptionsOf(
+        var leftoversByApi = closeSubscriptionsAndReadLeftoversOf(
             apisToDelete
                 .stream()
                 .filter(api -> api.getApiLifecycleState() != Api.ApiLifecycleState.PUBLISHED)
@@ -95,6 +97,10 @@ public class DeleteIngestedApisUseCase {
                         skippedCounter.incrementAndGet();
                     } else {
                         delete(api, input.auditInfo);
+                        federatedSubscriptionsClosureDomainService.endWatchedLeftovers(
+                            leftoversByApi.getOrDefault(api.getId(), List.of()),
+                            input.auditInfo
+                        );
                         deletedCounter.incrementAndGet();
                     }
                 },
@@ -110,9 +116,9 @@ public class DeleteIngestedApisUseCase {
 
     /**
      * Refused as a whole, nothing closed or deleted, when a federated close cannot be confirmed or a subscription's access
-     * may remain in the provider without the caller's acknowledgement.
+     * may remain in the provider without the caller's acknowledgement. Returns the leftovers by API.
      */
-    private void closeSubscriptionsOf(List<Api> apis, Input input) {
+    private Map<String, List<SubscriptionEntity>> closeSubscriptionsAndReadLeftoversOf(List<Api> apis, Input input) {
         var plans = apis
             .stream()
             .flatMap(api -> planQueryService.findAllByApiId(api.getId()).stream())
@@ -133,7 +139,10 @@ public class DeleteIngestedApisUseCase {
         } else {
             federatedSubscriptionsClosureDomainService.closeAll(activeSubscriptionIds, input.auditInfo);
         }
-        federatedSubscriptionsClosureDomainService.endWatchedLeftovers(subscriptionIds, input.auditInfo);
+        return federatedSubscriptionsClosureDomainService
+            .leftovers(subscriptionIds)
+            .stream()
+            .collect(Collectors.groupingBy(SubscriptionEntity::referenceIdOrApiId));
     }
 
     @Builder

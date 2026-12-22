@@ -792,7 +792,7 @@ public class ApiServiceImplTest {
     }
 
     @Test
-    void should_close_the_subscriptions_of_a_federated_api_before_its_plans_and_end_the_watch_before_deleting_them() throws Exception {
+    void should_close_the_subscriptions_of_a_federated_api_before_its_plans_and_end_the_watch_once_it_is_deleted() throws Exception {
         var closure = mock(FederatedSubscriptionsClosureDomainService.class);
         ReflectionTestUtils.setField(apiService, "federatedSubscriptionsClosureDomainService", closure);
         api.setDefinitionVersion(DefinitionVersion.FEDERATED);
@@ -806,16 +806,38 @@ public class ApiServiceImplTest {
         SubscriptionEntity subscription = new SubscriptionEntity();
         subscription.setId(SUBSCRIPTION_ID);
         when(subscriptionService.findByApi(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(Collections.singleton(subscription));
+        var leftovers = List.of(io.gravitee.apim.core.subscription.model.SubscriptionEntity.builder().id(SUBSCRIPTION_ID).build());
+        when(closure.leftovers(List.of(SUBSCRIPTION_ID))).thenReturn(leftovers);
 
         apiService.delete(GraviteeContext.getExecutionContext(), API_ID, true, true);
 
         InOrder inOrder = inOrder(closure, planService, subscriptionService, apiRepository);
         inOrder.verify(closure).checkLeftoversAcknowledged(List.of(SUBSCRIPTION_ID), true);
         inOrder.verify(closure).closeAll(eq(List.of(SUBSCRIPTION_ID)), any());
-        inOrder.verify(closure).endWatchedLeftovers(eq(List.of(SUBSCRIPTION_ID)), any());
+        inOrder.verify(closure).leftovers(List.of(SUBSCRIPTION_ID));
         inOrder.verify(planService).close(GraviteeContext.getExecutionContext(), PLAN_ID);
         inOrder.verify(subscriptionService).delete(GraviteeContext.getExecutionContext(), SUBSCRIPTION_ID);
         inOrder.verify(apiRepository).delete(API_ID);
+        inOrder.verify(closure).endWatchedLeftovers(eq(leftovers), any());
+    }
+
+    @Test
+    void should_keep_watching_the_leftovers_of_a_federated_api_whose_deletion_fails() throws Exception {
+        var closure = mock(FederatedSubscriptionsClosureDomainService.class);
+        ReflectionTestUtils.setField(apiService, "federatedSubscriptionsClosureDomainService", closure);
+        api.setDefinitionVersion(DefinitionVersion.FEDERATED);
+        when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
+        SubscriptionEntity subscription = new SubscriptionEntity();
+        subscription.setId(SUBSCRIPTION_ID);
+        when(subscriptionService.findByApi(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(Collections.singleton(subscription));
+        doThrow(new TechnicalException("API deletion failed")).when(apiRepository).delete(API_ID);
+
+        assertThatThrownBy(() -> apiService.delete(GraviteeContext.getExecutionContext(), API_ID, true, true)).isInstanceOf(
+            TechnicalManagementException.class
+        );
+
+        verify(apiRepository).delete(API_ID);
+        verify(closure, never()).endWatchedLeftovers(any(), any());
     }
 
     @Test

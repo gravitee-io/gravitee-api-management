@@ -85,7 +85,16 @@ class FederatedSubscriptionsClosureDomainServiceTest {
     private static final String PROXY_API_ID = "proxy-api";
 
     private final SubscriptionCrudServiceInMemory subscriptionCrudService = new SubscriptionCrudServiceInMemory();
-    private final AuditCrudServiceInMemory auditCrudService = new AuditCrudServiceInMemory();
+    private final Set<String> failingAuditEvents = new HashSet<>();
+    private final AuditCrudServiceInMemory auditCrudService = new AuditCrudServiceInMemory() {
+        @Override
+        public void create(AuditEntity auditEntity) {
+            if (failingAuditEvents.remove(auditEntity.getEvent())) {
+                throw new IllegalStateException("audit store unavailable");
+            }
+            super.create(auditEntity);
+        }
+    };
     private final TriggerNotificationDomainServiceInMemory triggerNotificationService = new TriggerNotificationDomainServiceInMemory();
     private final ApplicationCrudServiceInMemory applicationCrudService = new ApplicationCrudServiceInMemory();
     private final ApiCrudServiceInMemory apiCrudService = new ApiCrudServiceInMemory();
@@ -102,6 +111,7 @@ class FederatedSubscriptionsClosureDomainServiceTest {
     private final MembershipQueryServiceInMemory membershipQueryService = new MembershipQueryServiceInMemory();
     private final RoleQueryServiceInMemory roleQueryService = new RoleQueryServiceInMemory();
     private final List<SubscriptionEntity> watchEnded = new ArrayList<>();
+    private final Set<String> failingWatchEnds = new HashSet<>();
     private final List<SubscriptionEntity> watchedClosedInGraviteeOnly = new ArrayList<>();
     private final List<String> notFoundInSolace = new ArrayList<>();
     private Api federatedApi;
@@ -162,6 +172,9 @@ class FederatedSubscriptionsClosureDomainServiceTest {
 
                 @Override
                 public void endWatch(SubscriptionEntity leftover) {
+                    if (failingWatchEnds.contains(leftover.getId())) {
+                        throw new IllegalStateException("watch store unavailable");
+                    }
                     watchEnded.add(leftover);
                 }
             },
@@ -457,13 +470,43 @@ class FederatedSubscriptionsClosureDomainServiceTest {
             aSubscription("closed", federatedApi.getId(), CLOSED, Map.of())
         );
 
-        service.endWatchedLeftovers(List.of("closed-in-gravitee", "closed"), AUDIT_INFO);
+        service.endWatchedLeftovers(service.leftovers(List.of("closed-in-gravitee", "closed")), AUDIT_INFO);
 
         assertThat(watchEnded).extracting(SubscriptionEntity::getId).containsExactly("closed-in-gravitee");
         assertThat(auditCrudService.storage())
             .extracting(AuditEntity::getEvent)
             .containsOnly("SUBSCRIPTION_LEFTOVER_ACKNOWLEDGED")
             .hasSize(2);
+    }
+
+    @Test
+    void should_end_the_watch_of_the_other_leftovers_when_one_fails() {
+        givenSubscriptions(
+            aSubscription("failing", federatedApi.getId(), CLOSED, Map.of("closedInGraviteeOnly", "true")),
+            aSubscription("closed-in-gravitee", federatedApi.getId(), CLOSED, Map.of("closedInGraviteeOnly", "true"))
+        );
+        failingWatchEnds.add("failing");
+
+        assertThatCode(() ->
+            service.endWatchedLeftovers(service.leftovers(List.of("failing", "closed-in-gravitee")), AUDIT_INFO)
+        ).doesNotThrowAnyException();
+
+        assertThat(watchEnded).extracting(SubscriptionEntity::getId).containsExactly("closed-in-gravitee");
+    }
+
+    @Test
+    void should_end_the_watch_of_the_other_leftovers_when_one_fails_to_be_audited() {
+        givenSubscriptions(
+            aSubscription("failing", federatedApi.getId(), CLOSED, Map.of("closedInGraviteeOnly", "true")),
+            aSubscription("closed-in-gravitee", federatedApi.getId(), CLOSED, Map.of("closedInGraviteeOnly", "true"))
+        );
+        failingAuditEvents.add("SUBSCRIPTION_LEFTOVER_ACKNOWLEDGED");
+
+        assertThatCode(() ->
+            service.endWatchedLeftovers(service.leftovers(List.of("failing", "closed-in-gravitee")), AUDIT_INFO)
+        ).doesNotThrowAnyException();
+
+        assertThat(watchEnded).extracting(SubscriptionEntity::getId).containsExactly("closed-in-gravitee");
     }
 
     @Test
