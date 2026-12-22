@@ -99,6 +99,35 @@ describe('predicates on full paths', () => {
       expect(shouldTestRepository([reporterFile])).toBe(false);
     });
 
+    describe('on a root pom change', () => {
+      const bumps = (...changedVersionProperties: string[]) => ({ changedVersionProperties, changesOnlyVersionProperties: true });
+
+      it('is left alone by versions no repository module resolves', () => {
+        expect(shouldTestRepository(['pom.xml'], bumps('gravitee-connector-http.version', 'kafka.version'))).toBe(false);
+      });
+
+      it.each(['gravitee-node.version', 'gravitee-kubernetes.version', 'mongo.version', 'some-new-library.version'])(
+        'is woken by %s, even next to a version it does not resolve',
+        (property) => {
+          expect(shouldTestRepository(['pom.xml'], bumps('gravitee-connector-http.version', property))).toBe(true);
+        },
+      );
+
+      it('is woken when the pom changes beyond its versions, or when that is unknown', () => {
+        const changedVersionProperties = ['gravitee-connector-http.version'];
+        expect(shouldTestRepository(['pom.xml'], { changedVersionProperties, changesOnlyVersionProperties: false })).toBe(true);
+        expect(shouldTestRepository(['pom.xml'], { changedVersionProperties })).toBe(true);
+        expect(shouldTestRepository(['pom.xml'])).toBe(true);
+      });
+
+      it('is still woken by the other files of the change', () => {
+        const harmless = bumps('gravitee-connector-http.version');
+        expect(shouldTestRepository(['pom.xml', 'gravitee-apim-bom/pom.xml'], harmless)).toBe(true);
+        expect(shouldTestRepository(['pom.xml', 'gravitee-apim-repository/pom.xml'], harmless)).toBe(true);
+        expect(shouldTestRepository(['pom.xml', 'gravitee-apim-gateway/pom.xml'], harmless)).toBe(false);
+      });
+    });
+
     it('still wakes the reporter tests', () => {
       expect(shouldTestReporter([reporterEs])).toBe(true);
     });
