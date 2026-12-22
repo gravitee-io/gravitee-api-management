@@ -1199,6 +1199,42 @@ public class EmailServiceTest {
         assertThat(captureSentMessage().getFrom()).isEqualTo(PLATFORM_DEFAULT_FROM);
     }
 
+    @Test
+    public void should_send_with_the_default_tenant_when_a_locked_organization_has_a_stored_from() throws Exception {
+        service = serviceWithSesTenants("{organizationId}", "gravitee-cloud");
+        when(brandedSenderPolicy.isLocked(ORGANIZATION_ID)).thenReturn(true);
+        stubStoredSender("Organization <noreply@organization.com>", "[]");
+        stubInstallationSender(PLATFORM_DEFAULT_FROM, "[]");
+        stubTemplateResolution(ORGANIZATION_ID, "Test email title");
+
+        service.sendEmailNotification(
+            ORGANIZATION_CONTEXT,
+            new EmailNotificationBuilder().template(TEMPLATE).to("developer@example.com").build()
+        );
+
+        MimeMessage sent = captureSentMimeMessage();
+        assertThat(from(parse(sent))).isEqualTo(PLATFORM_DEFAULT_FROM);
+        assertThat(sesTenantOf(sent)).isEqualTo("gravitee-cloud");
+    }
+
+    @Test
+    public void should_send_with_the_organization_id_as_tenant_when_an_unlocked_organization_has_a_stored_from() throws Exception {
+        service = serviceWithSesTenants("{organizationId}", "gravitee-cloud");
+        when(brandedSenderPolicy.isLocked(ORGANIZATION_ID)).thenReturn(false);
+        stubStoredSender("Organization <noreply@organization.com>", "[]");
+        stubInstallationSender(PLATFORM_DEFAULT_FROM, "[]");
+        stubTemplateResolution(ORGANIZATION_ID, "Test email title");
+
+        service.sendEmailNotification(
+            ORGANIZATION_CONTEXT,
+            new EmailNotificationBuilder().template(TEMPLATE).to("developer@example.com").build()
+        );
+
+        MimeMessage sent = captureSentMimeMessage();
+        assertThat(from(parse(sent))).isEqualTo("noreply@organization.com");
+        assertThat(sesTenantOf(sent)).isEqualTo(ORGANIZATION_ID);
+    }
+
     private List<ILoggingEvent> warningsWhenSending(ExecutionContext... contexts) {
         return captureLogs(EmailServiceImpl.class, () -> {
             for (ExecutionContext context : contexts) {
