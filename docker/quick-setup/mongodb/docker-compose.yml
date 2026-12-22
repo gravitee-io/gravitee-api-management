@@ -162,7 +162,8 @@ services:
             # Browsers use the published port. Nginx reaches the same API over the Compose network.
             - PORTAL_API_URL=http://localhost:8083/portal
             - PORTAL_API_INTERNAL_URL=http://management_api:8083/portal
-            #- DEFAULT_PORTAL=next # Used when the environment inherits the deployment default.
+            #- DEFAULT_PORTAL=next # Used when inherited or when UI resolution is disabled.
+            #- PORTAL_UI_RESOLVER_ENABLED=false # Use DEFAULT_PORTAL for all hosts and keep the API proxy.
         volumes:
             - apim-portal-ui-logs:/var/log/nginx
         networks:

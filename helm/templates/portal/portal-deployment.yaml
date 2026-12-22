@@ -137,10 +137,22 @@ spec:
             - name: PORTAL_ENVIRONMENT_ID
               value: {{ $environmentId | quote }}
             {{- end }}
+            {{- $resolverDefined := not (kindIs "invalid" .Values.portal.uiResolverEnabled) }}
+            {{- if $resolverDefined }}
+              {{- if not (kindIs "bool" .Values.portal.uiResolverEnabled) }}
+                {{- fail "portal.uiResolverEnabled must be a boolean" }}
+              {{- end }}
+            - name: PORTAL_UI_RESOLVER_ENABLED
+              value: {{ .Values.portal.uiResolverEnabled | quote }}
+            {{- end }}
             {{- $upstreamDefined := false }}
             {{- range $portalEnv }}
               {{- if and $environmentId (eq .name "PORTAL_ENVIRONMENT_ID") }}
                 {{- fail "Set portal.enforceEnvironmentId instead of supplying PORTAL_ENVIRONMENT_ID twice" }}
+              {{- end }}
+              {{- if eq .name "PORTAL_UI_RESOLVER_ENABLED" }}
+                {{- if $resolverDefined }}{{ fail "Set PORTAL_UI_RESOLVER_ENABLED only once" }}{{ end }}
+                {{- $resolverDefined = true }}
               {{- end }}
               {{- if eq .name "PORTAL_API_INTERNAL_URL" }}{{ $upstreamDefined = true }}{{ end }}
             {{- end }}

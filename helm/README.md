@@ -545,12 +545,25 @@ For multiple domains on one control plane, leave the shared environment and port
 The chart uses `portal.baseURL` for the browser and `PORTAL_API_URL`, falling back to the Portal API route.
 When the API service is enabled, Nginx uses its internal Portal API URL. For an external service, set
 `PORTAL_API_INTERNAL_URL` in `portal.env` if the browser URL is relative, local or unreachable from the pod.
-A configured upstream must serve `/ui/_routing`. A failed request propagates an error.
+With UI resolution enabled, a configured upstream must serve `/ui/_routing`. Resolver errors propagate.
 The default probes use `/_portal-health` to check Nginx independently of the resolver.
 
 Preserve the public host and port, strip the deployment prefix once and overwrite untrusted forwarding headers
 at ingress. On a shared ingress, verify that each domain selects its own environment and portal ID. Keep HTML,
 runtime configuration and bootstrap responses out of shared caches.
+
+For a temporary deployment-wide rollback on a compatible Portal UI image, set `portal.uiResolverEnabled: false`
+and choose `portal.defaultPortal` (`classic` or `next`). The chart passes the boolean as
+`PORTAL_UI_RESOLVER_ENABLED`. Leaving it unset omits the variable and the image defaults to `true`.
+Use either the chart setting or a single environment entry in `portal.env` or the legacy
+`portal.deployment.extraEnvs`. Do not quote the boolean in the chart setting.
+
+Static routing bypasses the resolver for all hosts while keeping the Portal API proxy and bootstrap.
+It cannot enforce host-specific UI selection, including Next-only domains, or check Next access before
+serving HTML. Verify domain isolation, access controls and registered callbacks before switching a shared
+deployment. Wait for the rollout to finish, then check each host's portal, login and API access.
+To restore saved environment preferences, verify resolver availability, set `portal.uiResolverEnabled: true`
+and complete another rollout. Neither change requires an image change or a data migration.
 
 Upgrade the backend before enabling routing. Roll out the chart and Portal UI image together.
 The new image accepts the old configuration mounts, which take precedence when both paths are mounted.

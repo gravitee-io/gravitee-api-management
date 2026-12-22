@@ -23,6 +23,7 @@ envsubst '$HTTP_PORT $PORTAL_ENVIRONMENT_ID' < /tests/resolver.conf > /rw.mount/
 mkdir -p /rw.mount/www/classic/assets /rw.mount/www/next/static-next
 echo stale > /rw.mount/www/classic/assets/gio-icons.svg
 echo stale > /rw.mount/www/next/static-next/retired.js
+: > /rw.mount/requests.log
 sh /portal-run.sh &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true' EXIT
@@ -49,6 +50,11 @@ document() {
     grep -qi '^Cache-Control: private, no-store' /rw.mount/headers
 }
 next=next.example:8443
+resolver=${PORTAL_UI_RESOLVER_ENABLED-true}
+case ${DEFAULT_PORTAL:-classic} in
+    next) inherited=next ;;
+    *) inherited=classic ;;
+esac
 # The public prefix has already been removed by ingress. SPA reloads must keep their entry
 # and the resolver must never receive the login query string.
 for host in classic.example "$next"; do
@@ -56,7 +62,8 @@ for host in classic.example "$next"; do
         classic.example) selected=classic ;;
         *) selected=next ;;
     esac
-    for route in / /catalog '/catalog/api/123?tab=details&filter=a%2Fb' /applications; do
+    if [ "$resolver" = false ]; then selected=$inherited; fi
+    for route in / /index.html /catalog '/catalog/api/123?tab=details&filter=a%2Fb' /applications; do
         document "$host" "$route" '' "$selected"
         document "$host" "/classic$route" classic/ classic
         document "$host" "/next$route" next/ next
@@ -67,35 +74,42 @@ for host in classic.example "$next"; do
         document "$host" "/classic$route" classic/ classic
         document "$host" "/next$route" next/ next
     done
+    document "$host" '/user/login?code=test&state=opaque' '' "$selected"
+    document "$host" '/log-in?code=test&state=opaque' '' "$selected"
     document "$host" '/classic/user/login?code=test&state=opaque' classic/ classic
     document "$host" '/next/log-in?code=test&state=opaque' next/ next
     check "$host" '/next/oauth2-redirect.html?code=test&state=opaque' 200
     grep -Fq "src=\"${PORTAL_BASE_HREF}static-next/oauth2-redirect.js\"" /rw.mount/body
     check "$host" '/classic/oauth2-redirect.html?code=test&state=opaque' 200
     cmp /rw.mount/body /rw.mount/www/classic/oauth2-redirect.html
+    check "$host" /assets/config.json 200
+    cmp /rw.mount/body "/rw.mount/www/$selected/assets/config.json"
+    grep -qi '^Cache-Control: private, no-store' /rw.mount/headers
+    check "$host" /build.json 200
+    cmp /rw.mount/body "/rw.mount/www/$selected/build.json"
+    check "$host" '/oauth2-redirect.html?code=test&state=opaque' 200
+    grep -qi '^Cache-Control: private, no-store' /rw.mount/headers
+    if [ "$selected" = next ]; then
+        grep -Fq "${PORTAL_BASE_HREF}static-next/oauth2-redirect.js" /rw.mount/body
+    else
+        grep -Fq 'src="oauth2-redirect.js"' /rw.mount/body
+    fi
 done
-document classic.example '/user/login?code=test&state=opaque' '' classic
-document "$next" '/log-in?code=test&state=opaque' '' next
-document inherit.example / '' "$DEFAULT_PORTAL"
+document inherit.example / '' "$inherited"
 check inherit.example /assets/config.json 200
-cmp /rw.mount/body "/rw.mount/www/$DEFAULT_PORTAL/assets/config.json"
-check "$next" /assets/config.json 200
-cmp /rw.mount/body /rw.mount/www/next/assets/config.json
-grep -qi '^Cache-Control: private, no-store' /rw.mount/headers
-check classic.example /assets/config.json 200
-cmp /rw.mount/body /rw.mount/www/classic/assets/config.json
+cmp /rw.mount/body "/rw.mount/www/$inherited/assets/config.json"
 check "$next" /next/assets/config.json 200
 cmp /rw.mount/body /rw.mount/www/next/assets/config.json
-check "$next" /oauth2-redirect.html 200
-grep -Fq "${PORTAL_BASE_HREF}static-next/oauth2-redirect.js" /rw.mount/body
-check classic.example /oauth2-redirect.html 200
-grep -Fq 'src="oauth2-redirect.js"' /rw.mount/body
-check "$next" /build.json 200
-cmp /rw.mount/body /rw.mount/www/next/build.json
-check unknown.example / 404
-check disabled.example /next/ 404
-check disabled.example /next/user/registration/confirm/testHeader.payload.signature 404
-check unavailable.example / 503
+if [ "$resolver" = false ]; then
+    document unavailable.example / '' "$inherited"
+    document disabled.example /next/ next/ next
+else
+    check unknown.example / 404
+    check disabled.example /next/ 404
+    check disabled.example /next/user/registration/confirm/testHeader.payload.signature 404
+    check unavailable.example / 503
+    check "$next" /catalog/bad%250apath 400
+fi
 check "$next" '/portal/ui/bootstrap?environmentId=TEST&host=next.example%3A8443' 200
 grep -qi '^Cache-Control: private, no-store' /rw.mount/headers
 test "$(cat /rw.mount/body)" = API
@@ -103,7 +117,6 @@ curl -fsSI -H "Host: $next" "$base/" | grep -qi '^Content-Type: text/html'
 before=$(wc -l < /rw.mount/requests.log)
 document "$next" /classic/ classic/ classic
 check "$next" /_portal-health 204
-check "$next" /catalog/bad%250apath 400
 check "$next" /classic/assets/config.json 200
 cmp /rw.mount/body /rw.mount/www/classic/assets/config.json
 check "$next" /assets/gio-icons.svg 200
@@ -143,4 +156,9 @@ for uri in /_portal-internal/classic/index.html /_portal-internal/next/config.js
     check "$next" "$uri" 404
 done
 test "$before" = "$(wc -l < /rw.mount/requests.log)"
-echo "Portal routing checks passed ($PORTAL_BASE_HREF, $DEFAULT_PORTAL)"
+if [ "$resolver" = false ]; then
+    test "$(cat /rw.mount/requests.log)" = /portal/ui/bootstrap
+else
+    grep -Fxq '/portal/ui/_routing' /rw.mount/requests.log
+fi
+echo "Portal routing checks passed ($PORTAL_BASE_HREF, $inherited, resolver=$resolver)"
