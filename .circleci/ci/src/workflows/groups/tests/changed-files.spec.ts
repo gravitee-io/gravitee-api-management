@@ -20,6 +20,7 @@ import {
   shouldBuildAllFront,
   shouldBuildBackend,
   shouldBuildConsole,
+  shouldBuildGammaUI,
   shouldBuildHelm,
   shouldBuildPortal,
   shouldBuildPortalNext,
@@ -123,7 +124,50 @@ describe('predicates on full paths', () => {
     });
   });
 
-  // Every predicate other than the two above answers per module, so what it returns for full paths
+  describe('the frontend projects', () => {
+    const frontend = { shouldBuildConsole, shouldBuildPortal, shouldBuildPortalNext, shouldBuildWebuiLibs };
+    const answers = (file: string) => Object.values(frontend).map((predicate) => predicate([file]));
+
+    it.each([
+      'package.json',
+      'yarn.lock',
+      'nx.json',
+      '.gitignore',
+      '.prettierrc',
+      '.circleci/config.yml',
+      '.circleci/ci/package.json',
+      '.circleci/ci/src/config/index.ts',
+      '.circleci/ci/src/commands/cmd-workspace-install.ts',
+      '.circleci/ci/src/jobs/frontend/job-webui-lint-test.ts',
+      '.circleci/ci/src/jobs/job-sonarcloud-analysis.ts',
+      '.circleci/ci/src/workflows/workflow-pull-requests.ts',
+      '.circleci/ci/src/workflows/groups/changed-files.ts',
+    ])('are all woken by %s', (file) => {
+      expect(answers(file)).toEqual([true, true, true, true]);
+    });
+
+    it.each([
+      'pom.xml',
+      '.circleci/ci/src/jobs/backend/job-build-backend.ts',
+      '.circleci/ci/src/jobs/helm/job-test-apim-charts.ts',
+      '.circleci/ci/src/jobs/test-container/job-jdbc-test-container.ts',
+      '.circleci/ci/src/workflows/workflow-core-release.ts',
+      '.circleci/ci/src/workflows/workflow-prepare-distribution-release.ts',
+      '.circleci/ci/src/utils/tests/git.spec.ts',
+      '.circleci/ci/src/pipelines/tests/resources/nightly/nightly.yml',
+    ])('are left alone by %s, which still wakes the backend and Gamma', (file) => {
+      expect(answers(file)).toEqual([false, false, false, false]);
+      expect(shouldBuildBackend([file])).toBe(true);
+      expect(shouldBuildGammaUI([file])).toBe(true);
+    });
+
+    it('are woken as soon as one file is theirs', () => {
+      expect(shouldBuildConsole(['pom.xml', 'gravitee-apim-console-webui/src/a.ts'])).toBe(true);
+      expect(shouldBuildPortal(['pom.xml', 'gravitee-apim-console-webui/src/a.ts'])).toBe(false);
+    });
+  });
+
+  // Every other predicate answers per module, so what it returns for full paths
   // must be what it returned when only the first segment reached it.
   describe('matches the answer for the module directory alone', () => {
     const predicates = {
