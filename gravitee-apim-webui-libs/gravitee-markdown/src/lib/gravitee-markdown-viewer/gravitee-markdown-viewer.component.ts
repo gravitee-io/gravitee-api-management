@@ -45,7 +45,9 @@ export class GraviteeMarkdownViewerComponent {
       this.renderedContent = DOMPurify.sanitize(document.body.outerHTML, {
         ADD_TAGS: [...Object.values(ComponentSelector)],
         ADD_ATTR: componentAttributeNames,
-      });
+      })
+        // Without this, ngx-dynamic-hooks cuts an attribute value at its first double quote.
+        .replace(/&quot;/g, '&amp;quot;');
     });
   }
 }
