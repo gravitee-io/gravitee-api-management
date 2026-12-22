@@ -24,6 +24,7 @@ export abstract class UserHelper {
       case 'ARCHIVED':
         return 'gio-badge-warning';
       case 'REJECTED':
+      case 'SUSPENDED':
         return 'gio-badge-error';
       default:
         return '';
