@@ -1149,7 +1149,8 @@ public class ResourceContextConfiguration {
         ReconcileApiKeysDomainService reconcileApiKeysDomainService,
         SubscriptionCrudService subscriptionCrudService,
         ApiCrudService apiCrudService,
-        PlanCrudService planCrudService
+        PlanCrudService planCrudService,
+        ApplicationPrimaryOwnerDomainService applicationPrimaryOwnerDomainService
     ) {
         return new SubscriptionCRDDomainServiceImpl(
             subscriptionService,
@@ -1159,7 +1160,8 @@ public class ResourceContextConfiguration {
             reconcileApiKeysDomainService,
             subscriptionCrudService,
             apiCrudService,
-            planCrudService
+            planCrudService,
+            applicationPrimaryOwnerDomainService
         );
     }
 

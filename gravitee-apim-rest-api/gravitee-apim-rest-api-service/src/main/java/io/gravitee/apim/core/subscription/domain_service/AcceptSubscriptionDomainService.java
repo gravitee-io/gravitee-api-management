@@ -132,6 +132,7 @@ public class AcceptSubscriptionDomainService {
         if (subscription == null) {
             throw new IllegalArgumentException("Subscription should not be null");
         }
+        applicationPrimaryOwnerDomainService.assertNotSuspended(auditInfo.organizationId(), subscription.getApplicationId());
 
         if (plan.isFederated()) {
             var api = apiCrudService.get(subscription.getApiId());
