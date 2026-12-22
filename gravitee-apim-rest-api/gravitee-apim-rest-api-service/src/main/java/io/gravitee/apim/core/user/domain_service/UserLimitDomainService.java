@@ -24,8 +24,8 @@ import io.gravitee.node.api.license.LicenseManager;
 import lombok.RequiredArgsConstructor;
 
 /**
- * Enforces the license's limit on the people of an organization: its active and pending users, Gravitee service accounts
- * and Cloud token users aside. A license without the limit sets none.
+ * Enforces the license's limit on the people of an organization: its active, pending and suspended users, Gravitee
+ * service accounts and Cloud token users aside. A license without the limit sets none.
  */
 @DomainService
 @RequiredArgsConstructor

@@ -22,6 +22,6 @@ import java.util.List;
 public interface UserQueryService {
     List<User> search(UserSearchQuery searchQuery);
 
-    /** The organization's active and pending users, service accounts and Cloud token users aside. */
+    /** The organization's active, pending and suspended users, service accounts and Cloud token users aside. */
     long countPeople(String organizationId);
 }

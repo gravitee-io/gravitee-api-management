@@ -1849,7 +1849,9 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
             if (
                 !UserLimitDomainService.countsAsPerson(user.getSource(), Boolean.TRUE.equals(user.getIsServiceAccount())) &&
                 UserLimitDomainService.countsAsPerson(user.getSource(), serviceAccount) &&
-                (UserStatus.ACTIVE.equals(user.getStatus()) || UserStatus.PENDING.equals(user.getStatus()))
+                (UserStatus.ACTIVE.equals(user.getStatus()) ||
+                    UserStatus.PENDING.equals(user.getStatus()) ||
+                    UserStatus.SUSPENDED.equals(user.getStatus()))
             ) {
                 userLimitDomainService.ensureCanCreate(executionContext.getOrganizationId());
             }
