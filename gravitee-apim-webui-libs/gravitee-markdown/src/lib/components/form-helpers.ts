@@ -18,7 +18,7 @@ import { computed, Signal } from '@angular/core';
 import type { GmdConfigError, GmdFieldErrorCode } from '../models/formField';
 
 const EL_SEPARATOR = '}:';
-const EL_OPTIONS_CANDIDATE_PATTERN = /^\s*\{#.+}(?::.*)?$/;
+const EL_OPTIONS_CANDIDATE_PATTERN = /^\s*\{#[\s\S]+}(?::[\s\S]*)?$/;
 const INVALID_EL_OPTIONS_PREFIX_PATTERN = /^\s*(?:#\{|\{(?!#))/;
 const INVALID_EL_SYNTAX_MESSAGE = 'Invalid EL syntax in options. Use {#...}:option1,option2.';
 const MISSING_EL_FALLBACK_MESSAGE =
