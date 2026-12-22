@@ -159,7 +159,7 @@ jobs:
       - cmd-azure-artifacts-token
       - run:
           name: Build core
-          command: mvn -s .gravitee.settings.xml clean install --no-transfer-progress --update-snapshots -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=false -T 8 -P all-modules
+          command: mvn -s .gravitee.settings.xml clean install --no-transfer-progress --update-snapshots -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=false -T 8 -P all-modules -Dskip.ui.build=true
           environment:
             BUILD_ID: "1234"
             BUILD_NUMBER: "1234"
@@ -193,29 +193,6 @@ jobs:
             - ./gravitee-apim-rest-api/gravitee-apim-rest-api-management/gravitee-apim-rest-api-management-rest/target/classes/console-openapi.*
             - ./gravitee-apim-distribution/gravitee-apim-distribution-standalone/gravitee-apim-distribution-standalone-rest-api/target/distribution
             - ./gravitee-apim-distribution/gravitee-apim-distribution-standalone/gravitee-apim-distribution-standalone-gateway/target/distribution
-  job-check-graphene-versions:
-    docker:
-      - image: cimg/node:24.22.1
-    resource_class: small
-    steps:
-      - checkout
-      - attach_workspace:
-          at: .
-      - restore_cache:
-          keys:
-            - gravitee-api-management-v16-check-graphene-versions-{{ checksum ".circleci/ci/package-lock.json" }}
-      - run:
-          name: Install CI project dependencies
-          command: npm ci --prefer-offline --no-audit --no-fund
-          working_directory: .circleci/ci
-      - save_cache:
-          paths:
-            - .circleci/ci/node_modules
-          key: gravitee-api-management-v16-check-graphene-versions-{{ checksum ".circleci/ci/package-lock.json" }}
-      - run:
-          name: Check graphene versions across bundled Gamma modules
-          command: npx ts-node src/graphene-versions/check.ts
-          working_directory: .circleci/ci
   job-test-gateway:
     docker:
       - image: cimg/openjdk:25.0.3
@@ -345,12 +322,6 @@ workflows:
             - cicd-orchestrator
           requires:
             - Validate backend
-      - job-check-graphene-versions:
-          name: Check graphene versions
-          context:
-            - cicd-orchestrator
-          requires:
-            - Build backend
       - job-test-gateway:
           name: Test gateway
           context:
@@ -375,7 +346,6 @@ workflows:
           name: Validate workflow status
           requires:
             - Build backend
-            - Check graphene versions
             - Test gateway
             - Test gateway integration
 orbs:
