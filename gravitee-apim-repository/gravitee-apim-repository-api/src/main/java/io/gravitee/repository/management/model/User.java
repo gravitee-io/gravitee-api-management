@@ -72,6 +72,11 @@ public class User {
     private Boolean newsletterSubscribed;
     private Boolean isServiceAccount;
 
+    /**
+     * Sessions issued before this date are refused, or {@code null} when none is. Set when the user is suspended.
+     */
+    private Date sessionsValidAfter;
+
     public User(User cloned) {
         this.id = cloned.id;
         this.organizationId = cloned.organizationId;
@@ -90,6 +95,7 @@ public class User {
         this.firstConnectionAt = cloned.firstConnectionAt;
         this.newsletterSubscribed = cloned.newsletterSubscribed;
         this.isServiceAccount = cloned.isServiceAccount;
+        this.sessionsValidAfter = cloned.sessionsValidAfter;
     }
 
     @Override

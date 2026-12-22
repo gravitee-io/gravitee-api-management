@@ -306,6 +306,8 @@ databaseChangeLog:
     - include:
         - file: liquibase/changelogs/v4_10_47/01_add_alert_events_alert_created_at_index.yml
     - include:
+        - file: liquibase/changelogs/v4_10_57/00_add_sessions_valid_after_to_users.yml
+    - include:
         - file: liquibase/changelogs/v4_11_0/00_add_api_products_table.yml
     - include:
         - file: liquibase/changelogs/v4_11_0/01_add_api_product_apis_table.yml
