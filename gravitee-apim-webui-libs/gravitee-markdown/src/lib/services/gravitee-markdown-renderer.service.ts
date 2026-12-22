@@ -26,6 +26,15 @@ const ANCHOR_CLASSNAME = 'anchor';
 // after `=`, so a stray one does not hide the end of the tag.
 const TAG_ATTRIBUTES = `(?:=\\s*"[^"]*"|=\\s*'[^']*'|=(?!\\s*["'])|[^>=])*?`;
 
+const CODE_ENTITIES: Record<string, string> = {
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&nbsp;': '\u00a0',
+  '&quot;': '"',
+  '&#39;': "'",
+};
+
 @Injectable({
   providedIn: 'root',
 })
@@ -77,6 +86,21 @@ export class GraviteeMarkdownRendererService {
             return token.raw;
           },
         },
+        {
+          // `\<` is `\&lt;` in `innerHTML`: marked would read `\&` as the escaped character.
+          name: 'escaped-entity',
+          level: 'inline',
+          start(src) {
+            return src.match(/\\&(?:amp|lt|gt);/)?.index;
+          },
+          tokenizer: src => {
+            const match = src.match(/^\\(&(?:amp|lt|gt);)/);
+            return match ? { type: 'escaped-entity', raw: match[0], entity: match[1] } : undefined;
+          },
+          renderer(token) {
+            return token['entity'];
+          },
+        },
       ],
     });
   }
@@ -115,7 +139,7 @@ export class GraviteeMarkdownRendererService {
     const processed = this.preprocessGmdBlocks(normalizedContent);
     const parsed = new DOMParser().parseFromString(processed, 'text/html');
     const decoded = this.decodeMarkdown(parsed.body.innerHTML);
-    return marked(decoded) as string;
+    return this.parseMarkdown(decoded);
   }
 
   /**
@@ -127,7 +151,7 @@ export class GraviteeMarkdownRendererService {
     return html.replace(/<gmd-md(?:\s[^>]*)?>([\s\S]*?)<\/gmd-md\s*>/gi, (match, rawContent) => {
       const attributes = this.extractAttributesFromGmdMdTag(match);
       const normalized = normalizeIndentation(rawContent);
-      const rendered = marked(normalized) as string;
+      const rendered = this.parseMarkdown(normalized);
       return `<gmd-md${attributes}>${rendered}</gmd-md>`;
     });
   }
@@ -187,5 +211,20 @@ export class GraviteeMarkdownRendererService {
   private decodeMarkdown(content: string): string {
     // Replace greater than for blockquote
     return content.replace(/^&gt;/gm, '>');
+  }
+
+  /**
+   * marked escapes the code itself: the entities written by `innerHTML` or by the author are read first, or they would be escaped twice.
+   */
+  private parseMarkdown(content: string): string {
+    return marked(content, {
+      walkTokens: token => {
+        if (token.type === 'code' || token.type === 'codespan') {
+          token.text = token.text.replace(/&(?:amp|lt|gt|nbsp|quot|#39);/g, (entity: string) => CODE_ENTITIES[entity]);
+        }
+        // This option replaces the one of the extensions registered by the host application, such as the highlighting of the code.
+        return marked.defaults.walkTokens?.(token);
+      },
+    }) as string;
   }
 }
