@@ -22,6 +22,7 @@ describe('UserHelper', () => {
       { status: 'ACTIVE', expectedCSSClass: 'gio-badge-success' },
       { status: 'PENDING', expectedCSSClass: 'gio-badge-warning' },
       { status: 'REJECTED', expectedCSSClass: 'gio-badge-error' },
+      { status: 'SUSPENDED', expectedCSSClass: 'gio-badge-error' },
       { status: 'UNKNOWN', expectedCSSClass: '' },
     ])('`$status` is mapped to `$expectedCSSClass`', ({ status, expectedCSSClass }) => {
       expect(
