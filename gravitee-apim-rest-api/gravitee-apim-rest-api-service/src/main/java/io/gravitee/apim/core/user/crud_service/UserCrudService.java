@@ -16,6 +16,7 @@
 package io.gravitee.apim.core.user.crud_service;
 
 import io.gravitee.apim.core.user.model.BaseUserEntity;
+import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -24,4 +25,14 @@ public interface UserCrudService {
     Optional<BaseUserEntity> findBaseUserById(String id);
     Set<BaseUserEntity> findBaseUsersByIds(List<String> userIds);
     BaseUserEntity getBaseUser(String id);
+
+    /**
+     * Writes the status, and the session cut-off when one is given, leaving every other attribute of the user as it is.
+     * Sessions issued before the cut-off are refused, even once the user is active again.
+     *
+     * @throws io.gravitee.rest.api.service.exceptions.UserStateConflictException when the user was deleted in the meantime
+     */
+    default BaseUserEntity updateAccess(String userId, String status, Optional<Date> sessionsValidAfter) {
+        throw new UnsupportedOperationException("updateAccess not implemented");
+    }
 }

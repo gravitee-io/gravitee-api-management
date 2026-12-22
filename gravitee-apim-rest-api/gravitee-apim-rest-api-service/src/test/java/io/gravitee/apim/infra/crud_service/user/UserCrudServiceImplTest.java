@@ -18,15 +18,21 @@ package io.gravitee.apim.infra.crud_service.user;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.UserRepository;
 import io.gravitee.repository.management.model.User;
+import io.gravitee.repository.management.model.UserStatus;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
+import io.gravitee.rest.api.service.exceptions.UserStateConflictException;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
@@ -262,6 +268,55 @@ public class UserCrudServiceImplTest {
 
             // Then
             assertThat(throwable).isInstanceOf(UserNotFoundException.class).hasMessage("User [" + userId + "] cannot be found.");
+        }
+    }
+
+    @Nested
+    class UpdateAccess {
+
+        private static final Date CUT_OFF = Date.from(Instant.parse("2024-06-01T00:00:00Z"));
+
+        @Test
+        void should_write_only_the_status_and_the_cut_off() throws TechnicalException {
+            var stored = new User();
+            stored.setId("user-id");
+            stored.setStatus(UserStatus.SUSPENDED);
+            when(userRepository.updateAccess(eq("user-id"), eq(UserStatus.SUSPENDED), eq(CUT_OFF), any())).thenReturn(Optional.of(stored));
+
+            var result = service.updateAccess("user-id", "SUSPENDED", Optional.of(CUT_OFF));
+
+            assertThat(result.getStatus()).isEqualTo("SUSPENDED");
+            verify(userRepository, never()).update(any());
+        }
+
+        @Test
+        void should_keep_the_stored_cut_off_when_none_is_given() throws TechnicalException {
+            var stored = new User();
+            stored.setId("user-id");
+            stored.setStatus(UserStatus.ACTIVE);
+            when(userRepository.updateAccess(any(), any(), any(), any())).thenReturn(Optional.of(stored));
+
+            service.updateAccess("user-id", "ACTIVE", Optional.empty());
+
+            verify(userRepository).updateAccess(eq("user-id"), eq(UserStatus.ACTIVE), isNull(), any());
+        }
+
+        @Test
+        void should_answer_a_conflict_when_the_user_was_deleted_in_the_meantime() throws TechnicalException {
+            when(userRepository.updateAccess(any(), any(), any(), any())).thenReturn(Optional.empty());
+
+            var throwable = catchThrowable(() -> service.updateAccess("user-id", "SUSPENDED", Optional.of(CUT_OFF)));
+
+            assertThat(throwable).isInstanceOf(UserStateConflictException.class);
+        }
+
+        @Test
+        void should_throw_when_repository_fails() throws TechnicalException {
+            when(userRepository.updateAccess(any(), any(), any(), any())).thenThrow(new TechnicalException("error"));
+
+            var throwable = catchThrowable(() -> service.updateAccess("user-id", "SUSPENDED", Optional.of(CUT_OFF)));
+
+            assertThat(throwable).isInstanceOf(TechnicalManagementException.class);
         }
     }
 }
