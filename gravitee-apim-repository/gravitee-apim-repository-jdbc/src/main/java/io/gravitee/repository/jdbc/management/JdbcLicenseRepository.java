@@ -15,6 +15,7 @@
  */
 package io.gravitee.repository.jdbc.management;
 
+import static io.gravitee.repository.jdbc.common.AbstractJdbcRepositoryConfiguration.createPagingClause;
 import static io.gravitee.repository.jdbc.management.JdbcHelper.WHERE_CLAUSE;
 
 import io.gravitee.common.data.domain.Page;
@@ -138,35 +139,47 @@ public class JdbcLicenseRepository extends JdbcAbstractPageableRepository<Licens
         try {
             List<Object> args = new ArrayList<>();
 
-            StringBuilder query = new StringBuilder(getOrm().getSelectAllSql());
+            StringBuilder where = new StringBuilder();
 
             boolean first = true;
 
             if (filter.getReferenceType() != null) {
-                first = addClause(first, query);
-                query.append("reference_type = ?");
+                first = addClause(first, where);
+                where.append("reference_type = ?");
                 args.add(filter.getReferenceType().name());
             }
 
             if (filter.getReferenceIds() != null && !filter.getReferenceIds().isEmpty()) {
-                first = addClause(first, query);
-                query.append(" ( reference_id in ( ").append(getOrm().buildInClause(filter.getReferenceIds())).append(" ) )");
+                first = addClause(first, where);
+                where.append(" ( reference_id in ( ").append(getOrm().buildInClause(filter.getReferenceIds())).append(" ) )");
                 args.addAll(filter.getReferenceIds());
             }
 
             if (filter.getFrom() > 0) {
-                first = addClause(first, query);
-                query.append("updated_at >= ?");
+                first = addClause(first, where);
+                where.append("updated_at >= ?");
                 args.add(new Date(filter.getFrom()));
             }
 
             if (filter.getTo() > 0) {
-                first = addClause(first, query);
-                query.append("updated_at <= ?");
+                first = addClause(first, where);
+                where.append("updated_at <= ?");
                 args.add(new Date(filter.getTo()));
             }
-            List<License> licenses = jdbcTemplate.query(query.toString(), getRowMapper(), args.toArray());
-            return getResultAsPage(pageable, licenses);
+
+            String select = getOrm().getSelectAllSql() + where;
+            if (pageable == null) {
+                List<License> licenses = jdbcTemplate.query(select, getRowMapper(), args.toArray());
+                return new Page<>(licenses, 0, licenses.size(), licenses.size());
+            }
+
+            Long total = jdbcTemplate.queryForObject("select count(*) from " + this.tableName + where, Long.class, args.toArray());
+            List<License> licenses = jdbcTemplate.query(
+                select + " order by reference_type, reference_id " + createPagingClause(pageable.pageSize(), pageable.from()),
+                getRowMapper(),
+                args.toArray()
+            );
+            return new Page<>(licenses, pageable.pageNumber(), licenses.size(), total == null ? 0 : total);
         } catch (final Exception ex) {
             log.error("Failed to find Licenses by criteria:", ex);
             throw new TechnicalException("Failed to find Licenses by criteria", ex);
