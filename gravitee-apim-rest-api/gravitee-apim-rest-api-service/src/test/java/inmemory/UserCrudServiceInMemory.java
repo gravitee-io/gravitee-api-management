@@ -18,9 +18,11 @@ package inmemory;
 import io.gravitee.apim.core.user.crud_service.UserCrudService;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.apim.core.user.model.EncodedPassword;
+import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +34,7 @@ public class UserCrudServiceInMemory implements UserCrudService, InMemoryAlterna
 
     final List<BaseUserEntity> storage = new ArrayList<>();
     private final Map<String, EncodedPassword> passwords = new HashMap<>();
+    private final Map<String, Date> sessionsCutOffs = new HashMap<>();
 
     @Override
     public Optional<BaseUserEntity> findBaseUserById(String userId) {
@@ -91,6 +94,17 @@ public class UserCrudServiceInMemory implements UserCrudService, InMemoryAlterna
     }
 
     @Override
+    public BaseUserEntity updateAccess(String userId, String status, Optional<Date> sessionsValidAfter) {
+        var updated = getBaseUser(userId).toBuilder().status(status).updatedAt(Date.from(TimeProvider.now().toInstant())).build();
+        sessionsValidAfter.ifPresent(cutOff -> sessionsCutOffs.put(userId, cutOff));
+        return update(updated);
+    }
+
+    public Optional<Date> getSessionsValidAfter(String userId) {
+        return Optional.ofNullable(sessionsCutOffs.get(userId));
+    }
+
+    @Override
     public boolean isPasswordSet(String userId) {
         return passwords.containsKey(userId);
     }
@@ -108,6 +122,7 @@ public class UserCrudServiceInMemory implements UserCrudService, InMemoryAlterna
     public void reset() {
         storage.clear();
         passwords.clear();
+        sessionsCutOffs.clear();
     }
 
     @Override
