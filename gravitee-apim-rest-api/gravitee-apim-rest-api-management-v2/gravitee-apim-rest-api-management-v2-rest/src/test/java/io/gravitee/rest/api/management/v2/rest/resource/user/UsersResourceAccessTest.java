@@ -21,12 +21,20 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
+import fixtures.core.model.RoleFixtures;
+import fixtures.core.model.SubscriptionFixtures;
 import inmemory.AuditCrudServiceInMemory;
+import inmemory.MembershipQueryServiceInMemory;
+import inmemory.PauseSubscriptionDomainServiceInMemory;
+import inmemory.SubscriptionQueryServiceInMemory;
 import inmemory.UserAccessServiceInMemory;
 import inmemory.UserAccessServiceInMemory.Invalidation;
 import io.gravitee.apim.core.audit.model.AuditEntity;
+import io.gravitee.apim.core.membership.model.Membership;
+import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.common.http.HttpStatusCode;
+import io.gravitee.rest.api.management.v2.rest.model.UserSuspension;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResourceTest;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
@@ -48,6 +56,15 @@ class UsersResourceAccessTest extends AbstractResourceTest {
     @Autowired
     private AuditCrudServiceInMemory auditCrudService;
 
+    @Autowired
+    private MembershipQueryServiceInMemory membershipQueryService;
+
+    @Autowired
+    private SubscriptionQueryServiceInMemory subscriptionQueryService;
+
+    @Autowired
+    private PauseSubscriptionDomainServiceInMemory pauseSubscriptionDomainService;
+
     @Override
     protected String contextPath() {
         return "/organizations/" + ORGANIZATION + "/users";
@@ -58,6 +75,9 @@ class UsersResourceAccessTest extends AbstractResourceTest {
     void resetSharedServices() {
         userAccessService.reset();
         auditCrudService.reset();
+        membershipQueryService.reset();
+        subscriptionQueryService.reset();
+        pauseSubscriptionDomainService.reset();
     }
 
     @AfterEach
@@ -75,11 +95,42 @@ class UsersResourceAccessTest extends AbstractResourceTest {
 
             var response = post(TARGET_ID, "_suspend");
 
-            assertThat(response.getStatus()).isEqualTo(HttpStatusCode.NO_CONTENT_204);
+            assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
             assertThat(userCrudService.getBaseUser(TARGET_ID).getStatus()).isEqualTo("SUSPENDED");
             assertThat(userCrudService.getSessionsValidAfter(TARGET_ID)).isPresent();
             assertThat(userAccessService.storage()).containsExactly(new Invalidation(ORGANIZATION, TARGET_ID));
+            assertThat(auditCrudService.storage())
+                .extracting(AuditEntity::getEvent)
+                .containsExactly("USER_SUSPENDED", "USER_RESOURCES_HALTED");
+        }
+
+        @Test
+        void should_suspend_the_user_without_halting_its_resources_when_asked() {
+            givenUser(TARGET_ID, "ACTIVE");
+            givenOwnedAcceptedSubscription();
+
+            var response = rootTarget().path(TARGET_ID).path("_suspend").queryParam("haltResources", false).request().post(json(null));
+
+            assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
+            assertThat(userCrudService.getBaseUser(TARGET_ID).getStatus()).isEqualTo("SUSPENDED");
+            assertThat(pauseSubscriptionDomainService.storage()).isEmpty();
             assertThat(auditCrudService.storage()).extracting(AuditEntity::getEvent).containsExactly("USER_SUSPENDED");
+            assertThat(response.readEntity(UserSuspension.class)).isEqualTo(
+                new UserSuspension().pausedSubscriptions(List.of()).stoppedApis(List.of()).failures(List.of())
+            );
+        }
+
+        @Test
+        void should_report_the_subscriptions_it_paused() {
+            givenUser(TARGET_ID, "ACTIVE");
+            givenOwnedAcceptedSubscription();
+
+            var response = post(TARGET_ID, "_suspend");
+
+            assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
+            assertThat(response.readEntity(UserSuspension.class)).isEqualTo(
+                new UserSuspension().pausedSubscriptions(List.of("accepted")).stoppedApis(List.of()).failures(List.of())
+            );
         }
 
         @Test
@@ -146,6 +197,32 @@ class UsersResourceAccessTest extends AbstractResourceTest {
 
     private Response post(String userId, String action) {
         return rootTarget().path(userId).path(action).request().post(json(null));
+    }
+
+    private void givenOwnedAcceptedSubscription() {
+        roleQueryService.resetSystemRoles(ORGANIZATION);
+        membershipQueryService.initWith(
+            List.of(
+                Membership.builder()
+                    .id("membership")
+                    .memberId(TARGET_ID)
+                    .memberType(Membership.Type.USER)
+                    .referenceType(Membership.ReferenceType.APPLICATION)
+                    .referenceId("owned-app")
+                    .roleId(RoleFixtures.applicationPrimaryOwnerRoleId(ORGANIZATION))
+                    .build()
+            )
+        );
+        subscriptionQueryService.initWith(
+            List.of(
+                SubscriptionFixtures.aSubscription()
+                    .toBuilder()
+                    .id("accepted")
+                    .applicationId("owned-app")
+                    .status(SubscriptionEntity.Status.ACCEPTED)
+                    .build()
+            )
+        );
     }
 
     private void givenUser(String userId, String status) {
