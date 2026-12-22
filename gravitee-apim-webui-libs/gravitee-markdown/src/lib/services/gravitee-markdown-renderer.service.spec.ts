@@ -465,6 +465,57 @@ console.log(special);
     });
   });
 
+  describe('Tag delimiters inside attribute values', () => {
+    const renderedPattern = (content: string) => {
+      const body = new DOMParser().parseFromString(service.render(content), 'text/html').body;
+      return {
+        pattern: body.querySelector('gmd-select')?.getAttribute('pattern'),
+        nested: body.querySelectorAll('gmd-select > *').length,
+        siblings: body.querySelectorAll('gmd-input').length,
+      };
+    };
+
+    it.each(['^[^>/]*$', '^[^/>]*$', '^a/ >$', "^it's/>$"])('should keep %s in a self-closing component', pattern => {
+      const content = `<gmd-select pattern="${pattern}" />\n\n<gmd-input name="next" />`;
+
+      expect(renderedPattern(content)).toEqual({ pattern, nested: 0, siblings: 1 });
+    });
+
+    it.each(['^[^>/]*$', '^[^/>]*$', '^a/ >$'])('should keep %s in a component with a closing tag', pattern => {
+      const content = `<gmd-select pattern='${pattern}'></gmd-select>\n\n<gmd-input name="next"></gmd-input>`;
+
+      expect(renderedPattern(content)).toEqual({ pattern, nested: 0, siblings: 1 });
+    });
+
+    it.each([
+      `<gmd-select pattern='^[^/>]*$' />`,
+      '<gmd-select label="Name"" />',
+      "<gmd-select label=l'nom />",
+      '<gmd-select label = "a/>" />',
+      '<gmd-select multiple label="" />',
+      '<gmd-select/>',
+      '<gmd-textarea name="a"></gmd-textarea>\n\n<gmd-select name="b" />',
+    ])('should close %s before the next component', content => {
+      expect(renderedPattern(`${content}\n\n<gmd-input name="next" />`)).toMatchObject({ nested: 0, siblings: 1 });
+    });
+
+    it('should close a checkbox group with its own tag, not with the tag of a checkbox', () => {
+      const body = new DOMParser().parseFromString(
+        service.render('<gmd-checkbox-group name="a" />\n\n<gmd-checkbox name="b" />\n\n<gmd-input name="c" />'),
+        'text/html',
+      ).body;
+
+      expect(body.querySelectorAll('gmd-checkbox-group, gmd-checkbox, gmd-input')).toHaveLength(3);
+      expect(body.querySelectorAll('gmd-checkbox-group > *, gmd-checkbox > *')).toHaveLength(0);
+    });
+
+    it('should not mix the tag of a component with the self-closing tag of a later one', () => {
+      const content = '<gmd-input name="a"></gmd-input>\n\n<gmd-select name="b" />\n\n<gmd-input name="c" />';
+
+      expect(renderedPattern(content)).toMatchObject({ nested: 0, siblings: 2 });
+    });
+  });
+
   describe('Edge Cases', () => {
     it('should handle empty string', () => {
       const result = service.render('');
