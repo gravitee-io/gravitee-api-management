@@ -21,6 +21,7 @@ import {
   diffRef,
   refsUnder,
   toChangedPaths,
+  toBumpedVersions,
   toChangedVersionProperties,
   toChangesOnlyVersionProperties,
 } from '../git';
@@ -181,6 +182,21 @@ describe('toChangesOnlyVersionProperties', () => {
 
   it('is false when the root pom does not change', () => {
     expect(toChangesOnlyVersionProperties('')).toBe(false);
+  });
+});
+
+describe('toBumpedVersions', () => {
+  const bump = [
+    '-    <gravitee-policy-jwt.version>8.1.0</gravitee-policy-jwt.version>',
+    '+    <gravitee-policy-jwt.version>8.2.0</gravitee-policy-jwt.version>',
+  ];
+
+  it('names the bumped versions', () => {
+    expect(toBumpedVersions([...bump, ''].join('\n'))).toEqual(['gravitee-policy-jwt.version']);
+  });
+
+  it('names nothing when the pom changes in any other way', () => {
+    expect(toBumpedVersions([...bump, '+        <artifactId>gravitee-policy-new</artifactId>', ''].join('\n'))).toEqual([]);
   });
 });
 

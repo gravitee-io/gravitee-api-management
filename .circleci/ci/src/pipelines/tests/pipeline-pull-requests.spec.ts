@@ -195,4 +195,46 @@ describe('Pull requests workflow tests', () => {
       expect(generated).toContain('standalone-gateway/target/distribution');
     });
   });
+
+  describe('Integration tests on a bump of bundled plugins', () => {
+    const integrationTestsOf = (environment: Partial<CircleCIEnvironment>) => {
+      const generated = generatePullRequestsConfig({
+        action: 'pull_requests',
+        apimVersionPath: './src/pipelines/tests/resources/common/pom.xml',
+        baseBranch: 'master',
+        branch: 'APIM-1234-my-custom-branch',
+        sha1: '784ff35ca',
+        changedFiles: ['gravitee-apim-distribution/pom.xml'],
+        buildNum: '1234',
+        buildId: '1234',
+        graviteeioVersion: '',
+        isDryRun: false,
+        ...environment,
+      }).generate();
+      return (generated.jobs as Record<string, { parallelism?: number }>)['job-test-integration'];
+    };
+
+    it('runs the tests of these plugins, on one machine', () => {
+      const job = integrationTestsOf({ bumpedDistributionVersions: ['gravitee-policy-jwt.version', 'gravitee-policy-oauth2.version'] });
+
+      expect(job.parallelism).toBe(1);
+      const generated = JSON.stringify(job);
+      expect(generated).toContain(
+        'select-integration-tests.py --classpath /tmp/test-classpath --output /tmp/selected-tests gravitee-policy-jwt.version gravitee-policy-oauth2.version',
+      );
+      expect(generated).toContain('cat /tmp/selected-tests | circleci tests split');
+    });
+
+    it.each(['apim.core.version', 'gravitee-apim-release-manifest-maven-plugin.version'])(
+      'runs the whole suite on a bump of %s',
+      (version) => {
+        const job = integrationTestsOf({ bumpedDistributionVersions: [version] });
+
+        expect(job.parallelism).toBe(3);
+        const generated = JSON.stringify(job);
+        expect(generated).not.toContain('select-integration-tests.py');
+        expect(generated).toContain('cat all-tests | circleci tests split');
+      },
+    );
+  });
 });

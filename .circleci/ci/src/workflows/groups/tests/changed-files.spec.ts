@@ -15,6 +15,7 @@
  */
 import {
   assemblesPinnedCore,
+  bumpedPluginVersions,
   changedModules,
   shouldBuildAll,
   shouldBuildAllFront,
@@ -62,6 +63,29 @@ describe('assemblesPinnedCore', () => {
 
   it('does not mistake a sibling path for the distribution', () => {
     expect(assemblesPinnedCore(['gravitee-apim-distribution-something/pom.xml'])).toBe(false);
+  });
+});
+
+describe('bumpedPluginVersions', () => {
+  const bump = {
+    action: 'pull_requests',
+    changedFiles: ['gravitee-apim-distribution/pom.xml'],
+    bumpedDistributionVersions: ['gravitee-policy-jwt.version', 'gravitee-policy-oauth2.version'],
+  };
+
+  it('names the plugins of a pull request that only bumps them', () => {
+    expect(bumpedPluginVersions(bump)).toEqual(['gravitee-policy-jwt.version', 'gravitee-policy-oauth2.version']);
+  });
+
+  it.each([
+    ['another file changes', { changedFiles: ['gravitee-apim-distribution/pom.xml', 'gravitee-apim-distribution/LICENSE.txt'] }],
+    ['the distribution pom changes in another way', { bumpedDistributionVersions: [] }],
+    ['the core is bumped too', { bumpedDistributionVersions: ['gravitee-policy-jwt.version', 'apim.core.version'] }],
+    ['every suite uses the plugin', { bumpedDistributionVersions: ['gravitee-connector-http.version'] }],
+    ['a build plugin is bumped', { bumpedDistributionVersions: ['gravitee-apim-release-manifest-maven-plugin.version'] }],
+    ['the suite is asked for by hand', { action: 'integration_tests' }],
+  ])('asks for the whole suite when %s', (_, change) => {
+    expect(bumpedPluginVersions({ ...bump, ...change })).toEqual([]);
   });
 });
 
