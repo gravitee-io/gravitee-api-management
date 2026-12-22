@@ -67,6 +67,17 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+<<<<<<< HEAD
+=======
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+>>>>>>> 3d9589d (fix(rest-api): keep inherited branded senders inherited on settings save)
 import inmemory.AccessPointQueryServiceInMemory;
 import io.gravitee.apim.core.access_point.model.AccessPoint;
 import io.gravitee.apim.core.access_point.query_service.AccessPointQueryService;
@@ -110,6 +121,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+<<<<<<< HEAD
+=======
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
+>>>>>>> 3d9589d (fix(rest-api): keep inherited branded senders inherited on settings save)
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -1019,6 +1035,250 @@ class ConfigServiceTest {
     }
 
     @Test
+<<<<<<< HEAD
+=======
+    void should_not_store_the_inherited_from_that_an_environment_save_sends_back() {
+        stubStoredSenderSettings(Map.of(EMAIL_FROM.key(), singletonList(INHERITED_FROM)));
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getEmail().setFrom(INHERITED_FROM);
+        settings.getPortal().setUrl("ACME");
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verify(mockParameterService, never()).save(any(ExecutionContext.class), eq(EMAIL_FROM), nullable(String.class), any(), any());
+        verify(mockParameterService).save(
+            GraviteeContext.getExecutionContext(),
+            PORTAL_URL,
+            "ACME",
+            "DEFAULT",
+            ParameterReferenceType.ENVIRONMENT
+        );
+    }
+
+    @Test
+    void should_not_store_the_inherited_from_that_an_organization_save_sends_back() {
+        stubStoredSenderSettings(Map.of(EMAIL_FROM.key(), singletonList(INHERITED_FROM)), ParameterReferenceType.ORGANIZATION);
+        ConsoleSettingsEntity settings = new ConsoleSettingsEntity();
+        settings.getEmail().setFrom(INHERITED_FROM);
+        settings.getAlert().setEnabled(true);
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verify(mockParameterService, never()).save(any(ExecutionContext.class), eq(EMAIL_FROM), nullable(String.class), any(), any());
+        verify(mockParameterService).save(
+            GraviteeContext.getExecutionContext(),
+            ALERT_ENABLED,
+            "true",
+            "DEFAULT",
+            ParameterReferenceType.ORGANIZATION
+        );
+    }
+
+    @Test
+    void should_store_a_from_that_differs_from_the_inherited_one() {
+        stubStoredSenderSettings(Map.of(EMAIL_FROM.key(), singletonList(INHERITED_FROM)));
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getEmail().setFrom("noreply@environment.example");
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verify(mockParameterService).save(
+            GraviteeContext.getExecutionContext(),
+            EMAIL_FROM,
+            "noreply@environment.example",
+            "DEFAULT",
+            ParameterReferenceType.ENVIRONMENT
+        );
+    }
+
+    @Test
+    void should_keep_saving_a_from_already_stored_at_this_level() {
+        stubStoredSenderSettings(Map.of(EMAIL_FROM.key(), singletonList("noreply@environment.example")));
+        lenient().when(mockParameterService.existsOnScope(EMAIL_FROM, "DEFAULT", ParameterReferenceType.ENVIRONMENT)).thenReturn(true);
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getEmail().setFrom("noreply@environment.example");
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verify(mockParameterService).save(
+            GraviteeContext.getExecutionContext(),
+            EMAIL_FROM,
+            "noreply@environment.example",
+            "DEFAULT",
+            ParameterReferenceType.ENVIRONMENT
+        );
+    }
+
+    @Test
+    void should_keep_saving_a_from_already_stored_at_the_organization() {
+        stubStoredSenderSettings(
+            Map.of(EMAIL_FROM.key(), singletonList("noreply@organization.example")),
+            ParameterReferenceType.ORGANIZATION
+        );
+        lenient().when(mockParameterService.existsOnScope(EMAIL_FROM, "DEFAULT", ParameterReferenceType.ORGANIZATION)).thenReturn(true);
+        ConsoleSettingsEntity settings = new ConsoleSettingsEntity();
+        settings.getEmail().setFrom("noreply@organization.example");
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verify(mockParameterService).save(
+            GraviteeContext.getExecutionContext(),
+            EMAIL_FROM,
+            "noreply@organization.example",
+            "DEFAULT",
+            ParameterReferenceType.ORGANIZATION
+        );
+    }
+
+    @Test
+    void should_not_store_the_inherited_branded_senders_that_an_environment_save_sends_back() {
+        stubStoredSenderSettings(Map.of(EMAIL_BRANDED_SENDERS.key(), singletonList(storedBrandedSenders("noreply@organization.example"))));
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getEmail().setBrandedSenders(List.of(brandedSender("noreply@organization.example")));
+        settings.getPortal().setUrl("ACME");
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verifyNotSaved(EMAIL_BRANDED_SENDERS);
+        verifyPortalUrlSaved();
+    }
+
+    @Test
+    void should_not_store_the_inherited_empty_branded_senders_that_an_environment_save_sends_back() {
+        stubStoredSenderSettings(Map.of(EMAIL_BRANDED_SENDERS.key(), singletonList("[]")));
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getEmail().setBrandedSenders(List.of());
+        settings.getPortal().setUrl("ACME");
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verifyNotSaved(EMAIL_BRANDED_SENDERS);
+        verifyPortalUrlSaved();
+    }
+
+    @Test
+    void should_not_store_the_default_empty_branded_senders_that_an_organization_save_sends_back() {
+        stubStoredSenderSettings(Map.of(EMAIL_BRANDED_SENDERS.key(), singletonList("[]")), ParameterReferenceType.ORGANIZATION);
+        ConsoleSettingsEntity settings = new ConsoleSettingsEntity();
+        settings.getEmail().setBrandedSenders(List.of());
+        settings.getAlert().setEnabled(true);
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verifyNotSaved(EMAIL_BRANDED_SENDERS);
+        verify(mockParameterService).save(
+            GraviteeContext.getExecutionContext(),
+            ALERT_ENABLED,
+            "true",
+            "DEFAULT",
+            ParameterReferenceType.ORGANIZATION
+        );
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = JsonInclude.Include.class, names = { "ALWAYS", "NON_NULL" })
+    void should_not_store_an_inherited_branded_sender_without_subject_after_a_json_round_trip(JsonInclude.Include subjectInclusion)
+        throws JsonProcessingException {
+        stubStoredSenderSettings(Map.of(EMAIL_BRANDED_SENDERS.key(), singletonList(storedBrandedSenders("noreply@organization.example"))));
+        ObjectMapper client = new ObjectMapper()
+            .setSerializationInclusion(subjectInclusion)
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+        String read = client.writeValueAsString(configService.getPortalSettings(GraviteeContext.getExecutionContext()));
+        PortalSettingsEntity sentBack = client.readValue(read, PortalSettingsEntity.class);
+        assertThat(sentBack.getEmail().getBrandedSenders()).containsExactly(brandedSender("noreply@organization.example"));
+
+        configService.save(GraviteeContext.getExecutionContext(), sentBack);
+
+        verifyNotSaved(EMAIL_BRANDED_SENDERS);
+    }
+
+    @Test
+    void should_store_branded_senders_that_differ_from_the_inherited_ones() {
+        stubStoredSenderSettings(Map.of(EMAIL_BRANDED_SENDERS.key(), singletonList(storedBrandedSenders("noreply@organization.example"))));
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getEmail().setBrandedSenders(List.of(brandedSender("noreply@environment.example")));
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verifyBrandedSendersSaved(storedBrandedSenders("noreply@environment.example"), ParameterReferenceType.ENVIRONMENT);
+    }
+
+    @Test
+    void should_store_an_empty_list_when_an_environment_removes_the_inherited_branded_senders() {
+        stubStoredSenderSettings(Map.of(EMAIL_BRANDED_SENDERS.key(), singletonList(storedBrandedSenders("noreply@organization.example"))));
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getEmail().setBrandedSenders(List.of());
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verifyBrandedSendersSaved("[]", ParameterReferenceType.ENVIRONMENT);
+    }
+
+    @Test
+    void should_keep_saving_branded_senders_already_stored_at_this_level() {
+        stubStoredSenderSettings(Map.of(EMAIL_BRANDED_SENDERS.key(), singletonList(storedBrandedSenders("noreply@environment.example"))));
+        lenient()
+            .when(mockParameterService.existsOnScope(EMAIL_BRANDED_SENDERS, "DEFAULT", ParameterReferenceType.ENVIRONMENT))
+            .thenReturn(true);
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getEmail().setBrandedSenders(List.of(brandedSender("noreply@environment.example")));
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verifyBrandedSendersSaved(storedBrandedSenders("noreply@environment.example"), ParameterReferenceType.ENVIRONMENT);
+    }
+
+    @Test
+    void should_keep_saving_branded_senders_already_stored_at_the_organization() {
+        stubStoredSenderSettings(
+            Map.of(EMAIL_BRANDED_SENDERS.key(), singletonList(storedBrandedSenders("noreply@organization.example"))),
+            ParameterReferenceType.ORGANIZATION
+        );
+        lenient()
+            .when(mockParameterService.existsOnScope(EMAIL_BRANDED_SENDERS, "DEFAULT", ParameterReferenceType.ORGANIZATION))
+            .thenReturn(true);
+        ConsoleSettingsEntity settings = new ConsoleSettingsEntity();
+        settings.getEmail().setBrandedSenders(List.of(brandedSender("noreply@organization.example")));
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verifyBrandedSendersSaved(storedBrandedSenders("noreply@organization.example"), ParameterReferenceType.ORGANIZATION);
+    }
+
+    @Test
+    void should_store_changed_branded_senders_without_storing_the_inherited_from() {
+        stubInheritedFromAndBrandedSenders();
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getEmail().setFrom(INHERITED_FROM);
+        settings.getEmail().setBrandedSenders(List.of(brandedSender("noreply@environment.example")));
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verifyNotSaved(EMAIL_FROM);
+        verifyBrandedSendersSaved(storedBrandedSenders("noreply@environment.example"), ParameterReferenceType.ENVIRONMENT);
+    }
+
+    @Test
+    void should_store_a_changed_from_without_storing_the_inherited_branded_senders() {
+        stubInheritedFromAndBrandedSenders();
+        PortalSettingsEntity settings = new PortalSettingsEntity();
+        settings.getEmail().setFrom("noreply@environment.example");
+        settings.getEmail().setBrandedSenders(List.of(brandedSender("noreply@organization.example")));
+
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        verifyNotSaved(EMAIL_BRANDED_SENDERS);
+        verify(mockParameterService).save(
+            GraviteeContext.getExecutionContext(),
+            EMAIL_FROM,
+            "noreply@environment.example",
+            "DEFAULT",
+            ParameterReferenceType.ENVIRONMENT
+        );
+    }
+
+    @Test
+>>>>>>> 3d9589d (fix(rest-api): keep inherited branded senders inherited on settings save)
     void shouldSaveWhenTheBrandedSendersLockedBySystemConfigurationAreInvalid() {
         lenient().when(mockParameterService.isSystemConfigured(Key.EMAIL_BRANDED_SENDERS)).thenReturn(true);
         PortalSettingsEntity settings = new PortalSettingsEntity();
@@ -1133,6 +1393,478 @@ class ConfigServiceTest {
         verify(mockParameterService, never()).save(any(ExecutionContext.class), eq(EMAIL_FROM), anyString(), any(), any());
     }
 
+<<<<<<< HEAD
+=======
+    @Test
+    void should_give_the_default_longest_live_session_when_the_installation_sets_none() {
+        // Given
+        stubLiveSessionsMaxDuration(LIVE_SESSIONS_MAX_DURATION.defaultValue());
+
+        // When
+        ConsoleConfigEntity consoleConfig = configService.getConsoleConfig(GraviteeContext.getExecutionContext());
+
+        // Then
+        assertThat(consoleConfig.getLiveSessions().getMaxDuration()).isEqualTo(3_600_000L);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "1800000", "28800000", "1", "' 1800000 '" })
+    void should_give_the_longest_live_session_set_by_the_installation_without_any_log(String value) {
+        // Given
+        stubLiveSessionsMaxDuration(value);
+        List<Long> maxDurations = new ArrayList<>();
+
+        // When
+        List<ILoggingEvent> logs = logsOf(() -> {
+            maxDurations.add(configService.getConsoleConfig(GraviteeContext.getExecutionContext()).getLiveSessions().getMaxDuration());
+            maxDurations.add(configService.getConsoleSettings(GraviteeContext.getExecutionContext()).getLiveSessions().getMaxDuration());
+        });
+
+        // Then
+        assertThat(maxDurations).containsExactly(Long.parseLong(value.trim()), Long.parseLong(value.trim()));
+        assertThat(logs).isEmpty();
+    }
+
+    static Stream<Arguments> liveSessionsMaxDurationsThatCannotBeUsed() {
+        return Stream.of(
+            Arguments.of("no value", null),
+            Arguments.of("an empty value", ""),
+            Arguments.of("a blank value", "   "),
+            Arguments.of("a text", "toto"),
+            Arguments.of("an ISO 8601 duration", "PT1H"),
+            Arguments.of("a scientific notation", "3.6e+06"),
+            Arguments.of("zero", "0"),
+            Arguments.of("a negative number", "-1"),
+            Arguments.of("more than the largest long", "9223372036854775808")
+        );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("liveSessionsMaxDurationsThatCannotBeUsed")
+    void should_give_the_default_longest_live_session_and_warn_only_once_about_a_value_it_cannot_use(String caseName, String value) {
+        // Given
+        stubLiveSessionsMaxDuration(value);
+        List<Long> maxDurations = new ArrayList<>();
+
+        // When
+        List<ILoggingEvent> logs = logsOf(() -> {
+            maxDurations.add(configService.getConsoleSettings(GraviteeContext.getExecutionContext()).getLiveSessions().getMaxDuration());
+            maxDurations.add(configService.getConsoleSettings(GraviteeContext.getExecutionContext()).getLiveSessions().getMaxDuration());
+        });
+
+        // Then
+        assertThat(maxDurations).containsExactly(3_600_000L, 3_600_000L);
+        assertThat(logs)
+            .filteredOn(log -> log.getLevel() == Level.WARN)
+            .singleElement()
+            .satisfies(log ->
+                assertThat(log.getFormattedMessage()).contains(LIVE_SESSIONS_MAX_DURATION.key(), "[" + value + "]", "3600000")
+            );
+    }
+
+    @Test
+    void should_always_mark_the_longest_live_session_readonly() {
+        // Given
+        stubLiveSessionsMaxDuration(LIVE_SESSIONS_MAX_DURATION.defaultValue());
+
+        // When
+        ConsoleSettingsEntity consoleSettings = configService.getConsoleSettings(GraviteeContext.getExecutionContext());
+
+        // Then
+        assertThat(consoleSettings.getMetadata().get(PortalSettingsEntity.METADATA_READONLY)).containsExactly(
+            LIVE_SESSIONS_MAX_DURATION.key()
+        );
+    }
+
+    @Test
+    void should_never_save_the_longest_live_session() {
+        // Given
+        ConsoleSettingsEntity settings = new ConsoleSettingsEntity();
+        settings.getLiveSessions().setMaxDuration(42L);
+        settings.getAlert().setEnabled(true);
+
+        // When
+        configService.save(GraviteeContext.getExecutionContext(), settings);
+
+        // Then
+        verify(mockParameterService).save(
+            GraviteeContext.getExecutionContext(),
+            ALERT_ENABLED,
+            "true",
+            "DEFAULT",
+            ParameterReferenceType.ORGANIZATION
+        );
+        assertThat(mockingDetails(mockParameterService).getInvocations())
+            .filteredOn(invocation -> invocation.getMethod().getName().equals("save"))
+            .noneMatch(invocation -> Arrays.asList(invocation.getArguments()).contains(LIVE_SESSIONS_MAX_DURATION));
+    }
+
+    private static List<ILoggingEvent> logsOf(Runnable action) {
+        Logger logger = (Logger) LoggerFactory.getLogger(ConfigServiceImpl.class);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            action.run();
+        } finally {
+            logger.detachAppender(logs);
+        }
+        return logs.list;
+    }
+
+    private void stubLiveSessionsMaxDuration(String value) {
+        when(
+            mockParameterService.find(GraviteeContext.getExecutionContext(), LIVE_SESSIONS_MAX_DURATION, ParameterReferenceType.SYSTEM)
+        ).thenReturn(value);
+    }
+
+    @Nested
+    @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+    class PreviousApiKeyExpiry {
+
+        @Test
+        void should_default_the_parameter_to_two_hours() {
+            assertThat(PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY.defaultValue()).isEqualTo("PT2H");
+        }
+
+        @Test
+        void should_read_two_hours_when_never_stored() {
+            stubStoredParameters(new HashMap<>());
+
+            PortalSettingsEntity portalSettings = configService.getPortalSettings(GraviteeContext.getExecutionContext());
+
+            assertThat(previousKeyExpiry(portalSettings)).isEqualTo("PT2H");
+        }
+
+        @Test
+        void should_read_the_stored_value_unchanged() {
+            stubStoredParameters(Map.of(PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY.key(), List.of("P14D")));
+
+            PortalSettingsEntity portalSettings = configService.getPortalSettings(GraviteeContext.getExecutionContext());
+
+            assertThat(previousKeyExpiry(portalSettings)).isEqualTo("P14D");
+        }
+
+        @Test
+        void should_save_the_value() {
+            PortalSettingsEntity portalSettingsEntity = new PortalSettingsEntity();
+            portalSettingsEntity.getPlan().getSecurity().getApiKeyRenewal().setPreviousKeyExpiry("P14D");
+
+            configService.save(GraviteeContext.getExecutionContext(), portalSettingsEntity);
+
+            verify(mockParameterService).save(
+                GraviteeContext.getExecutionContext(),
+                PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY,
+                "P14D",
+                "DEFAULT",
+                ParameterReferenceType.ENVIRONMENT
+            );
+        }
+
+        @Test
+        void should_save_the_value_alongside_the_other_plan_security_settings() {
+            PortalSettingsEntity portalSettingsEntity = new PortalSettingsEntity();
+            portalSettingsEntity.getPlan().getSecurity().setApikey(new Enabled(true));
+            portalSettingsEntity.getPlan().getSecurity().getApiKeyRenewal().setPreviousKeyExpiry("P14D");
+
+            configService.save(GraviteeContext.getExecutionContext(), portalSettingsEntity);
+
+            verify(mockParameterService).save(
+                GraviteeContext.getExecutionContext(),
+                Key.PLAN_SECURITY_APIKEY_ENABLED,
+                "true",
+                "DEFAULT",
+                ParameterReferenceType.ENVIRONMENT
+            );
+            verify(mockParameterService).save(
+                GraviteeContext.getExecutionContext(),
+                PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY,
+                "P14D",
+                "DEFAULT",
+                ParameterReferenceType.ENVIRONMENT
+            );
+        }
+
+        @Test
+        void should_mark_the_value_readonly_when_set_by_the_installation_configuration() {
+            stubStoredParameters(new HashMap<>());
+            lenient().when(mockParameterService.isSystemConfigured(PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY)).thenReturn(true);
+
+            PortalSettingsEntity portalSettings = configService.getPortalSettings(GraviteeContext.getExecutionContext());
+
+            assertThat(portalSettings.getMetadata().get(PortalSettingsEntity.METADATA_READONLY)).contains(
+                PLAN_SECURITY_APIKEY_RENEWAL_PREVIOUS_KEY_EXPIRY.key()
+            );
+        }
+
+        private String previousKeyExpiry(PortalSettingsEntity settings) {
+            return settings.getPlan().getSecurity().getApiKeyRenewal().getPreviousKeyExpiry();
+        }
+
+        private void stubStoredParameters(Map<String, List<String>> storedValues) {
+            when(
+                mockParameterService.findAll(
+                    eq(GraviteeContext.getExecutionContext()),
+                    any(List.class),
+                    any(Function.class),
+                    eq("DEFAULT"),
+                    eq(ParameterReferenceType.ENVIRONMENT)
+                )
+            ).thenReturn(storedValues);
+        }
+    }
+
+    @Nested
+    @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
+    class BrandedSenderLicense {
+
+        @BeforeEach
+        void lock_the_organization() {
+            lenient().when(brandedSenderPolicy.isLocked("DEFAULT")).thenReturn(true);
+        }
+
+        @Test
+        void should_refuse_a_new_from_in_environment_settings() {
+            PortalSettingsEntity settings = new PortalSettingsEntity();
+            settings.getEmail().setFrom("Example <noreply@example.com>");
+
+            assertThatThrownBy(() -> configService.save(GraviteeContext.getExecutionContext(), settings))
+                .isInstanceOf(ForbiddenFeatureException.class)
+                .hasMessage("Feature 'apim-branded-sender' is not available with your license tier");
+            verify(mockParameterService, never()).save(any(ExecutionContext.class), any(Key.class), anyString(), any(), any());
+        }
+
+        @Test
+        void should_refuse_a_new_from_in_an_environment_of_a_locked_organization() {
+            lenient().when(brandedSenderPolicy.isLocked("org-1")).thenReturn(true);
+            PortalSettingsEntity settings = new PortalSettingsEntity();
+            settings.getEmail().setFrom("Example <noreply@example.com>");
+
+            assertThatThrownBy(() -> configService.save(new ExecutionContext("org-1", "env-1"), settings)).isInstanceOf(
+                ForbiddenFeatureException.class
+            );
+            verify(mockParameterService, never()).save(any(ExecutionContext.class), any(Key.class), anyString(), any(), any());
+        }
+
+        @Test
+        void should_refuse_a_new_branded_sender_in_an_environment_of_a_locked_organization() {
+            lenient().when(brandedSenderPolicy.isLocked("org-1")).thenReturn(true);
+            PortalSettingsEntity settings = new PortalSettingsEntity();
+            settings.getEmail().setBrandedSenders(List.of(brandedSender("noreply@example.com")));
+
+            assertThatThrownBy(() -> configService.save(new ExecutionContext("org-1", "env-1"), settings)).isInstanceOf(
+                ForbiddenFeatureException.class
+            );
+            verify(mockParameterService, never()).save(any(ExecutionContext.class), any(Key.class), anyString(), any(), any());
+        }
+
+        @Test
+        void should_refuse_a_new_from_in_organization_settings() {
+            ConsoleSettingsEntity settings = new ConsoleSettingsEntity();
+            settings.getEmail().setFrom("Example <noreply@example.com>");
+
+            assertThatThrownBy(() -> configService.save(GraviteeContext.getExecutionContext(), settings)).isInstanceOf(
+                ForbiddenFeatureException.class
+            );
+            verify(mockParameterService, never()).save(any(ExecutionContext.class), any(Key.class), anyString(), any(), any());
+        }
+
+        @Test
+        void should_refuse_a_new_branded_sender() {
+            PortalSettingsEntity settings = new PortalSettingsEntity();
+            settings.getEmail().setBrandedSenders(List.of(brandedSender("noreply@example.com")));
+
+            assertThatThrownBy(() -> configService.save(GraviteeContext.getExecutionContext(), settings))
+                .isInstanceOf(ForbiddenFeatureException.class)
+                .hasMessage("Feature 'apim-branded-sender' is not available with your license tier");
+            verify(mockParameterService, never()).save(any(ExecutionContext.class), any(Key.class), anyString(), any(), any());
+        }
+
+        @Test
+        void should_refuse_a_new_branded_sender_in_organization_settings() {
+            ConsoleSettingsEntity settings = new ConsoleSettingsEntity();
+            settings.getEmail().setBrandedSenders(List.of(brandedSender("noreply@example.com")));
+
+            assertThatThrownBy(() -> configService.save(GraviteeContext.getExecutionContext(), settings)).isInstanceOf(
+                ForbiddenFeatureException.class
+            );
+            verify(mockParameterService, never()).save(any(ExecutionContext.class), any(Key.class), anyString(), any(), any());
+        }
+
+        @Test
+        void should_refuse_an_edited_branded_sender() {
+            stubStoredSenderSettings(
+                Map.of(EMAIL_BRANDED_SENDERS.key(), singletonList(BrandedSenders.write(List.of(brandedSender("noreply@example.com")))))
+            );
+            PortalSettingsEntity settings = new PortalSettingsEntity();
+            settings.getEmail().setBrandedSenders(List.of(brandedSender("other@example.com")));
+
+            assertThatThrownBy(() -> configService.save(GraviteeContext.getExecutionContext(), settings)).isInstanceOf(
+                ForbiddenFeatureException.class
+            );
+        }
+
+        @Test
+        void should_save_when_a_stored_branded_sender_is_removed() {
+            stubStoredSenderSettings(
+                Map.of(EMAIL_BRANDED_SENDERS.key(), singletonList(BrandedSenders.write(List.of(brandedSender("noreply@example.com")))))
+            );
+            PortalSettingsEntity settings = new PortalSettingsEntity();
+            settings.getEmail().setBrandedSenders(List.of());
+            settings.getPortal().setUrl("ACME");
+
+            configService.save(GraviteeContext.getExecutionContext(), settings);
+
+            verifyPortalUrlSaved();
+        }
+
+        @Test
+        void should_ignore_a_from_set_in_the_installation_configuration() {
+            lenient().when(mockParameterService.isSystemConfigured(EMAIL_FROM)).thenReturn(true);
+            PortalSettingsEntity settings = new PortalSettingsEntity();
+            settings.getEmail().setFrom("Example <noreply@example.com>");
+            settings.getPortal().setUrl("ACME");
+
+            configService.save(GraviteeContext.getExecutionContext(), settings);
+
+            verifyPortalUrlSaved();
+        }
+
+        @Test
+        void should_ignore_branded_senders_set_in_the_installation_configuration() {
+            lenient().when(mockParameterService.isSystemConfigured(EMAIL_BRANDED_SENDERS)).thenReturn(true);
+            PortalSettingsEntity settings = new PortalSettingsEntity();
+            settings.getEmail().setBrandedSenders(List.of(brandedSender("noreply@example.com")));
+            settings.getPortal().setUrl("ACME");
+
+            configService.save(GraviteeContext.getExecutionContext(), settings);
+
+            verifyPortalUrlSaved();
+        }
+
+        @Test
+        void should_ignore_the_senders_of_a_trial_instance() {
+            ConsoleSettingsEntity settings = new ConsoleSettingsEntity();
+            settings.getEmail().setFrom("Example <noreply@example.com>");
+            settings.getEmail().setBrandedSenders(List.of(brandedSender("noreply@example.com")));
+            settings.getTrialInstance().setEnabled(true);
+
+            assertThatCode(() -> configService.save(GraviteeContext.getExecutionContext(), settings)).doesNotThrowAnyException();
+        }
+
+        @Test
+        void should_save_other_settings_when_the_stored_sender_is_left_unchanged() {
+            BrandedSenderConfig storedBrandedSender = brandedSender("noreply@example.com");
+            stubStoredSenderSettings(
+                Map.of(
+                    EMAIL_FROM.key(),
+                    singletonList("Example <noreply@example.com>"),
+                    EMAIL_BRANDED_SENDERS.key(),
+                    singletonList(BrandedSenders.write(List.of(storedBrandedSender)))
+                )
+            );
+            PortalSettingsEntity settings = new PortalSettingsEntity();
+            settings.getEmail().setFrom("Example <noreply@example.com>");
+            settings.getEmail().setBrandedSenders(List.of(storedBrandedSender));
+            settings.getPortal().setUrl("ACME");
+
+            configService.save(GraviteeContext.getExecutionContext(), settings);
+
+            verifyPortalUrlSaved();
+        }
+
+        @Test
+        void should_save_other_organization_settings_when_the_stored_sender_is_left_unchanged() {
+            BrandedSenderConfig storedBrandedSender = brandedSender("noreply@example.com");
+            stubStoredSenderSettings(
+                Map.of(
+                    EMAIL_FROM.key(),
+                    singletonList("Example <noreply@example.com>"),
+                    EMAIL_BRANDED_SENDERS.key(),
+                    singletonList(BrandedSenders.write(List.of(storedBrandedSender)))
+                ),
+                ParameterReferenceType.ORGANIZATION
+            );
+            ConsoleSettingsEntity settings = new ConsoleSettingsEntity();
+            settings.getEmail().setFrom("Example <noreply@example.com>");
+            settings.getEmail().setBrandedSenders(List.of(storedBrandedSender));
+            settings.getAlert().setEnabled(true);
+
+            configService.save(GraviteeContext.getExecutionContext(), settings);
+
+            verify(mockParameterService).save(
+                GraviteeContext.getExecutionContext(),
+                ALERT_ENABLED,
+                "true",
+                "DEFAULT",
+                ParameterReferenceType.ORGANIZATION
+            );
+        }
+
+        @Test
+        void should_save_when_the_from_is_cleared_back_to_the_default() {
+            stubStoredSenderSettings(Map.of(EMAIL_FROM.key(), singletonList("Example <noreply@example.com>")));
+            PortalSettingsEntity settings = new PortalSettingsEntity();
+            settings.getEmail().setFrom(null);
+            settings.getPortal().setUrl("ACME");
+
+            configService.save(GraviteeContext.getExecutionContext(), settings);
+
+            verifyPortalUrlSaved();
+        }
+
+        @Test
+        void should_save_a_new_from_when_the_organization_is_not_locked() {
+            when(brandedSenderPolicy.isLocked("DEFAULT")).thenReturn(false);
+            PortalSettingsEntity settings = new PortalSettingsEntity();
+            settings.getEmail().setFrom("Example <noreply@example.com>");
+
+            configService.save(GraviteeContext.getExecutionContext(), settings);
+
+            verify(mockParameterService).save(
+                GraviteeContext.getExecutionContext(),
+                EMAIL_FROM,
+                "Example <noreply@example.com>",
+                "DEFAULT",
+                ParameterReferenceType.ENVIRONMENT
+            );
+        }
+    }
+
+    private void verifyPortalUrlSaved() {
+        verify(mockParameterService).save(
+            GraviteeContext.getExecutionContext(),
+            PORTAL_URL,
+            "ACME",
+            "DEFAULT",
+            ParameterReferenceType.ENVIRONMENT
+        );
+    }
+
+    private void verifyNotSaved(Key key) {
+        verify(mockParameterService, never()).save(any(ExecutionContext.class), eq(key), nullable(String.class), any(), any());
+    }
+
+    private void verifyBrandedSendersSaved(String value, ParameterReferenceType referenceType) {
+        verify(mockParameterService).save(GraviteeContext.getExecutionContext(), EMAIL_BRANDED_SENDERS, value, "DEFAULT", referenceType);
+    }
+
+    private void stubInheritedFromAndBrandedSenders() {
+        stubStoredSenderSettings(
+            Map.of(
+                EMAIL_FROM.key(),
+                singletonList(INHERITED_FROM),
+                EMAIL_BRANDED_SENDERS.key(),
+                singletonList(storedBrandedSenders("noreply@organization.example"))
+            )
+        );
+    }
+
+    private static String storedBrandedSenders(String from) {
+        return BrandedSenders.write(List.of(brandedSender(from)));
+    }
+
+>>>>>>> 3d9589d (fix(rest-api): keep inherited branded senders inherited on settings save)
     private void stubStoredSenderSettings(Map<String, List<String>> storedValues) {
         stubStoredSenderSettings(storedValues, ParameterReferenceType.ENVIRONMENT);
     }
