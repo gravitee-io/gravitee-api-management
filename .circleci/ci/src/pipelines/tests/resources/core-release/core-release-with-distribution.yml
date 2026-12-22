@@ -267,6 +267,31 @@ jobs:
               exit 1
             fi
 
+            PIN=$(sed -n 's:.*<apim.core.version>\(.*\)</apim.core.version>.*:\1:p' gravitee-apim-distribution/pom.xml)
+            git fetch --no-tags origin "refs/tags/core_${PIN}:refs/tags/core_${PIN}"
+            CORE_MODULES=$(sed -n 's:.*<module>\(.*\)</module>.*:\1:p' pom.xml | sort -u)
+            MISSING_FIXES=""
+            OTHER_COMMITS=""
+            for commit in $(git rev-list --no-merges --fixed-strings --invert-grep --grep='[skip ci]' "core_${PIN}..HEAD" -- pom.xml ${CORE_MODULES} ':(exclude)*/build.json' ':(exclude)gravitee-apim-distribution/gravitee-apim-distribution-integration-tests' ':(exclude)gravitee-apim-gateway/gravitee-apim-gateway-integration-tests'); do
+              line="  $(git log -1 --format='%h %s' "${commit}")"
+              if [ -n "$(git show --name-only --format= "${commit}" -- gravitee-apim-distribution/gravitee-apim-distribution-integration-tests gravitee-apim-gateway/gravitee-apim-gateway-integration-tests)" ]; then
+                MISSING_FIXES="${MISSING_FIXES}${line}"$'\n'
+              else
+                OTHER_COMMITS="${OTHER_COMMITS}${line}"$'\n'
+              fi
+            done
+            if [ -n "${OTHER_COMMITS}" ]; then
+              echo "Core commits this release does not ship, core ${PIN} being older:"
+              printf '%s' "${OTHER_COMMITS}"
+            fi
+            if [ -n "${MISSING_FIXES}" ]; then
+              echo "Core commits that came with an integration test, missing from core ${PIN}:"
+              printf '%s' "${MISSING_FIXES}"
+              echo "Release the core first: yarn prepare_core_and_distribution_release 4.2"
+              echo "To release without them: yarn prepare_distribution_release 4.2 --allow-outdated-core"
+              exit 1
+            fi
+
             # The distribution's own pom, never the root's: the core releases under its own tag, and what
             # this assembles is the pin, which a reviewed pull request advances.
             sed -i "s#<changelist>.*</changelist>#<changelist></changelist>#" gravitee-apim-distribution/pom.xml
