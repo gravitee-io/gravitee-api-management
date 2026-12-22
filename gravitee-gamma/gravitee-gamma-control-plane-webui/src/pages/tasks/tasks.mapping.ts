@@ -68,7 +68,8 @@ interface ApiTypeConfig {
     readonly moduleId: string;
     /**
      * `consumersSegment` is the path segment the owning module serves its subscriptions under: `apim`
-     * and `aim` say `consumers`, `esm` says `subscriptions`. Defaults to `consumers`.
+     * and `aim` say `consumers`, `esm` says `subscriptions` for its list and `consumers/subscriptions` for
+     * a subscription. Defaults to `consumers`.
      */
     readonly route?: { readonly section: string; readonly consumers: ConsumerLevel; readonly consumersSegment?: string };
 }
@@ -85,8 +86,8 @@ const AGENT_MANAGEMENT_AREA: TaskArea = { key: 'aim', label: 'Agent Management' 
 
 /**
  * `message` and `native` APIs are served by the `esm` module, not by `apim`: sending them to
- * `apim/apis/{id}` renders a Message API as an HTTP proxy and offers screens it does not have. The
- * esm module has no subscription *detail* route, so their subscription tasks land on the list.
+ * `apim/apis/{id}` renders a Message API as an HTTP proxy and offers screens it does not have. Their
+ * subscription tasks land on the list; MQTT ones open the subscription (see `NATIVE_MQTT_CONFIG`).
  */
 const API_TYPE_CONFIG: Record<string, ApiTypeConfig> = {
     proxy: { area: API_MANAGEMENT_AREA, moduleId: 'apim', route: { section: 'apis', consumers: 'detail' } },
@@ -105,6 +106,13 @@ const API_TYPE_CONFIG: Record<string, ApiTypeConfig> = {
     },
 };
 
+/** A native API runs a single protocol; the task metadata gives it as `listenerType`. Kafka when it is missing (older servers). */
+const NATIVE_MQTT_CONFIG: ApiTypeConfig = {
+    area: { key: 'mqtt', label: 'MQTT' },
+    moduleId: 'esm',
+    route: { section: 'mqtt-apis', consumers: 'detail', consumersSegment: 'consumers/subscriptions' },
+};
+
 const DEFAULT_CONFIG: ApiTypeConfig = { area: API_MANAGEMENT_AREA, moduleId: 'apim', route: { section: 'apis', consumers: 'detail' } };
 
 const API_PRODUCT_CONFIG: ApiTypeConfig = {
@@ -113,9 +121,12 @@ const API_PRODUCT_CONFIG: ApiTypeConfig = {
     route: { section: 'api-products', consumers: 'detail' },
 };
 
-function configFor(apiType: string | undefined, referenceType: string | undefined): ApiTypeConfig {
+function configFor(apiType: string | undefined, referenceType: string | undefined, listenerType?: string): ApiTypeConfig {
     if (referenceType === 'API_PRODUCT') {
         return API_PRODUCT_CONFIG;
+    }
+    if (apiType === 'native' && listenerType === 'MQTT') {
+        return NATIVE_MQTT_CONFIG;
     }
     return (apiType ? API_TYPE_CONFIG[apiType] : undefined) ?? DEFAULT_CONFIG;
 }
@@ -173,11 +184,11 @@ export function sortTasks(tasks: readonly TaskView[], order: TaskSortOrder): Tas
     return [...tasks].sort((a, b) => (order === 'newest' ? b.createdAt - a.createdAt : a.createdAt - b.createdAt));
 }
 
-export function resolveArea(apiType?: string | null): TaskArea {
+export function resolveArea(apiType?: string | null, listenerType?: string | null): TaskArea {
     if (!apiType) {
         return API_MANAGEMENT_AREA;
     }
-    return API_TYPE_CONFIG[apiType]?.area ?? API_MANAGEMENT_AREA;
+    return configFor(apiType, undefined, listenerType ?? undefined).area;
 }
 
 export function formatRelativeTime(createdAt: number, now: number = Date.now()): string {
@@ -272,7 +283,7 @@ export function toTaskView(entity: TaskEntity, metadata: TaskMetadata, resolveEn
             const refName = metaField(metadata, refId, 'name') ?? refId ?? 'API';
             const planName = metaField(metadata, plan, 'name') ?? plan ?? '';
             const apiType = metaField(metadata, refId, 'apiType');
-            const config = configFor(apiType, referenceType);
+            const config = configFor(apiType, referenceType, metaField(metadata, refId, 'listenerType'));
             const envHrid = resolveEnvHrid(metaField(metadata, refId, 'environmentId'));
             const to = resolveConsumerTarget(config, envHrid, refId, subscriptionId);
             return {
@@ -290,7 +301,7 @@ export function toTaskView(entity: TaskEntity, metadata: TaskMetadata, resolveEn
             const referenceId = str(data.referenceId) ?? '';
             const apiName = metaField(metadata, referenceId, 'name') ?? referenceId ?? 'API';
             const apiType = metaField(metadata, referenceId, 'apiType');
-            const config = configFor(apiType, undefined);
+            const config = configFor(apiType, undefined, metaField(metadata, referenceId, 'listenerType'));
             const comment = str(data.comment);
             const envHrid = resolveEnvHrid(metaField(metadata, referenceId, 'environmentId'));
             const target = resolveApiTarget(config, envHrid, referenceId);
