@@ -33,6 +33,7 @@ import type {
     UserInheritedApiProduct,
     UserInheritedApplication,
     UserInheritedResourcesListResponse,
+    UserSuspension,
 } from '../types/user';
 import { USER_DETAIL_FULL_FETCH_SIZE } from '../utils/paginationConstants';
 
@@ -263,4 +264,14 @@ export async function resetOrganizationUserPassword(userId: string): Promise<voi
     await apimFetchJsonOrg<void>(`/users/${encodeURIComponent(userId)}/resetPassword?resetTarget=gamma`, {
         method: 'POST',
     });
+}
+
+export async function suspendOrganizationUser(userId: string, haltResources = true): Promise<UserSuspension> {
+    return apimFetchJsonV2Org<UserSuspension>(`/users/${encodeURIComponent(userId)}/_suspend?haltResources=${haltResources}`, {
+        method: 'POST',
+    });
+}
+
+export async function reactivateOrganizationUser(userId: string): Promise<void> {
+    await apimFetchJsonV2Org<void>(`/users/${encodeURIComponent(userId)}/_reactivate`, { method: 'POST' });
 }

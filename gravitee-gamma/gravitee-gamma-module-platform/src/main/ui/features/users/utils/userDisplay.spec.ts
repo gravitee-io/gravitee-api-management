@@ -40,6 +40,7 @@ describe('userDisplay utilities', () => {
         expect(statusBadgeVariant('ACTIVE')).toBe('success');
         expect(statusBadgeVariant('PENDING')).toBe('warning');
         expect(statusBadgeVariant('REJECTED')).toBe('destructive');
+        expect(statusBadgeVariant('SUSPENDED')).toBe('destructive');
         expect(statusBadgeVariant('SOMETHING_ELSE')).toBe('secondary');
     });
 
