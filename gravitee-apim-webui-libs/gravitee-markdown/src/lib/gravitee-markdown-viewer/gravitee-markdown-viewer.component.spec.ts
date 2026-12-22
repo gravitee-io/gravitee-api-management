@@ -260,6 +260,25 @@ describe('GraviteeMarkdownViewerComponent', () => {
       expect(store.invalidFields().map(field => field.fieldKey)).toEqual(['field2', 'field3', 'field4', 'field5']);
     });
 
+    it('should keep the double quotes of the attributes', async () => {
+      const { values } = await render(
+        [
+          `<gmd-input fieldKey="input" value='a "b" c'></gmd-input>`,
+          `<gmd-select fieldKey="select" options="a &quot;b&quot;,other" value="a &quot;b&quot;"></gmd-select>`,
+        ].join('\n\n'),
+      );
+
+      expect(values).toEqual({ input: 'a "b" c', select: 'a "b"' });
+    });
+
+    it('should keep the double quotes of the attributes of a plain HTML element', async () => {
+      component.content = `<span title='a "b" c'>text</span>`;
+      fixture.detectChanges();
+
+      const viewer: HTMLElement = fixture.nativeElement.querySelector('gmd-viewer');
+      expect(viewer.shadowRoot?.querySelector('span')?.title).toEqual('a "b" c');
+    });
+
     it('should keep the backslashes of the pattern of an input', async () => {
       await render(
         ['42', 'd']
