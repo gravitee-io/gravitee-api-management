@@ -28,6 +28,7 @@ import io.gravitee.apim.core.user.crud_service.UserCrudService;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.rest.api.model.permissions.SystemRole;
 import io.gravitee.rest.api.service.common.ReferenceContext;
+import io.gravitee.rest.api.service.exceptions.ApplicationPrimaryOwnerSuspendedException;
 import java.util.Optional;
 
 @DomainService
@@ -62,6 +63,23 @@ public class ApplicationPrimaryOwnerDomainService {
                 )
             )
             .orElseThrow(() -> new ApplicationPrimaryOwnerNotFoundException(applicationId));
+    }
+
+    /**
+     * Refuses an application whose primary owner is a suspended user, so that it gets no new subscription until the
+     * user is reactivated. An application owned by a group, or without primary owner, is not refused.
+     *
+     * @throws ApplicationPrimaryOwnerSuspendedException when the primary owner is a suspended user
+     */
+    public void assertNotSuspended(String organizationId, String applicationId) {
+        findPrimaryOwnerRole(organizationId)
+            .flatMap(role -> findApplicationPrimaryOwnerMembership(applicationId, role))
+            .filter(membership -> membership.getMemberType() == Membership.Type.USER)
+            .flatMap(membership -> userCrudService.findBaseUserById(membership.getMemberId()))
+            .filter(user -> "SUSPENDED".equals(user.getStatus()))
+            .ifPresent(user -> {
+                throw new ApplicationPrimaryOwnerSuspendedException(applicationId);
+            });
     }
 
     private Optional<Role> findPrimaryOwnerRole(String organizationId) {

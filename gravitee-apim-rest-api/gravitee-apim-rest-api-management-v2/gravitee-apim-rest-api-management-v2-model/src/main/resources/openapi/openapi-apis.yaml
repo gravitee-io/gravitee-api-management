@@ -2113,6 +2113,14 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/Subscription"
+                "409":
+                    description: |-
+                        The primary owner of the application is suspended. `technicalCode` is
+                        `application.primaryOwner.suspended` and `parameters` holds the `application` id.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
                 default:
                     $ref: "#/components/responses/Error"
     /environments/{envId}/apis/{apiId}/subscriptions/_export:
@@ -2330,6 +2338,14 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/Subscription"
+                "409":
+                    description: |-
+                        The primary owner of the application is suspended. `technicalCode` is
+                        `application.primaryOwner.suspended` and `parameters` holds the `application` id.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
                 default:
                     $ref: "#/components/responses/Error"
     /environments/{envId}/apis/{apiId}/subscriptions/{subscriptionId}/_accept:
@@ -2359,6 +2375,14 @@ paths:
                         application/json:
                             schema:
                                 $ref: "#/components/schemas/Subscription"
+                "409":
+                    description: |-
+                        The primary owner of the application is suspended. `technicalCode` is
+                        `application.primaryOwner.suspended` and `parameters` holds the `application` id.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"
                 default:
                     $ref: "#/components/responses/Error"
     /environments/{envId}/apis/{apiId}/subscriptions/{subscriptionId}/_reject:
