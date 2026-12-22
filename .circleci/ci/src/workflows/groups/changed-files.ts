@@ -197,44 +197,44 @@ export function shouldTestReporter(changedFiles: string[]): boolean {
   );
 }
 
-/** What is known of a root pom change beyond the file itself. */
 export type RootPomChange = { changedVersionProperties?: string[]; changesOnlyVersionProperties?: boolean };
 
 /**
- * The root pom versions of what no repository module resolves, at any scope, directly or not.
+ * The root pom versions of what no repository module resolves, at any scope, directly or not, each
+ * with the Maven group it governs.
  *
- * Established with `mvn dependency:list` on the repository modules. Listing these rather than the
- * versions that do matter errs the safe way: a property added to the root pom runs the tests until
- * someone checks it and adds it here.
+ * A property missing from here runs the tests, so a new one is safe by default. `Test repository`
+ * fails when a repository module resolves one of these groups: the change that brings such a
+ * dependency runs that job, so the list cannot go stale unnoticed. Remove the property then.
  */
-const VERSIONS_WITHOUT_REPOSITORY_TESTS = [
-  'gravitee-agent-provider-api.version',
-  'gravitee-alert-api.version',
-  'gravitee-cloud-initializer.version',
-  'gravitee-cockpit-api.version',
-  'gravitee-common-mcp.version',
-  'gravitee-connector-http.version',
-  'gravitee-exchange.version',
-  'gravitee-fetcher-api.version',
-  'gravitee-integration-api.version',
-  'gravitee-json-validation.version',
-  'gravitee-notifier-api.version',
-  'gravitee-resource-ai-model-api.version',
-  'gravitee-resource-api.version',
-  'gravitee-resource-auth-provider-api.version',
-  'gravitee-resource-cache-provider-api.version',
-  'gravitee-resource-content-provider-api.version',
-  'gravitee-resource-oauth2-provider-api.version',
-  'gravitee-resource-schema-registry-provider-api.version',
-  'gravitee-resource-storage-api.version',
-  'gravitee-runtime-overlay-definition.version',
-  'gravitee-scoring-api.version',
-  'gravitee-spec-gen-api.version',
-  'kafka.version',
-];
+export const VERSIONS_WITHOUT_REPOSITORY_TESTS: Record<string, string> = {
+  'gravitee-agent-provider-api.version': 'io.gravitee.agentprovider',
+  'gravitee-alert-api.version': 'io.gravitee.alert',
+  'gravitee-cloud-initializer.version': 'com.graviteesource.cloud',
+  'gravitee-cockpit-api.version': 'io.gravitee.cockpit',
+  'gravitee-common-mcp.version': 'com.graviteesource.common',
+  'gravitee-connector-http.version': 'io.gravitee.connector',
+  'gravitee-exchange.version': 'io.gravitee.exchange',
+  'gravitee-fetcher-api.version': 'io.gravitee.fetcher',
+  'gravitee-integration-api.version': 'io.gravitee.integration',
+  'gravitee-json-validation.version': 'io.gravitee.json',
+  'gravitee-notifier-api.version': 'io.gravitee.notifier',
+  'gravitee-resource-ai-model-api.version': 'io.gravitee.resource',
+  'gravitee-resource-api.version': 'io.gravitee.resource',
+  'gravitee-resource-auth-provider-api.version': 'io.gravitee.resource',
+  'gravitee-resource-cache-provider-api.version': 'io.gravitee.resource',
+  'gravitee-resource-content-provider-api.version': 'io.gravitee.resource',
+  'gravitee-resource-oauth2-provider-api.version': 'io.gravitee.resource',
+  'gravitee-resource-schema-registry-provider-api.version': 'io.gravitee.resource',
+  'gravitee-resource-storage-api.version': 'io.gravitee.resource',
+  'gravitee-runtime-overlay-definition.version': 'io.gravitee.runtime.overlay',
+  'gravitee-scoring-api.version': 'io.gravitee.scoring',
+  'gravitee-spec-gen-api.version': 'io.gravitee.spec.gen.api',
+  'kafka.version': 'org.apache.kafka',
+};
 
 function leavesRepositoryAlone({ changedVersionProperties = [], changesOnlyVersionProperties = false }: RootPomChange): boolean {
-  return changesOnlyVersionProperties && changedVersionProperties.every((property) => VERSIONS_WITHOUT_REPOSITORY_TESTS.includes(property));
+  return changesOnlyVersionProperties && changedVersionProperties.every((property) => property in VERSIONS_WITHOUT_REPOSITORY_TESTS);
 }
 
 export function shouldTestRepository(allChangedFiles: string[], rootPom: RootPomChange = {}): boolean {
