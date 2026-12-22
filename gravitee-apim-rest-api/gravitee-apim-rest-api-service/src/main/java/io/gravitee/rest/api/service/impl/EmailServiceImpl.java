@@ -21,6 +21,7 @@ import static io.gravitee.rest.api.model.parameters.Key.EMAIL_FROM;
 import static io.gravitee.rest.api.model.parameters.Key.EMAIL_SUBJECT;
 import static org.apache.commons.lang3.StringUtils.isEmpty;
 
+import io.gravitee.apim.core.license.domain_service.LicenseDomainService;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
 import io.gravitee.rest.api.model.settings.BrandedSenderConfig;
@@ -42,11 +43,14 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -81,6 +85,10 @@ public class EmailServiceImpl extends TransactionalService implements EmailServi
     private final SesTenantResolver sesTenantResolver;
     private final BrandedSenderPolicy brandedSenderPolicy;
     private final String templatesPath;
+
+    // Reported once per organization until it is unlocked, not per email. A concurrent set would reject the null ID of a
+    // context without organization.
+    private final Set<String> ignoredSenderReported = Collections.synchronizedSet(new HashSet<>());
 
     public EmailServiceImpl(
         GraviteeJavaMailManager mailManager,
@@ -432,17 +440,27 @@ public class EmailServiceImpl extends TransactionalService implements EmailServi
         );
         // Senders stored before the organization lost the feature, or before the check existed, must not be used:
         // the installation's own senders apply instead, read at SYSTEM level so organization and environment values are skipped.
-        if (brandedSenderPolicy.isLocked(executionContext.getOrganizationId())) {
-            mailParameters.putAll(
-                firstValues(
-                    parameterService.findAll(
-                        Arrays.asList(EMAIL_FROM, EMAIL_BRANDED_SENDERS),
-                        null,
-                        ParameterReferenceType.SYSTEM,
-                        executionContext
-                    )
+        String organizationId = executionContext.getOrganizationId();
+        if (brandedSenderPolicy.isLocked(organizationId)) {
+            Map<Key, String> installationSenders = firstValues(
+                parameterService.findAll(
+                    Arrays.asList(EMAIL_FROM, EMAIL_BRANDED_SENDERS),
+                    null,
+                    ParameterReferenceType.SYSTEM,
+                    executionContext
                 )
             );
+            boolean storedSenderIgnored = !mailParameters.entrySet().containsAll(installationSenders.entrySet());
+            if (storedSenderIgnored && ignoredSenderReported.add(organizationId)) {
+                log.warn(
+                    "Ignoring the email sender stored for organization [{}], whose license does not have the feature [{}]. Using the installation sender instead.",
+                    organizationId,
+                    LicenseDomainService.BRANDED_SENDER_FEATURE
+                );
+            }
+            mailParameters.putAll(installationSenders);
+        } else {
+            ignoredSenderReported.remove(organizationId);
         }
         return mailParameters;
     }
