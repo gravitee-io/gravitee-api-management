@@ -203,11 +203,46 @@ export function shouldTestIntegrationTests(changedFiles: string[]): boolean {
   return touchesDistribution(changedFiles);
 }
 
+/**
+ * The modules of other trees the tests of each suite depend on, directly or not.
+ *
+ * module-dependencies.spec.ts reads the poms and fails when one is missing here. The setup job runs it
+ * whenever a pom changes, so the pull request that adds the dependency is the one that adds the line.
+ * It covers Maven dependencies only, not the files a test reads by path: the notification tests of the
+ * rest-api read the templates of the distribution, and a change to those alone does not run them.
+ */
+const GATEWAY_TESTS_DEPENDENCIES = [
+  'gravitee-apim-plugin/gravitee-apim-plugin-apiservice/gravitee-apim-plugin-apiservice-handler/',
+  'gravitee-apim-plugin/gravitee-apim-plugin-endpoint/gravitee-apim-plugin-endpoint-handler/',
+  'gravitee-apim-plugin/gravitee-apim-plugin-endpoint/gravitee-apim-plugin-endpoint-http-proxy/',
+  'gravitee-apim-plugin/gravitee-apim-plugin-endpoint/gravitee-apim-plugin-endpoint-mock/',
+  'gravitee-apim-plugin/gravitee-apim-plugin-entrypoint/gravitee-apim-plugin-entrypoint-handler/',
+  'gravitee-apim-plugin/gravitee-apim-plugin-reactor/gravitee-apim-plugin-reactor-handler/',
+  'gravitee-apim-plugin/gravitee-apim-plugin-secrets/',
+  'gravitee-apim-reporter/gravitee-apim-reporter-common/',
+  'gravitee-gamma/gravitee-gamma-definition-model/',
+];
+const PLUGIN_TESTS_DEPENDENCIES = [
+  'gravitee-apim-gateway/gravitee-apim-gateway-services/gravitee-apim-gateway-services-sync/',
+  'gravitee-apim-reporter/gravitee-apim-reporter-common/',
+  'gravitee-apim-rest-api/gravitee-apim-rest-api-common/',
+  'gravitee-gamma/gravitee-gamma-definition-model/',
+];
+const REST_API_TESTS_DEPENDENCIES = [
+  'gravitee-apim-plugin/gravitee-apim-plugin-apiservice/gravitee-apim-plugin-apiservice-handler/',
+  'gravitee-apim-plugin/gravitee-apim-plugin-endpoint/gravitee-apim-plugin-endpoint-handler/',
+  'gravitee-apim-plugin/gravitee-apim-plugin-entrypoint/gravitee-apim-plugin-entrypoint-handler/',
+  'gravitee-gamma/gravitee-gamma-definition-model/',
+  'gravitee-gamma/gravitee-gamma-plugin/gravitee-gamma-plugin-module/',
+  'gravitee-gamma/gravitee-gamma-rest-api/',
+];
+
 export function shouldTestGateway(changedFiles: string[]): boolean {
   const mavenProjectsIdentifiers = ['gravitee-apim-definition', 'gravitee-apim-repository', 'gravitee-apim-gateway'];
   return (
     shouldTestAllBackend(changedFiles) ||
-    changedModules(changedFiles).some((file) => mavenProjectsIdentifiers.some((identifier) => file.includes(identifier)))
+    changedModules(changedFiles).some((file) => mavenProjectsIdentifiers.some((identifier) => file.includes(identifier))) ||
+    touchesAnyOf(changedFiles, GATEWAY_TESTS_DEPENDENCIES)
   );
 }
 
@@ -288,10 +323,9 @@ export function shouldTestRepository(allChangedFiles: string[], rootPom: RootPom
  *
  * The plugin modules take gravitee-apim-gateway-core and gravitee-apim-gateway-tests-sdk at test
  * scope, and those two reach 24 of the 36 gateway modules transitively — so most of the tree can
- * turn `Test plugins` red. gravitee-apim-gateway-services is the one subtree none of them reach:
- * sync, healthcheck, heartbeat, debug and endpoint-discovery are loaded by the gateway at runtime,
- * never by a plugin test. They are also 28% of the gateway commits on master over the last six
- * months, which is what makes the exception worth stating rather than taking the whole tree.
+ * turn `Test plugins` red. gravitee-apim-gateway-services is the one subtree they do not reach, sync
+ * aside, which the tests SDK takes and PLUGIN_TESTS_DEPENDENCIES names: healthcheck, heartbeat, debug
+ * and endpoint-discovery are loaded by the gateway at runtime, never by a plugin test.
  *
  * Excluding a subtree rather than listing the 24 modules errs the safe way: a gateway module added
  * anywhere else wakes the suite without anyone remembering to add it here.
@@ -308,7 +342,8 @@ export function shouldTestPlugin(changedFiles: string[]): boolean {
     shouldTestAllBackend(changedFiles) ||
     changedModules(changedFiles).some((file) => mavenProjectsIdentifiers.some((identifier) => file.includes(identifier))) ||
     // Full paths: the exclusion is a subtree of gravitee-apim-gateway.
-    changedFiles.some(affectsPluginTests)
+    changedFiles.some(affectsPluginTests) ||
+    touchesAnyOf(changedFiles, PLUGIN_TESTS_DEPENDENCIES)
   );
 }
 
@@ -323,7 +358,8 @@ export function shouldTestRestApi(changedFiles: string[]): boolean {
   const mavenProjectsIdentifiers = ['gravitee-apim-definition', 'gravitee-apim-repository', 'gravitee-apim-rest-api'];
   return (
     shouldTestAllBackend(changedFiles) ||
-    changedModules(changedFiles).some((file) => mavenProjectsIdentifiers.some((identifier) => file.includes(identifier)))
+    changedModules(changedFiles).some((file) => mavenProjectsIdentifiers.some((identifier) => file.includes(identifier))) ||
+    touchesAnyOf(changedFiles, REST_API_TESTS_DEPENDENCIES)
   );
 }
 
