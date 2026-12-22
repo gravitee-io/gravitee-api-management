@@ -40,12 +40,14 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
 
 /**
  * Closes the subscriptions of an action that ends many at once (archiving an application, deleting federated APIs), so
  * that a federated access is never left in the provider unnoticed.
  */
+@CustomLog
 @DomainService
 @RequiredArgsConstructor
 public class FederatedSubscriptionsClosureDomainService {
@@ -187,11 +189,18 @@ public class FederatedSubscriptionsClosureDomainService {
         }
     }
 
-    /** Before the subscriptions are deleted, with the acknowledgement: their leftovers are audited and no longer watched. */
-    public void endWatchedLeftovers(Collection<String> subscriptionIds, AuditInfo auditInfo) {
-        leftovers(subscriptionIds).forEach(leftover -> {
-            closeSubscriptionDomainService.auditLeftoverAcknowledged(leftover, FederatedAccessRequest.of(leftover), auditInfo);
-            federatedSubscribeLeftoverWatch.endWatch(leftover);
+    /**
+     * Once their API is deleted, with the acknowledgement: the leftovers are audited and no longer watched. The API being
+     * already deleted, a leftover that fails is logged and the others still end.
+     */
+    public void endWatchedLeftovers(Collection<SubscriptionEntity> leftovers, AuditInfo auditInfo) {
+        leftovers.forEach(leftover -> {
+            try {
+                closeSubscriptionDomainService.auditLeftoverAcknowledged(leftover, FederatedAccessRequest.of(leftover), auditInfo);
+                federatedSubscribeLeftoverWatch.endWatch(leftover);
+            } catch (RuntimeException e) {
+                log.warn("Failed to end the watch of the leftover access of subscription {}", leftover.getId(), e);
+            }
         });
     }
 
@@ -204,7 +213,8 @@ public class FederatedSubscriptionsClosureDomainService {
         }
     }
 
-    private List<SubscriptionEntity> leftovers(Collection<String> subscriptionIds) {
+    /** The subscriptions whose access may remain in the provider, read before they are deleted. */
+    public List<SubscriptionEntity> leftovers(Collection<String> subscriptionIds) {
         var subscriptions = subscriptionIds.stream().map(subscriptionCrudService::get).toList();
         var closedByProvider = closedByProviderAccessDomainService.unreleased(subscriptions);
         return subscriptions

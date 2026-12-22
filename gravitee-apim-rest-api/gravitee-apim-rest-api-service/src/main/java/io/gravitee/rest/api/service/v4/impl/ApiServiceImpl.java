@@ -667,22 +667,18 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
 
     /**
      * Refused as a whole, nothing closed, while the provider cannot confirm one of the closes, or while a subscription's
-     * access may remain in the provider without the caller's acknowledgement.
+     * access may remain in the provider without the caller's acknowledgement. Returns the leftovers, whose watch ends
+     * once the API is deleted.
      */
-    private void closeFederatedSubscriptions(
-        ExecutionContext executionContext,
+    private List<io.gravitee.apim.core.subscription.model.SubscriptionEntity> closeFederatedSubscriptions(
         Collection<SubscriptionEntity> subscriptions,
-        boolean acknowledged
+        boolean acknowledged,
+        AuditInfo auditInfo
     ) {
         var subscriptionIds = subscriptions.stream().map(SubscriptionEntity::getId).toList();
-        var auditInfo = AuditInfo.builder()
-            .organizationId(executionContext.getOrganizationId())
-            .environmentId(executionContext.getEnvironmentId())
-            .actor(getAuthenticatedUserAsAuditActor())
-            .build();
         federatedSubscriptionsClosureDomainService.checkLeftoversAcknowledged(subscriptionIds, acknowledged);
         federatedSubscriptionsClosureDomainService.closeAll(subscriptionIds, auditInfo);
-        federatedSubscriptionsClosureDomainService.endWatchedLeftovers(subscriptionIds, auditInfo);
+        return federatedSubscriptionsClosureDomainService.leftovers(subscriptionIds);
     }
 
     /**
@@ -721,9 +717,15 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
             }
 
             Collection<SubscriptionEntity> subscriptions = subscriptionService.findByApi(executionContext, apiId);
-            if (api.getDefinitionVersion() == DefinitionVersion.FEDERATED) {
-                closeFederatedSubscriptions(executionContext, subscriptions, acknowledged);
-            }
+            var auditInfo = AuditInfo.builder()
+                .organizationId(executionContext.getOrganizationId())
+                .environmentId(executionContext.getEnvironmentId())
+                .actor(getAuthenticatedUserAsAuditActor())
+                .build();
+            List<io.gravitee.apim.core.subscription.model.SubscriptionEntity> leftovers = api.getDefinitionVersion() ==
+                DefinitionVersion.FEDERATED
+                ? closeFederatedSubscriptions(subscriptions, acknowledged, auditInfo)
+                : List.of();
             if (closePlans) {
                 plans
                     .stream()
@@ -774,16 +776,12 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
             // Remove API from the subscription form dedicated to it, while the API still exists to retry on failure
             removeApiFromSubscriptionFormDomainService.removeApi(api.getEnvironmentId(), apiId);
             // While the API still exists, so a module that fails to clean what it keeps for it leaves the deletion retryable
-            apiLifecycleNotifier.onApiDeleted(
-                apiId,
-                AuditInfo.builder()
-                    .organizationId(executionContext.getOrganizationId())
-                    .environmentId(executionContext.getEnvironmentId())
-                    .actor(getAuthenticatedUserAsAuditActor())
-                    .build()
-            );
+            apiLifecycleNotifier.onApiDeleted(apiId, auditInfo);
             // Delete API
             apiRepository.delete(apiId);
+            if (!leftovers.isEmpty()) {
+                federatedSubscriptionsClosureDomainService.endWatchedLeftovers(leftovers, auditInfo);
+            }
             // Delete memberships
             membershipService.deleteReference(executionContext, MembershipReferenceType.API, apiId);
             // Delete notifications

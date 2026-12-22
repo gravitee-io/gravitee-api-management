@@ -86,6 +86,7 @@ import io.gravitee.apim.core.subscription.domain_service.DeleteSubscriptionDomai
 import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
 import io.gravitee.apim.core.subscription.domain_service.RejectSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
+import io.gravitee.apim.core.subscription.service_provider.FederatedSubscribeLeftoverWatch;
 import io.gravitee.apim.core.subscription_form.domain_service.RemoveApiFromSubscriptionFormDomainService;
 import io.gravitee.apim.core.subscription_form.model.SubscriptionForm;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
@@ -96,6 +97,7 @@ import io.gravitee.rest.api.service.common.UuidString;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -132,7 +134,17 @@ class DeleteIngestedApisUseCaseTest {
     TriggerNotificationDomainServiceInMemory triggerNotificationDomainServiceInMemory = new TriggerNotificationDomainServiceInMemory();
     ApiKeyCrudServiceInMemory apiKeyCrudServiceInMemory = new ApiKeyCrudServiceInMemory();
     ApiKeyQueryServiceInMemory apiKeyQueryServiceInMemory = new ApiKeyQueryServiceInMemory(apiKeyCrudServiceInMemory);
-    ApiCrudServiceInMemory apiCrudServiceInMemory = new ApiCrudServiceInMemory();
+    boolean apiDeletionFails;
+    ApiCrudServiceInMemory apiCrudServiceInMemory = new ApiCrudServiceInMemory() {
+        @Override
+        public void delete(String id) {
+            if (apiDeletionFails) {
+                throw new IllegalStateException("API deletion failed");
+            }
+            super.delete(id);
+        }
+    };
+    List<SubscriptionEntity> endedWatches = new ArrayList<>();
     ApiQueryServiceInMemory apiQueryServiceInMemory = new ApiQueryServiceInMemory(apiCrudServiceInMemory);
     MetadataCrudServiceInMemory metadataCrudServiceInMemory = new MetadataCrudServiceInMemory();
     ApiMetadataQueryServiceInMemory apiMetadataQueryServiceInMemory = new ApiMetadataQueryServiceInMemory(metadataCrudServiceInMemory);
@@ -187,7 +199,15 @@ class DeleteIngestedApisUseCaseTest {
             new IntegrationCrudServiceInMemory(),
             integrationAgent,
             closeSubscriptionDomainService,
-            rejected -> {},
+            new FederatedSubscribeLeftoverWatch() {
+                @Override
+                public void watchRejectedAfterSubscribe(SubscriptionEntity rejected) {}
+
+                @Override
+                public void endWatch(SubscriptionEntity leftover) {
+                    endedWatches.add(leftover);
+                }
+            },
             new ClosedByProviderAccessDomainService(new FederatedSubscriptionStatusCrudServiceInMemory(), auditDomainService)
         );
         var deleteSubscriptionDomainService = new DeleteSubscriptionDomainService(
@@ -573,6 +593,36 @@ class DeleteIngestedApisUseCaseTest {
     }
 
     @Test
+    void should_keep_watching_the_leftovers_of_an_api_whose_deletion_fails() {
+        var api = givenExistingApi(ApiFixtures.aFederatedApi().toBuilder().apiLifecycleState(Api.ApiLifecycleState.UNPUBLISHED).build());
+        subscriptionCrudService.initWith(
+            List.of(
+                SubscriptionFixtures.aSubscription()
+                    .toBuilder()
+                    .apiId(api.getId())
+                    .referenceId(api.getId())
+                    .planId("federated")
+                    .status(SubscriptionEntity.Status.CLOSED)
+                    .metadata(Map.of("closedInGraviteeOnly", "true"))
+                    .build()
+            )
+        );
+        planCrudService.initWith(List.of(PlanFixtures.aFederatedPlan()));
+        apiDeletionFails = true;
+        var auditInfo = AuditInfoFixtures.anAuditInfo(ORGANIZATION_ID, ENVIRONMENT_ID, USER_ID);
+
+        var output = useCase.execute(
+            DeleteIngestedApisUseCase.Input.builder().integrationId(INTEGRATION_ID).auditInfo(auditInfo).acknowledged(true).build()
+        );
+
+        assertThat(output.errors()).isOne();
+        assertThat(endedWatches).isEmpty();
+        assertThat(auditCrudService.storage())
+            .extracting(AuditEntity::getEvent)
+            .doesNotContain(SubscriptionAuditEvent.SUBSCRIPTION_LEFTOVER_ACKNOWLEDGED.name());
+    }
+
+    @Test
     void should_delete_a_subscription_closed_in_gravitee_only_only_with_the_acknowledgement() {
         var api = givenExistingApi(ApiFixtures.aFederatedApi().toBuilder().apiLifecycleState(Api.ApiLifecycleState.UNPUBLISHED).build());
         subscriptionCrudService.initWith(
@@ -602,6 +652,7 @@ class DeleteIngestedApisUseCaseTest {
         assertThat(auditCrudService.storage())
             .extracting(AuditEntity::getEvent)
             .contains(SubscriptionAuditEvent.SUBSCRIPTION_LEFTOVER_ACKNOWLEDGED.name());
+        assertThat(endedWatches).extracting(SubscriptionEntity::getId).containsExactly(SubscriptionFixtures.aSubscription().getId());
     }
 
     @Test
