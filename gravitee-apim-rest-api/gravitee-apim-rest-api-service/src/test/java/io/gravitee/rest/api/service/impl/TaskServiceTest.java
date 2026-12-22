@@ -27,6 +27,8 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import fixtures.core.model.ApiFixtures;
+import io.gravitee.apim.infra.adapter.ApiAdapter;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.ApiProductsRepository;
@@ -323,6 +325,59 @@ public class TaskServiceTest {
         expectedMetadata.put("workflowApiId", Map.of("name", "Workflow Api Name", "environmentId", "envId"));
 
         assertEquals(metadata.toMap(), expectedMetadata);
+    }
+
+    @ParameterizedTest
+    @MethodSource("nativeApisAndTheirListenerType")
+    void should_give_the_listener_type_of_a_native_api_in_its_task_metadata(Api nativeApi, String listenerType) throws TechnicalException {
+        TaskEntity taskWorkflow = new TaskEntity();
+        Workflow workflow = new Workflow();
+        workflow.setReferenceType("API");
+        workflow.setReferenceId(nativeApi.getId());
+        taskWorkflow.setData(workflow);
+        when(apiRepository.findById(eq(nativeApi.getId()))).thenReturn(Optional.of(nativeApi));
+
+        Metadata metadata = taskService.getMetadata(GraviteeContext.getExecutionContext(), List.of(taskWorkflow));
+
+        assertThat(metadata.toMap().get(nativeApi.getId())).containsEntry("apiType", "native").containsEntry("listenerType", listenerType);
+    }
+
+    static Stream<Arguments> nativeApisAndTheirListenerType() {
+        return Stream.of(
+            arguments(named("MQTT", ApiAdapter.INSTANCE.toRepository(ApiFixtures.aNativeMqttApi())), "MQTT"),
+            arguments(named("Kafka", ApiAdapter.INSTANCE.toRepository(ApiFixtures.aNativeApi())), "KAFKA")
+        );
+    }
+
+    @Test
+    void should_not_give_a_listener_type_for_an_http_api() throws TechnicalException {
+        TaskEntity taskWorkflow = new TaskEntity();
+        Workflow workflow = new Workflow();
+        workflow.setReferenceType("API");
+        workflow.setReferenceId("http-api");
+        taskWorkflow.setData(workflow);
+        Api httpApi = ApiAdapter.INSTANCE.toRepository(ApiFixtures.aProxyApiV4().toBuilder().id("http-api").build());
+        when(apiRepository.findById(eq("http-api"))).thenReturn(Optional.of(httpApi));
+
+        Metadata metadata = taskService.getMetadata(GraviteeContext.getExecutionContext(), List.of(taskWorkflow));
+
+        assertThat(metadata.toMap().get("http-api")).containsEntry("apiType", "proxy").doesNotContainKey("listenerType");
+    }
+
+    @Test
+    void should_not_give_a_listener_type_when_the_definition_of_a_native_api_cannot_be_read() throws TechnicalException {
+        TaskEntity taskWorkflow = new TaskEntity();
+        Workflow workflow = new Workflow();
+        workflow.setReferenceType("API");
+        workflow.setReferenceId("broken-native-api");
+        taskWorkflow.setData(workflow);
+        Api brokenApi = ApiAdapter.INSTANCE.toRepository(ApiFixtures.aNativeMqttApi().toBuilder().id("broken-native-api").build());
+        brokenApi.setDefinition("{ not a definition");
+        when(apiRepository.findById(eq("broken-native-api"))).thenReturn(Optional.of(brokenApi));
+
+        Metadata metadata = taskService.getMetadata(GraviteeContext.getExecutionContext(), List.of(taskWorkflow));
+
+        assertThat(metadata.toMap().get("broken-native-api")).containsEntry("apiType", "native").doesNotContainKey("listenerType");
     }
 
     @Test
