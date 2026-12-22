@@ -18,6 +18,8 @@ package io.gravitee.rest.api.portal.rest.resource;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessDomainService;
+import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.node.logging.NodeLoggerFactory;
 import io.gravitee.rest.api.idp.api.authentication.UserDetails;
 import io.gravitee.rest.api.model.InlinePictureEntity;
@@ -26,6 +28,8 @@ import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import io.gravitee.rest.api.model.permissions.RoleScope;
 import io.gravitee.rest.api.model.permissions.SystemRole;
+import io.gravitee.rest.api.model.v4.api.GenericApiEntity;
+import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
 import io.gravitee.rest.api.portal.rest.model.Links;
 import io.gravitee.rest.api.portal.rest.resource.param.PaginationParam;
 import io.gravitee.rest.api.rest.security.StoredImageResponse;
@@ -112,6 +116,9 @@ public abstract class AbstractResource<T, K> {
 
     @Inject
     protected ApiSearchService apiSearchService;
+
+    @Inject
+    protected CertificateOnlyAccessDomainService certificateOnlyAccessDomainService;
 
     @Inject
     protected AccessControlService accessControlService;
@@ -534,5 +541,13 @@ public abstract class AbstractResource<T, K> {
         public int hashCode() {
             return Objects.hash(data, metadata, links);
         }
+    }
+
+    /** A federated mTLS plan whose provider product is not confirmed certificate-only takes no new subscription. */
+    protected boolean heldFromNewSubscriptions(GenericApiEntity api, GenericPlanEntity plan) {
+        return (
+            api.getDefinitionVersion() == DefinitionVersion.FEDERATED &&
+            certificateOnlyAccessDomainService.holdReason(plan.getId()).isPresent()
+        );
     }
 }

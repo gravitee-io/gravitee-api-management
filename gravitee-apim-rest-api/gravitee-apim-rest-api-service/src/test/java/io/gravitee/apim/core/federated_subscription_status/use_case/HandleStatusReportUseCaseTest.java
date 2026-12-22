@@ -50,6 +50,7 @@ import io.gravitee.apim.core.federated_subscription_status.use_case.HandleStatus
 import io.gravitee.apim.core.federated_subscription_status.use_case.HandleStatusReportUseCase.Item;
 import io.gravitee.apim.core.federated_subscription_status.use_case.HandleStatusReportUseCase.Organization;
 import io.gravitee.apim.core.federated_subscription_status.use_case.HandleStatusReportUseCase.ProviderState;
+import io.gravitee.apim.core.integration.model.CertificateOnlyAccess;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
@@ -86,6 +87,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class HandleStatusReportUseCaseTest {
 
@@ -110,7 +112,9 @@ class HandleStatusReportUseCaseTest {
         "cs-1",
         "EXISTS",
         "ENABLED",
-        "REACHABLE"
+        "REACHABLE",
+        null,
+        null
     );
 
     private final IntegrationCrudServiceInMemory integrationCrudService = new IntegrationCrudServiceInMemory();
@@ -497,9 +501,26 @@ class HandleStatusReportUseCaseTest {
         void should_refuse_too_many_brokers_even_on_one_product() {
             var productBrokers = new ArrayList<IntegrationAgentState.Broker>();
             for (int i = 0; i <= 10_000; i++) {
-                productBrokers.add(new IntegrationAgentState.Broker("ms-" + i, null, null, null, null));
+                productBrokers.add(new IntegrationAgentState.Broker("ms-" + i, null, null, null, null, null, null));
             }
             var brokers = Map.<String, List<IntegrationAgentState.Broker>>of("product-1", productBrokers);
+
+            var output = useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_1, List.of(), brokers, null, null, 0, AGENT_USER));
+
+            assertThat(output.refusal()).isEqualTo(HandleStatusReportUseCase.TOO_LARGE_MESSAGE);
+            assertThat(agentState().brokers()).isNull();
+        }
+
+        @Test
+        void should_refuse_too_many_brokers_across_products() {
+            var brokers = new HashMap<String, List<IntegrationAgentState.Broker>>();
+            for (int product = 0; product < 2; product++) {
+                var productBrokers = new ArrayList<IntegrationAgentState.Broker>();
+                for (int i = 0; i <= 5_000; i++) {
+                    productBrokers.add(new IntegrationAgentState.Broker("ms-" + i, null, null, null, null, null, null));
+                }
+                brokers.put("product-" + product, productBrokers);
+            }
 
             var output = useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_1, List.of(), brokers, null, null, 0, AGENT_USER));
 
@@ -1290,19 +1311,19 @@ class HandleStatusReportUseCaseTest {
         }
 
         @Test
-        void should_not_store_a_broker_or_setting_with_a_too_long_id() {
+        void should_store_a_broker_with_a_too_long_id_unresolved_and_skip_a_product_or_setting_with_one() {
             var tooLong = "p".repeat(129);
             var setting = new ProductPlanSetting(List.of(IntegrationApi.PlanType.MTLS), ProductPlanSetting.Source.ATTRIBUTE);
-            var valid = new IntegrationAgentState.Broker("m".repeat(128), null, "EXISTS", null, null);
+            var valid = new IntegrationAgentState.Broker("m".repeat(128), null, "EXISTS", null, null, null, null);
             var brokers = Map.of(
                 tooLong,
                 List.of(BROKER),
                 "product-1",
-                List.of(new IntegrationAgentState.Broker(tooLong, "cs-1", "EXISTS", null, null)),
+                List.of(new IntegrationAgentState.Broker(tooLong, "cs-1", "EXISTS", null, null, null, null)),
                 "product-2",
-                List.of(new IntegrationAgentState.Broker("ms-2", tooLong, "EXISTS", null, null)),
+                List.of(new IntegrationAgentState.Broker("ms-2", tooLong, "EXISTS", null, null, null, null)),
                 "product-3",
-                List.of(valid, new IntegrationAgentState.Broker("ms-3", tooLong, "EXISTS", null, null))
+                List.of(valid, new IntegrationAgentState.Broker("ms-3", tooLong, "EXISTS", null, null, null, null))
             );
 
             useCase.execute(
@@ -1318,8 +1339,103 @@ class HandleStatusReportUseCaseTest {
                 )
             );
 
-            assertThat(agentState().brokers()).containsOnly(entry("product-3", List.of(valid)));
+            // An unresolved broker starts its certificate-only issue at this report
+            var unresolved = new IntegrationAgentState.Broker(null, null, null, null, null, NOW, null);
+            assertThat(agentState().brokers()).containsOnly(
+                entry("product-1", List.of(unresolved)),
+                entry("product-2", List.of(unresolved)),
+                entry(
+                    "product-3",
+                    List.of(new IntegrationAgentState.Broker("m".repeat(128), null, "EXISTS", null, null, NOW, null), unresolved)
+                )
+            );
             assertThat(agentState().productPlanSettings()).containsOnlyKeys("product-1");
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "vpn-\u0007a", "vpn-a\nnext line", "vpn-\u202Ea", "vpn-a\u2028b", "vpn-a\u2029b" })
+        void should_store_a_message_vpn_name_with_control_characters_blank_and_keep_the_broker(String msgVpnName) {
+            useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_1, List.of(), brokerNamed(msgVpnName), null, null, 0, AGENT_USER));
+
+            assertThat(agentState().brokersOf("product-1"))
+                .extracting(IntegrationAgentState.Broker::messagingServiceId, IntegrationAgentState.Broker::msgVpnName)
+                .containsExactly(tuple("ms-1", ""));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "ms-\u0007a", "ms-a\nnext line", "ms-\u202Ea", "ms-a\u2028b", "ms-a\u2029b" })
+        void should_store_a_broker_with_control_characters_in_a_service_id_unresolved(String serviceId) {
+            var brokers = Map.of(
+                "product-1",
+                List.of(new IntegrationAgentState.Broker(serviceId, "cs-1", "EXISTS", null, null, null, null)),
+                "product-2",
+                List.of(new IntegrationAgentState.Broker("ms-2", serviceId, "EXISTS", null, null, null, null))
+            );
+
+            useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_1, List.of(), brokers, null, null, 0, AGENT_USER));
+
+            var unresolved = new IntegrationAgentState.Broker(null, null, null, null, null, NOW, null);
+            assertThat(agentState().brokers()).containsOnly(
+                entry("product-1", List.of(unresolved)),
+                entry("product-2", List.of(unresolved))
+            );
+        }
+
+        @Test
+        void should_hold_a_confirmed_product_that_lost_a_broker_to_validation() {
+            var tooLong = "m".repeat(129);
+            var confirmed = new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "DISABLED", null, null, null);
+            var brokers = Map.of(
+                "product-1",
+                List.of(confirmed, new IntegrationAgentState.Broker(tooLong, "cs-2", "EXISTS", "DISABLED", null, null, null))
+            );
+
+            useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_1, List.of(), brokers, null, null, 0, AGENT_USER));
+
+            assertThat(CertificateOnlyAccess.of("product-1", agentState().brokersOf("product-1")).confirmed()).isFalse();
+        }
+
+        @Test
+        void should_hold_a_product_reported_with_a_null_broker_list() {
+            var brokers = new HashMap<String, List<IntegrationAgentState.Broker>>();
+            brokers.put("product-1", null);
+
+            useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_1, List.of(), brokers, null, null, 0, AGENT_USER));
+
+            assertThat(agentState().brokers()).containsOnly(entry("product-1", List.of()));
+        }
+
+        @Test
+        void should_store_a_rejected_message_vpn_name_blank_instead_of_keeping_the_last_one() {
+            useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_1, List.of(), brokerNamed("vpn-a"), null, null, 0, AGENT_USER));
+            useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_1, List.of(), brokerNamed("vpn-\u0007b"), null, null, 0, AGENT_USER));
+
+            assertThat(agentState().brokersOf("product-1")).extracting(IntegrationAgentState.Broker::msgVpnName).containsExactly("");
+        }
+
+        @Test
+        void should_store_a_too_long_message_vpn_name_blank_and_keep_the_broker() {
+            useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_1, List.of(), brokerNamed("v".repeat(129)), null, null, 0, AGENT_USER));
+
+            assertThat(agentState().brokersOf("product-1"))
+                .extracting(IntegrationAgentState.Broker::messagingServiceId, IntegrationAgentState.Broker::msgVpnName)
+                .containsExactly(tuple("ms-1", ""));
+        }
+
+        @Test
+        void should_store_a_valid_message_vpn_name() {
+            var longest = "v".repeat(128);
+
+            useCase.execute(new Input(INTEGRATION_ID, ORGANIZATION_1, List.of(), brokerNamed(longest), null, null, 0, AGENT_USER));
+
+            assertThat(agentState().brokersOf("product-1")).extracting(IntegrationAgentState.Broker::msgVpnName).containsExactly(longest);
+        }
+
+        private static Map<String, List<IntegrationAgentState.Broker>> brokerNamed(String msgVpnName) {
+            return Map.of(
+                "product-1",
+                List.of(new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", null, null, msgVpnName))
+            );
         }
 
         @Test

@@ -15,6 +15,7 @@
  */
 package io.gravitee.repository.management.model.integration;
 
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -68,5 +69,7 @@ public class IntegrationAgentState {
         private String serviceState;
         private String basicAuth;
         private String managementPort;
+        private Date issueSince;
+        private String msgVpnName;
     }
 }

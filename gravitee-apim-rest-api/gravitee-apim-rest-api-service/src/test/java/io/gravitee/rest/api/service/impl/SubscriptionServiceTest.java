@@ -60,6 +60,7 @@ import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.federated_subscription_status.crud_service.FederatedSubscriptionStatusCrudService;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
+import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessDomainService;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.notification.model.UserNotificationTemplateData;
 import io.gravitee.apim.core.subscription.domain_service.AcceptSubscriptionDomainService;
@@ -304,6 +305,9 @@ public class SubscriptionServiceTest {
 
     @Mock
     private ApplicationPrimaryOwnerDomainService applicationPrimaryOwnerDomainService;
+
+    @Mock
+    private CertificateOnlyAccessDomainService certificateOnlyAccessDomainService;
 
     @Mock
     private RejectSubscriptionDomainService rejectSubscriptionDomainService;
@@ -1261,6 +1265,28 @@ public class SubscriptionServiceTest {
         assertThat(caller.getValue().environmentId()).isEqualTo(GraviteeContext.getExecutionContext().getEnvironmentId());
         assertThat(caller.getValue().actor()).isNotNull();
         verify(subscriptionRepository, never()).delete(any());
+        verify(certificateOnlyAccessDomainService).holdReason(PLAN_ID);
+    }
+
+    @Test
+    public void should_not_create_a_federated_mtls_subscription_while_certificate_only_access_is_not_confirmed() throws Exception {
+        planEntity.setSecurity(PlanSecurityType.MTLS);
+        application.setSettings(ApplicationSettings.builder().tls(TlsSettings.builder().clientCertificate("certificate").build()).build());
+        when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(planEntity);
+        when(applicationService.findById(GraviteeContext.getExecutionContext(), APPLICATION_ID)).thenReturn(application);
+        when(certificateOnlyAccessDomainService.holdReason(PLAN_ID)).thenReturn(
+            Optional.of("certificate-only access is not confirmed: Broker of Orders could not be resolved")
+        );
+        SecurityContextHolder.setContext(generateSecurityContext());
+
+        assertThatThrownBy(() ->
+            subscriptionService.create(GraviteeContext.getExecutionContext(), new NewSubscriptionEntity(PLAN_ID, APPLICATION_ID))
+        )
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessage("Subscribing to a federated mTLS plan is refused: the plan does not accept new subscriptions for now")
+            .satisfies(error -> assertThat(error.getMessage()).doesNotContain("Orders", "certificate-only"));
+        verify(subscriptionRepository, never()).create(any());
+        verify(federatedMtlsCertificateRulesDomainService, never()).checkSubscribe(any(), any(), any());
     }
 
     @Test
