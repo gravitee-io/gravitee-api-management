@@ -29,7 +29,7 @@ import { InteractivityChecker } from '@angular/cdk/a11y';
 import { GioSaveBarHarness } from '@gravitee/ui-particles-angular';
 import { MatIconTestingModule } from '@angular/material/icon/testing';
 import { ActivatedRoute } from '@angular/router';
-import { of } from 'rxjs';
+import { config as rxjsConfig, of } from 'rxjs';
 import { By } from '@angular/platform-browser';
 
 import { OrgSettingsUserDetailComponent } from './org-settings-user-detail.component';
@@ -45,6 +45,7 @@ import { GroupMembership } from '../../../../entities/group/groupMember';
 import { fakeGroupMembership } from '../../../../entities/group/groupMember.fixture';
 import { Token } from '../../../../entities/user/userTokens';
 import { fakeUserToken } from '../../../../entities/user/userToken.fixture';
+import { SnackBarService } from '../../../../services-ngx/snack-bar.service';
 import { GioTestingPermissionProvider } from '../../../../shared/components/gio-permission/gio-permission.service';
 import { User } from '../../../../entities/user/user';
 
@@ -58,6 +59,8 @@ describe('OrgSettingsUserDetailComponent', () => {
     fakeEnvironment({ id: 'envAlphaId', name: 'Environment Alpha' }),
     fakeEnvironment({ id: 'envBetaId', name: 'Environment Beta' }),
   ];
+
+  let currentUserId = 'current-user-id';
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -89,6 +92,9 @@ describe('OrgSettingsUserDetailComponent', () => {
   });
 
   afterEach(() => {
+    // The current user is read once, whether or not the test flushed it.
+    httpTestingController.match(`${CONSTANTS_TESTING.org.baseURL}/user`);
+    currentUserId = 'current-user-id';
     httpTestingController.verify();
     jest.resetAllMocks();
   });
@@ -252,6 +258,179 @@ describe('OrgSettingsUserDetailComponent', () => {
     const req = httpTestingController.expectOne(`${CONSTANTS_TESTING.org.baseURL}/users/${user.id}/serviceAccount`);
     expect(req.request.method).toEqual('PATCH');
     expect(req.request.body).toEqual({ serviceAccount: true });
+  });
+
+  it('should suspend an active user after confirm dialog', async () => {
+    const snackBarSuccess = jest.spyOn(TestBed.inject(SnackBarService), 'success');
+    const user = fakeUser({ id: 'userId', status: 'ACTIVE' });
+    expectInitRequests(user);
+
+    const userCard = await loader.getHarness(MatCardHarness.with({ selector: '.org-settings-user-detail__card' }));
+    await (await userCard.getHarness(MatButtonHarness.with({ selector: '[data-testid="user-detail-suspend-button"]' }))).click();
+
+    const dialog = await rootLoader.getHarness(MatDialogHarness);
+    expect(await dialog.getContentText()).toContain('its personal access tokens are deleted');
+    expect(await (await dialog.getHarness(MatCheckboxHarness)).isChecked()).toBe(true);
+    await (await dialog.getHarness(MatButtonHarness.with({ text: 'Suspend' }))).click();
+
+    const req = httpTestingController.expectOne(`${CONSTANTS_TESTING.org.v2BaseURL}/users/${user.id}/_suspend?haltResources=true`);
+    expect(req.request.method).toEqual('POST');
+    req.flush({ pausedSubscriptions: ['subscription-1'], stoppedApis: ['api-1'], failures: [] });
+    expectReloadRequests(user);
+
+    expect(snackBarSuccess).toHaveBeenCalledWith(expect.stringContaining('1 subscription(s) paused, 1 API(s) stopped'));
+  });
+
+  it('should suspend a user without halting its resources when the box is unchecked', async () => {
+    const user = fakeUser({ id: 'userId', status: 'ACTIVE' });
+    expectInitRequests(user);
+
+    const userCard = await loader.getHarness(MatCardHarness.with({ selector: '.org-settings-user-detail__card' }));
+    await (await userCard.getHarness(MatButtonHarness.with({ selector: '[data-testid="user-detail-suspend-button"]' }))).click();
+    const dialog = await rootLoader.getHarness(MatDialogHarness);
+    await (await dialog.getHarness(MatCheckboxHarness)).uncheck();
+    await (await dialog.getHarness(MatButtonHarness.with({ text: 'Suspend' }))).click();
+
+    httpTestingController
+      .expectOne(`${CONSTANTS_TESTING.org.v2BaseURL}/users/${user.id}/_suspend?haltResources=false`)
+      .flush({ pausedSubscriptions: [], stoppedApis: [], failures: [] });
+    expectReloadRequests(user);
+  });
+
+  it('should show the status again when the suspension fails', async () => {
+    const snackBarError = jest.spyOn(TestBed.inject(SnackBarService), 'error');
+    const user = fakeUser({ id: 'userId', status: 'ACTIVE' });
+    expectInitRequests(user);
+
+    const userCard = await loader.getHarness(MatCardHarness.with({ selector: '.org-settings-user-detail__card' }));
+    await (await userCard.getHarness(MatButtonHarness.with({ selector: '[data-testid="user-detail-suspend-button"]' }))).click();
+    await (await (await rootLoader.getHarness(MatDialogHarness)).getHarness(MatButtonHarness.with({ text: 'Suspend' }))).click();
+
+    httpTestingController
+      .expectOne(`${CONSTANTS_TESTING.org.v2BaseURL}/users/${user.id}/_suspend?haltResources=true`)
+      .flush({ message: 'Internal error' }, { status: 500, statusText: 'Internal Server Error' });
+
+    expect(snackBarError).toHaveBeenCalledWith('Internal error');
+    expectReloadRequests(fakeUser({ id: 'userId', status: 'SUSPENDED' }));
+  });
+
+  it('should not offer to suspend the current user', async () => {
+    currentUserId = 'userId';
+    expectInitRequests(fakeUser({ id: 'userId', status: 'ACTIVE' }));
+
+    const userCard = await loader.getHarness(MatCardHarness.with({ selector: '.org-settings-user-detail__card' }));
+    expect(await userCard.getAllHarnesses(MatButtonHarness.with({ selector: '[data-testid="user-detail-suspend-button"]' }))).toHaveLength(
+      0,
+    );
+  });
+
+  it('should report what the suspension could not halt', async () => {
+    const snackBarError = jest.spyOn(TestBed.inject(SnackBarService), 'error');
+    const user = fakeUser({ id: 'userId', status: 'ACTIVE' });
+    expectInitRequests(user);
+
+    const userCard = await loader.getHarness(MatCardHarness.with({ selector: '.org-settings-user-detail__card' }));
+    await (await userCard.getHarness(MatButtonHarness.with({ selector: '[data-testid="user-detail-suspend-button"]' }))).click();
+    await (await (await rootLoader.getHarness(MatDialogHarness)).getHarness(MatButtonHarness.with({ text: 'Suspend' }))).click();
+
+    httpTestingController.expectOne(`${CONSTANTS_TESTING.org.v2BaseURL}/users/${user.id}/_suspend?haltResources=true`).flush({
+      pausedSubscriptions: ['subscription-1'],
+      stoppedApis: [],
+      failures: [
+        { type: 'API', id: 'api-1', message: 'Deployed by Kubernetes, to stop there' },
+        { type: 'SUBSCRIPTION', message: 'Could not be listed' },
+      ],
+    });
+    expectReloadRequests(user);
+
+    expect(snackBarError).toHaveBeenCalledWith(
+      expect.stringContaining('api api-1 (Deployed by Kubernetes, to stop there), subscriptions (not listed). Suspend again to retry.'),
+    );
+  });
+
+  it('should not offer to suspend a pending user', async () => {
+    expectInitRequests(fakeUser({ id: 'userId', status: 'PENDING' }));
+
+    const userCard = await loader.getHarness(MatCardHarness.with({ selector: '.org-settings-user-detail__card' }));
+    expect(await userCard.getAllHarnesses(MatButtonHarness.with({ selector: '[data-testid="user-detail-suspend-button"]' }))).toHaveLength(
+      0,
+    );
+  });
+
+  it('should not suspend the user when the dialog is cancelled', async () => {
+    // A cancelled dialog that reached the suspension would fail inside the stream, out of the test's sight otherwise.
+    const onUnhandledError = jest.fn();
+    rxjsConfig.onUnhandledError = onUnhandledError;
+    try {
+      expectInitRequests(fakeUser({ id: 'userId', status: 'ACTIVE' }));
+
+      const userCard = await loader.getHarness(MatCardHarness.with({ selector: '.org-settings-user-detail__card' }));
+      await (await userCard.getHarness(MatButtonHarness.with({ selector: '[data-testid="user-detail-suspend-button"]' }))).click();
+      const dialog = await rootLoader.getHarness(MatDialogHarness);
+      await (await dialog.getHarness(MatButtonHarness.with({ text: 'Cancel' }))).click();
+      await fixture.whenStable();
+
+      expect(await rootLoader.getAllHarnesses(MatDialogHarness)).toHaveLength(0);
+      expect(onUnhandledError).not.toHaveBeenCalled();
+      httpTestingController.expectNone(req => req.url.includes('/_suspend'));
+    } finally {
+      rxjsConfig.onUnhandledError = null;
+    }
+  });
+
+  it('should suspend a suspended user again from a dialog that says so', async () => {
+    const user = fakeUser({ id: 'userId', status: 'SUSPENDED' });
+    expectInitRequests(user);
+
+    const userCard = await loader.getHarness(MatCardHarness.with({ selector: '.org-settings-user-detail__card' }));
+    await (await userCard.getHarness(MatButtonHarness.with({ selector: '[data-testid="user-detail-suspend-button"]' }))).click();
+    const dialog = await rootLoader.getHarness(MatDialogHarness);
+    expect(await dialog.getTitleText()).toEqual('Suspend user again');
+    expect(await dialog.getContentText()).toContain('Suspending again revokes the sessions opened since');
+    await (await dialog.getHarness(MatButtonHarness.with({ text: 'Suspend' }))).click();
+
+    httpTestingController
+      .expectOne(`${CONSTANTS_TESTING.org.v2BaseURL}/users/${user.id}/_suspend?haltResources=true`)
+      .flush({ pausedSubscriptions: [], stoppedApis: [], failures: [] });
+    expectReloadRequests(user);
+  });
+
+  it('should reactivate a suspended user after confirm dialog', async () => {
+    const snackBarSuccess = jest.spyOn(TestBed.inject(SnackBarService), 'success');
+    const user = fakeUser({ id: 'userId', status: 'SUSPENDED' });
+    expectInitRequests(user);
+
+    const userCard = await loader.getHarness(MatCardHarness.with({ selector: '.org-settings-user-detail__card' }));
+    const suspendAgain = await userCard.getHarness(MatButtonHarness.with({ selector: '[data-testid="user-detail-suspend-button"]' }));
+    expect(await suspendAgain.getText()).toEqual('Suspend again');
+    await (await userCard.getHarness(MatButtonHarness.with({ selector: '[data-testid="user-detail-reactivate-button"]' }))).click();
+
+    const dialog = await rootLoader.getHarness(MatDialogHarness);
+    expect(await dialog.getContentText()).toContain('has to create new personal access tokens');
+    await (await dialog.getHarness(MatButtonHarness.with({ text: 'Reactivate' }))).click();
+
+    const req = httpTestingController.expectOne(`${CONSTANTS_TESTING.org.v2BaseURL}/users/${user.id}/_reactivate`);
+    expect(req.request.method).toEqual('POST');
+    req.flush(null);
+    expect(snackBarSuccess).toHaveBeenCalledWith(expect.stringContaining('has been reactivated'));
+    expectReloadRequests(fakeUser({ id: 'userId', status: 'ACTIVE' }));
+  });
+
+  it('should show the error and the status again when the reactivation fails', async () => {
+    const snackBarError = jest.spyOn(TestBed.inject(SnackBarService), 'error');
+    const user = fakeUser({ id: 'userId', status: 'SUSPENDED' });
+    expectInitRequests(user);
+
+    const userCard = await loader.getHarness(MatCardHarness.with({ selector: '.org-settings-user-detail__card' }));
+    await (await userCard.getHarness(MatButtonHarness.with({ selector: '[data-testid="user-detail-reactivate-button"]' }))).click();
+    await (await (await rootLoader.getHarness(MatDialogHarness)).getHarness(MatButtonHarness.with({ text: 'Reactivate' }))).click();
+
+    httpTestingController
+      .expectOne(`${CONSTANTS_TESTING.org.v2BaseURL}/users/${user.id}/_reactivate`)
+      .flush({ message: 'Internal error' }, { status: 500, statusText: 'Internal Server Error' });
+
+    expect(snackBarError).toHaveBeenCalledWith('Internal error');
+    expectReloadRequests(user);
   });
 
   it('should accept user registration after confirm dialog', async () => {
@@ -931,6 +1110,7 @@ describe('OrgSettingsUserDetailComponent', () => {
       integration?: Role[];
     } = {},
   ) {
+    httpTestingController.match(`${CONSTANTS_TESTING.org.baseURL}/user`).forEach(req => req.flush(fakeUser({ id: currentUserId })));
     expectUserTokensGetRequest(user, tokens);
     expectUserGetRequest(user);
     expectEnvironmentListRequest(environments);
@@ -950,6 +1130,13 @@ describe('OrgSettingsUserDetailComponent', () => {
     expectRolesListRequest('APPLICATION', roles.application || []);
     expectRolesListRequest('INTEGRATION', roles.integration || []);
     expectRolesListRequest('ENVIRONMENT', roles.environment || []);
+  }
+
+  // What the page reloads after an action: the user, the environments and the tokens.
+  function expectReloadRequests(user: User) {
+    expectUserGetRequest(user);
+    expectEnvironmentListRequest(defaultEnvironments);
+    expectUserTokensGetRequest(user);
   }
 
   function expectUserTokensGetRequest(user: User = fakeUser({ id: 'userId' }), tokens: Token[] = []) {
