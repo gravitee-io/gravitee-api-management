@@ -18,7 +18,7 @@ import { computed, Signal } from '@angular/core';
 import type { GmdConfigError, GmdFieldErrorCode } from '../models/formField';
 
 const EL_SEPARATOR = '}:';
-const EL_OPTIONS_CANDIDATE_PATTERN = /^\s*\{#.+}(?::.*)?$/;
+const EL_OPTIONS_CANDIDATE_PATTERN = /^\s*\{#[\s\S]+}(?::[\s\S]*)?$/;
 const INVALID_EL_OPTIONS_PREFIX_PATTERN = /^\s*(?:#\{|\{(?!#))/;
 const INVALID_EL_SYNTAX_MESSAGE = 'Invalid EL syntax in options. Use {#...}:option1,option2.';
 const MISSING_EL_FALLBACK_MESSAGE =
@@ -51,6 +51,17 @@ export function parseElFallback(options: string): string[] {
     .split(',')
     .map(s => s.trim())
     .filter(s => s.length > 0);
+}
+
+/**
+ * The options an EL-backed field shows: those resolved for it when there are any, its fallback values otherwise.
+ *
+ * @example
+ * elOptions("{#api.metadata['key']}:A,B", ['X', 'Y']) → ["X", "Y"]
+ * elOptions("{#api.metadata['key']}:A,B", undefined) → ["A", "B"]
+ */
+export function elOptions(options: string, resolvedOptions: string[] | undefined): string[] {
+  return resolvedOptions && resolvedOptions.length > 0 ? resolvedOptions : parseElFallback(options);
 }
 
 const DEFAULT_MIN_LENGTH = 0;
