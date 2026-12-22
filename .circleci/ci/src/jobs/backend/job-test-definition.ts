@@ -28,8 +28,8 @@ export class TestDefinitionJob extends AbstractTestJob {
       'job-test-definition',
       [
         new commands.Run({
-          name: `Run definition tests`,
-          command: `mvn --fail-fast -s ${config.maven.settingsFile} test --no-transfer-progress -Ddefinition-modules -Dskip.validation=true -Dgravitee.archrules.skip=true ${mavenParallelism('small')}`,
+          name: `Run definition and common tests`,
+          command: `mvn --fail-fast -s ${config.maven.settingsFile} test --no-transfer-progress -Ddefinition-common-modules -Dskip.validation=true -Dgravitee.archrules.skip=true ${mavenParallelism('small')}`,
         }),
       ],
       OpenJdkExecutor.create('small'),
