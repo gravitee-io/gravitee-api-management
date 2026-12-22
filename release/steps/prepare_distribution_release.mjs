@@ -17,6 +17,7 @@ import {
   confirm,
   getReleaseBranch,
   isDryRun,
+  isOutdatedCoreAllowed,
   parseArguments,
 } from '../helpers/option-helper.mjs';
 
@@ -56,4 +57,6 @@ await triggerPipeline(targetBranch, {
   gio_action: 'prepare_distribution_release',
   dry_run: dryRun,
   graviteeio_version: releasingVersion,
+  // Sent only when asked: CircleCI refuses a parameter the branch does not declare.
+  ...(isOutdatedCoreAllowed() && { allow_outdated_core: true }),
 });
