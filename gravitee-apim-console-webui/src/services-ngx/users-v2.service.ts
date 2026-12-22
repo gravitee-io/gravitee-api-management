@@ -54,8 +54,8 @@ export interface UserGroupResponse {
 }
 
 export interface UserSuspensionFailure {
-  type: 'SUBSCRIPTION' | 'API';
-  /** Absent when the subscriptions or the APIs could not be listed. */
+  type: 'SUBSCRIPTION' | 'API' | 'TOKEN';
+  /** Absent for the tokens, and when the subscriptions or the APIs could not be listed. */
   id?: string;
   message?: string;
 }
