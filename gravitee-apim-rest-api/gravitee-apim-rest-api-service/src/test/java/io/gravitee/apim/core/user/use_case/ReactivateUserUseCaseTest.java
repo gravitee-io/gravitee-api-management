@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import inmemory.AbstractUseCaseTest;
+import inmemory.PersonalAccessTokenServiceInMemory;
 import inmemory.UserAccessServiceInMemory;
 import inmemory.UserAccessServiceInMemory.Invalidation;
 import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
@@ -44,6 +45,7 @@ class ReactivateUserUseCaseTest extends AbstractUseCaseTest {
     private static final Date CUT_OFF = new Date(1_600_000_000_000L);
 
     private final UserAccessServiceInMemory userAccessService = new UserAccessServiceInMemory();
+    private final PersonalAccessTokenServiceInMemory personalAccessTokenService = new PersonalAccessTokenServiceInMemory();
     private ReactivateUserUseCase cut;
 
     @BeforeEach
@@ -54,6 +56,7 @@ class ReactivateUserUseCaseTest extends AbstractUseCaseTest {
         cut = new ReactivateUserUseCase(
             userCrudService,
             userAccessService,
+            personalAccessTokenService,
             new AuditDomainService(auditCrudService, userCrudService, new JacksonJsonDiffProcessor())
         );
     }
@@ -69,6 +72,29 @@ class ReactivateUserUseCaseTest extends AbstractUseCaseTest {
         // Moved to the reactivation: a session issued during the suspension does not come back either.
         assertThat(userCrudService.getSessionsValidAfter(TARGET_ID)).contains(Date.from(INSTANT_NOW));
         assertThat(userAccessService.storage()).containsExactly(new Invalidation(ORG_ID, TARGET_ID));
+    }
+
+    @Test
+    void should_revoke_the_personal_access_tokens_the_suspension_left_behind() {
+        givenUser("SUSPENDED", ORG_ID);
+
+        cut.execute(new ReactivateUserUseCase.Input(TARGET_ID, AUDIT_INFO));
+
+        assertThat(personalAccessTokenService.storage()).containsExactly(TARGET_ID);
+    }
+
+    @Test
+    void should_keep_the_user_suspended_when_its_personal_access_tokens_cannot_be_revoked() {
+        givenUser("SUSPENDED", ORG_ID);
+        personalAccessTokenService.failsFor(TARGET_ID);
+
+        assertThatThrownBy(() -> cut.execute(new ReactivateUserUseCase.Input(TARGET_ID, AUDIT_INFO))).isInstanceOf(
+            IllegalStateException.class
+        );
+
+        assertThat(userCrudService.getBaseUser(TARGET_ID).getStatus()).isEqualTo("SUSPENDED");
+        assertThat(userAccessService.storage()).isEmpty();
+        assertThat(auditCrudService.storage()).isEmpty();
     }
 
     @Test
@@ -100,6 +126,7 @@ class ReactivateUserUseCaseTest extends AbstractUseCaseTest {
         cut.execute(new ReactivateUserUseCase.Input(TARGET_ID, AUDIT_INFO));
 
         assertThat(userCrudService.getBaseUser(TARGET_ID).getStatus()).isEqualTo("ACTIVE");
+        assertThat(personalAccessTokenService.storage()).isEmpty();
         assertThat(userAccessService.storage()).isEmpty();
         assertThat(auditCrudService.storage()).isEmpty();
     }
@@ -114,6 +141,7 @@ class ReactivateUserUseCaseTest extends AbstractUseCaseTest {
         );
 
         assertThat(userCrudService.getBaseUser(TARGET_ID).getStatus()).isEqualTo(status);
+        assertThat(personalAccessTokenService.storage()).isEmpty();
         assertThat(userAccessService.storage()).isEmpty();
         assertThat(auditCrudService.storage()).isEmpty();
     }

@@ -163,6 +163,11 @@ public class InMemoryConfiguration {
     }
 
     @Bean
+    public PersonalAccessTokenServiceInMemory personalAccessTokenService() {
+        return new PersonalAccessTokenServiceInMemory();
+    }
+
+    @Bean
     public UserQueryServiceInMemory userQueryService(UserCrudServiceInMemory userCrudService) {
         return new UserQueryServiceInMemory(userCrudService);
     }

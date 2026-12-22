@@ -22,6 +22,7 @@ import io.gravitee.apim.core.audit.model.AuditProperties;
 import io.gravitee.apim.core.audit.model.OrganizationAuditLogEntity;
 import io.gravitee.apim.core.audit.model.event.UserAuditEvent;
 import io.gravitee.apim.core.user.crud_service.UserCrudService;
+import io.gravitee.apim.core.user.service_provider.PersonalAccessTokenService;
 import io.gravitee.apim.core.user.service_provider.UserAccessService;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
@@ -37,6 +38,7 @@ public class ReactivateUserUseCase {
 
     private final UserCrudService userCrudService;
     private final UserAccessService userAccessService;
+    private final PersonalAccessTokenService personalAccessTokenService;
     private final AuditDomainService auditDomainService;
 
     public void execute(Input input) {
@@ -51,6 +53,9 @@ public class ReactivateUserUseCase {
         if (!"SUSPENDED".equals(user.getStatus())) {
             throw new UserStateConflictException("User " + user.getId() + " is " + user.getStatus() + " and cannot be reactivated");
         }
+
+        // The suspension may have failed to delete some tokens, which would work again: the user stays suspended if this fails.
+        personalAccessTokenService.revokeAll(user.getId(), input.auditInfo());
 
         // The cut-off moves to now: no session issued before the reactivation, during the suspension included, comes back.
         var reactivated = userCrudService.updateAccess(user.getId(), "ACTIVE", Optional.of(Date.from(TimeProvider.now().toInstant())));
