@@ -30,10 +30,13 @@ import io.gravitee.rest.api.model.UserEntity;
 import io.gravitee.rest.api.security.cookies.CookieGenerator;
 import io.gravitee.rest.api.security.utils.AuthoritiesProvider;
 import io.gravitee.rest.api.service.TokenService;
+import io.gravitee.rest.api.service.UserAccessGuard;
 import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.JWTHelper;
+import io.gravitee.rest.api.service.exceptions.UserNotActiveException;
 import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
+import io.gravitee.rest.api.service.exceptions.UserSessionRevokedException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -74,6 +77,9 @@ public class TokenAuthenticationFilterTest {
     private AuthoritiesProvider authoritiesProvider;
 
     @Mock
+    private UserAccessGuard userAccessGuard;
+
+    @Mock
     private HttpServletRequest request;
 
     @Mock
@@ -94,7 +100,8 @@ public class TokenAuthenticationFilterTest {
             cookieGenerator,
             userService,
             tokenService,
-            authoritiesProvider
+            authoritiesProvider,
+            userAccessGuard
         );
 
         when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn(BEARER);
@@ -125,7 +132,8 @@ public class TokenAuthenticationFilterTest {
             cookieGenerator,
             userService,
             tokenService,
-            authoritiesProvider
+            authoritiesProvider,
+            userAccessGuard
         );
         String jwt = JWT.create()
             .withSubject(USER_ID)
@@ -148,7 +156,8 @@ public class TokenAuthenticationFilterTest {
             cookieGenerator,
             userService,
             tokenService,
-            authoritiesProvider
+            authoritiesProvider,
+            userAccessGuard
         );
         String jwt = JWT.create().withSubject(USER_ID).sign(Algorithm.HMAC256("JWT_SECRET_TOEKN_TEST"));
         when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn("Bearer " + jwt);
@@ -171,7 +180,8 @@ public class TokenAuthenticationFilterTest {
             cookieGenerator,
             userService,
             tokenService,
-            authoritiesProvider
+            authoritiesProvider,
+            userAccessGuard
         );
 
         when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn(BEARER);
@@ -185,7 +195,7 @@ public class TokenAuthenticationFilterTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = { "ARCHIVED", "PENDING", "REJECTED" })
+    @ValueSource(strings = { "ARCHIVED", "PENDING", "REJECTED", "SUSPENDED" })
     @NullSource
     void should_reject_the_personal_access_token_of_a_user_who_is_not_active(String status) throws Exception {
         final String USER_ID = "SomeId";
@@ -196,7 +206,8 @@ public class TokenAuthenticationFilterTest {
             cookieGenerator,
             userService,
             tokenService,
-            authoritiesProvider
+            authoritiesProvider,
+            userAccessGuard
         );
 
         when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn("Bearer " + TOKEN);
@@ -225,7 +236,8 @@ public class TokenAuthenticationFilterTest {
             cookieGenerator,
             userService,
             tokenService,
-            authoritiesProvider
+            authoritiesProvider,
+            userAccessGuard
         );
 
         when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn("Bearer " + TOKEN);
@@ -265,7 +277,8 @@ public class TokenAuthenticationFilterTest {
             cookieGenerator,
             userService,
             tokenService,
-            authoritiesProvider
+            authoritiesProvider,
+            userAccessGuard
         );
 
         when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn(BEARER);
@@ -347,8 +360,50 @@ public class TokenAuthenticationFilterTest {
         }
     }
 
+    @Test
+    public void should_check_the_session_against_the_user_access_with_its_issue_time() throws Exception {
+        final Date issuedAt = new Date(1_766_224_800_000L);
+        TokenAuthenticationFilter filter = newFilter();
+        when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn(
+            "Bearer " + sessionToken().withIssuedAt(issuedAt).sign(Algorithm.HMAC256(JWT_SECRET))
+        );
+        when(authoritiesProvider.retrieveAuthorities("user-id")).thenReturn(Set.of());
+
+        filter.doFilter(request, response, filterChain);
+
+        verify(userAccessGuard).assertSessionIsValid("user-id", issuedAt);
+        verify(filterChain).doFilter(request, response);
+    }
+
+    @Test
+    public void should_reject_the_session_of_a_user_who_may_not_act() throws Exception {
+        doThrow(new UserNotActiveException("user-id")).when(userAccessGuard).assertSessionIsValid(eq("user-id"), any());
+
+        assertSessionRejected();
+    }
+
+    @Test
+    public void should_reject_a_revoked_session() throws Exception {
+        doThrow(new UserSessionRevokedException("user-id")).when(userAccessGuard).assertSessionIsValid(eq("user-id"), any());
+
+        assertSessionRejected();
+    }
+
+    private void assertSessionRejected() throws Exception {
+        TokenAuthenticationFilter filter = newFilter();
+        when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn(
+            "Bearer " + sessionToken().withIssuedAt(new Date()).sign(Algorithm.HMAC256(JWT_SECRET))
+        );
+
+        filter.doFilter(request, response, filterChain);
+
+        verify(response).sendError(HttpStatusCode.UNAUTHORIZED_401);
+        verify(filterChain, never()).doFilter(any(), any());
+        verify(authoritiesProvider, never()).retrieveAuthorities(any());
+    }
+
     private TokenAuthenticationFilter newFilter() {
-        return new TokenAuthenticationFilter(JWT_SECRET, cookieGenerator, userService, tokenService, authoritiesProvider);
+        return new TokenAuthenticationFilter(JWT_SECRET, cookieGenerator, userService, tokenService, authoritiesProvider, userAccessGuard);
     }
 
     private static JWTCreator.Builder sessionToken() {

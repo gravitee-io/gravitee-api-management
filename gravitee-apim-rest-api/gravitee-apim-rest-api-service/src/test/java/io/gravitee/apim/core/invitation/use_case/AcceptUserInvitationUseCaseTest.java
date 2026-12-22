@@ -297,7 +297,7 @@ class AcceptUserInvitationUseCaseTest extends AbstractUseCaseTest {
         }
 
         @ParameterizedTest
-        @ValueSource(strings = { "REJECTED", "ARCHIVED" })
+        @ValueSource(strings = { "REJECTED", "ARCHIVED", "SUSPENDED" })
         void should_throw_when_user_cannot_be_finalized_anymore(String status) {
             assertThatThrownBy(() -> finalizeExistingUserWithStatus(status)).isInstanceOf(UserStateConflictException.class);
             assertThat(userCrudService.isPasswordSet(EXISTING_USER_ID)).isFalse();
