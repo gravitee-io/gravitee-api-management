@@ -81,7 +81,7 @@ const CARD_CONTENT: Record<Exclude<ModuleId, typeof MODULE_WITHOUT_CARD>, CardCo
         },
     },
     esm: {
-        description: 'Register Kafka clusters, expose governed Kafka services, and federate them into an event mesh.',
+        description: 'Expose governed Kafka and MQTT services, register Kafka clusters, and federate them into an event mesh.',
         accent: 'muted',
         emptyState: { cta: 'Register a cluster', ctaPath: 'clusters' },
         upgrade: {
