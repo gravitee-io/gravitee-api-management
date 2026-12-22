@@ -245,6 +245,17 @@ describe('GraviteeMarkdownRendererService', () => {
       expect(result).toContain('<gmd-md><h1 id="regular-title">Regular Title</h1>');
       expect(result).toContain('<p>This is regular content.</p>');
     });
+
+    it.each([
+      { tags: ['<gmd-md >', '</gmd-md>'], expected: '<gmd-md>' },
+      { tags: ['<gmd-md\n>', '</gmd-md >'], expected: '<gmd-md>' },
+      {
+        tags: ['<gmd-md\n  class="note"\n  style="color: red;"\n>', '</gmd-md\n>'],
+        expected: '<gmd-md class="note"\n  style="color: red;">',
+      },
+    ])('should process gmd-md elements with whitespace in their tags: $tags', ({ tags: [start, end], expected }) => {
+      expect(service.preprocessGmdBlocks(`${start}\n**bold**\n${end}`)).toEqual(`${expected}<p><strong>bold</strong></p>\n</gmd-md>`);
+    });
   });
 
   describe('Complex Markdown Scenarios', () => {
