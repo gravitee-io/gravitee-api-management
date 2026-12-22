@@ -48,6 +48,7 @@ import io.gravitee.repository.management.api.CustomDashboardRepository;
 import io.gravitee.repository.management.api.CustomUserFieldsRepository;
 import io.gravitee.repository.management.api.DashboardRepository;
 import io.gravitee.repository.management.api.DictionaryRepository;
+import io.gravitee.repository.management.api.FederatedSubscriptionStatusRepository;
 import io.gravitee.repository.management.api.FlowRepository;
 import io.gravitee.repository.management.api.GammaDashboardRepository;
 import io.gravitee.repository.management.api.GammaMetricDefinitionRepository;
@@ -210,6 +211,7 @@ public class DeleteEnvironmentCommandHandler implements CommandHandler<DeleteEnv
     private final TicketRepository ticketRepository;
     private final WorkflowRepository workflowRepository;
     private final ClusterRepository clusterRepository;
+    private final FederatedSubscriptionStatusRepository federatedSubscriptionStatusRepository;
     private final UserRepository userRepository;
 
     public DeleteEnvironmentCommandHandler(
@@ -279,6 +281,7 @@ public class DeleteEnvironmentCommandHandler implements CommandHandler<DeleteEnv
         @Lazy TicketRepository ticketRepository,
         @Lazy WorkflowRepository workflowRepository,
         @Lazy ClusterRepository clusterRepository,
+        @Lazy FederatedSubscriptionStatusRepository federatedSubscriptionStatusRepository,
         AccessPointCrudService accessPointService,
         AlertService alertService,
         ApiStateService apiStateService,
@@ -363,6 +366,7 @@ public class DeleteEnvironmentCommandHandler implements CommandHandler<DeleteEnv
         this.ticketRepository = ticketRepository;
         this.workflowRepository = workflowRepository;
         this.clusterRepository = clusterRepository;
+        this.federatedSubscriptionStatusRepository = federatedSubscriptionStatusRepository;
         this.userRepository = userRepository;
     }
 
@@ -501,6 +505,7 @@ public class DeleteEnvironmentCommandHandler implements CommandHandler<DeleteEnv
         qualityRuleRepository.deleteByReferenceIdAndReferenceType(environment.getId(), QualityRule.ReferenceType.ENVIRONMENT);
         clusterRepository.deleteByEnvironmentId(environment.getId());
         // Sent CN reservations are kept: the CN may still be live at the provider, and they lapse with the certificate.
+        federatedSubscriptionStatusRepository.deleteByEnvironmentId(environment.getId());
         subscriptionFormRepository.deleteByEnvironmentId(environment.getId());
     }
 

@@ -21,6 +21,8 @@ import io.gravitee.apim.core.api_key.use_case.RevokeApiSubscriptionApiKeyUseCase
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.federated_subscription_status.use_case.GetFederatedSubscriptionAccessUseCase;
+import io.gravitee.apim.core.federated_subscription_status.use_case.ReleaseFederatedAccessUseCase;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.apim.core.subscription.model.crd.SubscriptionCRDSpec;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
@@ -33,6 +35,7 @@ import io.gravitee.apim.core.subscription.use_case.RejectSubscriptionUseCase;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.management.v2.rest.mapper.*;
+import io.gravitee.rest.api.management.v2.rest.mapper.FederatedSubscriptionAccessMapper;
 import io.gravitee.rest.api.management.v2.rest.model.*;
 import io.gravitee.rest.api.management.v2.rest.model.Error;
 import io.gravitee.rest.api.management.v2.rest.pagination.PaginationInfo;
@@ -93,12 +96,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import lombok.CustomLog;
 import org.apache.commons.lang3.StringUtils;
 
 /**
  * @author Jeoffrey HAEYAERT (jeoffrey.haeyaert at graviteesource.com)
  * @author GraviteeSource Team
  */
+@CustomLog
 public class ApiSubscriptionsResource extends AbstractResource {
 
     private final SubscriptionMapper subscriptionMapper = SubscriptionMapper.INSTANCE;
@@ -118,6 +123,12 @@ public class ApiSubscriptionsResource extends AbstractResource {
 
     @Inject
     private CloseInGraviteeOnlyUseCase closeInGraviteeOnlyUseCase;
+
+    @Inject
+    private ReleaseFederatedAccessUseCase releaseFederatedAccessUseCase;
+
+    @Inject
+    private GetFederatedSubscriptionAccessUseCase getFederatedSubscriptionAccessUseCase;
 
     @Inject
     private AcceptSubscriptionUseCase acceptSubscriptionUsecase;
@@ -186,6 +197,7 @@ public class ApiSubscriptionsResource extends AbstractResource {
         );
 
         final List<Subscription> subscriptions = subscriptionMapper.mapToList(subscriptionPage.getContent());
+        showFederatedAccess(subscriptions, subscriptionPage.getContent());
         expandData(subscriptions, expands);
 
         long totalCount = subscriptionPage.getTotalElements();
@@ -374,9 +386,47 @@ public class ApiSubscriptionsResource extends AbstractResource {
 
         final Subscription subscription = subscriptionMapper.map(subscriptionEntity);
         subscription.setCertificateFlag(certificateFlag(subscriptionEntity));
+        showFederatedAccess(List.of(subscription), List.of(subscriptionEntity));
         expandData(subscription, expands);
 
         return Response.ok(subscription).build();
+    }
+
+    /** A read that fails shows the subscriptions without their federated access, as for the certificate flag. */
+    private void showFederatedAccess(List<Subscription> subscriptions, Collection<SubscriptionEntity> subscriptionEntities) {
+        showFederatedAccess(
+            subscriptions,
+            subscriptionEntities
+                .stream()
+                .map(entity ->
+                    new GetFederatedSubscriptionAccessUseCase.Subscription(
+                        entity.getId(),
+                        entity.getApplication(),
+                        entity.getFederatedMtlsCommonName()
+                    )
+                )
+                .toList()
+        );
+    }
+
+    /** The subscription an action on its provider access answers, with that access as it is now. */
+    private Response withFederatedAccess(Subscription subscription, String applicationId, String commonName) {
+        showFederatedAccess(
+            List.of(subscription),
+            List.of(new GetFederatedSubscriptionAccessUseCase.Subscription(subscription.getId(), applicationId, commonName))
+        );
+        return Response.ok(subscription).build();
+    }
+
+    private void showFederatedAccess(List<Subscription> subscriptions, List<GetFederatedSubscriptionAccessUseCase.Subscription> read) {
+        GetFederatedSubscriptionAccessUseCase.Output output;
+        try {
+            output = getFederatedSubscriptionAccessUseCase.execute(new GetFederatedSubscriptionAccessUseCase.Input(read));
+        } catch (RuntimeException e) {
+            log.warn("Federated access of the subscriptions of API {} not shown: {}", apiId, e.getMessage());
+            return;
+        }
+        subscriptions.forEach(subscription -> FederatedSubscriptionAccessMapper.fill(subscription, output));
     }
 
     private SubscriptionCertificateFlag certificateFlag(SubscriptionEntity subscriptionEntity) {
@@ -525,6 +575,35 @@ public class ApiSubscriptionsResource extends AbstractResource {
                 .build()
         );
         return Response.ok(subscriptionMapper.map(result.subscription())).build();
+    }
+
+    @POST
+    @Path("/{subscriptionId}/_release")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Permissions({ @Permission(value = RolePermission.API_SUBSCRIPTION, acls = { RolePermissionAction.UPDATE }) })
+    public Response releaseApiSubscriptionAccess(@PathParam("subscriptionId") String subscriptionId) {
+        requireCanManageApi(apiId);
+        final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        final var user = getAuthenticatedUserDetails();
+        var result = releaseFederatedAccessUseCase.execute(
+            new ReleaseFederatedAccessUseCase.Input(
+                apiId,
+                subscriptionId,
+                AuditInfo.builder()
+                    .organizationId(executionContext.getOrganizationId())
+                    .environmentId(executionContext.getEnvironmentId())
+                    .actor(
+                        AuditActor.builder()
+                            .userId(user.getUsername())
+                            .userSource(user.getSource())
+                            .userSourceId(user.getSourceId())
+                            .build()
+                    )
+                    .build()
+            )
+        );
+        var released = result.subscription();
+        return withFederatedAccess(subscriptionMapper.map(released), released.getApplicationId(), released.getFederatedMtlsCommonName());
     }
 
     @POST

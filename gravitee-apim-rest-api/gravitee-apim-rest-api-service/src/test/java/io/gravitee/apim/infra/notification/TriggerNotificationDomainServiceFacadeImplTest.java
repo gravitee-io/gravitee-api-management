@@ -558,6 +558,74 @@ public class TriggerNotificationDomainServiceFacadeImplTest {
         }
 
         @Test
+        public void should_give_the_provider_access_issue_to_the_api_notification() {
+            givenExistingApi(anApi().withId(API_ID), PrimaryOwnerEntity.builder().id(USER_ID).build());
+
+            service.triggerApiNotification(
+                ORGANIZATION_ID,
+                ENVIRONMENT_ID,
+                new SimpleApiHookContextForTest(
+                    API_ID,
+                    Map.of(
+                        HookContextEntry.PROVIDER_ACCESS_STATUS,
+                        "ERROR",
+                        HookContextEntry.PROVIDER_ACCESS_MESSAGE,
+                        "quota exceeded",
+                        HookContextEntry.PROVIDER_REGISTRATION_ID,
+                        "registration-1",
+                        HookContextEntry.PROVIDER_ACCESS_REQUEST_ID,
+                        "access-request-1"
+                    ),
+                    ApiHook.FEDERATED_SUBSCRIPTION_ACCESS_ISSUE
+                )
+            );
+
+            verify(notifierService).trigger(
+                eq(new ExecutionContext(ORGANIZATION_ID, ENVIRONMENT_ID)),
+                eq(ApiHook.FEDERATED_SUBSCRIPTION_ACCESS_ISSUE),
+                eq(API_ID),
+                paramsCaptor.capture()
+            );
+            assertThat(paramsCaptor.getValue())
+                .containsEntry("providerAccessStatus", "ERROR")
+                .containsEntry("providerAccessMessage", "quota exceeded")
+                .containsEntry("registrationId", "registration-1")
+                .containsEntry("accessRequestId", "access-request-1");
+        }
+
+        @Test
+        public void should_notify_the_api_and_its_primary_owner_on_the_portal_and_by_email() {
+            givenExistingApi(anApi().withId(API_ID), PrimaryOwnerEntity.builder().id(USER_ID).build());
+
+            service.triggerApiNotificationToPrimaryOwner(
+                ORGANIZATION_ID,
+                ENVIRONMENT_ID,
+                new SimpleApiHookContextForTest(API_ID, Map.of(), ApiHook.FEDERATED_SUBSCRIPTION_ACCESS_ISSUE)
+            );
+
+            verify(notifierService).trigger(
+                eq(new ExecutionContext(ORGANIZATION_ID, ENVIRONMENT_ID)),
+                eq(ApiHook.FEDERATED_SUBSCRIPTION_ACCESS_ISSUE),
+                eq(API_ID),
+                paramsCaptor.capture(),
+                eq(List.of(Recipient.email("jane.doe@gravitee.io"), Recipient.portalUser(USER_ID)))
+            );
+            assertThat(paramsCaptor.getValue()).containsKey("api");
+        }
+
+        @Test
+        public void should_email_a_group_primary_owner_without_a_portal_notification() {
+            var api = ApiNotificationTemplateData.builder()
+                .primaryOwner(PrimaryOwnerNotificationTemplateData.builder().id("group-id").email("team@gravitee.io").type("GROUP").build())
+                .build();
+
+            assertThat(TriggerNotificationDomainServiceFacadeImpl.primaryOwnerRecipients(Map.of("api", api))).containsExactly(
+                Recipient.email("team@gravitee.io")
+            );
+            assertThat(TriggerNotificationDomainServiceFacadeImpl.primaryOwnerRecipients(Map.of())).isEmpty();
+        }
+
+        @Test
         public void should_call_notifier_with_4_args_for_api_hook_context() {
             final SimpleApiHookContextForTest apiHookContext = new SimpleApiHookContextForTest(API_ID);
             givenExistingApi(anApi().withId(API_ID), PrimaryOwnerEntity.builder().id(USER_ID).build());

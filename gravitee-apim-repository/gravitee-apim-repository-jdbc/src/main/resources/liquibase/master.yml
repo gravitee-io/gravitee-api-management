@@ -519,3 +519,5 @@ databaseChangeLog:
         - file: liquibase/changelogs/v4_15_0/08_create_cn_reservations_table.yml
     - include:
         - file: liquibase/changelogs/v4_15_0/09_add_approval_in_flight_to_cn_reservations.yml
+    - include:
+        - file: liquibase/changelogs/v4_15_0/10_create_federated_subscription_statuses_table.yml

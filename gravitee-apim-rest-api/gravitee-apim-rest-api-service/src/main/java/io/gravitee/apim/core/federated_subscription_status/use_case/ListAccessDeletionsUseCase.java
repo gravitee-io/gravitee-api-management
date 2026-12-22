@@ -1,0 +1,80 @@
+/*
+ * Copyright © 2015 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.gravitee.apim.core.federated_subscription_status.use_case;
+
+import io.gravitee.apim.core.UseCase;
+import io.gravitee.apim.core.federated_subscription_status.crud_service.FederatedSubscriptionStatusCrudService;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.ClosedByProviderAccessDomainService;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.ClosedByProviderAccessDomainService.Deletion;
+import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
+import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
+import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
+import io.gravitee.common.utils.TimeProvider;
+import io.gravitee.rest.api.service.exceptions.SubscriptionNotFoundException;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Optional;
+import lombok.RequiredArgsConstructor;
+
+/**
+ * Lists to an integration's agent the released accesses to delete, and records them as listed. Called once the agent holds the
+ * watched list without them, so that it no longer reads what it deletes.
+ */
+@UseCase
+@RequiredArgsConstructor
+public class ListAccessDeletionsUseCase {
+
+    /** The most deletions one reply lists: the agent queues at most as many outcomes. */
+    static final int MAX_DELETIONS = 1_000;
+
+    private final FederatedSubscriptionStatusCrudService statusCrudService;
+    private final SubscriptionCrudService subscriptionCrudService;
+
+    public Output execute(Input input) {
+        var now = TimeProvider.instantNow();
+        var deletions = new ArrayList<Deletion>();
+        for (var status : statusCrudService.findClosedByProviderNotDeleted(input.integrationId())) {
+            if (deletions.size() >= MAX_DELETIONS) {
+                break;
+            }
+            closedSubscriptionOf(status, now).ifPresent(subscription -> {
+                var listed = statusCrudService.update(status.deletionListed(Date.from(now)));
+                deletions.add(ClosedByProviderAccessDomainService.deletionOf(subscription, listed));
+            });
+        }
+        return new Output(deletions);
+    }
+
+    private Optional<SubscriptionEntity> closedSubscriptionOf(FederatedSubscriptionStatus status, Instant now) {
+        if (!status.deletionDue(now) || status.releasedAt() == null) {
+            return Optional.empty();
+        }
+        // Re-read: only a closed subscription is ever deleted in the provider, never an accepted or paused one.
+        try {
+            return Optional.of(subscriptionCrudService.get(status.subscriptionId())).filter(
+                subscription -> subscription.getStatus() == SubscriptionEntity.Status.CLOSED
+            );
+        } catch (SubscriptionNotFoundException e) {
+            return Optional.empty();
+        }
+    }
+
+    public record Input(String integrationId) {}
+
+    public record Output(List<Deletion> deletions) {}
+}

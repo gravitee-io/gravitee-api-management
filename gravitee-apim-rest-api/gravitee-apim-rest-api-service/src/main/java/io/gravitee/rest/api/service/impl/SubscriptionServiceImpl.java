@@ -41,6 +41,8 @@ import io.gravitee.apim.core.api_product.crud_service.ApiProductCrudService;
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.federated_subscription_status.crud_service.FederatedSubscriptionStatusCrudService;
+import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.plan.domain_service.PlanExcludedGroupsDomainService;
@@ -198,6 +200,10 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
     @Lazy
     @Autowired
     private SubscriptionRepository subscriptionRepository;
+
+    @Lazy
+    @Autowired
+    private FederatedSubscriptionStatusCrudService federatedSubscriptionStatusCrudService;
 
     @Autowired
     private ApiKeyService apiKeyService;
@@ -1956,7 +1962,8 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
 
     /**
      * Restore a closed subscription in PENDING status. A closed or rejected federated mTLS subscription is refused with
-     * {@link SubscriptionNotRestorableException}: subscribing again checks the application certificates.
+     * {@link SubscriptionNotRestorableException}: subscribing again checks the application certificates. So is a federated
+     * subscription whose access may still be live in the provider, until that access is deleted.
      */
     @Override
     public SubscriptionEntity restore(final ExecutionContext executionContext, String subscriptionId) {
@@ -1977,6 +1984,16 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             }
 
             if (closedOrRejected) {
+                // Restoring forgets the provider access status, the only record of an access the provider may still hold.
+                if (
+                    federatedSubscriptionStatusCrudService
+                        .findBySubscriptionId(subscriptionId)
+                        .filter(FederatedSubscriptionStatus::accessLeftInProvider)
+                        .isPresent()
+                ) {
+                    throw SubscriptionNotRestorableException.accessLeftInProvider(subscriptionId);
+                }
+
                 Subscription previousSubscription = new Subscription(subscription);
                 final Date now = new Date();
                 subscription.setUpdatedAt(now);
@@ -1984,6 +2001,8 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
                 subscription.setStatus(Subscription.Status.PENDING);
 
                 subscription = updateUnlessAlreadySubscribed(subscription, subscription.getPlan());
+                // What the provider reported belongs to the closed access: the restored subscription gets a new one once accepted.
+                federatedSubscriptionStatusCrudService.delete(subscriptionId);
 
                 createAudit(
                     executionContext,
@@ -2028,6 +2047,7 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
 
             // Delete subscription
             subscriptionRepository.delete(subscriptionId);
+            federatedSubscriptionStatusCrudService.delete(subscriptionId);
             createAudit(
                 executionContext,
                 subscription.getReferenceId(),

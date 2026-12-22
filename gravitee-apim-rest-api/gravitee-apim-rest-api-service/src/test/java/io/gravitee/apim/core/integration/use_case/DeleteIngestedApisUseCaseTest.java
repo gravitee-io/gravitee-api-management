@@ -36,6 +36,7 @@ import inmemory.ApiMetadataQueryServiceInMemory;
 import inmemory.ApiQueryServiceInMemory;
 import inmemory.ApplicationCrudServiceInMemory;
 import inmemory.AuditCrudServiceInMemory;
+import inmemory.FederatedSubscriptionStatusCrudServiceInMemory;
 import inmemory.GroupQueryServiceInMemory;
 import inmemory.InMemoryAlternative;
 import inmemory.IndexerInMemory;
@@ -70,6 +71,7 @@ import io.gravitee.apim.core.documentation.domain_service.ApiDocumentationDomain
 import io.gravitee.apim.core.documentation.domain_service.DeleteApiDocumentationDomainService;
 import io.gravitee.apim.core.documentation.domain_service.UpdateApiDocumentationDomainService;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.ClosedByProviderAccessDomainService;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.membership.domain_service.ApiPrimaryOwnerDomainService;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
@@ -185,9 +187,14 @@ class DeleteIngestedApisUseCaseTest {
             new IntegrationCrudServiceInMemory(),
             integrationAgent,
             closeSubscriptionDomainService,
-            rejected -> {}
+            rejected -> {},
+            new ClosedByProviderAccessDomainService(new FederatedSubscriptionStatusCrudServiceInMemory(), auditDomainService)
         );
-        var deleteSubscriptionDomainService = new DeleteSubscriptionDomainService(subscriptionCrudService, auditDomainService);
+        var deleteSubscriptionDomainService = new DeleteSubscriptionDomainService(
+            subscriptionCrudService,
+            auditDomainService,
+            new FederatedSubscriptionStatusCrudServiceInMemory()
+        );
         var deletePlanDomainService = new DeletePlanDomainService(
             planCrudService,
             subscriptionQueryService,

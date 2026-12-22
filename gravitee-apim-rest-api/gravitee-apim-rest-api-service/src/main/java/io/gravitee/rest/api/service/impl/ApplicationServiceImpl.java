@@ -1494,11 +1494,7 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
                             subscription.getPlan()
                         );
                     } catch (SubscriptionNotRestorableException e) {
-                        log.info(
-                            "Subscription [{}] of application [{}] not restored: a federated mTLS subscription stays closed",
-                            subscription.getId(),
-                            applicationId
-                        );
+                        log.info("Application [{}] restored without one of its subscriptions: {}", applicationId, e.getMessage());
                     }
                 });
 
@@ -1559,6 +1555,7 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
             } else {
                 federatedSubscriptionsClosureDomainService.closeAll(subscriptionIds, auditInfo);
             }
+            federatedSubscriptionsClosureDomainService.releaseClosedByProvider(subscriptionIds, auditInfo);
             // After the subscriptions are closed, so that their keys are revoked first.
             apiKeyService.deleteByApplication(applicationId);
 

@@ -26,6 +26,7 @@ import fixtures.core.model.IntegrationFixture;
 import fixtures.core.model.LicenseFixtures;
 import inmemory.ApplicationQueryServiceInMemory;
 import inmemory.AsyncJobQueryServiceInMemory;
+import inmemory.FederatedSubscriptionStatusCrudServiceInMemory;
 import inmemory.GroupQueryServiceInMemory;
 import inmemory.InMemoryAlternative;
 import inmemory.IntegrationAgentInMemory;
@@ -38,6 +39,7 @@ import inmemory.UserCrudServiceInMemory;
 import io.gravitee.apim.core.application.model.ApplicationClientId;
 import io.gravitee.apim.core.async_job.model.AsyncJob;
 import io.gravitee.apim.core.exception.NotAllowedDomainException;
+import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.integration.exception.IntegrationNotFoundException;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationView;
@@ -62,6 +64,8 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class GetIntegrationUseCaseTest {
 
@@ -86,6 +90,8 @@ class GetIntegrationUseCaseTest {
     GroupQueryServiceInMemory groupQueryService = new GroupQueryServiceInMemory();
     UserCrudServiceInMemory userCrudService = new UserCrudServiceInMemory();
     ApplicationQueryServiceInMemory applicationQueryService = new ApplicationQueryServiceInMemory();
+    FederatedSubscriptionStatusCrudServiceInMemory federatedSubscriptionStatusCrudService =
+        new FederatedSubscriptionStatusCrudServiceInMemory();
 
     GetIntegrationUseCase usecase;
 
@@ -103,10 +109,12 @@ class GetIntegrationUseCaseTest {
             new LicenseDomainService(licenseCrudService, licenseManager),
             integrationAgent,
             integrationPrimaryOwnerDomainService,
-            applicationQueryService
+            applicationQueryService,
+            federatedSubscriptionStatusCrudService
         );
         var integration = List.<Integration>of(IntegrationFixture.anApiIntegration().withId(INTEGRATION_ID));
         integrationCrudServiceInMemory.initWith(integration);
+        federatedSubscriptionStatusCrudService.initWith(List.of());
 
         roleQueryServiceInMemory.resetSystemRoles(ORGANIZATION_ID);
         givenExistingUsers(
@@ -176,6 +184,30 @@ class GetIntegrationUseCaseTest {
                 IntegrationView.AgentStatus.DISCONNECTED,
                 new IntegrationView.PrimaryOwner(USER_ID, "jane.doe@gravitee.io", "Jane Doe")
             );
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "2, false", "3, true" })
+    void should_show_a_status_sync_error_once_a_watched_access_failed_three_reads_in_a_row(int failures, boolean syncError) {
+        integrationAgent.configureAgentFor(INTEGRATION_ID, IntegrationAgent.Status.CONNECTED);
+        federatedSubscriptionStatusCrudService.initWith(
+            List.of(
+                FederatedSubscriptionStatus.builder()
+                    .subscriptionId("subscription-1")
+                    .integrationId(INTEGRATION_ID)
+                    .consecutiveReadFailures(failures)
+                    .build(),
+                FederatedSubscriptionStatus.builder()
+                    .subscriptionId("subscription-2")
+                    .integrationId("another-integration")
+                    .consecutiveReadFailures(3)
+                    .build()
+            )
+        );
+
+        var output = usecase.execute(new Input(INTEGRATION_ID, ORGANIZATION_ID, ENV_ID));
+
+        assertThat(output.integration().getStatusSyncError()).isEqualTo(syncError);
     }
 
     @Test

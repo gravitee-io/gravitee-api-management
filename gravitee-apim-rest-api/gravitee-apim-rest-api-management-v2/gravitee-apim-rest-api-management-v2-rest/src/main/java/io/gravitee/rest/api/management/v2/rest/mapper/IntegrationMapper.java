@@ -78,7 +78,7 @@ public interface IntegrationMapper {
     @Mapping(target = "description", expression = "java(integration.description())")
     @Mapping(target = "provider", expression = "java(integration.provider())")
     @Mapping(target = "groups", expression = "java(List.copyOf(integration.groups()))")
-    @Mapping(target = "agentState", expression = "java(mapAgentState(integration))")
+    @Mapping(target = "agentState", expression = "java(mapAgentState(source, integration))")
     io.gravitee.rest.api.management.v2.rest.model.Integration map(IntegrationView source, Integration integration);
 
     @Mapping(target = "id", expression = "java(integration.id())")
@@ -116,7 +116,13 @@ public interface IntegrationMapper {
             .holdReason(holdReason)
             .holdMessage(state.holdMessage())
             .agentUpgradeRequired(apiIntegration.agentUpgradeRequired())
-            .agentDowngraded(state.downgraded());
+            .agentDowngraded(state.downgraded())
+            .statusSyncFailure(state.statusSyncFailure());
+    }
+
+    default IntegrationAgentState mapAgentState(IntegrationView view, Integration integration) {
+        var agentState = mapAgentState(integration);
+        return agentState != null ? agentState.statusSyncError(view.getStatusSyncError()) : null;
     }
 
     static IngestionPreviewResponse mapper(DiscoveryUseCase.Output preview) {

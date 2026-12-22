@@ -19,6 +19,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import inmemory.EnvironmentCrudServiceInMemory;
@@ -26,6 +28,7 @@ import inmemory.InMemoryAlternative;
 import inmemory.IntegrationCrudServiceInMemory;
 import io.gravitee.apim.core.environment.model.Environment;
 import io.gravitee.apim.core.exception.TechnicalDomainException;
+import io.gravitee.apim.core.federated_subscription_status.use_case.SendWatchedListUseCase;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.use_case.CheckIntegrationUseCase;
@@ -40,11 +43,14 @@ import io.gravitee.integration.api.command.hello.HelloCommand;
 import io.gravitee.integration.api.model.OrganizationRead;
 import io.gravitee.integration.controller.command.IntegrationCommandContext;
 import io.gravitee.integration.controller.command.IntegrationControllerCommandHandlerFactory;
+import io.gravitee.integration.controller.command.status.WatchedListSender;
 import io.gravitee.node.api.cache.CacheConfiguration;
 import io.gravitee.node.api.cache.CacheManager;
 import io.gravitee.node.plugin.cache.common.InMemoryCache;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
+import io.reactivex.rxjava3.core.Single;
+import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -80,6 +86,7 @@ class HelloCommandHandlerTest {
     EnvironmentCrudServiceInMemory environmentCrudService = new EnvironmentCrudServiceInMemory();
     PermissionDomainService permissionDomainService = mock(PermissionDomainService.class);
     IntegrationAgentCapabilities agentCapabilities;
+    SendWatchedListUseCase sendWatchedListUseCase = mock(SendWatchedListUseCase.class);
     HelloCommandHandler commandHandler;
 
     @BeforeAll
@@ -99,11 +106,16 @@ class HelloCommandHandlerTest {
             new InMemoryCache<>("capabilities", CacheConfiguration.builder().build())
         );
         agentCapabilities = new IntegrationAgentCapabilities(cacheManager);
+        when(sendWatchedListUseCase.execute(any())).thenReturn(Single.just(new SendWatchedListUseCase.Output(null, null)));
         var factory = new IntegrationControllerCommandHandlerFactory(
             new CheckIntegrationUseCase(integrationCrudServiceInMemory, environmentCrudService, permissionDomainService),
             null,
             agentCapabilities,
-            new RecordIntegrationAgentConnectionUseCase(integrationCrudServiceInMemory)
+            new RecordIntegrationAgentConnectionUseCase(integrationCrudServiceInMemory),
+            null,
+            sendWatchedListUseCase,
+            null,
+            Schedulers.trampoline()
         );
 
         commandHandler = (HelloCommandHandler) factory
@@ -158,6 +170,7 @@ class HelloCommandHandlerTest {
                 return true;
             })
             .assertNoErrors();
+        verify(sendWatchedListUseCase).execute(new SendWatchedListUseCase.Input(INTEGRATION_ID, null, false));
     }
 
     @Test
@@ -356,6 +369,7 @@ class HelloCommandHandlerTest {
             new CheckIntegrationUseCase(spied, environmentCrudService, permissionDomainService),
             agentCapabilities,
             new RecordIntegrationAgentConnectionUseCase(spied),
+            new WatchedListSender(sendWatchedListUseCase, Schedulers.trampoline()),
             CONTEXT
         );
 
@@ -409,6 +423,7 @@ class HelloCommandHandlerTest {
             new CheckIntegrationUseCase(integrationCrudServiceInMemory, environmentCrudService, permissionDomainService),
             agentCapabilities,
             recordUseCase,
+            new WatchedListSender(sendWatchedListUseCase, Schedulers.trampoline()),
             context
         );
 
@@ -427,6 +442,7 @@ class HelloCommandHandlerTest {
 
         assertThat(context.getIntegrationId()).isNull();
         assertThat(agentCapabilities.supports(INTEGRATION_ID, "mtls")).isFalse();
+        verifyNoInteractions(sendWatchedListUseCase);
     }
 
     private Integration givenIntegration(Integration integration) {

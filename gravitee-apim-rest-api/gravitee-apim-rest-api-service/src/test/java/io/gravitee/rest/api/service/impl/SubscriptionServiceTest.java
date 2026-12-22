@@ -38,6 +38,7 @@ import static org.mockito.Mockito.argThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -56,6 +57,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.federated_subscription_status.crud_service.FederatedSubscriptionStatusCrudService;
+import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.notification.model.UserNotificationTemplateData;
@@ -190,6 +193,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -226,6 +230,9 @@ public class SubscriptionServiceTest {
 
     @InjectMocks
     private SubscriptionServiceImpl subscriptionService = new SubscriptionServiceImpl();
+
+    @Mock
+    private FederatedSubscriptionStatusCrudService federatedSubscriptionStatusCrudService;
 
     @Mock
     private PlanSearchService planSearchService;
@@ -1254,6 +1261,17 @@ public class SubscriptionServiceTest {
         assertThat(caller.getValue().environmentId()).isEqualTo(GraviteeContext.getExecutionContext().getEnvironmentId());
         assertThat(caller.getValue().actor()).isNotNull();
         verify(subscriptionRepository, never()).delete(any());
+    }
+
+    @Test
+    public void should_delete_the_provider_status_with_the_subscription() throws Exception {
+        when(subscriptionRepository.findById(SUBSCRIPTION_ID)).thenReturn(Optional.of(subscription));
+
+        subscriptionService.delete(GraviteeContext.getExecutionContext(), SUBSCRIPTION_ID);
+
+        InOrder inOrder = inOrder(subscriptionRepository, federatedSubscriptionStatusCrudService);
+        inOrder.verify(subscriptionRepository).delete(SUBSCRIPTION_ID);
+        inOrder.verify(federatedSubscriptionStatusCrudService).delete(SUBSCRIPTION_ID);
     }
 
     @Test
@@ -4898,6 +4916,95 @@ public class SubscriptionServiceTest {
     }
 
     @Test
+    public void should_forget_the_provider_access_status_of_a_restored_subscription() throws Exception {
+        givenAClosedSubscription();
+        when(subscriptionRepository.update(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        subscriptionService.restore(GraviteeContext.getExecutionContext(), SUBSCRIPTION_ID);
+
+        InOrder inOrder = inOrder(subscriptionRepository, federatedSubscriptionStatusCrudService);
+        inOrder.verify(subscriptionRepository).update(any());
+        inOrder.verify(federatedSubscriptionStatusCrudService).delete(SUBSCRIPTION_ID);
+    }
+
+    @Test
+    public void should_refuse_to_restore_a_subscription_whose_access_was_read_live_after_the_provider_closed_it() throws Exception {
+        givenAClosedSubscription();
+        givenTheProviderAccessStatus(
+            FederatedSubscriptionStatus.builder().subscriptionId(SUBSCRIPTION_ID).liveAccessOnClosedSince(new Date())
+        );
+
+        assertThatThrownBy(() -> subscriptionService.restore(GraviteeContext.getExecutionContext(), SUBSCRIPTION_ID))
+            .isInstanceOf(SubscriptionNotRestorableException.class)
+            .hasMessage(
+                "Subscription [" +
+                    SUBSCRIPTION_ID +
+                    "] cannot be restored while its access may still be live in the provider: release the access and wait for its deletion."
+            );
+        verify(subscriptionRepository, never()).update(any());
+        verify(federatedSubscriptionStatusCrudService, never()).delete(any());
+        verifyNoInteractions(auditService);
+    }
+
+    @Test
+    public void should_refuse_to_restore_a_subscription_whose_access_deletion_is_not_done() throws Exception {
+        givenAClosedSubscription();
+        for (var deletionState : List.of(
+            FederatedSubscriptionStatus.DeletionState.PENDING,
+            FederatedSubscriptionStatus.DeletionState.LISTED
+        )) {
+            givenTheProviderAccessStatus(
+                FederatedSubscriptionStatus.builder().subscriptionId(SUBSCRIPTION_ID).releasedAt(new Date()).deletionState(deletionState)
+            );
+
+            assertThatThrownBy(() -> subscriptionService.restore(GraviteeContext.getExecutionContext(), SUBSCRIPTION_ID))
+                .isInstanceOf(SubscriptionNotRestorableException.class)
+                .hasMessage(
+                    "Subscription [" +
+                        SUBSCRIPTION_ID +
+                        "] cannot be restored while its access may still be live in the provider: release the access and wait for its deletion."
+                );
+        }
+        verify(subscriptionRepository, never()).update(any());
+        verify(federatedSubscriptionStatusCrudService, never()).delete(any());
+    }
+
+    @Test
+    public void should_restore_a_subscription_whose_access_deletion_is_done() throws Exception {
+        givenAClosedSubscription();
+        givenTheProviderAccessStatus(
+            FederatedSubscriptionStatus.builder()
+                .subscriptionId(SUBSCRIPTION_ID)
+                .closedByProvider(FederatedSubscriptionStatus.Status.REVOKED)
+                .releasedAt(new Date())
+                .deletionState(FederatedSubscriptionStatus.DeletionState.DONE)
+        );
+        when(subscriptionRepository.update(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var restored = subscriptionService.restore(GraviteeContext.getExecutionContext(), SUBSCRIPTION_ID);
+
+        assertThat(restored.getStatus()).isEqualTo(SubscriptionStatus.PENDING);
+        verify(federatedSubscriptionStatusCrudService).delete(SUBSCRIPTION_ID);
+    }
+
+    @Test
+    public void should_restore_a_subscription_whose_access_the_provider_revoked_and_no_deletion_was_asked_for() throws Exception {
+        givenAClosedSubscription();
+        givenTheProviderAccessStatus(
+            FederatedSubscriptionStatus.builder()
+                .subscriptionId(SUBSCRIPTION_ID)
+                .status(FederatedSubscriptionStatus.Status.REVOKED)
+                .closedByProvider(FederatedSubscriptionStatus.Status.REVOKED)
+        );
+        when(subscriptionRepository.update(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var restored = subscriptionService.restore(GraviteeContext.getExecutionContext(), SUBSCRIPTION_ID);
+
+        assertThat(restored.getStatus()).isEqualTo(SubscriptionStatus.PENDING);
+        verify(federatedSubscriptionStatusCrudService).delete(SUBSCRIPTION_ID);
+    }
+
+    @Test
     public void should_keep_reporting_a_technical_failure_to_create_a_subscription_as_an_unexpected_error() throws Exception {
         givenAnAutomaticApiKeyPlanTheApplicationCanSubscribe();
         var failure = new TechnicalException("database unavailable");
@@ -5004,6 +5111,7 @@ public class SubscriptionServiceTest {
         );
 
         verifyNoInteractions(auditService, apiKeyService);
+        verify(federatedSubscriptionStatusCrudService, never()).delete(any());
     }
 
     @Test
@@ -5109,6 +5217,10 @@ public class SubscriptionServiceTest {
         when(subscriptionRepository.findById(SUBSCRIPTION_ID)).thenReturn(
             Optional.of(buildTestSubscription(SUBSCRIPTION_ID, API_ID, Subscription.Status.CLOSED, PLAN_ID, APPLICATION_ID, SUBSCRIBER_ID))
         );
+    }
+
+    private void givenTheProviderAccessStatus(FederatedSubscriptionStatus.FederatedSubscriptionStatusBuilder status) {
+        when(federatedSubscriptionStatusCrudService.findBySubscriptionId(SUBSCRIPTION_ID)).thenReturn(Optional.of(status.build()));
     }
 
     private static void assertUnexpectedError(ThrowingCallable call, TechnicalException failure) {
