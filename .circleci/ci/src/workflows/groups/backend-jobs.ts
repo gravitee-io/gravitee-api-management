@@ -37,7 +37,9 @@ export function backendJobs(
   const jobs: workflow.WorkflowJob[] = [];
   const requires: string[] = [];
 
-  if (filterJobs && !shouldBuildBackend(environment.changedFiles)) {
+  // The graphene check reads what `Build backend` assembles, and a change to the root package.json,
+  // yarn.lock or the web libs calls for it without touching any Maven module.
+  if (filterJobs && !shouldBuildBackend(environment.changedFiles) && !shouldCheckGrapheneVersions(environment.changedFiles)) {
     return { jobs, requires };
   }
 
