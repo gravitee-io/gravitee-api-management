@@ -123,7 +123,7 @@ export function shouldBuildPortal(changedFiles: string[]): boolean {
 }
 
 /**
- * Drives the Gamma frontend jobs, and whether `Build backend` builds the UI of the Gamma modules.
+ * Drives the Gamma frontend jobs, the tests of the modules' UI included, and whether `Build backend` builds the UI of the Gamma modules.
  *
  * Any .circleci file counts, unlike for the other frontends: `Build backend` is what builds that UI.
  * The web libs do too, as a Gamma module embeds gravitee-markdown.
@@ -307,7 +307,7 @@ export function shouldTestPlugin(changedFiles: string[]): boolean {
   );
 }
 
-// Gamma builds against the rest-api modules, so anything that wakes up the rest-api tests wakes up
+// The Java side of Gamma. It builds against the rest-api modules, so anything that wakes up the rest-api tests wakes up
 // these too. The narrowing works the other way round: a change confined to gravitee-gamma no longer
 // drags in the rest-api suites, and — until this predicate existed — ran no test at all.
 export function shouldTestGamma(changedFiles: string[]): boolean {
