@@ -20,12 +20,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import fixtures.core.model.AuditInfoFixtures;
 import fixtures.core.model.SubscriptionFixtures;
 import inmemory.AuditCrudServiceInMemory;
+import inmemory.FederatedSubscriptionStatusCrudServiceInMemory;
 import inmemory.InMemoryAlternative;
 import inmemory.SubscriptionCrudServiceInMemory;
 import inmemory.UserCrudServiceInMemory;
 import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.audit.model.AuditEntity;
 import io.gravitee.apim.core.audit.model.event.SubscriptionAuditEvent;
+import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
 import io.gravitee.common.utils.TimeProvider;
@@ -55,6 +57,7 @@ class DeleteSubscriptionDomainServiceTest {
     SubscriptionCrudServiceInMemory subscriptionCrudServiceInMemory = new SubscriptionCrudServiceInMemory();
     UserCrudServiceInMemory userCrudServiceInMemory = new UserCrudServiceInMemory();
     AuditCrudServiceInMemory auditCrudServiceInMemory = new AuditCrudServiceInMemory();
+    FederatedSubscriptionStatusCrudServiceInMemory statusCrudService = new FederatedSubscriptionStatusCrudServiceInMemory();
 
     DeleteSubscriptionDomainService service;
 
@@ -62,7 +65,7 @@ class DeleteSubscriptionDomainServiceTest {
     void setUp() {
         var auditDomainService = new AuditDomainService(auditCrudServiceInMemory, userCrudServiceInMemory, new JacksonJsonDiffProcessor());
 
-        service = new DeleteSubscriptionDomainService(subscriptionCrudServiceInMemory, auditDomainService);
+        service = new DeleteSubscriptionDomainService(subscriptionCrudServiceInMemory, auditDomainService, statusCrudService);
     }
 
     @AfterEach
@@ -92,6 +95,22 @@ class DeleteSubscriptionDomainServiceTest {
         service.delete(subscription, auditInfo);
 
         assertThat(subscriptionCrudServiceInMemory.storage()).isNotNull().isEmpty();
+    }
+
+    @Test
+    void should_delete_the_provider_status_with_the_subscription() {
+        var subscription = SubscriptionFixtures.aSubscription().toBuilder().planId("federated").build();
+        subscriptionCrudServiceInMemory.initWith(List.of(subscription));
+        statusCrudService.initWith(
+            List.of(
+                FederatedSubscriptionStatus.builder().subscriptionId(subscription.getId()).integrationId("integration-id").build(),
+                FederatedSubscriptionStatus.builder().subscriptionId("other").integrationId("integration-id").build()
+            )
+        );
+
+        service.delete(subscription, AuditInfoFixtures.anAuditInfo(ORGANIZATION_ID, ENVIRONMENT_ID, USER_ID));
+
+        assertThat(statusCrudService.storage()).extracting(FederatedSubscriptionStatus::subscriptionId).containsExactly("other");
     }
 
     @Test

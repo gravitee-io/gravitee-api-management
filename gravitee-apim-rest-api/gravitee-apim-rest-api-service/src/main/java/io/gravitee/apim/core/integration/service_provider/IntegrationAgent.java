@@ -18,6 +18,7 @@ package io.gravitee.apim.core.integration.service_provider;
 import io.gravitee.apim.core.integration.model.DiscoveredApis;
 import io.gravitee.apim.core.integration.model.IngestStarted;
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
+import io.gravitee.apim.core.integration.model.WatchedEntry;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.definition.model.federation.FederatedApi;
 import io.gravitee.definition.model.federation.SubscriptionParameter;
@@ -85,6 +86,22 @@ public interface IntegrationAgent {
      * @return true when the integration's agent has never reported the identity capability
      */
     boolean closesWithOldAgent(String integrationId);
+
+    /**
+     * Replaces the list of accesses the agent reads at each status sync.
+     */
+    Single<WatchResult> watch(String integrationId, List<WatchedEntry> entries);
+
+    enum WatchResult {
+        DELIVERED,
+        /**
+         * The agent answered without a reply: it has no handler for the list (an agent older than the status sync) or failed
+         * handling it. Not retried on this connection.
+         */
+        NOT_SUPPORTED,
+        /** No agent took it (none connected, no reply in time): another attempt may deliver it. */
+        FAILED,
+    }
 
     enum Status {
         CONNECTED,

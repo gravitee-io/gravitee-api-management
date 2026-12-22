@@ -31,6 +31,7 @@ import inmemory.ApiKeyCrudServiceInMemory;
 import inmemory.ApiKeyQueryServiceInMemory;
 import inmemory.ApplicationCrudServiceInMemory;
 import inmemory.AuditCrudServiceInMemory;
+import inmemory.FederatedSubscriptionStatusCrudServiceInMemory;
 import inmemory.GroupQueryServiceInMemory;
 import inmemory.InMemoryAlternative;
 import inmemory.IntegrationAgentInMemory;
@@ -48,6 +49,7 @@ import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.audit.model.AuditEntity;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.event.SubscriptionAuditEvent;
+import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.integration.exception.IntegrationAgentRefusedException;
 import io.gravitee.apim.core.integration.exception.IntegrationSubscriptionException;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
@@ -82,6 +84,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -772,6 +775,106 @@ class CloseSubscriptionUseCaseTest {
 
         assertThat(completed.getStatus()).isEqualTo(SubscriptionEntity.Status.CLOSED);
         assertThat(integrationAgent.closedSubscriptions("integration-id")).isNull();
+    }
+
+    @Test
+    void should_close_by_provider_without_the_agent_and_drop_the_close_request() {
+        var subscription = givenAcceptedFederatedSubscription();
+        subscriptionCrudService.update(subscription.toBuilder().metadata(Map.of("closeRequestedAt", "1", "registrationId", "r-1")).build());
+
+        var closed = closeSubscriptionDomainService.closeByProvider(SUBSCRIPTION_ID, "Revoked in Solace", AUDIT_INFO);
+
+        assertThat(closed.getStatus()).isEqualTo(SubscriptionEntity.Status.CLOSED);
+        assertThat(closed.getReasonMessage()).isEqualTo("Revoked in Solace");
+        assertThat(closed.getMetadata()).containsOnlyKeys("registrationId");
+        assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getStatus()).isEqualTo(SubscriptionEntity.Status.CLOSED);
+        assertThat(integrationAgent.closedSubscriptions("integration-id")).isNull();
+        assertThat(auditCrudServiceInMemory.storage()).extracting(AuditEntity::getEvent).containsOnly("SUBSCRIPTION_CLOSED_BY_PROVIDER");
+        assertThat(triggerNotificationService.getApplicationNotifications()).hasSize(1);
+    }
+
+    @Test
+    void should_close_by_provider_a_paused_subscription() {
+        var subscription = givenAcceptedFederatedSubscription();
+        subscriptionCrudService.update(subscription.toBuilder().status(SubscriptionEntity.Status.PAUSED).build());
+
+        var closed = closeSubscriptionDomainService.closeByProvider(SUBSCRIPTION_ID, "Rejected in Solace", AUDIT_INFO);
+
+        assertThat(closed.getStatus()).isEqualTo(SubscriptionEntity.Status.CLOSED);
+    }
+
+    @Test
+    void should_not_close_by_provider_a_subscription_no_longer_accepted() {
+        var subscription = givenAcceptedFederatedSubscription();
+        subscriptionCrudService.update(subscription.close());
+
+        var result = closeSubscriptionDomainService.closeByProvider(SUBSCRIPTION_ID, "Revoked in Solace", AUDIT_INFO);
+
+        assertThat(result.getReasonMessage()).isNull();
+        assertThat(auditCrudServiceInMemory.storage()).isEmpty();
+        assertThat(triggerNotificationService.getApplicationNotifications()).isEmpty();
+    }
+
+    @Nested
+    class ProviderStatusRow {
+
+        private final FederatedSubscriptionStatusCrudServiceInMemory statusCrudService =
+            new FederatedSubscriptionStatusCrudServiceInMemory();
+
+        @BeforeEach
+        void setUp() {
+            closeSubscriptionDomainService.setFederatedSubscriptionStatusCrudService(statusCrudService);
+            statusCrudService.initWith(
+                List.of(
+                    FederatedSubscriptionStatus.builder()
+                        .subscriptionId(SUBSCRIPTION_ID)
+                        .integrationId("integration-id")
+                        .status(FederatedSubscriptionStatus.Status.GRANTED)
+                        .build()
+                )
+            );
+        }
+
+        @Test
+        void should_drop_the_provider_status_once_the_agent_confirmed_the_close() {
+            givenAcceptedFederatedSubscription();
+
+            usecase.execute(new Input(SUBSCRIPTION_ID, AUDIT_INFO));
+
+            assertThat(statusCrudService.storage()).isEmpty();
+        }
+
+        @Test
+        void should_keep_the_provider_status_when_the_agent_did_not_confirm_the_close() {
+            givenAcceptedFederatedSubscription();
+            integrationAgent.configureUnsubscribeFailureFor(
+                "integration-id",
+                new IntegrationSubscriptionException("No reply received in time")
+            );
+
+            catchThrowable(() -> usecase.execute(new Input(SUBSCRIPTION_ID, AUDIT_INFO)));
+
+            assertThat(statusCrudService.storage()).hasSize(1);
+        }
+
+        @Test
+        void should_drop_the_provider_status_when_a_requested_close_is_completed() {
+            var subscription = givenAcceptedFederatedSubscription();
+            subscriptionCrudService.update(subscription.toBuilder().metadata(Map.of("closeRequestedAt", "1")).build());
+
+            closeSubscriptionDomainService.completeRequestedClose(SUBSCRIPTION_ID, AUDIT_INFO);
+
+            assertThat(statusCrudService.storage()).isEmpty();
+        }
+
+        @Test
+        void should_keep_the_provider_status_of_a_subscription_the_provider_closed() {
+            givenAcceptedFederatedSubscription();
+
+            closeSubscriptionDomainService.closeByProvider(SUBSCRIPTION_ID, "Revoked in Solace", AUDIT_INFO);
+
+            assertThat(statusCrudService.storage()).hasSize(1);
+        }
     }
 
     @Test

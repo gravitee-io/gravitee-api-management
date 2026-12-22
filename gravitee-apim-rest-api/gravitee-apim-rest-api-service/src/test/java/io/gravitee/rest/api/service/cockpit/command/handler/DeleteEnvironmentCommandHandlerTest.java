@@ -54,6 +54,7 @@ import io.gravitee.repository.management.api.CustomDashboardRepository;
 import io.gravitee.repository.management.api.CustomUserFieldsRepository;
 import io.gravitee.repository.management.api.DashboardRepository;
 import io.gravitee.repository.management.api.DictionaryRepository;
+import io.gravitee.repository.management.api.FederatedSubscriptionStatusRepository;
 import io.gravitee.repository.management.api.FlowRepository;
 import io.gravitee.repository.management.api.GammaDashboardRepository;
 import io.gravitee.repository.management.api.GammaMetricDefinitionRepository;
@@ -382,6 +383,9 @@ public class DeleteEnvironmentCommandHandlerTest {
     private ClusterRepository clusterRepository;
 
     @Mock
+    private FederatedSubscriptionStatusRepository federatedSubscriptionStatusRepository;
+
+    @Mock
     private UserRepository userRepository;
 
     @Mock
@@ -544,6 +548,7 @@ public class DeleteEnvironmentCommandHandlerTest {
             ticketRepository,
             workflowRepository,
             clusterRepository,
+            federatedSubscriptionStatusRepository,
             accessPointService,
             alertService,
             apiStateService,
@@ -670,6 +675,7 @@ public class DeleteEnvironmentCommandHandlerTest {
         verify(clientRegistrationProviderRepository).deleteByEnvironmentId(ENV_ID);
         verify(qualityRuleRepository).deleteByReferenceIdAndReferenceType(ENV_ID, QualityRule.ReferenceType.ENVIRONMENT);
         verify(clusterRepository).deleteByEnvironmentId(ENV_ID);
+        verify(federatedSubscriptionStatusRepository).deleteByEnvironmentId(ENV_ID);
         verify(subscriptionFormRepository).deleteByEnvironmentId(ENV_ID);
         verify(secretRepository).deleteByEnvironmentId(ENV_ID);
         verify(credentialRepository).deleteByEnvironmentId(ENV_ID);

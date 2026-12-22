@@ -20,6 +20,7 @@ import io.gravitee.apim.core.api.crud_service.ApiCrudService;
 import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.ClosedByProviderAccessDomainService;
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.exception.IntegrationAgentRefusedException;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
@@ -52,7 +53,8 @@ public class FederatedSubscriptionsClosureDomainService {
     private static final String SUBSCRIPTIONS_PARAMETER = "subscriptions";
 
     static final String LEFTOVERS_WARNING =
-        "Access at the provider may remain for subscriptions closed in Gravitee only or rejected after their subscribe was sent: " +
+        "Access at the provider may remain for subscriptions closed in Gravitee only, closed by the provider and not released, " +
+        "or rejected after their subscribe was sent: " +
         "remove it there, then acknowledge";
 
     private final SubscriptionCrudService subscriptionCrudService;
@@ -61,6 +63,7 @@ public class FederatedSubscriptionsClosureDomainService {
     private final IntegrationAgent integrationAgent;
     private final CloseSubscriptionDomainService closeSubscriptionDomainService;
     private final FederatedSubscribeLeftoverWatch federatedSubscribeLeftoverWatch;
+    private final ClosedByProviderAccessDomainService closedByProviderAccessDomainService;
 
     /** Why the provider cannot confirm the close of this subscription now, if it cannot. */
     public Optional<String> closeBlocker(SubscriptionEntity subscription, String integrationId) {
@@ -192,11 +195,21 @@ public class FederatedSubscriptionsClosureDomainService {
         });
     }
 
+    /** Releases the accesses the provider closed among these subscriptions, so that the agent deletes them. */
+    public void releaseClosedByProvider(Collection<String> subscriptionIds, AuditInfo auditInfo) {
+        // Only the subscriptions with a watched access are read: a plan or an application can have many others.
+        var watched = closedByProviderAccessDomainService.watched(subscriptionIds);
+        if (!watched.isEmpty()) {
+            closedByProviderAccessDomainService.releaseAll(watched.stream().map(subscriptionCrudService::get).toList(), auditInfo);
+        }
+    }
+
     private List<SubscriptionEntity> leftovers(Collection<String> subscriptionIds) {
-        return subscriptionIds
+        var subscriptions = subscriptionIds.stream().map(subscriptionCrudService::get).toList();
+        var closedByProvider = closedByProviderAccessDomainService.unreleased(subscriptions);
+        return subscriptions
             .stream()
-            .map(subscriptionCrudService::get)
-            .filter(FederatedSubscriptionsClosureDomainService::isLeftover)
+            .filter(subscription -> isLeftover(subscription) || closedByProvider.contains(subscription.getId()))
             .toList();
     }
 

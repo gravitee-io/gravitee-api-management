@@ -13,19 +13,17 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.gravitee.apim.infra.query_service.cn_reservation;
-
-import io.gravitee.apim.core.cn_reservation.query_service.EventPortalCnQueryService;
-import org.springframework.stereotype.Service;
+package io.gravitee.apim.core.integration.model;
 
 /**
- * Shows no CN until the Solace access status reports what Event Portal shows.
+ * An access the agent reads at each status sync.
+ *
+ * @param accessRequestId the access request recorded for the subscription, null when none was recorded
  */
-@Service
-public class NoEventPortalCnQueryService implements EventPortalCnQueryService {
-
-    @Override
-    public boolean isShown(String organizationId, String commonName) {
-        return false;
-    }
-}
+public record WatchedEntry(
+    String subscriptionId,
+    String registrationId,
+    String accessRequestId,
+    boolean identityConfirmed,
+    boolean closedInGraviteeOnly
+) {}

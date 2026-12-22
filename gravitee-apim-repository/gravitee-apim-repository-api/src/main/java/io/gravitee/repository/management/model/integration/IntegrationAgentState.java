@@ -38,6 +38,8 @@ public class IntegrationAgentState {
     private String lastOrganizationId;
 
     private Map<String, ProductPlanSetting> productPlanSettings;
+    private Map<String, Broker> brokers;
+    private String statusSyncFailure;
 
     /**
      * Incremented by every write of the state, see {@code IntegrationRepository#updateAgentState}.
@@ -53,5 +55,18 @@ public class IntegrationAgentState {
         private List<String> planTypes;
 
         private String source;
+    }
+
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder(toBuilder = true)
+    @Data
+    public static class Broker {
+
+        private String messagingServiceId;
+        private String cloudServiceId;
+        private String serviceState;
+        private String basicAuth;
+        private String managementPort;
     }
 }

@@ -28,13 +28,17 @@ import java.util.Set;
  * @param recordedOrganizationId the first provider organization an {@link #IDENTITY} agent read for this integration
  * @param lastOrganizationId the organization of the latest read by an {@link #IDENTITY} agent, null when that read failed
  * @param productPlanSettings the plan setting the agent applied per provider product id, null when it reported none
+ * @param brokers the broker the agent read per provider product id, null when it reported none
+ * @param statusSyncFailure why the status sync of the current connection could not start, null when it started
  */
 public record IntegrationAgentState(
     Set<String> capabilities,
     boolean identityReported,
     String recordedOrganizationId,
     String lastOrganizationId,
-    Map<String, ProductPlanSetting> productPlanSettings
+    Map<String, ProductPlanSetting> productPlanSettings,
+    Map<String, Broker> brokers,
+    String statusSyncFailure
 ) {
     public static final String MTLS = "mtls";
     public static final String IDENTITY = "identity";
@@ -45,9 +49,28 @@ public record IntegrationAgentState(
     public static final String AGENT_DOWNGRADED_MESSAGE = "Agent downgraded: upgrade the agent";
     public static final String MTLS_NOT_SUPPORTED_MESSAGE = "the connected agent does not support mTLS: upgrade the agent";
 
+    public static final String WATCH_NOT_DELIVERED_MESSAGE = "Status sync not started: watched list not delivered, reconnect the agent";
+    public static final String STATUS_SYNC_NOT_SUPPORTED_MESSAGE = "Status sync not started: not supported by this agent";
+
+    public IntegrationAgentState(
+        Set<String> capabilities,
+        boolean identityReported,
+        String recordedOrganizationId,
+        String lastOrganizationId,
+        Map<String, ProductPlanSetting> productPlanSettings
+    ) {
+        this(capabilities, identityReported, recordedOrganizationId, lastOrganizationId, productPlanSettings, null, null);
+    }
+
     public static IntegrationAgentState initial() {
         return new IntegrationAgentState(null, false, null, null, null);
     }
+
+    /**
+     * The broker behind one provider product, as the agent last read it. The states are the agent's names, kept as
+     * read so that a value added by a newer agent is not lost.
+     */
+    public record Broker(String messagingServiceId, String cloudServiceId, String serviceState, String basicAuth, String managementPort) {}
 
     /**
      * The agent connected with these capabilities and this organization read (null or blank when the read failed).
@@ -62,16 +85,81 @@ public record IntegrationAgentState(
                 identityReported,
                 recordedOrganizationId,
                 lastOrganizationId,
-                productPlanSettings
+                productPlanSettings,
+                brokers,
+                null
             );
         }
+        return organizationRead(organizationId).withCapabilities(newCapabilities);
+    }
+
+    /**
+     * An {@link #IDENTITY} agent read the organization (null or blank when the read failed): the same rule as {@link #connected},
+     * the capabilities unchanged.
+     */
+    public IntegrationAgentState organizationRead(String organizationId) {
         var read = organizationId == null || organizationId.isBlank() ? null : organizationId;
         return new IntegrationAgentState(
-            newCapabilities,
+            capabilities,
             true,
             recordedOrganizationId == null ? read : recordedOrganizationId,
             read,
-            productPlanSettings
+            productPlanSettings,
+            brokers,
+            statusSyncFailure
+        );
+    }
+
+    private IntegrationAgentState withCapabilities(Set<String> newCapabilities) {
+        return new IntegrationAgentState(
+            newCapabilities,
+            identityReported,
+            recordedOrganizationId,
+            lastOrganizationId,
+            productPlanSettings,
+            brokers,
+            null
+        );
+    }
+
+    /**
+     * Records the brokers of a report, keyed by the provider's product id. A report without brokers (null) changes nothing, an
+     * empty one clears them. A product whose broker has no messaging service keeps its last value. An entry without product id
+     * is skipped.
+     */
+    public IntegrationAgentState withBrokers(Map<String, Broker> reported) {
+        if (reported == null) {
+            return this;
+        }
+        var stored = brokers != null ? brokers : Map.<String, Broker>of();
+        var result = new HashMap<String, Broker>();
+        reported.forEach((productId, broker) -> {
+            if (productId == null || broker == null) {
+                return;
+            }
+            var last = stored.get(productId);
+            result.put(productId, broker.messagingServiceId() == null && last != null ? last : broker);
+        });
+        return new IntegrationAgentState(
+            capabilities,
+            identityReported,
+            recordedOrganizationId,
+            lastOrganizationId,
+            productPlanSettings,
+            result,
+            statusSyncFailure
+        );
+    }
+
+    public IntegrationAgentState withStatusSyncFailure(String failure) {
+        return new IntegrationAgentState(
+            capabilities,
+            identityReported,
+            recordedOrganizationId,
+            lastOrganizationId,
+            productPlanSettings,
+            brokers,
+            failure
         );
     }
 
@@ -92,7 +180,15 @@ public record IntegrationAgentState(
                 settings.put(productId, last != null ? last.replacedBy(setting) : setting);
             }
         });
-        return new IntegrationAgentState(capabilities, identityReported, recordedOrganizationId, lastOrganizationId, settings);
+        return new IntegrationAgentState(
+            capabilities,
+            identityReported,
+            recordedOrganizationId,
+            lastOrganizationId,
+            settings,
+            brokers,
+            statusSyncFailure
+        );
     }
 
     public boolean reportsIdentity() {

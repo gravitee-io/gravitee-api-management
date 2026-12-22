@@ -42,6 +42,8 @@ public interface NotifierService {
         String referenceId,
         Map<String, Object> params
     );
+    /** Also notifies the given recipients: an email address, or a user on the portal. */
+    void trigger(ExecutionContext executionContext, ApiHook hook, String apiId, Map<String, Object> params, List<Recipient> recipients);
     void trigger(ExecutionContext executionContext, ApiProductHook hook, String apiProductId, Map<String, Object> params);
     void trigger(ExecutionContext executionContext, final ApplicationHook hook, final String applicationId, Map<String, Object> params);
     void trigger(

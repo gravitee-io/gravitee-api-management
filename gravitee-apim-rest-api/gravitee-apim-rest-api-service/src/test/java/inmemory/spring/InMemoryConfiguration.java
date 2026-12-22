@@ -21,6 +21,7 @@ import io.gravitee.apim.core.api.query_service.ApiPortalSearchQueryService;
 import io.gravitee.apim.core.application.domain_service.ValidateApplicationImagesDomainService;
 import io.gravitee.apim.core.credential.service_provider.SecretExpressionParser;
 import io.gravitee.apim.core.event.query_service.EventLatestQueryService;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.FederatedAccessProperties;
 import io.gravitee.apim.core.integration.service_provider.A2aAgentFetcher;
 import io.gravitee.apim.core.newtai.service_provider.NewtAIProvider;
 import io.gravitee.apim.core.portal.domain_service.PortalAutomationProperties;
@@ -37,6 +38,7 @@ import io.gravitee.apim.core.theme.domain_service.ThemeImageWriteValidator;
 import io.gravitee.apim.core.workflow.query_service.WorkflowQueryService;
 import io.gravitee.apim.infra.credential.SpelSecretExpressionParser;
 import io.gravitee.apim.infra.domain_service.application.ValidateApplicationImagesDomainServiceImpl;
+import io.gravitee.apim.infra.domain_service.federated_subscription_status.FederatedAccessPropertiesImpl;
 import io.gravitee.apim.infra.domain_service.theme.ThemeImageWriteValidatorImpl;
 import io.gravitee.apim.infra.query_service.audit.AuditEventQueryServiceImpl;
 import org.mockito.Mockito;
@@ -635,6 +637,11 @@ public class InMemoryConfiguration {
     }
 
     @Bean
+    public FederatedAccessProperties federatedAccessProperties() {
+        return new FederatedAccessPropertiesImpl(15, 5);
+    }
+
+    @Bean
     public PortalListingCrudServiceInMemory portalListingCrudService() {
         return new PortalListingCrudServiceInMemory();
     }
@@ -750,5 +757,10 @@ public class InMemoryConfiguration {
     @Bean
     public CnReservationCrudServiceInMemory cnReservationCrudService() {
         return new CnReservationCrudServiceInMemory();
+    }
+
+    @Bean
+    public FederatedSubscriptionStatusCrudServiceInMemory federatedSubscriptionStatusCrudService() {
+        return new FederatedSubscriptionStatusCrudServiceInMemory();
     }
 }

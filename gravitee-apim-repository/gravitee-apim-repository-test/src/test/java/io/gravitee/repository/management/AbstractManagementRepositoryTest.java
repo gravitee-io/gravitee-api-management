@@ -296,6 +296,9 @@ public abstract class AbstractManagementRepositoryTest extends AbstractRepositor
     @Inject
     protected CnReservationRepository cnReservationRepository;
 
+    @Inject
+    protected FederatedSubscriptionStatusRepository federatedSubscriptionStatusRepository;
+
     protected void createModel(Object object) throws TechnicalException {
         switch (object) {
             case Application application -> applicationRepository.create(application);
@@ -398,6 +401,7 @@ public abstract class AbstractManagementRepositoryTest extends AbstractRepositor
             case LiveSession liveSession -> liveSessionRepository.create(liveSession);
             case ClientCertificateRequest clientCertificateRequest -> clientCertificateRequestRepository.create(clientCertificateRequest);
             case CnReservation cnReservation -> cnReservationRepository.create(cnReservation);
+            case FederatedSubscriptionStatus status -> federatedSubscriptionStatusRepository.create(status);
             case null, default -> {}
         }
     }

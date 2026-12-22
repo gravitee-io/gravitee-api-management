@@ -31,6 +31,7 @@ import inmemory.ApiKeyCrudServiceInMemory;
 import inmemory.ApiKeyQueryServiceInMemory;
 import inmemory.ApplicationCrudServiceInMemory;
 import inmemory.AuditCrudServiceInMemory;
+import inmemory.FederatedSubscriptionStatusCrudServiceInMemory;
 import inmemory.GroupQueryServiceInMemory;
 import inmemory.IntegrationAgentInMemory;
 import inmemory.IntegrationCrudServiceInMemory;
@@ -46,6 +47,8 @@ import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.audit.model.AuditEntity;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.ClosedByProviderAccessDomainService;
+import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
@@ -63,6 +66,7 @@ import io.gravitee.rest.api.service.common.UuidString;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotFoundException;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -95,6 +99,17 @@ class CloseInGraviteeOnlyUseCaseTest {
     private final Set<String> notFoundInSolace = new HashSet<>();
     private Api api;
     private CloseInGraviteeOnlyUseCase usecase;
+
+    private boolean failStatusUpdates;
+    private final FederatedSubscriptionStatusCrudServiceInMemory statusCrudService = new FederatedSubscriptionStatusCrudServiceInMemory() {
+        @Override
+        public FederatedSubscriptionStatus update(FederatedSubscriptionStatus status) {
+            if (failStatusUpdates) {
+                throw new IllegalStateException("status store unavailable");
+            }
+            return super.update(status);
+        }
+    };
 
     @BeforeEach
     void setUp() {
@@ -129,6 +144,7 @@ class CloseInGraviteeOnlyUseCaseTest {
             apiCrudService,
             integrationAgent
         );
+        closeSubscriptionDomainService.setFederatedSubscriptionStatusCrudService(statusCrudService);
         var watch = new FederatedSubscribeLeftoverWatch() {
             @Override
             public void watchRejectedAfterSubscribe(SubscriptionEntity rejected) {
@@ -149,7 +165,8 @@ class CloseInGraviteeOnlyUseCaseTest {
                 integrationCrudService,
                 integrationAgent,
                 closeSubscriptionDomainService,
-                watch
+                watch,
+                new ClosedByProviderAccessDomainService(statusCrudService, auditDomainService)
             ),
             subscription -> notFoundInSolace.contains(subscription.getId()),
             closeSubscriptionDomainService,
@@ -205,6 +222,56 @@ class CloseInGraviteeOnlyUseCaseTest {
         assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getStatus()).isEqualTo(SubscriptionEntity.Status.ACCEPTED);
         assertThat(auditCrudService.storage()).isEmpty();
         assertThat(watched).isEmpty();
+    }
+
+    @Test
+    void should_stop_counting_the_failed_reads_of_a_subscription_closed_in_gravitee_only() {
+        integrationAgent.configureAgentFor(INTEGRATION_ID, IntegrationAgent.Status.DISCONNECTED);
+        subscriptionCrudService.initWith(List.of(anAcceptedSubscription()));
+        statusCrudService.initWith(
+            List.of(
+                FederatedSubscriptionStatus.builder()
+                    .subscriptionId(SUBSCRIPTION_ID)
+                    .integrationId(INTEGRATION_ID)
+                    .status(FederatedSubscriptionStatus.Status.GRANTED)
+                    .commonName("consumer_alpha")
+                    .unreadableSince(new Date())
+                    .consecutiveReadFailures(FederatedSubscriptionStatus.READ_FAILURES_FOR_SYNC_ERROR)
+                    .build()
+            )
+        );
+        assertThat(statusCrudService.hasStatusSyncError(INTEGRATION_ID)).isTrue();
+
+        usecase.execute(input(true));
+
+        assertThat(statusCrudService.hasStatusSyncError(INTEGRATION_ID)).isFalse();
+        var status = statusCrudService.findBySubscriptionId(SUBSCRIPTION_ID).orElseThrow();
+        assertThat(status.unknown()).isTrue();
+        assertThat(status.status()).isEqualTo(FederatedSubscriptionStatus.Status.GRANTED);
+        assertThat(auditCrudService.storage()).extracting(AuditEntity::getEvent).contains("SUBSCRIPTION_CLOSED_IN_GRAVITEE_ONLY");
+        assertThat(status.commonName()).isEqualTo("consumer_alpha");
+    }
+
+    @Test
+    void should_audit_the_close_in_gravitee_only_even_when_the_status_cannot_be_written() {
+        integrationAgent.configureAgentFor(INTEGRATION_ID, IntegrationAgent.Status.DISCONNECTED);
+        subscriptionCrudService.initWith(List.of(anAcceptedSubscription()));
+        statusCrudService.initWith(
+            List.of(
+                FederatedSubscriptionStatus.builder()
+                    .subscriptionId(SUBSCRIPTION_ID)
+                    .integrationId(INTEGRATION_ID)
+                    .status(FederatedSubscriptionStatus.Status.GRANTED)
+                    .build()
+            )
+        );
+        failStatusUpdates = true;
+
+        var thrown = catchThrowable(() -> usecase.execute(input(true)));
+
+        assertThat(thrown).hasMessage("status store unavailable");
+        assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getStatus()).isEqualTo(SubscriptionEntity.Status.CLOSED);
+        assertThat(auditCrudService.storage()).extracting(AuditEntity::getEvent).contains("SUBSCRIPTION_CLOSED_IN_GRAVITEE_ONLY");
     }
 
     @Test

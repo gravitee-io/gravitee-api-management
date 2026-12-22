@@ -49,6 +49,9 @@ public class IntegrationView {
     /** How many such applications, shown also to a caller who cannot read the environment's applications. */
     Integer reservedPrefixClientIdCount;
 
+    /** Whether one watched access of the integration failed its last reads in a row, on a single read. */
+    Boolean statusSyncError;
+
     public enum AgentStatus {
         CONNECTED,
         DISCONNECTED,

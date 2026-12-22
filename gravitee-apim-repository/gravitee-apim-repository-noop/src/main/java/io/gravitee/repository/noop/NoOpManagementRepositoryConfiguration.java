@@ -132,4 +132,9 @@ public class NoOpManagementRepositoryConfiguration {
     public CnReservationRepository cnReservationRepository() {
         return new NoOpCnReservationRepository();
     }
+
+    @Bean
+    public FederatedSubscriptionStatusRepository federatedSubscriptionStatusRepository() {
+        return new NoOpFederatedSubscriptionStatusRepository();
+    }
 }

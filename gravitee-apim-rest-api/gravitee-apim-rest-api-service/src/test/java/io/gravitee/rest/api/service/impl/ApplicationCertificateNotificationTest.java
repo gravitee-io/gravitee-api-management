@@ -475,7 +475,13 @@ class ApplicationCertificateNotificationTest {
     @SuppressWarnings("unchecked")
     private static ClientCertificateNotificationData capturedCertificate(NotifierService notifierService) {
         ArgumentCaptor<Map<String, Object>> params = ArgumentCaptor.forClass(Map.class);
-        verify(notifierService).trigger(any(), any(), eq(APPLICATION_ID), params.capture(), eq(Collections.emptyList()));
+        verify(notifierService).trigger(
+            any(),
+            any(ApplicationHook.class),
+            eq(APPLICATION_ID),
+            params.capture(),
+            eq(Collections.emptyList())
+        );
         return (ClientCertificateNotificationData) params.getValue().get(NotificationParamsBuilder.PARAM_CLIENT_CERTIFICATE);
     }
 

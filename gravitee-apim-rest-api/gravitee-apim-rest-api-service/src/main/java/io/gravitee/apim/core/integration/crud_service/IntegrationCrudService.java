@@ -44,7 +44,9 @@ public interface IntegrationCrudService {
      * it untouched. The write is a compare-and-set on the state read: when another write changed it in between, the state is read
      * again and {@code change} applied again, a bounded number of times, so no writer overwrites a change it did not read.
      *
-     * @return the state written, empty when no API integration has this id
+     * A change that returns a state equal to the one read writes nothing.
+     *
+     * @return the state after the change, empty when no API integration has this id
      */
     Optional<IntegrationAgentState> updateAgentState(String integrationId, UnaryOperator<IntegrationAgentState> change);
 

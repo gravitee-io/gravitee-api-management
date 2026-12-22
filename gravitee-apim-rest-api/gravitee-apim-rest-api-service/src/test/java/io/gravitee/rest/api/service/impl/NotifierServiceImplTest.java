@@ -382,6 +382,65 @@ class NotifierServiceImplTest {
 
         @Test
         @SneakyThrows
+        void should_notify_the_given_recipients_of_an_api_hook_on_the_portal_and_by_email_once_each() {
+            final Map<String, Object> params = Map.of();
+            final ExecutionContext executionContext = new ExecutionContext("org-1", "env-1");
+            final var hook = ApiHook.FEDERATED_SUBSCRIPTION_ACCESS_ISSUE;
+            when(
+                portalNotificationConfigRepository.findByReferenceAndHook(hook.name(), NotificationReferenceType.API, "api-id")
+            ).thenReturn(List.of(PortalNotificationConfig.builder().user("owner-id").build()));
+            when(
+                genericNotificationConfigRepository.findByReferenceAndHook(hook.name(), NotificationReferenceType.API, "api-id")
+            ).thenReturn(Collections.emptyList());
+            when(emailRecipientsService.processTemplatedRecipients(Collections.emptyList(), params)).thenReturn(Set.of());
+            when(parameterService.findAsBoolean(executionContext, Key.TRIAL_INSTANCE, ParameterReferenceType.SYSTEM)).thenReturn(false);
+
+            cut.trigger(
+                executionContext,
+                hook,
+                "api-id",
+                params,
+                List.of(Recipient.email("owner@gio.test"), Recipient.portalUser("owner-id"), Recipient.portalUser("other-id"))
+            );
+
+            verify(portalNotificationService).create(
+                eq(executionContext),
+                eq(hook),
+                argThat(users -> users.equals(List.of("owner-id", "other-id"))),
+                eq(params)
+            );
+            final ArgumentCaptor<Collection<String>> recipientsCaptor = ArgumentCaptor.forClass(Collection.class);
+            verify(emailNotifierService).trigger(eq(executionContext), eq(hook), eq(params), recipientsCaptor.capture());
+            assertThat(recipientsCaptor.getValue()).containsExactly("owner@gio.test");
+        }
+
+        @Test
+        void should_notify_the_given_recipients_of_an_api_hook_when_the_api_has_no_notification_config() {
+            final Map<String, Object> params = Map.of();
+            final ExecutionContext executionContext = new ExecutionContext("org-1", "env-1");
+            final var hook = ApiHook.FEDERATED_SUBSCRIPTION_ACCESS_ISSUE;
+
+            cut.trigger(
+                executionContext,
+                hook,
+                "api-id",
+                params,
+                List.of(Recipient.email("owner@gio.test"), Recipient.portalUser("owner-id"))
+            );
+
+            verify(portalNotificationService).create(
+                eq(executionContext),
+                eq(hook),
+                argThat(users -> users.equals(List.of("owner-id"))),
+                eq(params)
+            );
+            final ArgumentCaptor<Collection<String>> recipientsCaptor = ArgumentCaptor.forClass(Collection.class);
+            verify(emailNotifierService).trigger(eq(executionContext), eq(hook), eq(params), recipientsCaptor.capture());
+            assertThat(recipientsCaptor.getValue()).containsExactly("owner@gio.test");
+        }
+
+        @Test
+        @SneakyThrows
         void should_deliver_portal_notifications_for_organization_scoped_hook() {
             final Map<String, Object> params = Map.of();
             final ExecutionContext executionContext = new ExecutionContext("org-1");

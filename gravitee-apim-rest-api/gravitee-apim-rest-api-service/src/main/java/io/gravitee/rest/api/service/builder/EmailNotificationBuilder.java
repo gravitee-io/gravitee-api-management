@@ -91,6 +91,11 @@ public class EmailNotificationBuilder {
         ),
         API_SUBSCRIPTION_ACCEPTED(ApiHook.SUBSCRIPTION_ACCEPTED, "subscriptionApproved.html", "Subscription approved"),
         API_SUBSCRIPTION_CLOSED(ApiHook.SUBSCRIPTION_CLOSED, "subscriptionClosed.html", "Subscription closed"),
+        API_FEDERATED_SUBSCRIPTION_ACCESS_ISSUE(
+            ApiHook.FEDERATED_SUBSCRIPTION_ACCESS_ISSUE,
+            "federatedSubscriptionAccessIssue.html",
+            "Federated access needs action for ${api.name}"
+        ),
         API_SUBSCRIPTION_PAUSED(
             ApiHook.SUBSCRIPTION_PAUSED,
             "subscriptionPaused.html",

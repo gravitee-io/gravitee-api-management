@@ -41,6 +41,7 @@ import inmemory.ApplicationQueryServiceInMemory;
 import inmemory.AsyncJobCrudServiceInMemory;
 import inmemory.AuditCrudServiceInMemory;
 import inmemory.CnReservationCrudServiceInMemory;
+import inmemory.FederatedSubscriptionStatusCrudServiceInMemory;
 import inmemory.InMemoryAlternative;
 import inmemory.IntegrationAgentInMemory;
 import inmemory.IntegrationCrudServiceInMemory;
@@ -50,6 +51,7 @@ import io.gravitee.apim.core.api.model.Api;
 import io.gravitee.apim.core.async_job.model.AsyncJob;
 import io.gravitee.apim.core.cn_reservation.domain_service.CnReservationDomainService;
 import io.gravitee.apim.core.cn_reservation.model.CnReservation;
+import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.group.model.Group;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.membership.model.Membership;
@@ -163,6 +165,9 @@ public class IntegrationResourceTest extends AbstractResourceTest {
     /** The default test caller is an organization admin; tests set this to false to call as a plain user. */
     static boolean callerIsAdmin = true;
 
+    @Autowired
+    FederatedSubscriptionStatusCrudServiceInMemory federatedSubscriptionStatusCrudServiceInMemory;
+
     static final String ENVIRONMENT = "my-env";
     static final String INTEGRATION_ID = "integration-id";
 
@@ -243,6 +248,7 @@ public class IntegrationResourceTest extends AbstractResourceTest {
             integrationAgentInMemory,
             applicationQueryServiceInMemory,
             applicationCrudServiceInMemory,
+            federatedSubscriptionStatusCrudServiceInMemory,
             planCrudServiceInMemory,
             subscriptionCrudServiceInMemory
         ).forEach(InMemoryAlternative::reset);
@@ -331,6 +337,7 @@ public class IntegrationResourceTest extends AbstractResourceTest {
                         .holdMessage("Organization mismatch: reconnect the agent to org-1")
                         .agentUpgradeRequired(false)
                         .agentDowngraded(false)
+                        .statusSyncError(false)
                 );
         }
 
@@ -386,6 +393,44 @@ public class IntegrationResourceTest extends AbstractResourceTest {
         }
 
         @Test
+        void should_get_integration_with_its_status_sync_error_and_failure() {
+            var base = IntegrationFixture.anApiIntegration();
+            givenAnIntegration(
+                new io.gravitee.apim.core.integration.model.Integration.ApiIntegration(
+                    INTEGRATION_ID,
+                    base.name(),
+                    base.description(),
+                    "solace",
+                    base.environmentId(),
+                    base.createdAt(),
+                    base.updatedAt(),
+                    base.groups(),
+                    io.gravitee.apim.core.integration.model.IntegrationAgentState.initial()
+                        .connected(Set.of("mtls", "identity"), "org-1")
+                        .withStatusSyncFailure("Status sync not started: not supported by this agent")
+                )
+            );
+            federatedSubscriptionStatusCrudServiceInMemory.initWith(
+                List.of(
+                    FederatedSubscriptionStatus.builder()
+                        .subscriptionId("subscription-1")
+                        .integrationId(INTEGRATION_ID)
+                        .consecutiveReadFailures(3)
+                        .build()
+                )
+            );
+
+            Response response = target.request().get();
+
+            assertThat(response)
+                .hasStatus(HttpStatusCode.OK_200)
+                .asEntity(Integration.class)
+                .extracting(Integration::getAgentState)
+                .extracting(IntegrationAgentState::getStatusSyncError, IntegrationAgentState::getStatusSyncFailure)
+                .containsExactly(true, "Status sync not started: not supported by this agent");
+        }
+
+        @Test
         void should_require_an_agent_upgrade_on_a_solace_integration_whose_agent_never_connected() {
             // Given
             var base = IntegrationFixture.anApiIntegration();
@@ -410,7 +455,14 @@ public class IntegrationResourceTest extends AbstractResourceTest {
                 .hasStatus(HttpStatusCode.OK_200)
                 .asEntity(Integration.class)
                 .extracting(Integration::getAgentState)
-                .isEqualTo(new IntegrationAgentState().mtlsSupported(false).held(false).agentUpgradeRequired(true).agentDowngraded(false));
+                .isEqualTo(
+                    new IntegrationAgentState()
+                        .mtlsSupported(false)
+                        .held(false)
+                        .agentUpgradeRequired(true)
+                        .agentDowngraded(false)
+                        .statusSyncError(false)
+                );
         }
 
         @Test

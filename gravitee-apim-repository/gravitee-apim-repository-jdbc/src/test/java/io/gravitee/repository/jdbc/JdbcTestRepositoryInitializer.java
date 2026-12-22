@@ -72,6 +72,7 @@ public class JdbcTestRepositoryInitializer implements TestRepositoryInitializer 
         "client_certificate_requests",
         "client_registration_providers",
         "cn_reservations",
+        "federated_subscription_statuses",
         "client_registration_provider_scopes",
         "custom_dashboards",
         "custom_user_fields",

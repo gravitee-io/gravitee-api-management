@@ -279,6 +279,46 @@ public interface GraviteeMapper {
         return map;
     }
 
+    default List<IntegrationMongo.Broker> toBrokerList(Map<String, IntegrationAgentState.Broker> brokers) {
+        if (brokers == null) {
+            return null;
+        }
+        return brokers
+            .entrySet()
+            .stream()
+            .map(entry -> {
+                var broker = new IntegrationMongo.Broker();
+                broker.setProductId(entry.getKey());
+                broker.setMessagingServiceId(entry.getValue().getMessagingServiceId());
+                broker.setCloudServiceId(entry.getValue().getCloudServiceId());
+                broker.setServiceState(entry.getValue().getServiceState());
+                broker.setBasicAuth(entry.getValue().getBasicAuth());
+                broker.setManagementPort(entry.getValue().getManagementPort());
+                return broker;
+            })
+            .toList();
+    }
+
+    default Map<String, IntegrationAgentState.Broker> toBrokerMap(List<IntegrationMongo.Broker> brokers) {
+        if (brokers == null) {
+            return null;
+        }
+        var map = new HashMap<String, IntegrationAgentState.Broker>();
+        brokers.forEach(broker ->
+            map.put(
+                broker.getProductId(),
+                new IntegrationAgentState.Broker(
+                    broker.getMessagingServiceId(),
+                    broker.getCloudServiceId(),
+                    broker.getServiceState(),
+                    broker.getBasicAuth(),
+                    broker.getManagementPort()
+                )
+            )
+        );
+        return map;
+    }
+
     // Invitation mapping
     Invitation map(InvitationMongo toMap);
 
@@ -493,6 +533,9 @@ public interface GraviteeMapper {
 
     CnReservation map(CnReservationMongo toMap);
     CnReservationMongo map(CnReservation toMap);
+
+    FederatedSubscriptionStatus map(FederatedSubscriptionStatusMongo toMap);
+    FederatedSubscriptionStatusMongo map(FederatedSubscriptionStatus toMap);
 
     // SubscriptionForm mapping
     SubscriptionForm map(SubscriptionFormMongo toMap);

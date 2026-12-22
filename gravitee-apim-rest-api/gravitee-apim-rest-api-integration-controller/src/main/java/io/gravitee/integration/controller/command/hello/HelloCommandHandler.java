@@ -24,6 +24,7 @@ import io.gravitee.exchange.api.command.hello.HelloReplyPayload;
 import io.gravitee.integration.api.command.IntegrationCommandType;
 import io.gravitee.integration.api.command.hello.HelloCommand;
 import io.gravitee.integration.controller.command.IntegrationCommandContext;
+import io.gravitee.integration.controller.command.status.WatchedListSender;
 import io.reactivex.rxjava3.core.Single;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +38,7 @@ public class HelloCommandHandler implements CommandHandler<HelloCommand, HelloRe
     private final CheckIntegrationUseCase checkIntegrationUseCase;
     private final IntegrationAgentCapabilities agentCapabilities;
     private final RecordIntegrationAgentConnectionUseCase recordIntegrationAgentConnectionUseCase;
+    private final WatchedListSender watchedListSender;
     private final IntegrationCommandContext integrationCommandContext;
 
     @Override
@@ -73,6 +75,8 @@ public class HelloCommandHandler implements CommandHandler<HelloCommand, HelloRe
                 }
                 integrationCommandContext.setIntegrationId(payload.getTargetId());
                 agentCapabilities.register(payload.getTargetId(), payload.getCapabilities());
+                // The agent starts no status sync before it has a list to read.
+                watchedListSender.afterHello(payload.getTargetId());
                 // A held integration still gets a successful reply: the agent must stay connected to resume it.
                 return new HelloReply(command.getId(), HelloReplyPayload.builder().targetId(payload.getTargetId()).build());
             }

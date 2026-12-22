@@ -13,18 +13,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.gravitee.apim.infra.query_service.subscription;
+package io.gravitee.apim.core.application_certificate.model;
 
-import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
-import io.gravitee.apim.core.subscription.query_service.SolaceNotFoundQueryService;
-import org.springframework.stereotype.Service;
+import java.util.Date;
 
-/** The provider's accesses are not read yet: no access is reported as not found. */
-@Service
-public class NoSolaceNotFoundQueryService implements SolaceNotFoundQueryService {
-
-    @Override
-    public boolean isNotFound(SubscriptionEntity subscription) {
-        return false;
-    }
-}
+/** A certificate of an application as a federated mTLS subscription shows it: its subject, issuer and X.509 validity. */
+public record FederatedMtlsCertificate(String subject, String issuer, Date notBefore, Date notAfter) {}

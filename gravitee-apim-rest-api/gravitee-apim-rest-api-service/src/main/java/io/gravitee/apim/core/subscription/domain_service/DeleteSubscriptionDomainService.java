@@ -21,6 +21,7 @@ import io.gravitee.apim.core.audit.model.ApiAuditLogEntity;
 import io.gravitee.apim.core.audit.model.ApiProductAuditLogEntity;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.event.SubscriptionAuditEvent;
+import io.gravitee.apim.core.federated_subscription_status.crud_service.FederatedSubscriptionStatusCrudService;
 import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
@@ -32,14 +33,21 @@ public class DeleteSubscriptionDomainService {
 
     SubscriptionCrudService subscriptionCrudService;
     AuditDomainService auditService;
+    FederatedSubscriptionStatusCrudService federatedSubscriptionStatusCrudService;
 
-    public DeleteSubscriptionDomainService(SubscriptionCrudService subscriptionCrudService, AuditDomainService auditService) {
+    public DeleteSubscriptionDomainService(
+        SubscriptionCrudService subscriptionCrudService,
+        AuditDomainService auditService,
+        FederatedSubscriptionStatusCrudService federatedSubscriptionStatusCrudService
+    ) {
         this.subscriptionCrudService = subscriptionCrudService;
         this.auditService = auditService;
+        this.federatedSubscriptionStatusCrudService = federatedSubscriptionStatusCrudService;
     }
 
     public void delete(SubscriptionEntity subscriptionEntity, AuditInfo auditInfo) {
         subscriptionCrudService.delete(subscriptionEntity.getId());
+        federatedSubscriptionStatusCrudService.delete(subscriptionEntity.getId());
         createAuditLog(subscriptionEntity, auditInfo);
     }
 

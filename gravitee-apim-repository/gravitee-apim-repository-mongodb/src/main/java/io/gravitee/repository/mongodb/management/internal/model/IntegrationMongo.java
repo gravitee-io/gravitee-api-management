@@ -72,6 +72,8 @@ public class IntegrationMongo extends DeprecatedAuditable {
         private String lastOrganizationId;
         // A list, not a map keyed by product id: a document key cannot contain "." nor start with "$".
         private List<ProductPlanSetting> productPlanSettings;
+        private List<Broker> brokers;
+        private String statusSyncFailure;
         private long revision;
     }
 
@@ -83,5 +85,18 @@ public class IntegrationMongo extends DeprecatedAuditable {
         private String productId;
         private List<String> planTypes;
         private String source;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class Broker {
+
+        private String productId;
+        private String messagingServiceId;
+        private String cloudServiceId;
+        private String serviceState;
+        private String basicAuth;
+        private String managementPort;
     }
 }

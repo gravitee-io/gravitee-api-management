@@ -26,18 +26,30 @@ import java.util.Map;
 public class SubscriptionNotRestorableException extends AbstractManagementException {
 
     private final String subscription;
+    private final String reason;
 
     public SubscriptionNotRestorableException(String subscription) {
+        this(
+            subscription,
+            "is a federated mTLS subscription and cannot be restored: subscribe to the plan again to check the application certificates."
+        );
+    }
+
+    private SubscriptionNotRestorableException(String subscription, String reason) {
         this.subscription = subscription;
+        this.reason = reason;
+    }
+
+    public static SubscriptionNotRestorableException accessLeftInProvider(String subscription) {
+        return new SubscriptionNotRestorableException(
+            subscription,
+            "cannot be restored while its access may still be live in the provider: release the access and wait for its deletion."
+        );
     }
 
     @Override
     public String getMessage() {
-        return (
-            "Subscription [" +
-            subscription +
-            "] is a federated mTLS subscription and cannot be restored: subscribe to the plan again to check the application certificates."
-        );
+        return "Subscription [" + subscription + "] " + reason;
     }
 
     @Override

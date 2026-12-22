@@ -107,9 +107,11 @@ public class IntegrationCrudServiceImpl extends AbstractService implements Integ
                 var storedState = stored.get().getAgentState();
                 var revision = storedState != null ? storedState.getRevision() : 0;
                 var recordedOrganizationId = storedState != null ? storedState.getRecordedOrganizationId() : null;
-                var changed = change.apply(
-                    IntegrationAdapter.SPECIFIC_API_INTEGRATION_ADAPTER.toEntity(stored.get()).agentStateOrInitial()
-                );
+                var current = IntegrationAdapter.SPECIFIC_API_INTEGRATION_ADAPTER.toEntity(stored.get()).agentStateOrInitial();
+                var changed = change.apply(current);
+                if (changed.equals(current)) {
+                    return Optional.of(changed);
+                }
                 if (
                     integrationRepository.updateAgentState(
                         integrationId,

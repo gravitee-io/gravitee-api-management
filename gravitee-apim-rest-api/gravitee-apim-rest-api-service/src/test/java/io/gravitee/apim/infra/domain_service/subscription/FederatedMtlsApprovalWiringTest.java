@@ -28,6 +28,7 @@ import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.cn_reservation.crud_service.CnReservationCrudService;
 import io.gravitee.apim.core.cn_reservation.domain_service.CnReservationDomainService;
 import io.gravitee.apim.core.cn_reservation.query_service.CnApprovalInFlightQueryService;
+import io.gravitee.apim.core.federated_subscription_status.crud_service.FederatedSubscriptionStatusCrudService;
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
@@ -40,8 +41,9 @@ import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomain
 import io.gravitee.apim.core.subscription.domain_service.RejectSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
 import io.gravitee.apim.core.user.crud_service.UserCrudService;
-import io.gravitee.apim.infra.query_service.subscription.NoSolaceNotFoundQueryService;
+import io.gravitee.apim.infra.query_service.subscription.SolaceNotFoundQueryServiceImpl;
 import io.gravitee.apim.infra.service_provider.subscription.NoFederatedSubscribeLeftoverWatch;
+import io.gravitee.repository.management.api.FederatedSubscriptionStatusRepository;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -74,7 +76,9 @@ class FederatedMtlsApprovalWiringTest {
                 CnReservationCrudService.class,
                 SubscriptionQueryService.class,
                 CnApprovalInFlightQueryService.class,
-                RevokeApiKeyDomainService.class
+                RevokeApiKeyDomainService.class,
+                FederatedSubscriptionStatusRepository.class,
+                FederatedSubscriptionStatusCrudService.class
             )) {
                 registerMock(context, type);
             }
@@ -85,7 +89,7 @@ class FederatedMtlsApprovalWiringTest {
                 NoFederatedSubscribeLeftoverWatch.class,
                 RejectSubscriptionDomainService.class,
                 CloseSubscriptionDomainService.class,
-                NoSolaceNotFoundQueryService.class
+                SolaceNotFoundQueryServiceImpl.class
             );
             context.refresh();
 
@@ -105,7 +109,13 @@ class FederatedMtlsApprovalWiringTest {
             assertThat(ReflectionTestUtils.getField(withdrawal, "federatedSubscribeLeftoverWatch")).isSameAs(watch);
             assertThat(
                 ReflectionTestUtils.getField(context.getBean(CloseSubscriptionDomainService.class), "solaceNotFoundQueryService")
-            ).isSameAs(context.getBean(NoSolaceNotFoundQueryService.class));
+            ).isSameAs(context.getBean(SolaceNotFoundQueryServiceImpl.class));
+            assertThat(
+                ReflectionTestUtils.getField(
+                    context.getBean(CloseSubscriptionDomainService.class),
+                    "federatedSubscriptionStatusCrudService"
+                )
+            ).isSameAs(context.getBean(FederatedSubscriptionStatusCrudService.class));
         }
     }
 

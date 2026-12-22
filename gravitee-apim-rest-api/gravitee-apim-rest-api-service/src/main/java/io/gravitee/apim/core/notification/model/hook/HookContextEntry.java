@@ -29,4 +29,10 @@ public enum HookContextEntry {
     CLIENT_CERTIFICATE_REQUEST_ID,
     /** The full error a federation agent returned; only on API owner notifications. */
     INTEGRATION_ERROR,
+    /** The status the provider reported for the access of a federated subscription. */
+    PROVIDER_ACCESS_STATUS,
+    /** The provider's message for that status, already truncated and without control characters. */
+    PROVIDER_ACCESS_MESSAGE,
+    PROVIDER_REGISTRATION_ID,
+    PROVIDER_ACCESS_REQUEST_ID,
 }
