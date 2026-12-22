@@ -36,10 +36,12 @@ import io.gravitee.rest.api.model.UserEntity;
 import io.gravitee.rest.api.security.cookies.CookieGenerator;
 import io.gravitee.rest.api.security.utils.AuthoritiesProvider;
 import io.gravitee.rest.api.service.MembershipService;
+import io.gravitee.rest.api.service.UserAccessGuard;
 import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.common.JWTHelper;
+import io.gravitee.rest.api.service.exceptions.UserNotActiveException;
 import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
 import io.gravitee.rest.api.service.v4.ApiSearchService;
 import jakarta.annotation.PostConstruct;
@@ -107,6 +109,9 @@ public class CockpitAuthenticationResource extends AbstractAuthenticationResourc
 
     @Autowired
     private UserService userService;
+
+    @Autowired
+    private UserAccessGuard userAccessGuard;
 
     @Autowired
     private Environment environment;
@@ -185,6 +190,8 @@ public class CockpitAuthenticationResource extends AbstractAuthenticationResourc
 
             // Retrieve the user.
             final UserEntity user = userService.findBySource(organizationId, COCKPIT_SOURCE, jwtClaimsSet.getSubject(), true);
+            // Checked before anything is issued, whatever the target: the portal skips the connection below.
+            userAccessGuard.assertCanAct(user.getId());
 
             //set user to Authentication Context
             final Set<GrantedAuthority> authorities = authoritiesProvider.retrieveAuthorities(user.getId(), organizationId, environmentId);
@@ -246,7 +253,7 @@ public class CockpitAuthenticationResource extends AbstractAuthenticationResourc
         } catch (BadJOSEException e) {
             log.warn("Cockpit authentication rejected: the token failed verification");
             return Response.status(Response.Status.UNAUTHORIZED).build();
-        } catch (UserNotFoundException e) {
+        } catch (UserNotFoundException | UserNotActiveException e) {
             log.error("Authentication failed", e);
             return Response.status(Response.Status.FORBIDDEN).build();
         } catch (Exception e) {
