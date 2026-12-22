@@ -17,6 +17,7 @@ import { commands, Config } from '../../circleci-config';
 import { config } from '../../config';
 import { UbuntuExecutor } from '../../executors';
 import { AbstractTestJob } from './abstract-job-test';
+import { coverageReport, coverageReportPath } from './coverage-report';
 import { CircleCIEnvironment } from '../../pipelines';
 import { mavenParallelism } from '../../utils';
 
@@ -56,18 +57,13 @@ export class TestRestApiJob extends AbstractTestJob {
           name: `Run Rest API tests`,
           command: `mvn --fail-fast -s ${config.maven.settingsFile} dependency:properties jacoco:prepare-agent surefire:test --no-transfer-progress -Drest-api-modules -pl '!.,!gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer' -nsu ${mavenParallelism('large')}`,
         }),
-        new commands.Run({
-          // report-aggregate is bound to the test phase, which no longer runs, so it is invoked here --
-          // over the same module selection as the tests, not over the coverage module alone. The mojo
-          // keeps only the dependencies it can find among the projects of the current session: narrow
-          // the selection to the coverage module and every one of them resolves from the local
-          // repository instead, leaving an empty report that Sonar reads as 0% coverage.
-          name: `Aggregate coverage`,
-          command: `mvn -s ${config.maven.settingsFile} org.jacoco:jacoco-maven-plugin:report-aggregate --no-transfer-progress -Drest-api-modules -pl '!.,!gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer' -nsu`,
-        }),
+        // kafka-explorer has a suite of its own, so its classes, which the archive brings back, stay out.
+        ...coverageReport('gravitee-apim-rest-api', coverageReportPath('gravitee-apim-rest-api'), [
+          'gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer',
+        ]),
       ],
       UbuntuExecutor.create('large'),
-      ['gravitee-apim-rest-api/gravitee-apim-rest-api-coverage/target/site/jacoco-aggregate/'],
+      [coverageReportPath('gravitee-apim-rest-api')],
     );
   }
 }
