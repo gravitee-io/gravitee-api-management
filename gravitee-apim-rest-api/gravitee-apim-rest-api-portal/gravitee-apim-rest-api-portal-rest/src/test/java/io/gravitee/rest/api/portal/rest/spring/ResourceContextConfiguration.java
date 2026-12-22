@@ -111,6 +111,7 @@ import io.gravitee.apim.core.logs_engine.use_case.GetLogsFilterDefinitionsUseCas
 import io.gravitee.apim.core.member.domain_service.CRDMembersDomainService;
 import io.gravitee.apim.core.member.domain_service.ValidateCRDMembersDomainService;
 import io.gravitee.apim.core.membership.domain_service.ApiPortalMembershipDomainService;
+import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.membership.domain_service.PublishPlanDomainService;
 import io.gravitee.apim.core.membership.query_service.MembershipQueryService;
 import io.gravitee.apim.core.newtai.service_provider.NewtAIProvider;
@@ -910,7 +911,8 @@ public class ResourceContextConfiguration {
         CloseSubscriptionDomainService closeSubscriptionDomainService,
         ApiCrudService apiCrudService,
         PlanCrudService planCrudService,
-        SubscriptionCrudService subscriptionCrudService
+        SubscriptionCrudService subscriptionCrudService,
+        ApplicationPrimaryOwnerDomainService applicationPrimaryOwnerDomainService
     ) {
         return new SubscriptionCRDSpecDomainServiceImpl(
             subscriptionService,
@@ -919,7 +921,8 @@ public class ResourceContextConfiguration {
             closeSubscriptionDomainService,
             apiCrudService,
             planCrudService,
-            subscriptionCrudService
+            subscriptionCrudService,
+            applicationPrimaryOwnerDomainService
         );
     }
 

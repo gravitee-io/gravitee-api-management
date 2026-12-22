@@ -40,6 +40,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.anyMap;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.argThat;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -53,6 +54,7 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
+import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.notification.model.UserNotificationTemplateData;
 import io.gravitee.apim.core.subscription.domain_service.AcceptSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.domain_service.RejectSubscriptionDomainService;
@@ -119,6 +121,7 @@ import io.gravitee.rest.api.service.NotifierService;
 import io.gravitee.rest.api.service.PageService;
 import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.ApplicationPrimaryOwnerSuspendedException;
 import io.gravitee.rest.api.service.exceptions.PlanAlreadyClosedException;
 import io.gravitee.rest.api.service.exceptions.PlanGeneralConditionAcceptedException;
 import io.gravitee.rest.api.service.exceptions.PlanGeneralConditionRevisionException;
@@ -261,6 +264,9 @@ public class SubscriptionServiceTest {
 
     @Mock
     private AcceptSubscriptionDomainService acceptSubscriptionDomainService;
+
+    @Mock
+    private ApplicationPrimaryOwnerDomainService applicationPrimaryOwnerDomainService;
 
     @Mock
     private RejectSubscriptionDomainService rejectSubscriptionDomainService;
@@ -655,6 +661,22 @@ public class SubscriptionServiceTest {
         Subscription createdSubscription = subscriptionCaptor.getValue();
         assertEquals(API_ID, createdSubscription.getReferenceId());
         assertEquals(SubscriptionReferenceType.API, createdSubscription.getReferenceType());
+    }
+
+    @Test
+    public void should_refuse_to_create_a_subscription_for_an_application_whose_primary_owner_is_suspended() throws Exception {
+        planEntity.setValidation(PlanValidationType.AUTO);
+        when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN_ID)).thenReturn(planEntity);
+        when(applicationService.findById(GraviteeContext.getExecutionContext(), APPLICATION_ID)).thenReturn(application);
+        doThrow(new ApplicationPrimaryOwnerSuspendedException(APPLICATION_ID))
+            .when(applicationPrimaryOwnerDomainService)
+            .assertNotSuspended(GraviteeContext.getExecutionContext().getOrganizationId(), APPLICATION_ID);
+
+        assertThrows(ApplicationPrimaryOwnerSuspendedException.class, () ->
+            subscriptionService.create(GraviteeContext.getExecutionContext(), new NewSubscriptionEntity(PLAN_ID, APPLICATION_ID))
+        );
+        verify(subscriptionRepository, never()).create(any());
+        verifyNoInteractions(acceptSubscriptionDomainService);
     }
 
     @Test
@@ -1637,6 +1659,21 @@ public class SubscriptionServiceTest {
                 SUBSCRIPTION_ID.equals(((SubscriptionEntity) params.get(NotificationParamsBuilder.PARAM_SUBSCRIPTION)).getId())
             )
         );
+    }
+
+    @Test
+    public void should_refuse_to_resume_a_subscription_of_an_application_whose_primary_owner_is_suspended() throws Exception {
+        Subscription subscription = buildTestSubscription(PAUSED);
+        subscription.setPausedAt(new Date());
+        when(subscriptionRepository.findById(SUBSCRIPTION_ID)).thenReturn(Optional.of(subscription));
+        doThrow(new ApplicationPrimaryOwnerSuspendedException(APPLICATION_ID))
+            .when(applicationPrimaryOwnerDomainService)
+            .assertNotSuspended(GraviteeContext.getExecutionContext().getOrganizationId(), APPLICATION_ID);
+
+        assertThrows(ApplicationPrimaryOwnerSuspendedException.class, () ->
+            subscriptionService.resume(GraviteeContext.getExecutionContext(), SUBSCRIPTION_ID)
+        );
+        verify(subscriptionRepository, never()).update(any());
     }
 
     @Test
