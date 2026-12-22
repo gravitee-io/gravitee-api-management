@@ -20,6 +20,7 @@ import static java.util.Arrays.asList;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -77,6 +78,117 @@ public class UserRepositoryTest extends AbstractManagementRepositoryTest {
         assertEquals("Invalid saved user login count.", user.getLoginCount(), userFound.getLoginCount());
         assertEquals("Invalid saved user first connection at.", user.getFirstConnectionAt(), userFound.getFirstConnectionAt());
         assertEquals("Invalid saved user newsletter.", user.getNewsletterSubscribed(), false);
+    }
+
+    @Test
+    public void should_suspend_a_user_and_cut_off_its_sessions() throws Exception {
+        createActiveUser("user-suspended");
+        final Date cutOff = new Date(1_700_000_000_000L);
+
+        final User suspended = userRepository.updateAccess("user-suspended", UserStatus.SUSPENDED, cutOff, cutOff).orElseThrow();
+
+        assertEquals(UserStatus.SUSPENDED, suspended.getStatus());
+        assertEquals(cutOff.getTime(), suspended.getSessionsValidAfter().getTime());
+        assertEquals(cutOff.getTime(), suspended.getUpdatedAt().getTime());
+        assertEquals(3, suspended.getLoginCount());
+        assertEquals("user-suspended@gravitee.io", suspended.getEmail());
+    }
+
+    @Test
+    public void should_reactivate_a_user_and_keep_its_sessions_cut_off() throws Exception {
+        createActiveUser("user-reactivated");
+        final Date cutOff = new Date(1_700_000_000_000L);
+        userRepository.updateAccess("user-reactivated", UserStatus.SUSPENDED, cutOff, cutOff);
+
+        final User reactivated = userRepository.updateAccess("user-reactivated", UserStatus.ACTIVE, null, new Date()).orElseThrow();
+
+        assertEquals(UserStatus.ACTIVE, reactivated.getStatus());
+        assertEquals(cutOff.getTime(), reactivated.getSessionsValidAfter().getTime());
+    }
+
+    @Test
+    public void should_not_change_the_access_of_an_unknown_user() throws Exception {
+        assertTrue(userRepository.updateAccess("unknown-user", UserStatus.SUSPENDED, new Date(), new Date()).isEmpty());
+    }
+
+    @Test
+    public void should_not_undo_a_suspension_with_an_older_copy_of_the_user() throws Exception {
+        createActiveUser("user-suspended-while-connecting");
+        final User olderCopy = userRepository.findById("user-suspended-while-connecting").orElseThrow();
+        final Date cutOff = new Date(1_700_000_000_000L);
+        userRepository.updateAccess("user-suspended-while-connecting", UserStatus.SUSPENDED, cutOff, cutOff);
+
+        olderCopy.setLoginCount(olderCopy.getLoginCount() + 1);
+        olderCopy.setSessionsValidAfter(null);
+        userRepository.update(olderCopy);
+
+        final User user = userRepository.findById("user-suspended-while-connecting").orElseThrow();
+        assertEquals(UserStatus.SUSPENDED, user.getStatus());
+        assertEquals(cutOff.getTime(), user.getSessionsValidAfter().getTime());
+        assertEquals(4, user.getLoginCount());
+    }
+
+    @Test
+    public void should_archive_a_suspended_user() throws Exception {
+        createActiveUser("user-suspended-then-archived");
+        final Date cutOff = new Date(1_700_000_000_000L);
+        final User suspended = userRepository
+            .updateAccess("user-suspended-then-archived", UserStatus.SUSPENDED, cutOff, cutOff)
+            .orElseThrow();
+
+        suspended.setStatus(UserStatus.ARCHIVED);
+        userRepository.update(suspended);
+
+        final User user = userRepository.findById("user-suspended-then-archived").orElseThrow();
+        assertEquals(UserStatus.ARCHIVED, user.getStatus());
+        assertEquals(cutOff.getTime(), user.getSessionsValidAfter().getTime());
+    }
+
+    @Test
+    public void should_not_undo_a_reactivation_with_an_older_copy_of_the_user() throws Exception {
+        createActiveUser("user-reactivated-while-updated");
+        final Date suspendedAt = new Date(1_700_000_000_000L);
+        final Date reactivatedAt = new Date(1_700_000_100_000L);
+        final User olderCopy = userRepository
+            .updateAccess("user-reactivated-while-updated", UserStatus.SUSPENDED, suspendedAt, suspendedAt)
+            .orElseThrow();
+        userRepository.updateAccess("user-reactivated-while-updated", UserStatus.ACTIVE, reactivatedAt, reactivatedAt);
+
+        olderCopy.setLoginCount(olderCopy.getLoginCount() + 1);
+        userRepository.update(olderCopy);
+
+        final User user = userRepository.findById("user-reactivated-while-updated").orElseThrow();
+        assertEquals(UserStatus.ACTIVE, user.getStatus());
+        assertEquals(reactivatedAt.getTime(), user.getSessionsValidAfter().getTime());
+        assertEquals(4, user.getLoginCount());
+    }
+
+    @Test
+    public void should_not_change_the_access_of_an_archived_user() throws Exception {
+        createActiveUser("user-archived-while-suspended");
+        final User archived = userRepository.findById("user-archived-while-suspended").orElseThrow();
+        archived.setStatus(UserStatus.ARCHIVED);
+        userRepository.update(archived);
+
+        assertTrue(userRepository.updateAccess("user-archived-while-suspended", UserStatus.SUSPENDED, new Date(), new Date()).isEmpty());
+
+        final User user = userRepository.findById("user-archived-while-suspended").orElseThrow();
+        assertEquals(UserStatus.ARCHIVED, user.getStatus());
+        assertNull(user.getSessionsValidAfter());
+    }
+
+    private void createActiveUser(String id) throws TechnicalException {
+        User user = new User();
+        user.setId(id);
+        user.setOrganizationId("DEFAULT");
+        user.setCreatedAt(new Date());
+        user.setUpdatedAt(user.getCreatedAt());
+        user.setEmail(id + "@gravitee.io");
+        user.setStatus(UserStatus.ACTIVE);
+        user.setSource("gravitee");
+        user.setSourceId(id);
+        user.setLoginCount(3);
+        userRepository.create(user);
     }
 
     @Test

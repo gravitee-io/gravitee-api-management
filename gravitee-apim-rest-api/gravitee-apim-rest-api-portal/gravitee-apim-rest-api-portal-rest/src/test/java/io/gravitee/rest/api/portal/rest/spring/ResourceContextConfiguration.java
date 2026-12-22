@@ -246,6 +246,7 @@ import io.gravitee.rest.api.service.TaskService;
 import io.gravitee.rest.api.service.ThemeService;
 import io.gravitee.rest.api.service.TicketService;
 import io.gravitee.rest.api.service.TopApiService;
+import io.gravitee.rest.api.service.UserAccessGuard;
 import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.configuration.application.ApplicationTypeService;
 import io.gravitee.rest.api.service.configuration.identity.IdentityProviderActivationService;
@@ -614,6 +615,11 @@ public class ResourceContextConfiguration {
     @Bean
     public AuthoritiesProvider authoritiesProvider() {
         return mock(AuthoritiesProvider.class);
+    }
+
+    @Bean
+    public UserAccessGuard userAccessGuard() {
+        return mock(UserAccessGuard.class);
     }
 
     @Bean
