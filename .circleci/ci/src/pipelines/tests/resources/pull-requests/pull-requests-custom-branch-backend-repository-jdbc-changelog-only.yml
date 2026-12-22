@@ -302,8 +302,8 @@ jobs:
             - gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
       - cmd-azure-artifacts-token
       - run:
-          name: Run definition tests
-          command: mvn --fail-fast -s .gravitee.settings.xml test --no-transfer-progress -Ddefinition-modules -Dskip.validation=true -Dgravitee.archrules.skip=true -T 2
+          name: Run definition and common tests
+          command: mvn --fail-fast -s .gravitee.settings.xml test --no-transfer-progress -Ddefinition-common-modules -Dskip.validation=true -Dgravitee.archrules.skip=true -T 2
       - run:
           name: Save test results
           command: |-
@@ -729,7 +729,7 @@ workflows:
           requires:
             - Build backend
       - job-test-definition:
-          name: Test definition
+          name: Test definition & common
           context:
             - cicd-orchestrator
           requires:
@@ -739,7 +739,7 @@ workflows:
           context:
             - cicd-orchestrator
           requires:
-            - Test definition
+            - Test definition & common
           working_directory: gravitee-apim-definition
           cache_type: backend
       - job-test-gateway:
@@ -864,7 +864,7 @@ workflows:
           requires:
             - Build backend
             - Check graphene versions
-            - Test definition
+            - Test definition & common
             - Test gateway
             - Test gateway integration
             - Test rest-api

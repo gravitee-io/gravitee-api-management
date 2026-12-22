@@ -78,7 +78,7 @@ export interface Suite {
 
 export const BACKEND_SUITES: Suite[] = [
   {
-    suiteName: 'Test definition',
+    suiteName: 'Test definition & common',
     createSuite: TestDefinitionJob.create,
     predicate: shouldTestDefinition,
     sonar: { project: 'gravitee-apim-definition', cacheType: 'backend' },
