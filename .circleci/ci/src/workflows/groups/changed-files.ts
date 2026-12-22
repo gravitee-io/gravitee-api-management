@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import { config } from '../../config';
+import type { CircleCIEnvironment } from '../../pipelines';
 
 /**
  * Which parts of the build a set of changed files should wake up.
@@ -382,6 +383,31 @@ export function assemblesPinnedCore(changedFiles: string[]): boolean {
   // core the change is not about, so a sibling directory whose name merely starts the same way must
   // not match.
   return changedFiles.length > 0 && changedFiles.every((file) => file === distribution || file.startsWith(`${distribution}/`));
+}
+
+// Pinned next to the plugins, and every suite answers to them: the connector is reached through the tests SDK, the
+// release manifest plugin assembles the distributions.
+const VERSIONS_NEEDING_THE_WHOLE_SUITE = ['gravitee-connector-http.version', 'gravitee-apim-release-manifest-maven-plugin.version'];
+
+/**
+ * The bundled plugin versions a pull request bumps, when that is all it does: `Integration tests` then
+ * runs only the suites that use one of these plugins. Empty means the whole suite.
+ *
+ * The core is left out by its name, which does not start with `gravitee-`. What else is not a plugin is
+ * caught by select-integration-tests.py, which reads the poms, but the whole suite then runs on one machine.
+ */
+export function bumpedPluginVersions({
+  action,
+  changedFiles,
+  bumpedDistributionVersions = [],
+}: Pick<CircleCIEnvironment, 'action' | 'changedFiles' | 'bumpedDistributionVersions'>): string[] {
+  const changesOnlyTheCatalog = changedFiles.length === 1 && changedFiles[0] === 'gravitee-apim-distribution/pom.xml';
+  // Asked for by hand, the integration_tests pipeline is always the whole suite.
+  return action === 'pull_requests' &&
+    changesOnlyTheCatalog &&
+    bumpedDistributionVersions.every((property) => property.startsWith('gravitee-') && !VERSIONS_NEEDING_THE_WHOLE_SUITE.includes(property))
+    ? bumpedDistributionVersions
+    : [];
 }
 
 const REPOSITORY_MODULES = 'gravitee-apim-repository/gravitee-apim-repository-';
