@@ -105,9 +105,9 @@ public class CnReservationCrudServiceImpl implements CnReservationCrudService {
     }
 
     @Override
-    public boolean clearApprovalInFlight(String id, Date until) {
+    public boolean clearApprovalInFlight(String id) {
         try {
-            return cnReservationRepository.clearApprovalInFlight(id, until);
+            return cnReservationRepository.clearApprovalInFlight(id);
         } catch (TechnicalException e) {
             throw new TechnicalDomainException("An error occurred while clearing the approval in flight on CN reservation " + id, e);
         }

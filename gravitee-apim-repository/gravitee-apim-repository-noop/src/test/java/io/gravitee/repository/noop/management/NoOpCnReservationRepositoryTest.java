@@ -48,6 +48,6 @@ class NoOpCnReservationRepositoryTest extends AbstractNoOpRepositoryTest {
         assertThat(cut.deleteIfUnchanged("reservation-1", now)).isFalse();
         assertThat(cut.deleteIfUnsent("reservation-1")).isFalse();
         assertThat(cut.markApprovalInFlight("reservation-1", new Date(), new Date())).isFalse();
-        assertThat(cut.clearApprovalInFlight("reservation-1", new Date())).isFalse();
+        assertThat(cut.clearApprovalInFlight("reservation-1")).isFalse();
     }
 }

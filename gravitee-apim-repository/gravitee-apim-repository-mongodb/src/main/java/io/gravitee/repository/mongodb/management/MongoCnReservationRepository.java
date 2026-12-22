@@ -28,8 +28,14 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
+import org.bson.Document;
 import org.springframework.data.mongodb.core.FindAndReplaceOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.aggregation.AggregationUpdate;
+import org.springframework.data.mongodb.core.aggregation.ArithmeticOperators;
+import org.springframework.data.mongodb.core.aggregation.ComparisonOperators;
+import org.springframework.data.mongodb.core.aggregation.ConditionalOperators;
+import org.springframework.data.mongodb.core.aggregation.SetOperation;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
@@ -50,6 +56,7 @@ public class MongoCnReservationRepository implements CnReservationRepository {
     private static final String UPDATED_AT = "updatedAt";
     private static final String SENT = "sent";
     private static final String APPROVAL_IN_FLIGHT_UNTIL = "approvalInFlightUntil";
+    private static final String APPROVALS_IN_FLIGHT = "approvalsInFlight";
 
     private final CnReservationMongoRepository internalRepository;
     private final GraviteeMapper mapper;
@@ -175,7 +182,22 @@ public class MongoCnReservationRepository implements CnReservationRepository {
         log.debug("MongoCnReservationRepository.markApprovalInFlight({})", id);
         try {
             var query = Query.query(Criteria.where(ID).is(id));
-            var update = new Update().set(APPROVAL_IN_FLIGHT_UNTIL, until).set(UPDATED_AT, updatedAt);
+            var counted = ComparisonOperators.valueOf(APPROVAL_IN_FLIGHT_UNTIL).greaterThanValue(updatedAt);
+            var later = ComparisonOperators.valueOf(APPROVAL_IN_FLIGHT_UNTIL).greaterThanValue(until);
+            var update = AggregationUpdate.update()
+                .set(
+                    SetOperation.set(APPROVALS_IN_FLIGHT).toValue(
+                        ConditionalOperators.when(counted)
+                            .then(ArithmeticOperators.valueOf(ConditionalOperators.ifNull(APPROVALS_IN_FLIGHT).then(0)).add(1))
+                            .otherwise(1)
+                    )
+                )
+                .set(
+                    SetOperation.set(APPROVAL_IN_FLIGHT_UNTIL).toValue(
+                        ConditionalOperators.when(later).thenValueOf(APPROVAL_IN_FLIGHT_UNTIL).otherwise(until)
+                    )
+                )
+                .set(SetOperation.set(UPDATED_AT).toValue(updatedAt));
             return mongoTemplate.updateFirst(query, update, CnReservationMongo.class).getMatchedCount() > 0;
         } catch (Exception e) {
             throw new TechnicalException("Failed to mark an approval in flight on CN reservation " + id, e);
@@ -183,11 +205,22 @@ public class MongoCnReservationRepository implements CnReservationRepository {
     }
 
     @Override
-    public boolean clearApprovalInFlight(String id, Date until) throws TechnicalException {
+    public boolean clearApprovalInFlight(String id) throws TechnicalException {
         log.debug("MongoCnReservationRepository.clearApprovalInFlight({})", id);
         try {
-            var query = Query.query(Criteria.where(ID).is(id).and(APPROVAL_IN_FLIGHT_UNTIL).is(until));
-            var update = new Update().unset(APPROVAL_IN_FLIGHT_UNTIL);
+            var query = Query.query(Criteria.where(ID).is(id).and(APPROVAL_IN_FLIGHT_UNTIL).ne(null));
+            var others = ComparisonOperators.valueOf(APPROVALS_IN_FLIGHT).greaterThanValue(1);
+            var update = AggregationUpdate.update()
+                .set(
+                    SetOperation.set(APPROVAL_IN_FLIGHT_UNTIL).toValue(
+                        ConditionalOperators.when(others).thenValueOf(APPROVAL_IN_FLIGHT_UNTIL).otherwise(new Document("$literal", null))
+                    )
+                )
+                .set(
+                    SetOperation.set(APPROVALS_IN_FLIGHT).toValue(
+                        ConditionalOperators.when(others).then(ArithmeticOperators.valueOf(APPROVALS_IN_FLIGHT).subtract(1)).otherwise(0)
+                    )
+                );
             return mongoTemplate.updateFirst(query, update, CnReservationMongo.class).getModifiedCount() > 0;
         } catch (Exception e) {
             throw new TechnicalException("Failed to clear the approval in flight on CN reservation " + id, e);

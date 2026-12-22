@@ -140,7 +140,14 @@ public class JdbcCnReservationRepository extends JdbcAbstractCrudRepository<CnRe
         try {
             return (
                 jdbcTemplate.update(
-                    UPDATE + this.tableName + " set approval_in_flight_until = ?, updated_at = ? where id = ?",
+                    UPDATE +
+                        this.tableName +
+                        // The count is set first: MySQL evaluates each assignment with the values already assigned.
+                        " set approvals_in_flight = case when approval_in_flight_until > ? then approvals_in_flight + 1 else 1 end," +
+                        " approval_in_flight_until = case when approval_in_flight_until > ? then approval_in_flight_until else ? end," +
+                        " updated_at = ? where id = ?",
+                    updatedAt,
+                    until,
                     until,
                     updatedAt,
                     id
@@ -153,14 +160,18 @@ public class JdbcCnReservationRepository extends JdbcAbstractCrudRepository<CnRe
     }
 
     @Override
-    public boolean clearApprovalInFlight(String id, Date until) throws TechnicalException {
+    public boolean clearApprovalInFlight(String id) throws TechnicalException {
         log.debug("JdbcCnReservationRepository.clearApprovalInFlight({})", id);
         try {
             return (
                 jdbcTemplate.update(
-                    UPDATE + this.tableName + " set approval_in_flight_until = null where id = ? and approval_in_flight_until = ?",
-                    id,
-                    until
+                    UPDATE +
+                        this.tableName +
+                        // The end is set first: MySQL evaluates each assignment with the values already assigned.
+                        " set approval_in_flight_until = case when approvals_in_flight > 1 then approval_in_flight_until else null end," +
+                        " approvals_in_flight = case when approvals_in_flight > 0 then approvals_in_flight - 1 else 0 end" +
+                        " where id = ? and approval_in_flight_until is not null",
+                    id
                 ) >
                 0
             );

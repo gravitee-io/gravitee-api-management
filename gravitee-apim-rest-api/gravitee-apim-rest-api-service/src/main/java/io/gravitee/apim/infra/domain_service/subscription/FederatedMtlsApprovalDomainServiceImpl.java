@@ -139,7 +139,7 @@ public class FederatedMtlsApprovalDomainServiceImpl implements FederatedMtlsAppr
             }
         }
         try {
-            cnReservationCrudService.clearApprovalInFlight(approval.reservationId(), approval.approvalInFlightUntil());
+            cnReservationCrudService.clearApprovalInFlight(approval.reservationId());
         } catch (RuntimeException e) {
             log.warn(
                 "Failed to clear the approval in flight on CN reservation {}; it ends at {}",

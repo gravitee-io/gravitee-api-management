@@ -79,14 +79,14 @@ class CnReservationCrudServiceImplTest {
             when(repository.deleteIfUnchanged("reservation-1", UPDATED_AT)).thenReturn(true);
             when(repository.deleteIfUnsent("reservation-1")).thenReturn(true);
             when(repository.markApprovalInFlight("reservation-1", EXPIRY, UPDATED_AT)).thenReturn(true);
-            when(repository.clearApprovalInFlight("reservation-1", EXPIRY)).thenReturn(true);
+            when(repository.clearApprovalInFlight("reservation-1")).thenReturn(true);
 
             assertThat(service.extendCertificateExpiry("reservation-1", EXPIRY, UPDATED_AT)).isTrue();
             assertThat(service.markSent("reservation-1", UPDATED_AT)).isTrue();
             assertThat(service.deleteIfUnchanged("reservation-1", UPDATED_AT)).isTrue();
             assertThat(service.deleteIfUnsent("reservation-1")).isTrue();
             assertThat(service.markApprovalInFlight("reservation-1", EXPIRY, UPDATED_AT)).isTrue();
-            assertThat(service.clearApprovalInFlight("reservation-1", EXPIRY)).isTrue();
+            assertThat(service.clearApprovalInFlight("reservation-1")).isTrue();
         }
     }
 
@@ -104,7 +104,7 @@ class CnReservationCrudServiceImplTest {
             when(repository.deleteIfUnchanged(any(), any())).thenThrow(failure);
             when(repository.deleteIfUnsent(any())).thenThrow(failure);
             when(repository.markApprovalInFlight(any(), any(), any())).thenThrow(failure);
-            when(repository.clearApprovalInFlight(any(), any())).thenThrow(failure);
+            when(repository.clearApprovalInFlight(any())).thenThrow(failure);
         }
 
         @Test
@@ -123,7 +123,7 @@ class CnReservationCrudServiceImplTest {
             assertThatThrownBy(() -> service.markApprovalInFlight("reservation-1", EXPIRY, UPDATED_AT)).isInstanceOf(
                 TechnicalDomainException.class
             );
-            assertThatThrownBy(() -> service.clearApprovalInFlight("reservation-1", EXPIRY)).isInstanceOf(TechnicalDomainException.class);
+            assertThatThrownBy(() -> service.clearApprovalInFlight("reservation-1")).isInstanceOf(TechnicalDomainException.class);
         }
     }
 

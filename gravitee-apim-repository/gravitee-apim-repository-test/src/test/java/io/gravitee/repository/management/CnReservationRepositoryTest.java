@@ -262,22 +262,51 @@ class CnReservationRepositoryTest extends AbstractManagementRepositoryTest {
         }
 
         @Test
-        void should_clear_the_approval_recorded_until_the_same_date() throws Exception {
+        void should_end_the_approval_in_flight() throws Exception {
             cnReservationRepository.markApprovalInFlight(ALPHA_ID, UNTIL, MARKED_AT);
 
-            assertThat(cnReservationRepository.clearApprovalInFlight(ALPHA_ID, UNTIL)).isTrue();
+            assertThat(cnReservationRepository.clearApprovalInFlight(ALPHA_ID)).isTrue();
 
             assertThat(cnReservationRepository.findById(ALPHA_ID).orElseThrow().getApprovalInFlightUntil()).isNull();
         }
 
         @Test
-        void should_keep_a_later_approval_in_flight() throws Exception {
-            var later = new Date(UNTIL.getTime() + 60_000L);
+        void should_stay_in_flight_until_every_approval_in_flight_ends() throws Exception {
+            var later = new Date(UNTIL.getTime() + 10_000L);
+            cnReservationRepository.markApprovalInFlight(ALPHA_ID, UNTIL, MARKED_AT);
+            cnReservationRepository.markApprovalInFlight(ALPHA_ID, later, new Date(MARKED_AT.getTime() + 10_000L));
+
+            assertThat(cnReservationRepository.clearApprovalInFlight(ALPHA_ID)).isTrue();
+            assertThat(cnReservationRepository.findById(ALPHA_ID).orElseThrow().getApprovalInFlightUntil()).isEqualTo(later);
+
+            assertThat(cnReservationRepository.clearApprovalInFlight(ALPHA_ID)).isTrue();
+            assertThat(cnReservationRepository.findById(ALPHA_ID).orElseThrow().getApprovalInFlightUntil()).isNull();
+        }
+
+        @Test
+        void should_keep_the_latest_end_when_an_approval_with_an_earlier_end_starts() throws Exception {
+            var later = new Date(UNTIL.getTime() + 10_000L);
             cnReservationRepository.markApprovalInFlight(ALPHA_ID, later, MARKED_AT);
 
-            assertThat(cnReservationRepository.clearApprovalInFlight(ALPHA_ID, UNTIL)).isFalse();
+            cnReservationRepository.markApprovalInFlight(ALPHA_ID, UNTIL, new Date(MARKED_AT.getTime() + 10_000L));
 
             assertThat(cnReservationRepository.findById(ALPHA_ID).orElseThrow().getApprovalInFlightUntil()).isEqualTo(later);
+        }
+
+        @Test
+        void should_count_again_from_one_once_the_approvals_in_flight_expired() throws Exception {
+            cnReservationRepository.markApprovalInFlight(ALPHA_ID, UNTIL, MARKED_AT);
+            var afterExpiry = new Date(UNTIL.getTime() + 1_000L);
+            cnReservationRepository.markApprovalInFlight(ALPHA_ID, new Date(afterExpiry.getTime() + 300_000L), afterExpiry);
+
+            assertThat(cnReservationRepository.clearApprovalInFlight(ALPHA_ID)).isTrue();
+
+            assertThat(cnReservationRepository.findById(ALPHA_ID).orElseThrow().getApprovalInFlightUntil()).isNull();
+        }
+
+        @Test
+        void should_not_end_an_approval_of_a_reservation_not_in_flight() throws Exception {
+            assertThat(cnReservationRepository.clearApprovalInFlight(ALPHA_ID)).isFalse();
         }
     }
 
