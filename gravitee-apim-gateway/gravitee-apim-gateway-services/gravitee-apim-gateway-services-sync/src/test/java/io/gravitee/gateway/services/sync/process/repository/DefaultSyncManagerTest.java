@@ -16,15 +16,28 @@
 package io.gravitee.gateway.services.sync.process.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import io.gravitee.common.data.domain.Page;
+import io.gravitee.gateway.services.sync.healthcheck.SyncProcessProbe;
+import io.gravitee.gateway.services.sync.process.common.deployer.DeployerFactory;
+import io.gravitee.gateway.services.sync.process.common.deployer.LicenseDeployer;
 import io.gravitee.gateway.services.sync.process.distributed.DistributedSynchronizer;
 import io.gravitee.gateway.services.sync.process.distributed.service.DistributedSyncService;
 import io.gravitee.gateway.services.sync.process.distributed.service.NoopDistributedSyncService;
+import io.gravitee.gateway.services.sync.process.repository.fetcher.LicenseFetcher;
 import io.gravitee.gateway.services.sync.process.repository.handler.SyncHandler;
+import io.gravitee.gateway.services.sync.process.repository.synchronizer.license.LicenseSynchronizer;
 import io.gravitee.node.api.Node;
+import io.gravitee.node.api.healthcheck.Result;
+import io.gravitee.node.api.license.LicenseFactory;
+import io.gravitee.node.api.license.LicenseManager;
 import io.gravitee.repository.distributedsync.model.DistributedSyncState;
+import io.gravitee.repository.management.api.LicenseRepository;
+import io.gravitee.repository.management.api.search.Pageable;
+import io.gravitee.repository.management.model.License;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Maybe;
 import io.reactivex.rxjava3.plugins.RxJavaPlugins;
@@ -35,13 +48,19 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -87,6 +106,46 @@ class DefaultSyncManagerTest {
         inOrder.verify(synchronizer1).synchronize(eq(-1L), any(), anySet());
         inOrder.verify(synchronizer2).synchronize(eq(-1L), any(), anySet());
         assertThat(cut.syncDone()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 100, 142, 210 })
+    void should_be_ready_after_synchronizing_all_license_pages_at_startup(int licenseCount) throws Exception {
+        List<License> licenses = IntStream.range(0, licenseCount)
+            .mapToObj(index -> License.builder().referenceId("org-" + index).referenceType(License.ReferenceType.ORGANIZATION).build())
+            .toList();
+        LicenseRepository licenseRepository = mock(LicenseRepository.class);
+        when(licenseRepository.findByCriteria(any(), any())).thenAnswer(invocation -> {
+            Pageable pageable = invocation.getArgument(1);
+            List<License> content = licenses.stream().skip(pageable.from()).limit(pageable.pageSize()).toList();
+            return new Page<>(content, pageable.pageNumber(), pageable.pageSize(), licenses.size());
+        });
+        var distributedSyncService = new NoopDistributedSyncService();
+        LicenseManager licenseManager = mock(LicenseManager.class);
+        DeployerFactory deployerFactory = mock(DeployerFactory.class);
+        when(deployerFactory.createLicenseDeployer()).thenReturn(
+            new LicenseDeployer(licenseManager, mock(LicenseFactory.class), distributedSyncService)
+        );
+
+        try (var executor = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>())) {
+            synchronizers.add(
+                new LicenseSynchronizer(node, new LicenseFetcher(licenseRepository, 100), deployerFactory, executor, executor)
+            );
+            cut = new DefaultSyncManager(router, node, synchronizers, null, distributedSyncService, 1, TimeUnit.DAYS, 1);
+            var probe = new SyncProcessProbe(List.of(cut));
+            assertThat(probe.check()).isCompletedWithValue(Result.notReady());
+            cut.start();
+            try {
+                await().untilAsserted(() -> assertThat(probe.check()).isCompletedWithValue(Result.healthy()));
+                var registeredIds = ArgumentCaptor.forClass(String.class);
+                verify(licenseManager, times(licenseCount)).registerOrganizationLicense(registeredIds.capture(), any());
+                assertThat(registeredIds.getAllValues()).containsExactlyInAnyOrderElementsOf(
+                    licenses.stream().map(License::getReferenceId).toList()
+                );
+            } finally {
+                cut.stop();
+            }
+        }
     }
 
     @Test
