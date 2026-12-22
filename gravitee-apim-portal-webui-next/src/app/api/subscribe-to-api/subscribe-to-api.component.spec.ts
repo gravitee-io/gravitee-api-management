@@ -604,9 +604,10 @@ describe('SubscribeToApiComponent', () => {
       });
       describe('When a subscription form mixes resolved options with other content', () => {
         const COUNTRY = `<gmd-select name="country" fieldKey="country" options="{#api.metadata['countries']}:Fallback" />`;
+        const RESOLVED_OPTIONS = { country: ['France', 'Spain'] };
 
-        const initForm = async (gmdContent: string) => {
-          await init(true, API, { gmdContent, resolvedOptions: { country: ['France', 'Spain'] } });
+        const initForm = async (gmdContent: string, resolvedOptions?: Record<string, string[]>) => {
+          await init(true, API, { gmdContent, resolvedOptions });
           await selectPlan(API_KEY_PLAN_ID);
           await selectApplication();
           fixture.detectChanges();
@@ -636,22 +637,38 @@ describe('SubscribeToApiComponent', () => {
             content: `<gmd-select name="country" fieldKey="country" options="{#api.metadata['countries']}:Germany,\nItaly" />`,
             names: ['country'],
           },
+          {
+            case: 'an EL expression with double quotes',
+            content: `<gmd-select name="country" fieldKey="country" options='{#api.metadata["countries"]}:Fallback' />`,
+            names: ['country'],
+          },
+          {
+            case: 'a field after a gmd-md tag with spaces',
+            content: `<gmd-md >\n> Read this first\n</gmd-md >\n\n${COUNTRY}`,
+            names: ['country'],
+          },
         ])('should display $case', async ({ content, names }) => {
-          await initForm(content);
+          await initForm(content, RESOLVED_OPTIONS);
 
           expect(getDisplayedFieldNames()).toEqual(names);
           expect(getForm().querySelector('[name="country"]')?.textContent).toContain('Spain');
         });
 
+        it('should display the fallback values without resolved options', async () => {
+          await initForm(COUNTRY);
+
+          expect(getForm().querySelector('[name="country"]')?.textContent).toContain('Fallback');
+        });
+
         it('should display the quotes and the code of a gmd-md as written', async () => {
-          await initForm(`<gmd-md>\n> Read this first\n\n\`a < b && c > d\`\n</gmd-md>\n\n${COUNTRY}`);
+          await initForm(`<gmd-md>\n> Read this first\n\n\`a < b && c > d\`\n</gmd-md>\n\n${COUNTRY}`, RESOLVED_OPTIONS);
 
           expect(getForm().querySelector('blockquote')?.textContent?.trim()).toEqual('Read this first');
           expect(getForm().querySelector('code')?.textContent).toEqual('a < b && c > d');
         });
 
         it.each(['\\d+', '^[^>/]*$'])('should keep the pattern %s', async pattern => {
-          await initForm(`<gmd-input name="code" pattern="${pattern}" />\n\n${COUNTRY}`);
+          await initForm(`<gmd-input name="code" pattern="${pattern}" />\n\n${COUNTRY}`, RESOLVED_OPTIONS);
 
           expect(getDisplayedFieldNames()).toEqual(['code', 'country']);
           expect(getForm().querySelector('input[name="code"]')?.getAttribute('pattern')).toEqual(pattern);
