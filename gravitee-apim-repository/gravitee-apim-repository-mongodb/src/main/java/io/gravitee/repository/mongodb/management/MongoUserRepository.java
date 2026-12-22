@@ -21,10 +21,12 @@ import io.gravitee.repository.management.api.UserRepository;
 import io.gravitee.repository.management.api.search.Pageable;
 import io.gravitee.repository.management.api.search.UserCriteria;
 import io.gravitee.repository.management.model.User;
+import io.gravitee.repository.management.model.UserStatus;
 import io.gravitee.repository.mongodb.management.internal.model.UserMongo;
 import io.gravitee.repository.mongodb.management.internal.user.UserMongoRepository;
 import io.gravitee.repository.mongodb.management.mapper.GraviteeMapper;
 import java.util.Collection;
+import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -198,8 +200,17 @@ public class MongoUserRepository implements UserRepository {
         userMongo.setFirstConnectionAt(user.getFirstConnectionAt());
         userMongo.setNewsletterSubscribed(user.getNewsletterSubscribed());
         userMongo.setIsServiceAccount(user.getIsServiceAccount());
-        UserMongo userUpdated = internalUserRepo.save(userMongo);
-        return mapper.map(userUpdated);
+        internalUserRepo.updateExceptAccess(userMongo);
+        return internalUserRepo.findById(user.getId()).map(mapper::map).orElse(null);
+    }
+
+    @Override
+    public Optional<User> updateAccess(String userId, UserStatus status, Date sessionsValidAfter, Date updatedAt) {
+        logger.debug("Update the access of user [{}]", userId);
+        if (!internalUserRepo.updateAccess(userId, status.name(), sessionsValidAfter, updatedAt)) {
+            return Optional.empty();
+        }
+        return internalUserRepo.findById(userId).map(mapper::map);
     }
 
     @Override
