@@ -16,12 +16,14 @@
 package io.gravitee.rest.api.management.v2.rest.resource.user;
 
 import io.gravitee.apim.core.user.domain_service.halt.HaltUserResourcesDomainService.Failure;
+import io.gravitee.apim.core.user.domain_service.halt.HaltUserResourcesDomainService.ResourceType;
 import io.gravitee.apim.core.user.use_case.GetUserApiProductsUseCase;
 import io.gravitee.apim.core.user.use_case.GetUserApisUseCase;
 import io.gravitee.apim.core.user.use_case.GetUserApplicationsUseCase;
 import io.gravitee.apim.core.user.use_case.GetUserGroupsUseCase;
 import io.gravitee.apim.core.user.use_case.HaltUserResourcesUseCase;
 import io.gravitee.apim.core.user.use_case.ReactivateUserUseCase;
+import io.gravitee.apim.core.user.use_case.RevokeUserPersonalAccessTokensUseCase;
 import io.gravitee.apim.core.user.use_case.SuspendUserUseCase;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.management.v2.rest.model.UserApi;
@@ -54,7 +56,9 @@ import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.Response;
 import java.util.ArrayList;
 import java.util.List;
+import lombok.CustomLog;
 
+@CustomLog
 public class UserResource extends AbstractResource {
 
     @Inject
@@ -71,6 +75,9 @@ public class UserResource extends AbstractResource {
 
     @Inject
     private SuspendUserUseCase suspendUserUseCase;
+
+    @Inject
+    private RevokeUserPersonalAccessTokensUseCase revokeUserPersonalAccessTokensUseCase;
 
     @Inject
     private HaltUserResourcesUseCase haltUserResourcesUseCase;
@@ -241,9 +248,16 @@ public class UserResource extends AbstractResource {
         @QueryParam("haltResources") @DefaultValue("true") boolean haltResources
     ) {
         var auditInfo = getAuditInfo();
-        // Two use cases, two transactions: the suspension is committed before anything is halted.
+        // One transaction each: the suspension is committed before the tokens are deleted and anything is halted, so that
+        // neither can undo it, even on a database that aborts a transaction once one of its statements fails.
         suspendUserUseCase.execute(new SuspendUserUseCase.Input(userId, auditInfo));
         var failures = new ArrayList<Failure>();
+        try {
+            revokeUserPersonalAccessTokensUseCase.execute(new RevokeUserPersonalAccessTokensUseCase.Input(userId, auditInfo));
+        } catch (RuntimeException e) {
+            log.error("Unable to revoke the personal access tokens of the suspended user [userId={}]", userId, e);
+            failures.add(new Failure(ResourceType.TOKEN, null, Failure.NOT_REVOKED));
+        }
         var suspension = new UserSuspension().pausedSubscriptions(List.of()).stoppedApis(List.of());
         if (haltResources) {
             var halted = haltUserResourcesUseCase.execute(new HaltUserResourcesUseCase.Input(userId, auditInfo)).haltedResources();

@@ -337,6 +337,7 @@ describe('OrgSettingsUserDetailComponent', () => {
       pausedSubscriptions: ['subscription-1'],
       stoppedApis: [],
       failures: [
+        { type: 'TOKEN', message: 'Could not be revoked' },
         { type: 'API', id: 'api-1', message: 'Deployed by Kubernetes, to stop there' },
         { type: 'SUBSCRIPTION', message: 'Could not be listed' },
       ],
@@ -344,7 +345,9 @@ describe('OrgSettingsUserDetailComponent', () => {
     expectReloadRequests(user);
 
     expect(snackBarError).toHaveBeenCalledWith(
-      expect.stringContaining('api api-1 (Deployed by Kubernetes, to stop there), subscriptions (not listed). Suspend again to retry.'),
+      expect.stringContaining(
+        'personal access tokens (Could not be revoked), api api-1 (Deployed by Kubernetes, to stop there), subscriptions (not listed). Suspend again to retry.',
+      ),
     );
   });
 
