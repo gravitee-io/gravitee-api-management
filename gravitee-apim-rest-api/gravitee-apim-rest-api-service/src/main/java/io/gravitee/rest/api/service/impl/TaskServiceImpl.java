@@ -23,7 +23,12 @@ import static io.gravitee.rest.api.model.permissions.ApiPermission.SUBSCRIPTION;
 import static java.util.Collections.singleton;
 import static java.util.stream.Collectors.toList;
 
+import io.gravitee.apim.infra.adapter.ApiAdapter;
 import io.gravitee.common.data.domain.Page;
+import io.gravitee.definition.model.v4.ApiType;
+import io.gravitee.definition.model.v4.listener.ListenerType;
+import io.gravitee.definition.model.v4.nativeapi.NativeApi;
+import io.gravitee.definition.model.v4.nativeapi.NativeListener;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.ApiProductsRepository;
 import io.gravitee.repository.management.api.ApiRepository;
@@ -447,6 +452,17 @@ public class TaskServiceImpl extends AbstractService implements TaskService {
         if (api.getType() != null) {
             metadata.put(apiId, "apiType", api.getType().getLabel());
         }
+        nativeListenerType(api).ifPresent(listenerType -> metadata.put(apiId, "listenerType", listenerType.name()));
+    }
+
+    // A native API runs a single protocol, so its first listener gives it.
+    private static Optional<ListenerType> nativeListenerType(Api api) {
+        if (api.getType() != ApiType.NATIVE) {
+            return Optional.empty();
+        }
+        return ApiAdapter.INSTANCE.toApiDefinition(api) instanceof NativeApi definition
+            ? definition.getListeners().stream().map(NativeListener::getType).findFirst()
+            : Optional.empty();
     }
 
     private void addApplicationMetadata(Metadata metadata, SubscriptionEntity subscription) {
