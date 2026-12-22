@@ -25,6 +25,8 @@ import io.gravitee.repository.mongodb.management.internal.model.LicenseMongo;
 import java.util.Date;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -58,6 +60,9 @@ public class LicenseMongoRepositoryImpl implements LicenseMongoRepositoryCustom 
         }
 
         long total = mongoTemplate.count(query, LicenseMongo.class);
+        if (pageable != null) {
+            query.with(PageRequest.of(pageable.pageNumber(), pageable.pageSize(), Sort.by("_id")));
+        }
         List<LicenseMongo> license = mongoTemplate.find(query, LicenseMongo.class);
 
         return new Page<>(license, pageable != null ? pageable.pageNumber() : 0, pageable != null ? pageable.pageSize() : 0, total);
