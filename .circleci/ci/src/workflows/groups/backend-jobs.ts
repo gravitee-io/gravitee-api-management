@@ -73,7 +73,7 @@ export function backendJobs(
   requires.push('Build backend');
 
   if (checksGrapheneVersions) {
-    jobs.push(checkGrapheneVersionsJob(dynamicConfig));
+    jobs.push(checkGrapheneVersionsJob(dynamicConfig, environment));
     requires.push('Check graphene versions');
   }
 
