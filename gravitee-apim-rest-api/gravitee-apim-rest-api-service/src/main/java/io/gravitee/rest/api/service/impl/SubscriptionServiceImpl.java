@@ -40,6 +40,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.apim.core.api_product.crud_service.ApiProductCrudService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryService;
+import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.plan.domain_service.PlanExcludedGroupsDomainService;
 import io.gravitee.apim.core.subscription.domain_service.AcceptSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.domain_service.RejectSubscriptionDomainService;
@@ -239,6 +240,9 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
 
     @Autowired
     private AcceptSubscriptionDomainService acceptSubscriptionDomainService;
+
+    @Autowired
+    private ApplicationPrimaryOwnerDomainService applicationPrimaryOwnerDomainService;
 
     @Autowired
     private RejectSubscriptionDomainService rejectSubscriptionDomainService;
@@ -579,6 +583,7 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             if (ApplicationStatus.ARCHIVED.name().equals(applicationEntity.getStatus())) {
                 throw new ApplicationArchivedException(applicationEntity.getName());
             }
+            applicationPrimaryOwnerDomainService.assertNotSuspended(executionContext.getOrganizationId(), application);
 
             // Check existing subscriptions
 
@@ -1714,6 +1719,10 @@ public class SubscriptionServiceImpl extends AbstractService implements Subscrip
             Subscription subscription = findSubscriptionInEnvironment(executionContext, subscriptionId);
 
             if (subscription.getStatus() == Subscription.Status.PAUSED) {
+                applicationPrimaryOwnerDomainService.assertNotSuspended(
+                    executionContext.getOrganizationId(),
+                    subscription.getApplication()
+                );
                 Subscription previousSubscription = new Subscription(subscription);
                 final Date now = new Date();
                 subscription.setUpdatedAt(now);
