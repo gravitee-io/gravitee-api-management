@@ -55,6 +55,16 @@
                 Convert to service account
               </button>
             }
+            @if (canSuspend()) {
+              <button (click)="onSuspend()" mat-stroked-button aria-label="Suspend user" data-testid="user-detail-suspend-button">
+                {{ user.status === 'SUSPENDED' ? 'Suspend again' : 'Suspend' }}
+              </button>
+            }
+            @if (canReactivate()) {
+              <button (click)="onReactivate()" mat-stroked-button aria-label="Reactivate user" data-testid="user-detail-reactivate-button">
+                Reactivate
+              </button>
+            }
             @if (canResetPassword()) {
               <button (click)="onResetPassword()" mat-stroked-button aria-label="User reset password">Reset password</button>
             }

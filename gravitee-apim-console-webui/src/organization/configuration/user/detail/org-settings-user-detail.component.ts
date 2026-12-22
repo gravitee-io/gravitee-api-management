@@ -16,8 +16,8 @@
 import { Component, Inject, OnDestroy, OnInit, ViewChild, ViewEncapsulation } from '@angular/core';
 import { UntypedFormControl, UntypedFormGroup } from '@angular/forms';
 import { MatDialog } from '@angular/material/dialog';
-import { combineLatest, EMPTY, from, merge, Observable, Subject, zip } from 'rxjs';
-import { catchError, filter, mergeMap, shareReplay, switchMap, takeUntil, tap } from 'rxjs/operators';
+import { combineLatest, EMPTY, from, merge, Observable, of, Subject, zip } from 'rxjs';
+import { catchError, filter, mergeMap, shareReplay, switchMap, take, takeUntil, tap } from 'rxjs/operators';
 import { toString } from 'lodash';
 import { GioConfirmDialogComponent, GioConfirmDialogData } from '@gravitee/ui-particles-angular';
 import { ActivatedRoute } from '@angular/router';
@@ -31,6 +31,11 @@ import {
   GroupRolesChange,
   OrgSettingsUserDetailMembershipsComponent,
 } from './memberships/org-settings-user-detail-memberships.component';
+import {
+  OrgSettingsUserSuspendDialogComponent,
+  OrgSettingsUserSuspendDialogData,
+  OrgSettingsUserSuspendDialogResult,
+} from './org-settings-user-suspend-dialog.component';
 
 import { Environment } from '../../../../entities/environment/environment';
 import { User } from '../../../../entities/user/user';
@@ -39,6 +44,7 @@ import { GroupService } from '../../../../services-ngx/group.service';
 import { RoleService } from '../../../../services-ngx/role.service';
 import { SnackBarService } from '../../../../services-ngx/snack-bar.service';
 import { UsersService } from '../../../../services-ngx/users.service';
+import { UserSuspension, UsersV2Service } from '../../../../services-ngx/users-v2.service';
 import { GioTableWrapperFilters } from '../../../../shared/components/gio-table-wrapper/gio-table-wrapper.component';
 import { gioTableFilterCollection } from '../../../../shared/components/gio-table-wrapper/gio-table-wrapper.util';
 import { UserHelper } from '../../../../entities/user/userHelper';
@@ -46,6 +52,7 @@ import { Token } from '../../../../entities/user/userTokens';
 import { UsersTokenService } from '../../../../services-ngx/users-token.service';
 import { Constants } from '../../../../entities/Constants';
 import { GioPermissionService } from '../../../../shared/components/gio-permission/gio-permission.service';
+import { CurrentUserService } from '../../../../services-ngx/current-user.service';
 
 interface UserVM extends User {
   organizationRoles: string;
@@ -121,9 +128,13 @@ export class OrgSettingsUserDetailComponent implements OnInit, OnDestroy {
 
   public isReadOnly = false;
 
+  /** Nobody can suspend themselves: the API refuses it. */
+  public isCurrentUser = false;
+
   constructor(
     private readonly activatedRoute: ActivatedRoute,
     private readonly usersService: UsersService,
+    private readonly usersV2Service: UsersV2Service,
     private readonly usersTokenService: UsersTokenService,
     private readonly roleService: RoleService,
     private readonly groupService: GroupService,
@@ -132,10 +143,17 @@ export class OrgSettingsUserDetailComponent implements OnInit, OnDestroy {
     private readonly matDialog: MatDialog,
     @Inject(Constants) private readonly constants: Constants,
     private readonly permissionService: GioPermissionService,
+    private readonly currentUserService: CurrentUserService,
   ) {}
 
   ngOnInit(): void {
     this.isReadOnly = !this.permissionService.hasAnyMatching(['organization-user-u']);
+
+    // take(1): the actions call ngOnInit again to reload, which must not stack subscriptions.
+    this.currentUserService
+      .current()
+      .pipe(take(1), takeUntil(this.unsubscribe$))
+      .subscribe((currentUser) => (this.isCurrentUser = currentUser.id === this.activatedRoute.snapshot.params.userId));
 
     combineLatest([this.usersService.get(this.activatedRoute.snapshot.params.userId), this.environmentService.list()])
       .pipe(takeUntil(this.unsubscribe$))
@@ -309,6 +327,70 @@ export class OrgSettingsUserDetailComponent implements OnInit, OnDestroy {
       .subscribe(() => this.ngOnInit());
   }
 
+  canSuspend(): boolean {
+    return (this.user.status === 'ACTIVE' || this.user.status === 'SUSPENDED') && !this.isCurrentUser;
+  }
+
+  canReactivate(): boolean {
+    return this.user.status === 'SUSPENDED';
+  }
+
+  onSuspend() {
+    this.matDialog
+      .open<OrgSettingsUserSuspendDialogComponent, OrgSettingsUserSuspendDialogData, OrgSettingsUserSuspendDialogResult>(
+        OrgSettingsUserSuspendDialogComponent,
+        {
+          width: '500px',
+          data: { displayName: this.user.displayName, again: this.user.status === 'SUSPENDED' },
+          role: 'alertdialog',
+          id: 'suspendUserConfirmDialog',
+        },
+      )
+      .afterClosed()
+      .pipe(
+        filter((result) => !!result),
+        switchMap(({ haltResources }) => this.usersV2Service.suspendUser(this.user.id, haltResources)),
+        tap((suspension) => this.reportSuspension(suspension)),
+        catchError(({ error }) => {
+          this.snackBarService.error(error.message);
+          // The suspension may hold even though the call failed: show the status as it is now.
+          return of(undefined);
+        }),
+        takeUntil(this.unsubscribe$),
+      )
+      .subscribe(() => this.ngOnInit());
+  }
+
+  onReactivate() {
+    this.matDialog
+      .open<GioConfirmDialogComponent, GioConfirmDialogData, boolean>(GioConfirmDialogComponent, {
+        width: '500px',
+        data: {
+          title: 'Reactivate user',
+          content: `
+          Are you sure you want to reactivate <strong>${this.user.displayName}</strong>?
+          <br><br>
+          The user can log in again. The subscriptions paused and the APIs stopped by the suspension stay as they are.
+          `,
+          confirmButton: 'Reactivate',
+        },
+        role: 'alertdialog',
+        id: 'reactivateUserConfirmDialog',
+      })
+      .afterClosed()
+      .pipe(
+        filter((confirm) => confirm === true),
+        switchMap(() => this.usersV2Service.reactivateUser(this.user.id)),
+        tap(() => this.snackBarService.success(`User "${this.user.displayName}" has been reactivated`)),
+        catchError(({ error }) => {
+          this.snackBarService.error(error.message);
+          return of(undefined);
+        }),
+        takeUntil(this.unsubscribe$),
+      )
+      .subscribe(() => this.ngOnInit());
+  }
+
   onProcessRegistration(state: 'accept' | 'reject') {
     const wording = {
       accept: {
@@ -446,6 +528,23 @@ export class OrgSettingsUserDetailComponent implements OnInit, OnDestroy {
         takeUntil(this.unsubscribe$),
       )
       .subscribe(() => this.ngOnInit());
+  }
+
+  private reportSuspension(suspension: UserSuspension) {
+    const halted = `${suspension.pausedSubscriptions.length} subscription(s) paused, ${suspension.stoppedApis.length} API(s) stopped`;
+    if (suspension.failures.length === 0) {
+      this.snackBarService.success(`User "${this.user.displayName}" has been suspended: ${halted}`);
+      return;
+    }
+    const failures = suspension.failures
+      .map((failure) => {
+        const reason = failure.message ? ` (${failure.message})` : '';
+        return failure.id ? `${failure.type.toLowerCase()} ${failure.id}${reason}` : `${failure.type.toLowerCase()}s (not listed)`;
+      })
+      .join(', ');
+    this.snackBarService.error(
+      `User "${this.user.displayName}" has been suspended (${halted}), but these could not be halted: ${failures}. Suspend again to retry.`,
+    );
   }
 
   private initOrganizationRolesForm() {

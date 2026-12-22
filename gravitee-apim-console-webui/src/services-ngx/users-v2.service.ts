@@ -44,6 +44,19 @@ export interface UserGroupResponse {
   isApiPrimaryOwner?: boolean;
 }
 
+export interface UserSuspensionFailure {
+  type: 'SUBSCRIPTION' | 'API';
+  /** Absent when the subscriptions or the APIs could not be listed. */
+  id?: string;
+  message?: string;
+}
+
+export interface UserSuspension {
+  pausedSubscriptions: string[];
+  stoppedApis: string[];
+  failures: UserSuspensionFailure[];
+}
+
 export interface PaginatedResponse<T> {
   data: T[];
   pagination: {
@@ -80,5 +93,13 @@ export class UsersV2Service {
     return this.http.get<PaginatedResponse<UserGroupResponse>>(`${this.constants.org.v2BaseURL}/users/${userId}/groups`, {
       params: { environmentId, page: page.toString(), perPage: perPage.toString() },
     });
+  }
+
+  suspendUser(userId: string, haltResources = true): Observable<UserSuspension> {
+    return this.http.post<UserSuspension>(`${this.constants.org.v2BaseURL}/users/${userId}/_suspend?haltResources=${haltResources}`, {});
+  }
+
+  reactivateUser(userId: string): Observable<void> {
+    return this.http.post<void>(`${this.constants.org.v2BaseURL}/users/${userId}/_reactivate`, {});
   }
 }

@@ -123,4 +123,42 @@ describe('UsersV2Service', () => {
       req.flush({ data: [], pagination: { page: 2, perPage: 50, pageCount: 0, pageItemsCount: 0, totalCount: 0 } });
     });
   });
+
+  describe('suspendUser', () => {
+    it('should suspend the user and return what it halted', (done) => {
+      const suspension = { pausedSubscriptions: ['subscription-1'], stoppedApis: ['api-1'], failures: [] };
+
+      service.suspendUser('userId').subscribe((response) => {
+        expect(response).toEqual(suspension);
+        done();
+      });
+
+      const req = httpTestingController.expectOne(`${CONSTANTS_TESTING.org.v2BaseURL}/users/userId/_suspend?haltResources=true`);
+      expect(req.request.method).toEqual('POST');
+      req.flush(suspension);
+    });
+
+    it('should suspend the user without halting its resources when asked', (done) => {
+      const suspension = { pausedSubscriptions: [], stoppedApis: [], failures: [] };
+
+      service.suspendUser('userId', false).subscribe((response) => {
+        expect(response).toEqual(suspension);
+        done();
+      });
+
+      const req = httpTestingController.expectOne(`${CONSTANTS_TESTING.org.v2BaseURL}/users/userId/_suspend?haltResources=false`);
+      expect(req.request.method).toEqual('POST');
+      req.flush(suspension);
+    });
+  });
+
+  describe('reactivateUser', () => {
+    it('should reactivate the user', (done) => {
+      service.reactivateUser('userId').subscribe(() => done());
+
+      const req = httpTestingController.expectOne(`${CONSTANTS_TESTING.org.v2BaseURL}/users/userId/_reactivate`);
+      expect(req.request.method).toEqual('POST');
+      req.flush(null);
+    });
+  });
 });
