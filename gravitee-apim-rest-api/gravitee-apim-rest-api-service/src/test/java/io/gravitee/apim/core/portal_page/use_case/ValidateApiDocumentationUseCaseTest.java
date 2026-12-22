@@ -157,7 +157,7 @@ class ValidateApiDocumentationUseCaseTest {
         void should_report_a_try_it_url_declared_together_with_entrypoints_as_servers() {
             assertReportsTheWriteRefusal(
                 configuredInput(PortalPageContentType.OPENAPI, "openapi: 3.0.0", swaggerServingEntrypoints()),
-                "tryItURL must be empty when entrypointsAsServers is true"
+                "configuration.tryItURL must be empty when configuration.swagger.entrypointsAsServers is true"
             );
         }
 
@@ -165,7 +165,7 @@ class ValidateApiDocumentationUseCaseTest {
         void should_report_a_swagger_block_declared_with_the_redoc_viewer() {
             assertReportsTheWriteRefusal(
                 configuredInput(PortalPageContentType.OPENAPI, "openapi: 3.0.0", redocWithSwaggerSettings()),
-                "a REDOC page accepts no swagger block: remove it to use the REDOC viewer"
+                "configuration.swagger is not accepted with configuration.viewer REDOC: remove it to use the REDOC viewer"
             );
         }
 
