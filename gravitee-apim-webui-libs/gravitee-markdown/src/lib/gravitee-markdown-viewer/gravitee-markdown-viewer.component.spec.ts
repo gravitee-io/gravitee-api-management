@@ -21,6 +21,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { GraviteeMarkdownViewerHarness } from './gravitee-markdown-viewer.harness';
 import { GraviteeMarkdownViewerModule } from './gravitee-markdown-viewer.module';
+import { GMD_FORM_STATE_STORE, provideGmdFormStore } from '../services/gmd-form-state.store';
 
 @Component({
   selector: 'gmd-test-component',
@@ -197,6 +198,43 @@ describe('GraviteeMarkdownViewerComponent', () => {
           expect(renderedHtml).toContain(payload);
         }
       });
+    });
+  });
+
+  describe('Form field attributes', () => {
+    beforeEach(() => {
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({ imports: [TestComponent], providers: [provideGmdFormStore()] });
+      fixture = TestBed.createComponent(TestComponent);
+      component = fixture.componentInstance;
+    });
+
+    async function render(content: string): Promise<Record<string, string>> {
+      component.content = content;
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const store = TestBed.inject(GMD_FORM_STATE_STORE);
+      return Object.fromEntries(store.fieldValues().map(field => [field.fieldKey, field.value]));
+    }
+
+    it('should keep the double quotes of the attributes', async () => {
+      const values = await render(
+        [
+          `<gmd-input fieldKey="input" value='a "b" c'></gmd-input>`,
+          `<gmd-select fieldKey="select" options="a &quot;b&quot;,other" value="a &quot;b&quot;"></gmd-select>`,
+        ].join('\n\n'),
+      );
+
+      expect(values).toEqual({ input: 'a "b" c', select: 'a "b"' });
+    });
+
+    it('should keep the double quotes of the attributes of a plain HTML element', async () => {
+      component.content = `<span title='a "b" c'>text</span>`;
+      fixture.detectChanges();
+
+      const viewer: HTMLElement = fixture.nativeElement.querySelector('gmd-viewer');
+      expect(viewer.shadowRoot?.querySelector('span')?.title).toEqual('a "b" c');
     });
   });
 });
