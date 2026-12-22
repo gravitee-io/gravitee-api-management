@@ -28,6 +28,7 @@ import io.gravitee.apim.core.membership.exception.ApplicationPrimaryOwnerNotFoun
 import io.gravitee.apim.core.membership.model.Membership;
 import io.gravitee.apim.core.membership.model.PrimaryOwnerEntity;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
+import io.gravitee.rest.api.service.exceptions.ApplicationPrimaryOwnerSuspendedException;
 import java.util.List;
 import java.util.stream.Stream;
 import lombok.SneakyThrows;
@@ -174,6 +175,71 @@ class ApplicationPrimaryOwnerDomainServiceTest {
 
             assertThat(throwable).isInstanceOf(ApplicationPrimaryOwnerNotFoundException.class);
         }
+    }
+
+    @Nested
+    class AssertNotSuspended {
+
+        @Test
+        void should_refuse_an_application_whose_primary_owner_is_a_suspended_user() {
+            givenExistingUsers(List.of(BaseUserEntity.builder().id("user-id").status("SUSPENDED").build()));
+            givenExistingMemberships(List.of(userPrimaryOwnerOf("application-id", "user-id")));
+
+            Throwable throwable = catchThrowable(() -> service.assertNotSuspended(ORGANIZATION_ID, "application-id"));
+
+            assertThat(throwable)
+                .isInstanceOf(ApplicationPrimaryOwnerSuspendedException.class)
+                .hasMessage("The primary owner of application [application-id] is suspended");
+        }
+
+        @Test
+        void should_accept_an_application_whose_primary_owner_is_an_active_user() {
+            givenExistingUsers(List.of(BaseUserEntity.builder().id("user-id").status("ACTIVE").build()));
+            givenExistingMemberships(List.of(userPrimaryOwnerOf("application-id", "user-id")));
+
+            Throwable throwable = catchThrowable(() -> service.assertNotSuspended(ORGANIZATION_ID, "application-id"));
+
+            assertThat(throwable).isNull();
+        }
+
+        @Test
+        void should_accept_an_application_owned_by_a_group() {
+            givenExistingGroup(List.of(Group.builder().id("group-id").name("Group name").build()));
+            // A suspended user sharing the group's id: only a USER membership may be read as a user.
+            givenExistingUsers(List.of(BaseUserEntity.builder().id("group-id").status("SUSPENDED").build()));
+            givenExistingMemberships(
+                List.of(
+                    Membership.builder()
+                        .referenceType(Membership.ReferenceType.APPLICATION)
+                        .referenceId("application-id")
+                        .memberType(Membership.Type.GROUP)
+                        .memberId("group-id")
+                        .roleId(APPLICATION_PRIMARY_OWNER_ROLE_ID)
+                        .build()
+                )
+            );
+
+            Throwable throwable = catchThrowable(() -> service.assertNotSuspended(ORGANIZATION_ID, "application-id"));
+
+            assertThat(throwable).isNull();
+        }
+
+        @Test
+        void should_accept_an_application_without_primary_owner() {
+            Throwable throwable = catchThrowable(() -> service.assertNotSuspended(ORGANIZATION_ID, "application-id"));
+
+            assertThat(throwable).isNull();
+        }
+    }
+
+    private static Membership userPrimaryOwnerOf(String applicationId, String userId) {
+        return Membership.builder()
+            .referenceType(Membership.ReferenceType.APPLICATION)
+            .referenceId(applicationId)
+            .memberType(Membership.Type.USER)
+            .memberId(userId)
+            .roleId(APPLICATION_PRIMARY_OWNER_ROLE_ID)
+            .build();
     }
 
     private void givenExistingUsers(List<BaseUserEntity> users) {
