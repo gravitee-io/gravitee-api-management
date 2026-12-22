@@ -35,6 +35,10 @@ export function changedModules(changedFiles: string[]): string[] {
   return [...new Set(changedFiles.map((file) => file.split('/')[0]))];
 }
 
+export function touchesDistribution(changedFiles: string[]): boolean {
+  return changedModules(changedFiles).some((file) => file.includes('gravitee-apim-distribution'));
+}
+
 export function shouldBuildAll(changedFiles: string[]): boolean {
   const baseDepsIdentifiers = ['.circleci', '.gitignore', '.prettierrc'];
   // The root pom is matched exactly. These identifiers are substrings, so listing 'pom.xml' here
@@ -139,7 +143,7 @@ export function shouldBuildGammaUI(changedFiles: string[]): boolean {
 
 /** The distribution pins the Gamma modules released from other repositories, each with its own graphene. */
 export function shouldCheckGrapheneVersions(changedFiles: string[]): boolean {
-  return shouldBuildGammaUI(changedFiles) || changedModules(changedFiles).some((file) => file.includes('gravitee-apim-distribution'));
+  return shouldBuildGammaUI(changedFiles) || touchesDistribution(changedFiles);
 }
 
 export function shouldBuildBackend(changedFiles: string[]): boolean {
@@ -195,7 +199,7 @@ export function shouldTestIntegrationTests(changedFiles: string[]): boolean {
   // exercise an assembly the engine pull request is not changing; the scheduled build runs them
   // every night against the branch, and anyone who wants them on their own branch triggers the
   // integration_tests pipeline.
-  return changedModules(changedFiles).some((file) => file.includes('gravitee-apim-distribution'));
+  return touchesDistribution(changedFiles);
 }
 
 export function shouldTestGateway(changedFiles: string[]): boolean {
