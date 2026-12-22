@@ -21,7 +21,9 @@ import io.gravitee.repository.management.api.UserRepository;
 import io.gravitee.repository.management.api.search.Pageable;
 import io.gravitee.repository.management.api.search.UserCriteria;
 import io.gravitee.repository.management.model.User;
+import io.gravitee.repository.management.model.UserStatus;
 import java.util.Collection;
+import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -72,8 +74,34 @@ public class UserRepositoryInMemory implements UserRepository {
     @Override
     public User update(User user) throws TechnicalException {
         maybeThrow();
+        var stored = storage.get(user.getId());
+        if (stored != null) {
+            // As the repositories do: the access of a user is changed through updateAccess only.
+            user.setSessionsValidAfter(stored.getSessionsValidAfter());
+            if (stored.getStatus() == UserStatus.SUSPENDED && user.getStatus() != UserStatus.ARCHIVED) {
+                user.setStatus(UserStatus.SUSPENDED);
+            } else if (user.getStatus() == UserStatus.SUSPENDED) {
+                user.setStatus(stored.getStatus());
+            }
+        }
         storage.put(user.getId(), user);
         return user;
+    }
+
+    @Override
+    public Optional<User> updateAccess(String userId, UserStatus status, Date sessionsValidAfter, Date updatedAt)
+        throws TechnicalException {
+        maybeThrow();
+        var stored = storage.get(userId);
+        if (stored == null || stored.getStatus() == UserStatus.ARCHIVED) {
+            return Optional.empty();
+        }
+        stored.setStatus(status);
+        if (sessionsValidAfter != null) {
+            stored.setSessionsValidAfter(sessionsValidAfter);
+        }
+        stored.setUpdatedAt(updatedAt);
+        return Optional.of(stored);
     }
 
     @Override
