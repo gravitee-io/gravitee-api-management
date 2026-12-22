@@ -73,6 +73,7 @@ import io.gravitee.rest.api.model.context.OriginContext;
 import io.gravitee.rest.api.service.SubscriptionService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.UuidString;
+import io.gravitee.rest.api.service.exceptions.ApplicationPrimaryOwnerSuspendedException;
 import io.gravitee.rest.api.service.exceptions.PlanNotFoundException;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotFoundException;
 import java.time.Clock;
@@ -168,7 +169,8 @@ class SubscriptionCRDSpecDomainServiceImplTest {
             closeSubscriptionDomainService(),
             apiCrudService,
             planCrudService,
-            subscriptionCrudService
+            subscriptionCrudService,
+            applicationPrimaryOwnerDomainService
         );
 
         membershipQueryService.initWith(List.of(anApplicationPrimaryOwnerUserMembership(APPLICATION_ID, USER_ID, ORGANIZATION_ID)));
@@ -278,6 +280,18 @@ class SubscriptionCRDSpecDomainServiceImplTest {
             soft.assertThat(result.getStatus()).isEqualTo(SubscriptionEntity.Status.ACCEPTED);
             soft.assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getStatus()).isEqualTo(SubscriptionEntity.Status.ACCEPTED);
         });
+    }
+
+    @Test
+    void should_refuse_restoring_a_closed_subscription_when_the_application_owner_is_suspended() {
+        givenExistingJWTPlan();
+        givenClosedSubscriptionOfSuspendedOwner(SPEC);
+
+        assertThatThrownBy(() -> cut.createOrUpdate(AUDIT_INFO, API_ID, SPEC)).isInstanceOf(
+            ApplicationPrimaryOwnerSuspendedException.class
+        );
+
+        verify(subscriptionService, never()).restore(any(), any());
     }
 
     @Test
@@ -448,6 +462,24 @@ class SubscriptionCRDSpecDomainServiceImplTest {
         assertThatThrownBy(() -> cut.delete(AUDIT_INFO, API_ID, SUBSCRIPTION_ID)).isInstanceOf(ApiNotFoundException.class);
 
         assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getStatus()).isEqualTo(SubscriptionEntity.Status.PENDING);
+    }
+
+    private void givenClosedSubscriptionOfSuspendedOwner(SubscriptionCRDSpec spec) {
+        var closedEntity = subscriptionAdapter.map(
+            subscriptionAdapter.fromSpec(spec).toBuilder().status(SubscriptionEntity.Status.CLOSED).subscribedBy(USER_ID).build()
+        );
+        when(subscriptionService.findById(SUBSCRIPTION_ID)).thenReturn(closedEntity);
+        userCrudService.reset();
+        userCrudService.initWith(List.of(BaseUserEntity.builder().id(USER_ID).status("SUSPENDED").build()));
+        // Without the check, the restore would put the subscription back to PENDING, then accept it.
+        doAnswer(invocation -> {
+            subscriptionCrudService.update(
+                subscriptionCrudService.get(SUBSCRIPTION_ID).toBuilder().status(SubscriptionEntity.Status.PENDING).build()
+            );
+            return closedEntity;
+        })
+            .when(subscriptionService)
+            .restore(EXECUTION_CONTEXT, SUBSCRIPTION_ID);
     }
 
     private void givenExistingJWTPlan() {

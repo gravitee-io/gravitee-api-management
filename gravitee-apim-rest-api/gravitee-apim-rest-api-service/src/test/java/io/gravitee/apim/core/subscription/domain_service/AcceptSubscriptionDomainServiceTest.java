@@ -50,6 +50,7 @@ import io.gravitee.definition.model.v4.plan.PlanStatus;
 import io.gravitee.rest.api.model.PrimaryOwnerEntity;
 import io.gravitee.rest.api.model.context.OriginContext;
 import io.gravitee.rest.api.service.common.UuidString;
+import io.gravitee.rest.api.service.exceptions.ApplicationPrimaryOwnerSuspendedException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -250,6 +251,41 @@ class AcceptSubscriptionDomainServiceTest {
                     ""
                 )
             );
+    }
+
+    @Test
+    void should_refuse_to_accept_a_subscription_of_an_application_whose_primary_owner_is_suspended() {
+        givenApplicationPrimaryOwnerStatus("SUSPENDED");
+        SubscriptionEntity subscription = givenExistingSubscription(
+            SubscriptionFixtures.aSubscription()
+                .toBuilder()
+                .planId(PLAN_PUBLISHED.getId())
+                .applicationId(APPLICATION_ID)
+                .status(SubscriptionEntity.Status.PENDING)
+                .build()
+        );
+
+        assertThatThrownBy(() -> accept(subscription, PLAN_PUBLISHED)).isInstanceOf(ApplicationPrimaryOwnerSuspendedException.class);
+        assertThat(subscriptionCrudService.get(subscription.getId()).getStatus()).isEqualTo(SubscriptionEntity.Status.PENDING);
+        assertThat(auditCrudServiceInMemory.storage()).isEmpty();
+    }
+
+    @Test
+    void should_accept_the_subscription_again_once_the_primary_owner_is_reactivated() {
+        givenApplicationPrimaryOwnerStatus("SUSPENDED");
+        SubscriptionEntity subscription = givenExistingSubscription(
+            SubscriptionFixtures.aSubscription()
+                .toBuilder()
+                .planId(PLAN_PUBLISHED.getId())
+                .applicationId(APPLICATION_ID)
+                .status(SubscriptionEntity.Status.PENDING)
+                .build()
+        );
+        assertThatThrownBy(() -> accept(subscription, PLAN_PUBLISHED)).isInstanceOf(ApplicationPrimaryOwnerSuspendedException.class);
+
+        givenApplicationPrimaryOwnerStatus("ACTIVE");
+
+        assertThat(accept(subscription, PLAN_PUBLISHED).getStatus()).isEqualTo(SubscriptionEntity.Status.ACCEPTED);
     }
 
     @Test
@@ -498,5 +534,14 @@ class AcceptSubscriptionDomainServiceTest {
 
     private SubscriptionEntity accept(SubscriptionEntity subscription, Plan plan) {
         return cut.accept(subscription, plan, STARTING_AT, ENDING_AT, REASON, "", AUDIT_INFO);
+    }
+
+    private void givenApplicationPrimaryOwnerStatus(String status) {
+        userCrudService.reset();
+        userCrudService.initWith(
+            List.of(
+                BaseUserEntity.builder().id(USER_ID).firstname("Jane").lastname("Doe").email("jane.doe@gravitee.io").status(status).build()
+            )
+        );
     }
 }

@@ -872,7 +872,8 @@ public class ResourceContextConfiguration {
         CloseSubscriptionDomainService closeSubscriptionDomainService,
         ApiCrudService apiCrudService,
         PlanCrudService planCrudService,
-        SubscriptionCrudService subscriptionCrudService
+        SubscriptionCrudService subscriptionCrudService,
+        ApplicationPrimaryOwnerDomainService applicationPrimaryOwnerDomainService
     ) {
         return new SubscriptionCRDSpecDomainServiceImpl(
             subscriptionService,
@@ -881,7 +882,8 @@ public class ResourceContextConfiguration {
             closeSubscriptionDomainService,
             apiCrudService,
             planCrudService,
-            subscriptionCrudService
+            subscriptionCrudService,
+            applicationPrimaryOwnerDomainService
         );
     }
 
