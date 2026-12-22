@@ -13,7 +13,21 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-export type UserStatus = 'ACTIVE' | 'PENDING' | 'REJECTED' | 'ARCHIVED';
+export type UserStatus = 'ACTIVE' | 'PENDING' | 'REJECTED' | 'ARCHIVED' | 'SUSPENDED';
+
+export interface UserSuspensionFailure {
+    type: 'SUBSCRIPTION' | 'API';
+    /** Absent when the subscriptions or the APIs could not be listed. */
+    id?: string;
+    message?: string;
+}
+
+/** What suspending a user halted among the resources it owns, and what could not be halted. */
+export interface UserSuspension {
+    pausedSubscriptions: string[];
+    stoppedApis: string[];
+    failures: UserSuspensionFailure[];
+}
 
 export interface UserRole {
     id?: string;
