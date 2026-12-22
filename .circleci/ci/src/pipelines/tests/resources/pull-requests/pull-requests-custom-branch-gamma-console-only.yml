@@ -260,33 +260,6 @@ jobs:
           jobName: job-test-gamma
       - store_test_results:
           path: ~/test-results
-  job-test-gamma-ui:
-    docker:
-      - image: cimg/node:24.22.1
-    resource_class: large
-    steps:
-      - checkout
-      - cmd-install-yarn
-      - cmd-workspace-install
-      - run:
-          name: Run Prettier, ESLint and license check
-          command: yarn nx run-many --target=lint --projects=gravitee-gamma-module-apim,gravitee-gamma-module-platform,gravitee-gamma-module-portals
-      - run:
-          name: Run unit tests
-          command: yarn nx run-many --target=test --projects=gravitee-gamma-module-apim,gravitee-gamma-module-platform,gravitee-gamma-module-portals --maxWorkers=2 --workerIdleMemoryLimit=512MB --coverage
-      - cmd-notify-on-failure
-      - store_test_results:
-          path: gravitee-gamma/gravitee-gamma-module-apim/coverage/junit.xml
-      - store_artifacts:
-          path: gravitee-gamma/gravitee-gamma-module-apim/coverage/lcov.info
-      - store_test_results:
-          path: gravitee-gamma/gravitee-gamma-module-platform/coverage/junit.xml
-      - store_artifacts:
-          path: gravitee-gamma/gravitee-gamma-module-platform/coverage/lcov.info
-      - store_test_results:
-          path: gravitee-gamma/gravitee-gamma-module-portals/coverage/junit.xml
-      - store_artifacts:
-          path: gravitee-gamma/gravitee-gamma-module-portals/coverage/lcov.info
   job-nx-format-check:
     docker:
       - image: cimg/node:24.22.1
@@ -369,6 +342,33 @@ jobs:
           root: .
           paths:
             - gravitee-gamma/gravitee-gamma-control-plane-webui/dist
+  job-test-gamma-ui:
+    docker:
+      - image: cimg/node:24.22.1
+    resource_class: large
+    steps:
+      - checkout
+      - cmd-install-yarn
+      - cmd-workspace-install
+      - run:
+          name: Run Prettier, ESLint and license check
+          command: yarn nx run-many --target=lint --projects=gravitee-gamma-module-apim,gravitee-gamma-module-platform,gravitee-gamma-module-portals
+      - run:
+          name: Run unit tests
+          command: yarn nx run-many --target=test --projects=gravitee-gamma-module-apim,gravitee-gamma-module-platform,gravitee-gamma-module-portals --maxWorkers=2 --workerIdleMemoryLimit=512MB --coverage
+      - cmd-notify-on-failure
+      - store_test_results:
+          path: gravitee-gamma/gravitee-gamma-module-apim/coverage/junit.xml
+      - store_artifacts:
+          path: gravitee-gamma/gravitee-gamma-module-apim/coverage/lcov.info
+      - store_test_results:
+          path: gravitee-gamma/gravitee-gamma-module-platform/coverage/junit.xml
+      - store_artifacts:
+          path: gravitee-gamma/gravitee-gamma-module-platform/coverage/lcov.info
+      - store_test_results:
+          path: gravitee-gamma/gravitee-gamma-module-portals/coverage/junit.xml
+      - store_artifacts:
+          path: gravitee-gamma/gravitee-gamma-module-portals/coverage/lcov.info
   job-validate-workflow-status:
     docker:
       - image: cimg/base:stable
@@ -412,12 +412,12 @@ workflows:
             - cicd-orchestrator
           requires:
             - Build backend
-      - job-test-gamma-ui:
-          name: Test gamma UI
-          context:
-            - cicd-orchestrator
       - job-nx-format-check:
           name: Check prettier formatting for nx projects
+          context:
+            - cicd-orchestrator
+      - job-test-gamma-ui:
+          name: Test gamma UI
           context:
             - cicd-orchestrator
       - job-nx-webui-lint-test:
@@ -438,8 +438,8 @@ workflows:
             - Build backend
             - Check graphene versions
             - Test gamma
-            - Test gamma UI
             - Check prettier formatting for nx projects
+            - Test gamma UI
             - Lint & test Gamma Console
             - Build Gamma Console
 orbs:

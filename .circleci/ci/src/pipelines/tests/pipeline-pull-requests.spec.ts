@@ -140,6 +140,22 @@ describe('Pull requests workflow tests', () => {
       },
     );
 
+    it.each`
+      changedFile                                          | java     | ui
+      ${'gravitee-gamma/gravitee-gamma-module-apim/a.ts'}  | ${true}  | ${true}
+      ${'gravitee-apim-webui-libs/gravitee-markdown/a.ts'} | ${false} | ${true}
+      ${'yarn.lock'}                                       | ${false} | ${true}
+      ${'gravitee-apim-rest-api/pom.xml'}                  | ${true}  | ${false}
+      ${'pom.xml'}                                         | ${true}  | ${false}
+    `('$changedFile runs Test gamma: $java, Test gamma UI: $ui', ({ changedFile, java, ui }) => {
+      const generated = generatedFor({ changedFiles: [changedFile] });
+
+      expect(/name: Test gamma$/m.test(generated)).toBe(java);
+      expect(/name: Test gamma UI$/m.test(generated)).toBe(ui);
+      // The required check waits on it.
+      expect(generated.includes('- Test gamma UI')).toBe(ui);
+    });
+
     it.each(['master', '4.1.x', 'APIM-1234-run-e2e'])('%s builds and persists everything', (branch) => {
       const generated = generatedFor({
         branch,

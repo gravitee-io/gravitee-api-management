@@ -157,6 +157,7 @@ export function frontendJobs(
     dynamicConfig.addJob(gammaWebuiBuildJob);
 
     jobs.push(
+      suiteJobFor(suiteNamed('Test gamma UI'), dynamicConfig, environment),
       new workflow.WorkflowJob(webuiLintTestJob, {
         name: 'Lint & test Gamma Console',
         context: config.jobContext,
@@ -171,7 +172,7 @@ export function frontendJobs(
       }),
     );
 
-    requires.push('Lint & test Gamma Console', 'Build Gamma Console');
+    requires.push('Test gamma UI', 'Lint & test Gamma Console', 'Build Gamma Console');
 
     if (shouldBuildDockerImages) {
       const buildDockerWebUiImageJob = BuildDockerWebUiImageJob.create(dynamicConfig, environment, false);
@@ -197,7 +198,7 @@ export function frontendJobs(
   let sonarAnalysisJob: Job | undefined;
 
   FRONTEND_SUITES.forEach((project: Suite) => {
-    if (filterJobs && !project.predicate(environment.changedFiles)) {
+    if (!project.sonar || (filterJobs && !project.predicate(environment.changedFiles))) {
       return;
     }
     if (!sonarAnalysisJob) {
