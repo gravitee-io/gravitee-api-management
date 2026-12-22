@@ -630,33 +630,6 @@ jobs:
           jobName: job-test-gamma
       - store_test_results:
           path: ~/test-results
-  job-test-gamma-ui:
-    docker:
-      - image: cimg/node:24.22.1
-    resource_class: large
-    steps:
-      - checkout
-      - cmd-install-yarn
-      - cmd-workspace-install
-      - run:
-          name: Run Prettier, ESLint and license check
-          command: yarn nx run-many --target=lint --projects=gravitee-gamma-module-apim,gravitee-gamma-module-platform,gravitee-gamma-module-portals
-      - run:
-          name: Run unit tests
-          command: yarn nx run-many --target=test --projects=gravitee-gamma-module-apim,gravitee-gamma-module-platform,gravitee-gamma-module-portals --maxWorkers=2 --workerIdleMemoryLimit=512MB --coverage
-      - cmd-notify-on-failure
-      - store_test_results:
-          path: gravitee-gamma/gravitee-gamma-module-apim/coverage/junit.xml
-      - store_artifacts:
-          path: gravitee-gamma/gravitee-gamma-module-apim/coverage/lcov.info
-      - store_test_results:
-          path: gravitee-gamma/gravitee-gamma-module-platform/coverage/junit.xml
-      - store_artifacts:
-          path: gravitee-gamma/gravitee-gamma-module-platform/coverage/lcov.info
-      - store_test_results:
-          path: gravitee-gamma/gravitee-gamma-module-portals/coverage/junit.xml
-      - store_artifacts:
-          path: gravitee-gamma/gravitee-gamma-module-portals/coverage/lcov.info
   job-test-integration:
     machine:
       image: ubuntu-2204:current
@@ -798,6 +771,33 @@ jobs:
           path: << parameters.apim-ui-project-workdir >>/coverage/lcov.info
       - store_test_results:
           path: << parameters.apim-ui-project-workdir >>/coverage/junit.xml
+  job-test-gamma-ui:
+    docker:
+      - image: cimg/node:24.22.1
+    resource_class: large
+    steps:
+      - checkout
+      - cmd-install-yarn
+      - cmd-workspace-install
+      - run:
+          name: Run Prettier, ESLint and license check
+          command: yarn nx run-many --target=lint --projects=gravitee-gamma-module-apim,gravitee-gamma-module-platform,gravitee-gamma-module-portals
+      - run:
+          name: Run unit tests
+          command: yarn nx run-many --target=test --projects=gravitee-gamma-module-apim,gravitee-gamma-module-platform,gravitee-gamma-module-portals --maxWorkers=2 --workerIdleMemoryLimit=512MB --coverage
+      - cmd-notify-on-failure
+      - store_test_results:
+          path: gravitee-gamma/gravitee-gamma-module-apim/coverage/junit.xml
+      - store_artifacts:
+          path: gravitee-gamma/gravitee-gamma-module-apim/coverage/lcov.info
+      - store_test_results:
+          path: gravitee-gamma/gravitee-gamma-module-platform/coverage/junit.xml
+      - store_artifacts:
+          path: gravitee-gamma/gravitee-gamma-module-platform/coverage/lcov.info
+      - store_test_results:
+          path: gravitee-gamma/gravitee-gamma-module-portals/coverage/junit.xml
+      - store_artifacts:
+          path: gravitee-gamma/gravitee-gamma-module-portals/coverage/lcov.info
   job-setup:
     docker:
       - image: cimg/base:stable
@@ -1542,10 +1542,6 @@ workflows:
             - cicd-orchestrator
           requires:
             - Build backend
-      - job-test-gamma-ui:
-          name: Test gamma UI
-          context:
-            - cicd-orchestrator
       - job-test-integration:
           name: Integration tests
           context:
@@ -1598,6 +1594,10 @@ workflows:
             - Lint & test APIM Portal
           working_directory: gravitee-apim-portal-webui
           cache_type: frontend
+      - job-test-gamma-ui:
+          name: Test gamma UI
+          context:
+            - cicd-orchestrator
       - job-e2e-generate-sdk:
           context:
             - cicd-orchestrator

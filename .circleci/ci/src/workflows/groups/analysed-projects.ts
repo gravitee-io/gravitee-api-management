@@ -33,6 +33,7 @@ import { config } from '../../config';
 import {
   RootPomChange,
   shouldBuildConsole,
+  shouldBuildGammaUI,
   shouldBuildPortal,
   shouldBuildPortalNext,
   shouldTestDefinition,
@@ -124,15 +125,6 @@ export const BACKEND_SUITES: Suite[] = [
   // predicate.
   { suiteName: 'Test kafka-explorer', createSuite: TestKafkaExplorerJob.create, predicate: shouldTestRestApi },
   { suiteName: 'Test gamma', createSuite: TestGammaJob.create, predicate: shouldTestGamma },
-  // Nothing this job reads comes from the Maven build: it checks out, installs the yarn workspace
-  // and runs nx. Gating it on Build backend would serialise a pure-JS job behind the whole
-  // reactor, which the other front-end jobs are careful not to do.
-  {
-    suiteName: 'Test gamma UI',
-    createSuite: TestGammaUiJob.create,
-    predicate: shouldTestGamma,
-    requiresBuildBackend: false,
-  },
   { suiteName: 'Integration tests', createSuite: TestIntegrationJob.create, predicate: shouldTestIntegrationTests },
 ];
 
@@ -173,6 +165,14 @@ export const FRONTEND_SUITES: Suite[] = [
       'apim-ui-project-workdir': config.components.portal.workdir,
       resource_class: 'large',
     },
+  },
+  // The UI of the Gamma modules: the job installs the yarn workspace and runs nx, and reads nothing
+  // from the Maven build.
+  {
+    suiteName: 'Test gamma UI',
+    createSuite: TestGammaUiJob.create,
+    requiresBuildBackend: false,
+    predicate: shouldBuildGammaUI,
   },
 ];
 
