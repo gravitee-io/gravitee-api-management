@@ -16,7 +16,7 @@
 			<p>Fix the access request in Event Portal; the next status sync shows its new state. Or close the subscription.</p>
 			<#else>
 			<p>Solace no longer shows the access of application <code>${application.name}</code> to API <code>${api.name}</code> (plan "${plan.name}"). The subscription keeps its current status and Gravitee will not close it on its own.</p>
-			<p>An environment admin can close it in Gravitee only.</p>
+			<p>If the subscription is accepted, recreate the access in Solace from the subscription in Gravitee. Otherwise, an environment admin can close it in Gravitee only.</p>
 			</#if>
 		</div>
 	</body>
