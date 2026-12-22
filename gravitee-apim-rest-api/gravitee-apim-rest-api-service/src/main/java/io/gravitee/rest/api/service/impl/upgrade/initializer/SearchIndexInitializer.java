@@ -264,7 +264,8 @@ public class SearchIndexInitializer implements Initializer {
     protected List<CompletableFuture<?>> runUsersIndexationAsync(ExecutorService executorService) throws TechnicalException {
         return userRepository
             .search(
-                new UserCriteria.Builder().statuses(UserStatus.ACTIVE).build(),
+                // Suspended users stay listed, so that an administrator can find them and reactivate them.
+                new UserCriteria.Builder().statuses(UserStatus.ACTIVE, UserStatus.SUSPENDED).build(),
                 new PageableBuilder().pageNumber(0).pageSize(Integer.MAX_VALUE).build()
             )
             .getContent()

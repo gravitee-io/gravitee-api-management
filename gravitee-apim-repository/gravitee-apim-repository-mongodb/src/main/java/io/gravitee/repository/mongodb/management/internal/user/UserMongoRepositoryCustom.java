@@ -19,6 +19,7 @@ import io.gravitee.common.data.domain.Page;
 import io.gravitee.repository.management.api.search.Pageable;
 import io.gravitee.repository.management.api.search.UserCriteria;
 import io.gravitee.repository.mongodb.management.internal.model.UserMongo;
+import java.util.Date;
 import java.util.List;
 import java.util.Set;
 import org.springframework.data.mongodb.repository.MongoRepository;
@@ -32,4 +33,17 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface UserMongoRepositoryCustom {
     Page<UserMongo> search(UserCriteria criteria, Pageable pageable);
+
+    /**
+     * Writes every field of the user but its access: the sessions cut-off is kept, so is a suspension unless the user is
+     * archived, and no other user becomes suspended.
+     */
+    void updateExceptAccess(UserMongo user);
+
+    /**
+     * Changes the access of a user, keeping the sessions cut-off when {@code sessionsValidAfter} is {@code null}.
+     *
+     * @return whether a user has this id and is not archived
+     */
+    boolean updateAccess(String id, String status, Date sessionsValidAfter, Date updatedAt);
 }

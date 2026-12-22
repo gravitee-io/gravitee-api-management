@@ -307,3 +307,5 @@ databaseChangeLog:
         - file: liquibase/changelogs/v4_10_47/01_add_alert_events_alert_created_at_index.yml
     - include:
         - file: liquibase/changelogs/v4_10_54/00_backfill_media_org_env.yml
+    - include:
+        - file: liquibase/changelogs/v4_10_57/00_add_sessions_valid_after_to_users.yml

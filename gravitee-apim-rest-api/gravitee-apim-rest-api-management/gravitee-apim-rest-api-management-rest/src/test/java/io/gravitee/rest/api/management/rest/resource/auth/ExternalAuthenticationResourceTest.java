@@ -34,6 +34,8 @@ import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.management.rest.resource.AbstractResourceTest;
 import io.gravitee.rest.api.management.rest.resource.auth.jwt.Algorithm;
 import io.gravitee.rest.api.model.UserEntity;
+import io.gravitee.rest.api.service.UserAccessGuard;
+import io.gravitee.rest.api.service.exceptions.UserNotActiveException;
 import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
@@ -81,6 +83,9 @@ public class ExternalAuthenticationResourceTest extends AbstractResourceTest {
     @Autowired
     private InstallationAccessQueryService installationAccessQueryService;
 
+    @Autowired
+    private UserAccessGuard userAccessGuard;
+
     @Override
     protected String contextPath() {
         return "";
@@ -117,7 +122,7 @@ public class ExternalAuthenticationResourceTest extends AbstractResourceTest {
             rootTarget(".well-known/jwks.json").getUri().toString()
         );
 
-        reset(userService);
+        reset(userService, userAccessGuard);
     }
 
     @Test
@@ -148,6 +153,18 @@ public class ExternalAuthenticationResourceTest extends AbstractResourceTest {
 
         final Response response = rootTarget(PATH).queryParam("token", jwt).request().get();
         assertEquals(HttpStatusCode.OK_200, response.getStatus());
+    }
+
+    @Test
+    public void should_not_authenticate_a_user_who_may_not_act() throws JOSEException {
+        String jwt = generateMacToken();
+        UserEntity userEntity = mockUserEntity();
+        when(userService.findBySource(ORGANIZATION_ID, JWT_ISSUER, JWT_SUBJECT, true)).thenReturn(userEntity);
+        doThrow(new UserNotActiveException(userEntity.getId())).when(userAccessGuard).assertCanAct(userEntity.getId());
+
+        final Response response = rootTarget(PATH).queryParam("token", jwt).request().get();
+
+        assertEquals(HttpStatusCode.FORBIDDEN_403, response.getStatus());
     }
 
     @Test

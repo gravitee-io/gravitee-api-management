@@ -29,8 +29,10 @@ import io.gravitee.rest.api.management.rest.resource.auth.jwt.jwks.RemoteJWKSour
 import io.gravitee.rest.api.management.rest.resource.auth.jwt.resolver.PublicKeyResolver;
 import io.gravitee.rest.api.model.UserEntity;
 import io.gravitee.rest.api.security.utils.AuthoritiesProvider;
+import io.gravitee.rest.api.service.UserAccessGuard;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
+import io.gravitee.rest.api.service.exceptions.UserNotActiveException;
 import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
 import jakarta.annotation.PostConstruct;
 import jakarta.servlet.http.HttpServletResponse;
@@ -66,6 +68,9 @@ public class ExternalAuthenticationResource extends AbstractAuthenticationResour
 
     @Autowired
     private InstallationAccessQueryService installationAccessQueryService;
+
+    @Autowired
+    private UserAccessGuard userAccessGuard;
 
     @PostConstruct
     public void afterPropertiesSet() {
@@ -159,6 +164,7 @@ public class ExternalAuthenticationResource extends AbstractAuthenticationResour
                 jwtClaimsSet.getSubject(),
                 true
             );
+            userAccessGuard.assertCanAct(user.getId());
 
             final Set<GrantedAuthority> authorities = authoritiesProvider.retrieveAuthorities(user.getId(), organizationId, environmentId);
 
@@ -173,7 +179,7 @@ public class ExternalAuthenticationResource extends AbstractAuthenticationResour
 
             // Redirect the user.
             return Response.temporaryRedirect(new URI(url)).build();
-        } catch (InvalidTokenException | UserNotFoundException e) {
+        } catch (InvalidTokenException | UserNotFoundException | UserNotActiveException e) {
             log.error("Authentication failed", e);
             return Response.status(Response.Status.FORBIDDEN).build();
         } catch (Exception e) {

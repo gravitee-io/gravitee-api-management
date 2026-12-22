@@ -16,6 +16,7 @@
 package io.gravitee.rest.api.service.impl.upgrade.initializer;
 
 import static io.gravitee.repository.management.model.UserStatus.ACTIVE;
+import static io.gravitee.repository.management.model.UserStatus.SUSPENDED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.any;
@@ -56,6 +57,7 @@ import io.gravitee.rest.api.service.v4.mapper.GenericApiMapper;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.stream.Stream;
@@ -190,6 +192,15 @@ public class SearchIndexInitializerTest {
     class RunUsersIndexationAsync {
 
         @Test
+        public void runUsersIndexationAsync_should_index_suspended_users_so_that_they_can_be_found_and_reactivated() throws Exception {
+            givenExistingUsers(User.builder().id("suspended-user").organizationId("org1").status(SUSPENDED).build());
+
+            initializer.runUsersIndexationAsync(Executors.newSingleThreadExecutor()).forEach(CompletableFuture::join);
+
+            verify(searchEngineService).index(any(), argThat(user -> user.getId().equals("suspended-user")), eq(true), eq(false));
+        }
+
+        @Test
         public void runUsersIndexationAsync_should_index_every_user() throws Exception {
             givenExistingUsers(
                 User.builder().id("user1").organizationId("org1").build(),
@@ -259,7 +270,7 @@ public class SearchIndexInitializerTest {
 
     private void givenExistingUsers(User... users) throws Exception {
         when(
-            userRepository.search(argThat(criteria -> criteria.getStatuses().length == 1 && criteria.getStatuses()[0] == ACTIVE), any())
+            userRepository.search(argThat(criteria -> Set.of(criteria.getStatuses()).equals(Set.of(ACTIVE, SUSPENDED))), any())
         ).thenReturn(new Page<>(List.of(users), 0, users.length, users.length));
     }
 

@@ -70,4 +70,6 @@ public class UserMongo extends DeprecatedAuditable {
     private Date firstConnectionAt;
     private Boolean newsletterSubscribed;
     private Boolean isServiceAccount;
+
+    private Date sessionsValidAfter;
 }

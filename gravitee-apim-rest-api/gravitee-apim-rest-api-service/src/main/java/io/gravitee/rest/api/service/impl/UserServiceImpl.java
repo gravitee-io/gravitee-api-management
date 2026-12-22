@@ -118,6 +118,7 @@ import io.gravitee.rest.api.service.PortalNotificationConfigService;
 import io.gravitee.rest.api.service.PortalNotificationService;
 import io.gravitee.rest.api.service.RoleService;
 import io.gravitee.rest.api.service.TokenService;
+import io.gravitee.rest.api.service.UserAccessGuard;
 import io.gravitee.rest.api.service.UserMetadataService;
 import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.builder.EmailNotificationBuilder;
@@ -231,6 +232,9 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
     private UserRepository userRepository;
 
     @Autowired
+    private UserAccessGuard userAccessGuard;
+
+    @Autowired
     private ConfigurableEnvironment environment;
 
     @Autowired
@@ -340,12 +344,17 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
     public UserEntity connect(ExecutionContext executionContext, String userId) {
         try {
             LOGGER.debug("Connection of {}", userId);
+            userAccessGuard.assertCanAct(userId);
             Optional<User> checkUser = userRepository.findById(userId);
             if (!checkUser.isPresent()) {
                 throw new UserNotFoundException(userId);
             }
 
             User user = checkUser.get();
+            // The access check above may rely on a cached status: refuse a suspension it has not seen yet.
+            if (user.getStatus() == UserStatus.SUSPENDED) {
+                throw new UserNotActiveException(userId);
+            }
             User previousUser = new User(user);
 
             // First connection: create default application for user & notify
@@ -611,6 +620,9 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
                 user = userRepository.findById(username).orElseThrow(() -> new UserNotFoundException(username));
                 if (StringUtils.isNotBlank(user.getPassword())) {
                     throw new UserAlreadyFinalizedException(executionContext.getOrganizationId());
+                }
+                if (UserStatus.SUSPENDED == user.getStatus()) {
+                    throw new UserStateConflictException("Registration of user " + username + " cannot be finalized anymore");
                 }
             }
 
@@ -1202,6 +1214,7 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
                 if (updatedUser == null) {
                     throw new TechnicalManagementException("An error occurs while trying to update user");
                 }
+                userAccessGuard.invalidate(updatedUser.getOrganizationId(), updatedUser.getId());
                 return convert(updatedUser, true);
             }
             throw new UserNotFoundException(userId);
@@ -1371,6 +1384,9 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
             }
 
             User updatedUser = userRepository.update(user);
+            if (previousUser.getStatus() != user.getStatus()) {
+                userAccessGuard.invalidate(user.getOrganizationId(), user.getId());
+            }
             auditService.createOrganizationAuditLog(
                 executionContext,
                 AuditService.AuditLogData.builder()
@@ -1579,6 +1595,7 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
             }
 
             userRepository.update(user);
+            userAccessGuard.invalidate(user.getOrganizationId(), user.getId());
             auditService.createOrganizationAuditLog(
                 executionContext,
                 AuditService.AuditLogData.builder()
@@ -2035,6 +2052,8 @@ public class UserServiceImpl extends AbstractService implements UserService, Ini
             false
         );
         userId = registeredUser.getId();
+        // Refused before anything is written: the profile here, then the memberships that the identity provider maps.
+        userAccessGuard.assertCanAct(userId);
 
         // User refresh
         UpdateUserEntity user = new UpdateUserEntity();
