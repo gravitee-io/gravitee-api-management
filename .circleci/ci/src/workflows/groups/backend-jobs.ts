@@ -47,9 +47,13 @@ export function backendJobs(
   const validateBackendJob = ValidateJob.create(dynamicConfig, environment);
   dynamicConfig.addJob(validateBackendJob);
 
+  // On a filtered pull request no image is built from the distributions, and the integration tests
+  // resolve theirs from the Maven cache: the graphene check is the only one to read them.
   const checksGrapheneVersions = !filterJobs || shouldCheckGrapheneVersions(environment.changedFiles);
   const buildBackendJob = BuildBackendJob.create(dynamicConfig, environment, {
     gammaUi: !filterJobs || shouldBuildGammaUI(environment.changedFiles),
+    managementApiDistribution: checksGrapheneVersions,
+    gatewayDistribution: !filterJobs,
   });
   dynamicConfig.addJob(buildBackendJob);
 

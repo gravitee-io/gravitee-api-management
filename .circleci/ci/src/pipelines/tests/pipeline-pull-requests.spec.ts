@@ -117,22 +117,28 @@ describe('Pull requests workflow tests', () => {
     });
 
     it.each`
-      changedFile                                         | ui       | check
-      ${'gravitee-gamma/gravitee-gamma-module-apim/a.ts'} | ${true}  | ${true}
-      ${'gravitee-apim-distribution/pom.xml'}             | ${false} | ${true}
-      ${'gravitee-apim-rest-api/pom.xml'}                 | ${false} | ${false}
-      ${'pom.xml'}                                        | ${false} | ${false}
-    `('$changedFile builds the Gamma UI: $ui, checks graphene: $check', ({ changedFile, ui, check }) => {
-      const generated = generatedFor({
-        apimVersionPath: './src/utils/tests/resources/snapshot-pinned/pom.xml',
-        changedFiles: [changedFile],
-      });
+      changedFile                                         | ui       | check    | distributions
+      ${'gravitee-gamma/gravitee-gamma-module-apim/a.ts'} | ${true}  | ${true}  | ${['rest-api']}
+      ${'gravitee-apim-distribution/pom.xml'}             | ${false} | ${true}  | ${['rest-api']}
+      ${'gravitee-apim-rest-api/pom.xml'}                 | ${false} | ${false} | ${[]}
+      ${'pom.xml'}                                        | ${false} | ${false} | ${[]}
+    `(
+      '$changedFile builds the Gamma UI: $ui, checks graphene: $check, persists $distributions',
+      ({ changedFile, ui, check, distributions }) => {
+        const generated = generatedFor({
+          apimVersionPath: './src/utils/tests/resources/snapshot-pinned/pom.xml',
+          changedFiles: [changedFile],
+        });
 
-      expect(generated).toContain('name: Build core');
-      expect(generated.includes('-P all-modules -Dskip.ui.build=true')).toBe(!ui);
-      expect(generated.includes('name: Check graphene versions')).toBe(check);
-      expect(generated.includes('- Check graphene versions')).toBe(check);
-    });
+        expect(generated).toContain('name: Build core');
+        expect(generated.includes('-P all-modules -Dskip.ui.build=true')).toBe(!ui);
+        expect(generated.includes('name: Check graphene versions')).toBe(check);
+        expect(generated.includes('- Check graphene versions')).toBe(check);
+        expect([...generated.matchAll(/standalone-(rest-api|gateway)\/target\/distribution/g)].map((match) => match[1])).toEqual(
+          distributions,
+        );
+      },
+    );
 
     it.each(['master', '4.1.x', 'APIM-1234-run-e2e'])('%s builds and persists everything', (branch) => {
       const generated = generatedFor({
