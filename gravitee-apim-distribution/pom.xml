@@ -266,7 +266,7 @@
 
     <!-- Gamma plugins -->
     <gravitee-gamma-module-aim.version>6.4.3</gravitee-gamma-module-aim.version>
-    <gravitee-gamma-module-authz.version>3.25.4</gravitee-gamma-module-authz.version>
+    <gravitee-gamma-module-authz.version>3.25.8</gravitee-gamma-module-authz.version>
     <gravitee-gamma-module-edge.version>4.0.0-beta.12</gravitee-gamma-module-edge.version>
     <gravitee-gamma-module-esm.version>2.1.1</gravitee-gamma-module-esm.version>
 
