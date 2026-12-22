@@ -150,7 +150,7 @@ class ValidatePortalDocumentationUseCaseTest {
             assertReportsTheWriteRefusal(
                 writeValidator,
                 configuredInput(PortalPageContentType.OPENAPI, "openapi: 3.0.0", redocWithSwaggerSettings()),
-                "a REDOC page accepts no swagger block: remove it to use the REDOC viewer"
+                "configuration.swagger is not accepted with configuration.viewer REDOC: remove it to use the REDOC viewer"
             );
         }
 
@@ -168,7 +168,7 @@ class ValidatePortalDocumentationUseCaseTest {
             assertReportsTheWriteRefusal(
                 writeValidator,
                 configuredInput(PortalPageContentType.OPENAPI, "openapi: 3.0.0", swaggerServingEntrypoints()),
-                "tryItURL must be empty when entrypointsAsServers is true"
+                "configuration.tryItURL must be empty when configuration.swagger.entrypointsAsServers is true"
             );
         }
 

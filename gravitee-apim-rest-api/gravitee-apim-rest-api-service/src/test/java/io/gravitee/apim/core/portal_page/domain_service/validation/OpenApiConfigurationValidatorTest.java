@@ -62,7 +62,7 @@ class OpenApiConfigurationValidatorTest {
         var declared = new DeclaredOpenApiConfiguration(OpenApiConfiguration.Viewer.REDOC, "", aSwaggerSettingsBuilder().build());
 
         assertThat(messages(declared, PortalPageContentType.OPENAPI)).containsExactly(
-            "a REDOC page accepts no swagger block: remove it to use the REDOC viewer"
+            "configuration.swagger is not accepted with configuration.viewer REDOC: remove it to use the REDOC viewer"
         );
     }
 
@@ -71,7 +71,7 @@ class OpenApiConfigurationValidatorTest {
         var declared = new DeclaredOpenApiConfiguration(OpenApiConfiguration.Viewer.SWAGGER, "/my-api", null);
 
         assertThat(messages(declared, PortalPageContentType.OPENAPI)).containsExactly(
-            "tryItURL must be empty, or an http or https URL with a host (was: /my-api)"
+            "configuration.tryItURL must be empty, or an http or https URL with a host (was: /my-api)"
         );
     }
 
@@ -84,7 +84,7 @@ class OpenApiConfigurationValidatorTest {
         );
 
         assertThat(messages(declared, PortalPageContentType.OPENAPI)).containsExactly(
-            "tryItURL must be empty when entrypointsAsServers is true"
+            "configuration.tryItURL must be empty when configuration.swagger.entrypointsAsServers is true"
         );
     }
 

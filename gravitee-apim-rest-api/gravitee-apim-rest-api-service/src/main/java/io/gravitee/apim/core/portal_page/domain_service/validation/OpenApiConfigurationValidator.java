@@ -49,15 +49,24 @@ public final class OpenApiConfigurationValidator {
             return errors;
         }
         if (declared.viewer() == OpenApiConfiguration.Viewer.REDOC && declared.declaresSwaggerSettings()) {
-            errors.add(Validator.Error.severe("a REDOC page accepts no swagger block: remove it to use the REDOC viewer"));
+            errors.add(
+                Validator.Error.severe(
+                    "configuration.swagger is not accepted with configuration.viewer REDOC: remove it to use the REDOC viewer"
+                )
+            );
         }
         if (declaresTryItUrl(declared) && !HttpUrls.isHttpUrl(declared.tryItUrl())) {
             errors.add(
-                Validator.Error.severe("tryItURL must be empty, or an http or https URL with a host (was: %s)", declared.tryItUrl())
+                Validator.Error.severe(
+                    "configuration.tryItURL must be empty, or an http or https URL with a host (was: %s)",
+                    declared.tryItUrl()
+                )
             );
         }
         if (declaresTryItUrl(declared) && declared.declaresSwaggerSettings() && declared.swagger().entrypointsAsServers()) {
-            errors.add(Validator.Error.severe("tryItURL must be empty when entrypointsAsServers is true"));
+            errors.add(
+                Validator.Error.severe("configuration.tryItURL must be empty when configuration.swagger.entrypointsAsServers is true")
+            );
         }
         return errors;
     }

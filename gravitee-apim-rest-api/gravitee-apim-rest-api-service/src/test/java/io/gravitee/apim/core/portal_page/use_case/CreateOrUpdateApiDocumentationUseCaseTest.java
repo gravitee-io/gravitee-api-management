@@ -310,7 +310,7 @@ class CreateOrUpdateApiDocumentationUseCaseTest {
         );
 
         assertThat(throwable).isInstanceOf(ValidationDomainException.class);
-        assertThat(throwable.getMessage()).contains("REDOC page accepts no swagger block");
+        assertThat(throwable.getMessage()).contains("configuration.swagger is not accepted with configuration.viewer REDOC");
         assertThat(crudService.storage()).isEmpty();
     }
 
@@ -319,7 +319,7 @@ class CreateOrUpdateApiDocumentationUseCaseTest {
         var throwable = catchThrowable(() -> useCase.execute(openApiInput(declaredSwagger("https:///petstore", false))));
 
         assertThat(throwable).isInstanceOf(ValidationDomainException.class);
-        assertThat(throwable.getMessage()).contains("tryItURL must be empty, or an http or https URL with a host");
+        assertThat(throwable.getMessage()).contains("configuration.tryItURL must be empty, or an http or https URL with a host");
         assertThat(crudService.storage()).isEmpty();
     }
 
@@ -335,7 +335,7 @@ class CreateOrUpdateApiDocumentationUseCaseTest {
         var throwable = catchThrowable(() -> useCase.execute(openApiInput(declaredSwagger("/my-api", false))));
 
         assertThat(throwable).isInstanceOf(ValidationDomainException.class);
-        assertThat(throwable.getMessage()).contains("tryItURL must be empty, or an http or https URL with a host");
+        assertThat(throwable.getMessage()).contains("configuration.tryItURL must be empty, or an http or https URL with a host");
         assertThat(crudService.storage()).isEmpty();
     }
 
