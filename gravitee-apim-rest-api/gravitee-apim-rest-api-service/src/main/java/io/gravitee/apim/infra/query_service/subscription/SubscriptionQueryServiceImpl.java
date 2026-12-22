@@ -155,6 +155,22 @@ public class SubscriptionQueryServiceImpl implements SubscriptionQueryService {
     }
 
     @Override
+    public List<SubscriptionEntity> findAcceptedByApplicationIds(Set<String> applicationIds) {
+        if (applicationIds.isEmpty()) {
+            return List.of();
+        }
+        var criteria = SubscriptionCriteria.builder()
+            .statuses(List.of(SubscriptionStatus.ACCEPTED.name()))
+            .applications(List.copyOf(applicationIds))
+            .build();
+        try {
+            return subscriptionRepository.search(criteria).stream().map(subscriptionAdapter::toEntity).toList();
+        } catch (TechnicalException e) {
+            throw new TechnicalDomainException("An error occurs while trying to find the subscriptions of applications", e);
+        }
+    }
+
+    @Override
     public List<SubscriptionEntity> findActiveByApplicationIdAndPlanSecurityTypes(
         String applicationId,
         Collection<String> planSecurityTypes

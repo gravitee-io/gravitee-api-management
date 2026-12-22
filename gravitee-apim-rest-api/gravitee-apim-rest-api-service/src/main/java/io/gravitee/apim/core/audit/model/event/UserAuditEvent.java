@@ -19,4 +19,6 @@ public enum UserAuditEvent implements AuditEvent {
     USER_CREATED,
     USER_SUSPENDED,
     USER_REACTIVATED,
+    /** What the suspension of a user halted, and what it could not halt. */
+    USER_RESOURCES_HALTED,
 }

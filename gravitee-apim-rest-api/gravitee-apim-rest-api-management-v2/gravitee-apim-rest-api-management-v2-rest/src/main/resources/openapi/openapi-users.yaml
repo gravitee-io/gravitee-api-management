@@ -143,14 +143,28 @@ paths:
                 tokens and session renewals are refused on every Management API node within seconds. The user keeps
                 its memberships, so a reactivation restores its access as it was.
 
-                Suspending a suspended user revokes again the sessions opened since. Only an active or suspended user
+                Unless haltResources is false, what the user built also stops serving traffic: the accepted
+                subscriptions of the applications it is the primary owner of are paused, so the gateway refuses their
+                API keys and tokens, and the started APIs it is the primary owner of are stopped. Resources owned
+                through a group, and API products, are left as they are. The suspension is committed first: a
+                resource that cannot be halted does not prevent it, and is reported in the response. So is an API
+                that Kubernetes deploys to the gateways, which can only be stopped there.
+
+                Suspending a suspended user revokes again the sessions opened since, and halts again what is still
+                running, which is how to retry the failures of a previous suspension. Only an active or suspended user
                 can be suspended, and nobody can suspend themselves.
 
                 User must have the ORGANIZATION_USERS[UPDATE] permission.
             operationId: suspendUser
+            parameters:
+                - $ref: "#/components/parameters/haltResourcesParam"
             responses:
-                "204":
+                "200":
                     description: The user is suspended.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/UserSuspension"
                 default:
                     $ref: "#/components/responses/Error"
 
@@ -163,7 +177,8 @@ paths:
             summary: Reactivate a suspended user
             description: |
                 Give a suspended user its access back. The sessions revoked by the suspension stay revoked: the user
-                has to log in again.
+                has to log in again. The subscriptions paused and the APIs stopped by the suspension stay as they are,
+                for an administrator to resume once the account is trusted again.
 
                 Reactivating an active user changes nothing. Only an active or suspended user can be reactivated.
 
@@ -177,6 +192,39 @@ paths:
 
 components:
     schemas:
+        UserSuspension:
+            type: object
+            description: What the suspension halted among the resources the user is the primary owner of. Both lists are empty when haltResources is false.
+            properties:
+                pausedSubscriptions:
+                    type: array
+                    description: The IDs of the subscriptions paused.
+                    items:
+                        type: string
+                stoppedApis:
+                    type: array
+                    description: The IDs of the APIs stopped.
+                    items:
+                        type: string
+                failures:
+                    type: array
+                    description: The resources that could not be halted, to handle by hand.
+                    items:
+                        $ref: "#/components/schemas/UserSuspensionFailure"
+            required: [pausedSubscriptions, stoppedApis, failures]
+        UserSuspensionFailure:
+            type: object
+            properties:
+                type:
+                    type: string
+                    enum: [SUBSCRIPTION, API]
+                id:
+                    type: string
+                    description: The ID of the subscription or the API. Absent when the subscriptions or the APIs could not be listed.
+                message:
+                    type: string
+                    description: A short reason, such as "Could not be stopped". The details are in the server log.
+            required: [type]
         UserApi:
             type: object
             properties:
@@ -391,6 +439,14 @@ components:
             description: Id of a user.
             schema:
                 type: string
+        haltResourcesParam:
+            name: haltResources
+            in: query
+            required: false
+            description: Whether to pause the user's subscriptions and stop its APIs as well.
+            schema:
+                type: boolean
+                default: true
         pageParam:
             name: page
             in: query
