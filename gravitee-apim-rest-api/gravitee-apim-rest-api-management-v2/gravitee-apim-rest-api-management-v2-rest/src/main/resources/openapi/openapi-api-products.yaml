@@ -1183,6 +1183,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '409':
+          description: |-
+            The primary owner of the application is suspended. `technicalCode` is
+            `application.primaryOwner.suspended` and `parameters` holds the `application` id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -1445,6 +1453,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '409':
+          description: |-
+            The primary owner of the application is suspended. `technicalCode` is
+            `application.primaryOwner.suspended` and `parameters` holds the `application` id.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -1588,6 +1604,14 @@ paths:
           $ref: '#/components/responses/ForbiddenError'
         '404':
           description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |-
+            The primary owner of the application is suspended. `technicalCode` is
+            `application.primaryOwner.suspended` and `parameters` holds the `application` id.
           content:
             application/json:
               schema:
