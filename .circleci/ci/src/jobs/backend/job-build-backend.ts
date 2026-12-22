@@ -30,9 +30,11 @@ import { assemblesPinnedCore } from '../../workflows/groups/changed-files';
 /** What the jobs downstream read of this one. Everything, unless a pull request says otherwise. */
 export interface BuildBackendOutputs {
   gammaUi: boolean;
+  managementApiDistribution: boolean;
+  gatewayDistribution: boolean;
 }
 
-const ALL_OUTPUTS: BuildBackendOutputs = { gammaUi: true };
+const ALL_OUTPUTS: BuildBackendOutputs = { gammaUi: true, managementApiDistribution: true, gatewayDistribution: true };
 
 export class BuildBackendJob {
   public static create(dynamicConfig: Config, environment: CircleCIEnvironment, outputs: BuildBackendOutputs = ALL_OUTPUTS): Job {
@@ -138,8 +140,16 @@ export class BuildBackendJob {
                 './gravitee-apim-rest-api/gravitee-apim-rest-api-management/gravitee-apim-rest-api-management-rest/target/classes/console-openapi.*',
               ]
             : []),
-          './gravitee-apim-distribution/gravitee-apim-distribution-standalone/gravitee-apim-distribution-standalone-rest-api/target/distribution',
-          './gravitee-apim-distribution/gravitee-apim-distribution-standalone/gravitee-apim-distribution-standalone-gateway/target/distribution',
+          ...(outputs.managementApiDistribution
+            ? [
+                './gravitee-apim-distribution/gravitee-apim-distribution-standalone/gravitee-apim-distribution-standalone-rest-api/target/distribution',
+              ]
+            : []),
+          ...(outputs.gatewayDistribution
+            ? [
+                './gravitee-apim-distribution/gravitee-apim-distribution-standalone/gravitee-apim-distribution-standalone-gateway/target/distribution',
+              ]
+            : []),
         ],
       }),
     ];
