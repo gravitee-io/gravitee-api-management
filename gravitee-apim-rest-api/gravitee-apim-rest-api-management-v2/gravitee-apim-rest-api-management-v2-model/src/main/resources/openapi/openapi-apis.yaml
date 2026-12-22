@@ -1980,6 +1980,58 @@ paths:
                                 $ref: "#/components/schemas/CnReservationReleaseResponse"
                 default:
                     $ref: "#/components/responses/Error"
+    /environments/{envId}/integrations/{integrationId}/self-hosted-brokers/{messagingServiceId}:
+        parameters:
+            - $ref: "#/components/parameters/envIdParam"
+            - $ref: "#/components/parameters/integrationIdParam"
+            - name: messagingServiceId
+              in: path
+              required: true
+              description: The messaging service id of the broker, as the agent read it.
+              schema:
+                  type: string
+        put:
+            tags:
+                - Integrations
+            summary: Declare a broker self-hosted
+            description: |-
+                Declares a messaging service of the integration self-hosted: Gravitee does not check certificate-only access on
+                it while it does not resolve in Solace Cloud, and the products behind it show that Gravitee does not check
+                certificate-only access on all brokers.
+
+                Only an administrator of the environment can declare a broker, and only one the agent read with no Solace Cloud
+                service id, or one a successful Solace Cloud read says does not exist. The written acceptance of the
+                self-hosted prerequisite, basic authentication disabled on the Message VPN, is required; it is stored and
+                audited with its author. A new declaration of the same broker replaces the previous one.
+            operationId: declareIntegrationSelfHostedBroker
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/SelfHostedBrokerDeclaration"
+            responses:
+                "200":
+                    description: The declaration, and the prerequisite it accepts
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/IntegrationSelfHostedDeclaration"
+                default:
+                    $ref: "#/components/responses/Error"
+        delete:
+            tags:
+                - Integrations
+            summary: Withdraw a self-hosted declaration
+            description: |-
+                Withdraws the self-hosted declaration of a messaging service: certificate-only access is checked on it again.
+                Only an administrator of the environment can withdraw a declaration. The withdrawal is audited.
+            operationId: withdrawIntegrationSelfHostedBroker
+            responses:
+                "204":
+                    description: The declaration is withdrawn
+                default:
+                    $ref: "#/components/responses/Error"
     /environments/{envId}/integrations/{integrationId}/_preview:
         parameters:
             - $ref: "#/components/parameters/envIdParam"
@@ -6550,6 +6602,14 @@ components:
                     description: Per provider product the agent read brokers for, whether only certificates let clients in
                     items:
                         $ref: "#/components/schemas/IntegrationProductCertificateOnlyAccess"
+                selfHostedDeclarations:
+                    type: array
+                    description: The brokers an environment admin declared self-hosted
+                    items:
+                        $ref: "#/components/schemas/IntegrationSelfHostedDeclaration"
+                selfHostedProductCount:
+                    type: integer
+                    description: How many provider products have a broker that is not checked because it is declared self-hosted
         IntegrationProductCertificateOnlyAccess:
             type: object
             properties:
@@ -6558,7 +6618,7 @@ components:
                     description: The provider's product id
                 confirmed:
                     type: boolean
-                    description: Whether every broker of the product is read with basic authentication disabled. mTLS is held on the product otherwise.
+                    description: Whether every broker of the product that Gravitee checks is read with basic authentication disabled. Brokers declared self-hosted are not checked, see notCheckedOnAllBrokers. mTLS is held on the product otherwise.
                 notCheckedOnAllBrokers:
                     type: string
                     description: Present when Gravitee does not check certificate-only access on every broker of the product
@@ -6568,6 +6628,31 @@ components:
                     description: The brokers of the product that are not confirmed
                     items:
                         $ref: "#/components/schemas/IntegrationBrokerCertificateOnlyIssue"
+        SelfHostedBrokerDeclaration:
+            type: object
+            properties:
+                acceptance:
+                    type: string
+                    maxLength: 2000
+                    description: The written acceptance of the self-hosted prerequisite, basic authentication disabled on the Message VPN
+            required: ["acceptance"]
+        IntegrationSelfHostedDeclaration:
+            type: object
+            properties:
+                messagingServiceId:
+                    type: string
+                declaredBy:
+                    type: string
+                    description: The id of the environment admin who declared the broker
+                declaredAt:
+                    type: string
+                    format: date-time
+                acceptance:
+                    type: string
+                    description: The admin's written acceptance of the self-hosted prerequisite
+                prerequisite:
+                    type: string
+                    description: The prerequisite the declaration accepts, only in the answer to a declaration
         IntegrationBrokerCertificateOnlyIssue:
             type: object
             properties:

@@ -22,8 +22,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 /**
  * What APIM knows about the agent of an API integration, from its last connection.
@@ -38,6 +40,7 @@ import java.util.TreeMap;
  * @param statusSyncFailure why the status sync of the current connection could not start, null when it started
  * @param heldSince when the integration became {@link #held()}, null while it is not
  * @param couldNotSyncSince when the agent became {@link #downgraded()} or its status sync could not start, null while neither
+ * @param selfHostedDeclarations the messaging services an environment admin declared self-hosted, null when none was
  */
 public record IntegrationAgentState(
     Set<String> capabilities,
@@ -48,7 +51,8 @@ public record IntegrationAgentState(
     Map<String, List<Broker>> brokers,
     String statusSyncFailure,
     Instant heldSince,
-    Instant couldNotSyncSince
+    Instant couldNotSyncSince,
+    List<SelfHostedDeclaration> selfHostedDeclarations
 ) {
     public static final String MTLS = "mtls";
     public static final String IDENTITY = "identity";
@@ -90,6 +94,7 @@ public record IntegrationAgentState(
             brokers,
             statusSyncFailure,
             null,
+            null,
             null
         );
     }
@@ -115,6 +120,15 @@ public record IntegrationAgentState(
     ) {}
 
     /**
+     * An environment admin declared this messaging service self-hosted: Gravitee does not check certificate-only access on it
+     * while it does not resolve in Solace Cloud.
+     *
+     * @param declaredBy the id of the admin who declared it
+     * @param acceptance the admin's written acceptance of the self-hosted prerequisite
+     */
+    public record SelfHostedDeclaration(String messagingServiceId, String declaredBy, Instant declaredAt, String acceptance) {}
+
+    /**
      * The agent connected with these capabilities and this organization read (null or blank when the read failed).
      * Only an agent reporting {@link #IDENTITY} reads the organization: the first successful read is recorded, and a
      * connection without it keeps the latest read, so reconnecting a downgraded agent never releases a hold.
@@ -131,7 +145,8 @@ public record IntegrationAgentState(
                 brokers,
                 null,
                 heldSince,
-                couldNotSyncSince
+                couldNotSyncSince,
+                selfHostedDeclarations
             );
         }
         return organizationRead(organizationId).withCapabilities(newCapabilities);
@@ -152,7 +167,8 @@ public record IntegrationAgentState(
             brokers,
             statusSyncFailure,
             heldSince,
-            couldNotSyncSince
+            couldNotSyncSince,
+            selfHostedDeclarations
         );
     }
 
@@ -166,7 +182,8 @@ public record IntegrationAgentState(
             brokers,
             null,
             heldSince,
-            couldNotSyncSince
+            couldNotSyncSince,
+            selfHostedDeclarations
         );
     }
 
@@ -220,7 +237,8 @@ public record IntegrationAgentState(
             result,
             statusSyncFailure,
             heldSince,
-            couldNotSyncSince
+            couldNotSyncSince,
+            selfHostedDeclarations
         );
     }
 
@@ -272,7 +290,8 @@ public record IntegrationAgentState(
             brokers,
             failure,
             heldSince,
-            couldNotSyncSince
+            couldNotSyncSince,
+            selfHostedDeclarations
         );
     }
 
@@ -302,7 +321,8 @@ public record IntegrationAgentState(
             brokers,
             statusSyncFailure,
             heldSince,
-            couldNotSyncSince
+            couldNotSyncSince,
+            selfHostedDeclarations
         );
     }
 
@@ -320,7 +340,8 @@ public record IntegrationAgentState(
             brokers,
             statusSyncFailure,
             streakSince(held(), previous.heldSince(), now),
-            streakSince(couldNotSync(), previous.couldNotSyncSince(), now)
+            streakSince(couldNotSync(), previous.couldNotSyncSince(), now),
+            selfHostedDeclarations
         );
     }
 
@@ -351,6 +372,69 @@ public record IntegrationAgentState(
         }
         var productBrokers = brokers.get(productId);
         return productBrokers != null ? productBrokers : List.of();
+    }
+
+    /** The stored broker of a messaging service, under any product, empty when no read named it. */
+    public Optional<Broker> brokerOf(String messagingServiceId) {
+        if (brokers == null || messagingServiceId == null) {
+            return Optional.empty();
+        }
+        return brokers
+            .values()
+            .stream()
+            .flatMap(List::stream)
+            .filter(broker -> messagingServiceId.equals(broker.messagingServiceId()))
+            .findFirst();
+    }
+
+    public Optional<SelfHostedDeclaration> selfHostedDeclaration(String messagingServiceId) {
+        return declarations()
+            .stream()
+            .filter(declaration -> declaration.messagingServiceId().equals(messagingServiceId))
+            .findFirst();
+    }
+
+    private List<SelfHostedDeclaration> declarations() {
+        return selfHostedDeclarations != null ? selfHostedDeclarations : List.of();
+    }
+
+    /** Records a declaration, replacing the one of the same messaging service. */
+    public IntegrationAgentState withSelfHostedDeclaration(SelfHostedDeclaration declaration) {
+        var updated = new ArrayList<>(withoutDeclarationOf(declaration.messagingServiceId()));
+        updated.add(declaration);
+        return withDeclarations(updated);
+    }
+
+    public IntegrationAgentState withoutSelfHostedDeclaration(String messagingServiceId) {
+        return withDeclarations(withoutDeclarationOf(messagingServiceId));
+    }
+
+    private List<SelfHostedDeclaration> withoutDeclarationOf(String messagingServiceId) {
+        return declarations()
+            .stream()
+            .filter(declaration -> !declaration.messagingServiceId().equals(messagingServiceId))
+            .toList();
+    }
+
+    private IntegrationAgentState withDeclarations(List<SelfHostedDeclaration> declarations) {
+        return new IntegrationAgentState(
+            capabilities,
+            identityReported,
+            recordedOrganizationId,
+            lastOrganizationId,
+            productPlanSettings,
+            brokers,
+            statusSyncFailure,
+            heldSince,
+            couldNotSyncSince,
+            List.copyOf(declarations)
+        );
+    }
+
+    /** Whether the product only lets clients in with a certificate, the brokers declared self-hosted taken into account. */
+    public CertificateOnlyAccess certificateOnlyAccess(String product, String productId) {
+        var declared = declarations().stream().map(SelfHostedDeclaration::messagingServiceId).collect(Collectors.toSet());
+        return CertificateOnlyAccess.of(product, brokersOf(productId), declared);
     }
 
     public boolean downgraded() {

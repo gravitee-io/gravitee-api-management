@@ -62,7 +62,7 @@ public class CertificateOnlyAccessDomainService implements FederatedMtlsApproval
             .flatMap(integrationCrudService::findApiIntegrationById)
             .map(Integration.ApiIntegration::agentStateOrInitial)
             .orElse(IntegrationAgentState.initial());
-        return Optional.of(CertificateOnlyAccess.of(product, agentState.brokersOf(productId.orElse(null))));
+        return Optional.of(agentState.certificateOnlyAccess(product, productId.orElse(null)));
     }
 
     /** As {@link #of(Plan)}; empty when the plan does not exist. */

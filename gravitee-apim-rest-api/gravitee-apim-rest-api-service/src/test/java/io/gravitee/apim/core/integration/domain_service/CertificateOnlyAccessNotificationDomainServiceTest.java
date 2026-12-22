@@ -39,6 +39,7 @@ import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
 import io.gravitee.rest.api.model.context.OriginContext;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -149,6 +150,41 @@ class CertificateOnlyAccessNotificationDomainServiceTest {
 
         service.notifyNewHolds(integration, enabled, state(Map.of("product-1", List.of(READ_FAILED))), ORGANIZATION_ID);
         assertThat(notifications.getPrimaryOwnerNotifications()).extracting(ApiHookContext::getReferenceId).containsExactly("api-1");
+    }
+
+    @Test
+    void should_not_notify_a_product_whose_only_unresolved_broker_is_declared_self_hosted() {
+        var unresolved = new IntegrationAgentState.Broker("ms-onprem", null, null, null, null, null, null);
+        var held = state(Map.of("product-1", List.of(unresolved)));
+        var declared = held.withSelfHostedDeclaration(
+            new IntegrationAgentState.SelfHostedDeclaration("ms-onprem", "admin", Instant.parse("2026-12-22T10:00:00Z"), "accepted")
+        );
+
+        service.notifyNewHolds(integration, IntegrationAgentState.initial(), declared, ORGANIZATION_ID);
+        assertThat(notifications.getPrimaryOwnerNotifications()).isEmpty();
+
+        service.notifyNewHolds(integration, declared, held, ORGANIZATION_ID);
+        assertThat(notifications.getPrimaryOwnerNotifications()).extracting(ApiHookContext::getReferenceId).containsExactly("api-1");
+    }
+
+    @Test
+    void should_leave_a_declared_self_hosted_broker_out_of_the_notice_of_a_held_product() {
+        var named = new IntegrationAgentState.Broker("ms-1", "cloud-1", "EXISTS", "ENABLED", "REACHABLE", null, "vpn-orders");
+        var unresolved = new IntegrationAgentState.Broker("ms-onprem", null, null, null, null, null, null);
+        var declared = state(Map.of("product-1", List.of(named, unresolved))).withSelfHostedDeclaration(
+            new IntegrationAgentState.SelfHostedDeclaration("ms-onprem", "admin", Instant.parse("2026-12-22T10:00:00Z"), "accepted")
+        );
+
+        service.notifyNewHolds(integration, IntegrationAgentState.initial(), declared, ORGANIZATION_ID);
+
+        assertThat(notifications.getPrimaryOwnerNotifications()).containsExactly(
+            new CertificateOnlyAccessHeldApiHookContext(
+                "api-1",
+                "certificate-only access is not confirmed: " +
+                    "Certificate-only not enforced: basic authentication enabled on Message VPN vpn-orders",
+                "BASIC_AUTH_ENABLED"
+            )
+        );
     }
 
     @Test

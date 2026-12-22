@@ -16,10 +16,12 @@
 package io.gravitee.apim.core.integration.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.gravitee.apim.core.integration.model.CertificateOnlyAccess.BrokerIssue;
 import io.gravitee.apim.core.integration.model.CertificateOnlyAccess.Issue;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -177,5 +179,67 @@ class CertificateOnlyAccessTest {
         );
 
         assertThat(access.messages()).containsExactly("Certificate-only not enforced: basic authentication enabled on Message VPN ms-1");
+    }
+
+    @Test
+    void should_not_check_a_declared_self_hosted_broker_that_does_not_resolve_but_still_check_the_others() {
+        var access = CertificateOnlyAccess.of(
+            "Orders",
+            List.of(
+                broker("ms-onprem", null, null, null),
+                broker("ms-gone", "cloud-gone", "DOES_NOT_EXIST", null),
+                broker("ms-cloud", "cloud-1", "EXISTS", "ENABLED")
+            ),
+            Set.of("ms-onprem", "ms-gone")
+        );
+
+        assertThat(access.issues())
+            .extracting(BrokerIssue::broker, BrokerIssue::issue)
+            .containsExactly(tuple("ms-cloud", Issue.BASIC_AUTH_ENABLED));
+        assertThat(access.selfHosted()).containsExactly("ms-onprem", "ms-gone");
+        assertThat(access.allBrokersChecked()).isFalse();
+    }
+
+    @Test
+    void should_confirm_a_product_whose_only_unchecked_broker_is_declared_self_hosted() {
+        var access = CertificateOnlyAccess.of(
+            "Orders",
+            List.of(broker("ms-onprem", null, null, null), broker("ms-cloud", "cloud-1", "EXISTS", "DISABLED")),
+            Set.of("ms-onprem")
+        );
+
+        assertThat(access.confirmed()).isTrue();
+        assertThat(access.allBrokersChecked()).isFalse();
+    }
+
+    @Test
+    void should_check_a_declared_broker_that_resolves() {
+        var access = CertificateOnlyAccess.of("Orders", List.of(broker("ms-1", "cloud-1", "EXISTS", "ENABLED")), Set.of("ms-1"));
+
+        assertThat(access.issues()).extracting(BrokerIssue::issue).containsExactly(Issue.BASIC_AUTH_ENABLED);
+        assertThat(access.selfHosted()).isEmpty();
+        assertThat(access.allBrokersChecked()).isTrue();
+    }
+
+    @Test
+    void should_check_a_declared_broker_whose_read_failed() {
+        var access = CertificateOnlyAccess.of("Orders", List.of(broker("ms-1", "cloud-1", "READ_FAILED", null)), Set.of("ms-1"));
+
+        assertThat(access.issues()).extracting(BrokerIssue::issue).containsExactly(Issue.NOT_READ);
+        assertThat(access.selfHosted()).isEmpty();
+    }
+
+    @Test
+    void should_hold_an_undeclared_unresolved_broker_next_to_a_declared_one() {
+        var access = CertificateOnlyAccess.of(
+            "Orders",
+            List.of(broker("ms-onprem", null, null, null), broker("ms-other", null, null, null)),
+            Set.of("ms-onprem")
+        );
+
+        assertThat(access.issues())
+            .extracting(BrokerIssue::broker, BrokerIssue::issue)
+            .containsExactly(tuple("ms-other", Issue.NOT_RESOLVED));
+        assertThat(access.confirmed()).isFalse();
     }
 }

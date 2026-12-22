@@ -18,10 +18,13 @@ package io.gravitee.rest.api.management.v2.rest.resource.integration;
 import static assertions.MAPIAssertions.assertThat;
 import static io.gravitee.common.http.HttpStatusCode.BAD_REQUEST_400;
 import static io.gravitee.common.http.HttpStatusCode.FORBIDDEN_403;
+import static io.gravitee.common.http.HttpStatusCode.NOT_FOUND_404;
+import static io.gravitee.common.http.HttpStatusCode.NO_CONTENT_204;
 import static io.gravitee.common.http.HttpStatusCode.OK_200;
 import static io.gravitee.rest.api.management.v2.rest.model.IngestionPreviewResponseApisInner.StateEnum.NEW;
 import static io.gravitee.rest.api.management.v2.rest.resource.integration.IntegrationsResourceTest.INTEGRATION_PROVIDER;
 import static jakarta.ws.rs.client.Entity.json;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -81,10 +84,12 @@ import io.gravitee.rest.api.management.v2.rest.model.IntegrationPlanNotFound;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationProductCertificateOnlyAccess;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationReservedCn;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationReservedPrefixClientId;
+import io.gravitee.rest.api.management.v2.rest.model.IntegrationSelfHostedDeclaration;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationStuckSubscriptions;
 import io.gravitee.rest.api.management.v2.rest.model.Links;
 import io.gravitee.rest.api.management.v2.rest.model.Pagination;
 import io.gravitee.rest.api.management.v2.rest.model.PrimaryOwner;
+import io.gravitee.rest.api.management.v2.rest.model.SelfHostedBrokerDeclaration;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResourceTest;
 import io.gravitee.rest.api.model.ApplicationEntity;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
@@ -1637,6 +1642,185 @@ public class IntegrationResourceTest extends AbstractResourceTest {
 
             assertThat(response).hasStatus(FORBIDDEN_403);
             assertThat(cnReservationCrudServiceInMemory.storage()).hasSize(1);
+        }
+    }
+
+    @Nested
+    class SelfHostedBrokers {
+
+        @BeforeEach
+        void setUp() {
+            auditCrudServiceInMemory.reset();
+            integrationCrudServiceInMemory.initWith(
+                List.of(
+                    IntegrationFixture.anApiIntegration()
+                        .withId(INTEGRATION_ID)
+                        .withAgentState(
+                            new io.gravitee.apim.core.integration.model.IntegrationAgentState(
+                                Set.of("identity", "mtls"),
+                                true,
+                                "org-1",
+                                "org-1",
+                                Map.of(),
+                                Map.of(
+                                    "product-1",
+                                    List.of(
+                                        new io.gravitee.apim.core.integration.model.IntegrationAgentState.Broker(
+                                            "ms-onprem",
+                                            null,
+                                            null,
+                                            null,
+                                            null,
+                                            null,
+                                            "vpn-1"
+                                        ),
+                                        new io.gravitee.apim.core.integration.model.IntegrationAgentState.Broker(
+                                            "ms-cloud",
+                                            "cloud-1",
+                                            "EXISTS",
+                                            "ENABLED",
+                                            "REACHABLE",
+                                            null,
+                                            "vpn-2"
+                                        )
+                                    )
+                                ),
+                                null
+                            )
+                        )
+                )
+            );
+            when(
+                membershipService.getRoles(MembershipReferenceType.ENVIRONMENT, ENVIRONMENT, MembershipMemberType.USER, USER_NAME)
+            ).thenReturn(Set.of(RoleEntity.builder().scope(RoleScope.ENVIRONMENT).name(SystemRole.ADMIN.name()).build()));
+        }
+
+        @AfterEach
+        void tearDown() {
+            auditCrudServiceInMemory.reset();
+            reset(membershipService);
+        }
+
+        @Test
+        void should_declare_a_broker_self_hosted_and_show_it_in_the_integration() {
+            var response = target
+                .path("/self-hosted-brokers/ms-onprem")
+                .request()
+                .put(json(new SelfHostedBrokerDeclaration().acceptance("Basic authentication is disabled")));
+
+            assertThat(response)
+                .hasStatus(OK_200)
+                .asEntity(IntegrationSelfHostedDeclaration.class)
+                .satisfies(declaration -> {
+                    assertThat(declaration.getMessagingServiceId()).isEqualTo("ms-onprem");
+                    assertThat(declaration.getDeclaredBy()).isEqualTo(USER_NAME);
+                    assertThat(declaration.getAcceptance()).isEqualTo("Basic authentication is disabled");
+                    assertThat(declaration.getPrerequisite()).contains("basic authentication disabled");
+                });
+            assertThat(auditCrudServiceInMemory.storage())
+                .singleElement()
+                .extracting(audit -> audit.getEvent())
+                .isEqualTo("SELF_HOSTED_BROKER_DECLARED");
+
+            var agentState = target
+                .request()
+                .get()
+                .readEntity(io.gravitee.rest.api.management.v2.rest.model.Integration.class)
+                .getAgentState();
+            assertThat(agentState.getSelfHostedDeclarations())
+                .extracting(IntegrationSelfHostedDeclaration::getMessagingServiceId, IntegrationSelfHostedDeclaration::getDeclaredBy)
+                .containsExactly(tuple("ms-onprem", USER_NAME));
+            assertThat(agentState.getSelfHostedProductCount()).isEqualTo(1);
+            assertThat(agentState.getCertificateOnlyAccess())
+                .singleElement()
+                .satisfies(access -> {
+                    assertThat(access.getNotCheckedOnAllBrokers()).isNotNull();
+                    assertThat(access.getBrokers())
+                        .extracting(IntegrationBrokerCertificateOnlyIssue::getMessagingServiceId)
+                        .containsExactly("ms-cloud");
+                });
+        }
+
+        @Test
+        void should_refuse_a_broker_that_resolves_in_solace_cloud() {
+            var response = target
+                .path("/self-hosted-brokers/ms-cloud")
+                .request()
+                .put(json(new SelfHostedBrokerDeclaration().acceptance("Basic authentication is disabled")));
+
+            assertThat(response).hasStatus(BAD_REQUEST_400);
+            assertThat(auditCrudServiceInMemory.storage()).isEmpty();
+        }
+
+        @Test
+        void should_refuse_a_declaration_without_acceptance() {
+            var response = target.path("/self-hosted-brokers/ms-onprem").request().put(json(new SelfHostedBrokerDeclaration()));
+
+            assertThat(response).hasStatus(BAD_REQUEST_400);
+            assertThat(auditCrudServiceInMemory.storage()).isEmpty();
+        }
+
+        @Test
+        void should_refuse_a_caller_who_is_not_environment_admin() {
+            when(
+                membershipService.getRoles(MembershipReferenceType.ENVIRONMENT, ENVIRONMENT, MembershipMemberType.USER, USER_NAME)
+            ).thenReturn(Set.of());
+
+            var response = target
+                .path("/self-hosted-brokers/ms-onprem")
+                .request()
+                .put(json(new SelfHostedBrokerDeclaration().acceptance("Basic authentication is disabled")));
+
+            assertThat(response).hasStatus(FORBIDDEN_403);
+        }
+
+        @Test
+        void should_refuse_a_caller_without_environment_integration_update() {
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.ENVIRONMENT_INTEGRATION,
+                    ENVIRONMENT,
+                    RolePermissionAction.UPDATE
+                )
+            ).thenReturn(false);
+
+            var declare = target
+                .path("/self-hosted-brokers/ms-onprem")
+                .request()
+                .put(json(new SelfHostedBrokerDeclaration().acceptance("Basic authentication is disabled")));
+            var withdraw = target.path("/self-hosted-brokers/ms-onprem").request().delete();
+
+            assertThat(declare).hasStatus(FORBIDDEN_403);
+            assertThat(withdraw).hasStatus(FORBIDDEN_403);
+        }
+
+        @Test
+        void should_withdraw_a_declaration() {
+            target
+                .path("/self-hosted-brokers/ms-onprem")
+                .request()
+                .put(json(new SelfHostedBrokerDeclaration().acceptance("Basic authentication is disabled")));
+
+            var response = target.path("/self-hosted-brokers/ms-onprem").request().delete();
+
+            assertThat(response).hasStatus(NO_CONTENT_204);
+            assertThat(auditCrudServiceInMemory.storage())
+                .extracting(audit -> audit.getEvent())
+                .containsExactly("SELF_HOSTED_BROKER_DECLARED", "SELF_HOSTED_BROKER_WITHDRAWN");
+            var agentState = target
+                .request()
+                .get()
+                .readEntity(io.gravitee.rest.api.management.v2.rest.model.Integration.class)
+                .getAgentState();
+            assertThat(agentState.getSelfHostedDeclarations()).isEmpty();
+        }
+
+        @Test
+        void should_answer_404_when_withdrawing_an_undeclared_broker() {
+            var response = target.path("/self-hosted-brokers/ms-onprem").request().delete();
+
+            assertThat(response).hasStatus(NOT_FOUND_404);
         }
     }
 

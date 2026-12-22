@@ -89,7 +89,7 @@ public class CertificateOnlyAccessNotificationDomainService {
                 .stream()
                 .filter(productsToNotify::contains)
                 .forEach(productId -> {
-                    var access = CertificateOnlyAccess.of(api.getName(), after.brokersOf(productId));
+                    var access = after.certificateOnlyAccess(api.getName(), productId);
                     triggerNotificationDomainService.triggerApiNotificationToPrimaryOwner(
                         organizationId,
                         integration.environmentId(),
@@ -107,12 +107,12 @@ public class CertificateOnlyAccessNotificationDomainService {
      * name, so only its issue kinds are compared: one already held as not resolved is not notified again.
      */
     private static boolean isNewHold(IntegrationAgentState before, IntegrationAgentState after, String productId) {
-        var held = heldIssues(CertificateOnlyAccess.of(productId, after.brokersOf(productId)));
+        var held = heldIssues(after.certificateOnlyAccess(productId, productId));
         if (held.isEmpty()) {
             return false;
         }
         var heldBefore = reportedProducts(before).contains(productId)
-            ? heldIssues(CertificateOnlyAccess.of(productId, before.brokersOf(productId)))
+            ? heldIssues(before.certificateOnlyAccess(productId, productId))
             : List.<CertificateOnlyAccess.BrokerIssue>of();
         if (after.brokersOf(productId).isEmpty()) {
             return !issueKinds(held).equals(issueKinds(heldBefore));

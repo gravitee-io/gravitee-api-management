@@ -189,6 +189,16 @@ public class IntegrationRepositoryTest extends AbstractManagementRepositoryTest 
                     )
                     .statusSyncFailure("Status sync not started: not supported by this agent")
                     .couldNotSyncSince(new Date(1700000120000L))
+                    .selfHostedDeclarations(
+                        List.of(
+                            new IntegrationAgentState.SelfHostedDeclaration(
+                                "ms-2",
+                                "admin-1",
+                                new Date(1700000120000L),
+                                "Basic authentication is disabled on the Message VPN"
+                            )
+                        )
+                    )
                     .build()
             )
             .build();

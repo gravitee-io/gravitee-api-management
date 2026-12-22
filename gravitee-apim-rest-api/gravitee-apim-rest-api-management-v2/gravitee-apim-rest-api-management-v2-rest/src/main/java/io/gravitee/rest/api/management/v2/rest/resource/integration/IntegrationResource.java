@@ -21,6 +21,7 @@ import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE
 
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.cn_reservation.use_case.ReleaseCnReservationUseCase;
+import io.gravitee.apim.core.integration.use_case.DeclareSelfHostedBrokerUseCase;
 import io.gravitee.apim.core.integration.use_case.DeleteIngestedApisUseCase;
 import io.gravitee.apim.core.integration.use_case.DeleteIntegrationUseCase;
 import io.gravitee.apim.core.integration.use_case.DiscoveryUseCase;
@@ -29,6 +30,7 @@ import io.gravitee.apim.core.integration.use_case.GetIntegrationHealthUseCase;
 import io.gravitee.apim.core.integration.use_case.GetIntegrationUseCase;
 import io.gravitee.apim.core.integration.use_case.StartIngestIntegrationApisUseCase;
 import io.gravitee.apim.core.integration.use_case.UpdateIntegrationUseCase;
+import io.gravitee.apim.core.integration.use_case.WithdrawSelfHostedBrokerUseCase;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.management.v2.rest.mapper.ApiMapper;
 import io.gravitee.rest.api.management.v2.rest.mapper.DateMapper;
@@ -41,6 +43,8 @@ import io.gravitee.rest.api.management.v2.rest.model.CnReservationReleaseRespons
 import io.gravitee.rest.api.management.v2.rest.model.DeletedIngestedApisResponse;
 import io.gravitee.rest.api.management.v2.rest.model.IngestedApisResponse;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationIngestionResponse;
+import io.gravitee.rest.api.management.v2.rest.model.IntegrationSelfHostedDeclaration;
+import io.gravitee.rest.api.management.v2.rest.model.SelfHostedBrokerDeclaration;
 import io.gravitee.rest.api.management.v2.rest.model.UpdateIntegration;
 import io.gravitee.rest.api.management.v2.rest.pagination.PaginationInfo;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResource;
@@ -116,6 +120,12 @@ public class IntegrationResource extends AbstractResource {
 
     @Inject
     private GetIntegrationHealthUseCase getIntegrationHealthUseCase;
+
+    @Inject
+    private DeclareSelfHostedBrokerUseCase declareSelfHostedBrokerUseCase;
+
+    @Inject
+    private WithdrawSelfHostedBrokerUseCase withdrawSelfHostedBrokerUseCase;
 
     @Inject
     DeleteIngestedApisUseCase deleteIngestedApisUseCase;
@@ -248,6 +258,39 @@ public class IntegrationResource extends AbstractResource {
             .holder(new CnReservationReleaseResponseHolder().id(output.holderId()).name(output.holderName()))
             .latestCertificateExpiry(DateMapper.INSTANCE.map(output.latestCertificateExpiry()))
             .warning(output.warning());
+    }
+
+    @PUT
+    @Path("/self-hosted-brokers/{messagingServiceId}")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Permissions(@Permission(value = RolePermission.ENVIRONMENT_INTEGRATION, acls = { RolePermissionAction.UPDATE }))
+    public IntegrationSelfHostedDeclaration declareSelfHostedBroker(
+        @PathParam("integrationId") String integrationId,
+        @PathParam("messagingServiceId") String messagingServiceId,
+        @Valid @NotNull SelfHostedBrokerDeclaration declaration
+    ) {
+        var output = declareSelfHostedBrokerUseCase.execute(
+            DeclareSelfHostedBrokerUseCase.Input.builder()
+                .integrationId(integrationId)
+                .messagingServiceId(messagingServiceId)
+                .acceptance(declaration.getAcceptance())
+                .auditInfo(getAuditInfo())
+                .build()
+        );
+        return IntegrationMapper.INSTANCE.map(output.declaration()).prerequisite(output.prerequisite());
+    }
+
+    @DELETE
+    @Path("/self-hosted-brokers/{messagingServiceId}")
+    @Permissions(@Permission(value = RolePermission.ENVIRONMENT_INTEGRATION, acls = { RolePermissionAction.UPDATE }))
+    public Response withdrawSelfHostedBroker(
+        @PathParam("integrationId") String integrationId,
+        @PathParam("messagingServiceId") String messagingServiceId
+    ) {
+        withdrawSelfHostedBrokerUseCase.execute(
+            new WithdrawSelfHostedBrokerUseCase.Input(integrationId, messagingServiceId, getAuditInfo())
+        );
+        return Response.noContent().build();
     }
 
     @GET
