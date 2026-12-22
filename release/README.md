@@ -26,6 +26,7 @@ You name the **line** (`4.13` or `4.13.x`), never a version: the version is read
 | --- | --- |
 | `--dry-run` | Pushes disarmed: rehearses the commit, the tag and the bump. Spell it exactly, a near miss is refused. |
 | `--pre-release` | Required for `-alpha.N`, `-beta.N`, `-rc.N`… Refused on a final version. |
+| `--allow-outdated-core` | `prepare_distribution_release` only: releases although the pinned core misses fixes of the branch. |
 | `--with-distribution` | `prepare_core_release` only; the combined command passes it. |
 
 ## What happens
@@ -56,6 +57,7 @@ command ─ checks ─ POST ─▶ prepare pipeline: commit X · tag · bump to 
 | the tag does not exist yet | ✓ | ✓ |
 | `helm/Chart.yaml` `version` and `appVersion` = the version | | ✓ |
 | the pinned core is released and of the same line | | ✓ (skipped by the combined command: CI pins first) |
+| the pinned core has every core commit that also changed an integration test, of the distribution or of the gateway | | in CI, before the tag |
 | the distribution pom has not moved since the core was tagged | | in CI, combined command only |
 
 ## Recipes

@@ -42,6 +42,7 @@ const CI_ACTION: string | undefined = process.env.CI_ACTION;
 const CI_DRY_RUN: string | undefined = process.env.CI_DRY_RUN;
 const CI_GRAVITEEIO_VERSION: string = process.env.CI_GRAVITEEIO_VERSION ?? '';
 const CI_WITH_DISTRIBUTION: string | undefined = process.env.CI_WITH_DISTRIBUTION;
+const CI_ALLOW_OUTDATED_CORE: string | undefined = process.env.CI_ALLOW_OUTDATED_CORE;
 const GIT_BASE_BRANCH: string = process.env.GIT_BASE_BRANCH ?? 'master';
 const GIT_COMMON_COMMIT_HASH: string = process.env.GIT_COMMON_COMMIT_HASH ?? '';
 const APIM_VERSION_PATH: string | undefined = process.env.APIM_VERSION_PATH;
@@ -139,6 +140,7 @@ Promise.all([changed, versionProperties, onlyVersionProperties, dockerTagAsLates
         // trigger, which is where the flag belongs.
         isDryRun: releasedByTag !== undefined ? false : CI_DRY_RUN !== 'false',
         withDistribution: CI_WITH_DISTRIBUTION === 'true',
+        allowOutdatedCore: CI_ALLOW_OUTDATED_CORE === 'true',
         releaseDistributionAfter: distributionAfter,
         graviteeioVersion: releasedByTag ?? CI_GRAVITEEIO_VERSION,
         changedFiles: changes,
