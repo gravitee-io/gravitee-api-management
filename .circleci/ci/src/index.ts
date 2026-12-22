@@ -17,6 +17,7 @@ import {
   chainsDistributionRelease,
   changedFiles,
   changedVersionProperties,
+  changesOnlyVersionProperties,
   coreVersionFromTag,
   diffRef,
   distributionVersionFromTag,
@@ -118,10 +119,13 @@ const changed = comparedWithBase ? changedFiles(diffRef(GIT_COMMON_COMMIT_HASH, 
 const versionProperties = comparedWithBase
   ? changedVersionProperties(diffRef(GIT_COMMON_COMMIT_HASH, GIT_BASE_BRANCH))
   : Promise.resolve([]);
+const onlyVersionProperties = comparedWithBase
+  ? changesOnlyVersionProperties(diffRef(GIT_COMMON_COMMIT_HASH, GIT_BASE_BRANCH))
+  : Promise.resolve(false);
 
-Promise.all([changed, versionProperties, dockerTagAsLatest, releasedTags, supportBranches, releaseDistributionAfter])
+Promise.all([changed, versionProperties, onlyVersionProperties, dockerTagAsLatest, releasedTags, supportBranches, releaseDistributionAfter])
   .then(
-    ([changes, properties, tagAsLatest, tags, branches, distributionAfter]) =>
+    ([changes, properties, onlyProperties, tagAsLatest, tags, branches, distributionAfter]) =>
       ({
         baseBranch: GIT_BASE_BRANCH,
         branch: CIRCLE_BRANCH,
@@ -139,6 +143,7 @@ Promise.all([changed, versionProperties, dockerTagAsLatest, releasedTags, suppor
         graviteeioVersion: releasedByTag ?? CI_GRAVITEEIO_VERSION,
         changedFiles: changes,
         changedVersionProperties: properties,
+        changesOnlyVersionProperties: onlyProperties,
         apimVersionPath: APIM_VERSION_PATH ?? '/home/circleci/project/pom.xml',
         dockerTagAsLatest: tagAsLatest,
         releasedTags: tags,
