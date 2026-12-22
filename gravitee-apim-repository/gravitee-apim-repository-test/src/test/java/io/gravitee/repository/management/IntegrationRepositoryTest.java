@@ -166,7 +166,17 @@ public class IntegrationRepositoryTest extends AbstractManagementRepositoryTest 
                             new IntegrationAgentState.ProductPlanSetting(List.of(), "UNREADABLE")
                         )
                     )
-                    .brokers(Map.of("evtapiprod-7qx2l", new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", "REACHABLE")))
+                    .brokers(
+                        Map.of(
+                            "evtapiprod-7qx2l",
+                            List.of(
+                                new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", "REACHABLE"),
+                                new IntegrationAgentState.Broker("ms-2", null, null, null, null)
+                            ),
+                            "evtapiprod-9mwk4",
+                            List.of(new IntegrationAgentState.Broker("ms-3", "cs-3", "EXISTS", "DISABLED", null))
+                        )
+                    )
                     .statusSyncFailure("Status sync not started: not supported by this agent")
                     .build()
             )
