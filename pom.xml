@@ -407,14 +407,15 @@
       </modules>
     </profile>
     <profile>
-      <id>definition-modules</id>
+      <id>definition-common-modules</id>
       <activation>
         <property>
-          <name>definition-modules</name>
+          <name>definition-common-modules</name>
           <value>true</value>
         </property>
       </activation>
       <modules>
+        <module>gravitee-apim-common</module>
         <module>gravitee-apim-definition</module>
       </modules>
     </profile>
