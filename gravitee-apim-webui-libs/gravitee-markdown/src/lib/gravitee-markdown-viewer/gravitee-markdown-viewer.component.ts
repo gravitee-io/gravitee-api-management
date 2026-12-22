@@ -15,7 +15,7 @@
  */
 import { Component, effect, input, ViewEncapsulation } from '@angular/core';
 import DOMPurify from 'dompurify';
-import { HookParserEntry } from 'ngx-dynamic-hooks';
+import { HookParserEntry, ParseOptions } from 'ngx-dynamic-hooks';
 
 import { componentAttributeNames } from '../components/component-attribute-selectors';
 import { prefixStripperParser } from '../components/prefix-stripper.parser';
@@ -33,6 +33,8 @@ export class GraviteeMarkdownViewerComponent {
   content = input<string>('');
   renderedContent!: string;
   parsers: HookParserEntry[] = prefixStripperParser;
+  // `convertHTMLEntities` would decode the sanitized content before it is parsed as HTML: escaped text would become tags.
+  options: ParseOptions = { sanitize: false, convertHTMLEntities: false };
 
   constructor(private readonly markdownService: GraviteeMarkdownRendererService) {
     effect(() => {
@@ -45,9 +47,7 @@ export class GraviteeMarkdownViewerComponent {
       this.renderedContent = DOMPurify.sanitize(document.body.outerHTML, {
         ADD_TAGS: [...Object.values(ComponentSelector)],
         ADD_ATTR: componentAttributeNames,
-      })
-        // Without this, ngx-dynamic-hooks cuts an attribute value at its first double quote.
-        .replace(/&quot;/g, '&amp;quot;');
+      });
     });
   }
 }

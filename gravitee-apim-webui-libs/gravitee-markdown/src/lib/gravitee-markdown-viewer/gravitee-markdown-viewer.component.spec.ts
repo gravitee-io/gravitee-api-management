@@ -201,6 +201,29 @@ describe('GraviteeMarkdownViewerComponent', () => {
     });
   });
 
+  describe('Text written as entities or code', () => {
+    const TAG = '<img src="x" title="y">';
+    const ENTITIES = '&lt;img src="x" title="y"&gt;';
+
+    it.each([
+      { case: 'entities', content: `a ${ENTITIES} b`, expected: `a ${TAG} b` },
+      { case: 'numeric entities', content: 'a &#60;img src="x" title="y"&#x3e; b', expected: `a ${TAG} b` },
+      { case: 'entities in a gmd-md', content: `<gmd-md>\n${ENTITIES}\n</gmd-md>`, expected: TAG },
+      { case: 'inline code', content: `\`${TAG}\``, expected: TAG },
+      { case: 'inline code in a gmd-md', content: `<gmd-md>\n\`${TAG}\`\n</gmd-md>`, expected: TAG },
+      { case: 'a code block', content: `\`\`\`html\n${TAG}\n\`\`\``, expected: TAG },
+      { case: 'a tag after a backslash', content: `a \\${TAG} b`, expected: `a ${TAG} b` },
+      { case: 'a component in entities', content: '&lt;gmd-input name="a"&gt;', expected: '<gmd-input name="a">' },
+    ])('should keep $case as text', ({ content, expected }) => {
+      component.content = content;
+      fixture.detectChanges();
+
+      const viewer = fixture.nativeElement.querySelector('gmd-viewer').shadowRoot.querySelector('ngx-dynamic-hooks');
+      expect(viewer.querySelector('img, gmd-input')).toBeNull();
+      expect(viewer.textContent.trim()).toEqual(expected);
+    });
+  });
+
   describe('Form field attributes', () => {
     beforeEach(() => {
       TestBed.resetTestingModule();
