@@ -373,6 +373,7 @@ export class MAPIV2ApisFaker {
       subscribe: [],
       publish: [],
       entrypointConnect: [],
+      authenticatedConnect: [],
       interact: [],
       tags: [],
       ...attributes,
