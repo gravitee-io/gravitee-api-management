@@ -156,6 +156,7 @@ public class HaltUserResourcesDomainService {
     public enum ResourceType {
         SUBSCRIPTION,
         API,
+        TOKEN,
     }
 
     /**
@@ -167,6 +168,7 @@ public class HaltUserResourcesDomainService {
         public static final String NOT_PAUSED = "Could not be paused";
         public static final String NOT_STOPPED = "Could not be stopped";
         public static final String FED_BY_KUBERNETES = "Deployed by Kubernetes, to stop there";
+        public static final String NOT_REVOKED = "Could not be revoked";
     }
 
     public record Result(List<String> pausedSubscriptionIds, List<String> stoppedApiIds, List<Failure> failures) {}

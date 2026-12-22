@@ -18,7 +18,10 @@
 <h2 mat-dialog-title>{{ data.again ? 'Suspend user again' : 'Suspend user' }}</h2>
 
 <mat-dialog-content>
-  <p><strong>{{ data.displayName }}</strong> loses access at once: its sessions are revoked and it can no longer log in.</p>
+  <p>
+    <strong>{{ data.displayName }}</strong> loses access at once: its sessions are revoked, it can no longer log in, and its personal access
+    tokens are deleted. After a reactivation, the user logs in again and creates new tokens.
+  </p>
   @if (data.again) {
     <p>Suspending again revokes the sessions opened since, and retries what the previous suspension could not halt.</p>
   }
