@@ -43,6 +43,7 @@ import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import jakarta.ws.rs.core.Response;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -74,15 +75,22 @@ class UsersResourceAccessTest extends AbstractResourceTest {
         return "/organizations/" + ORGANIZATION + "/users";
     }
 
-    @AfterEach
-    public void tearDown() {
-        super.tearDown();
+    /** Shared with the other test classes of the module, which may leave entries behind. */
+    @BeforeEach
+    void resetSharedServices() {
+        userCrudService.reset();
         userAccessService.reset();
         auditCrudService.reset();
         membershipQueryService.reset();
         subscriptionQueryService.reset();
         pauseSubscriptionDomainService.reset();
         personalAccessTokenService.reset();
+    }
+
+    @AfterEach
+    public void tearDown() {
+        super.tearDown();
+        resetSharedServices();
     }
 
     @Nested
