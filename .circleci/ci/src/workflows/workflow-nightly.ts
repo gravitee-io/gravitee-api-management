@@ -20,6 +20,7 @@ import { config } from '../config';
 import { analysisJobFor, BACKEND_SUITES, FRONTEND_SUITES, suiteJobFor } from './groups/analysed-projects';
 import { devEnvironmentJobs } from './groups/dev-environment-jobs';
 import { e2eJobs } from './groups/e2e-jobs';
+import { checkGrapheneVersionsJob } from './groups/check-graphene-versions-job';
 import { chainguardFipsImageJobs } from './groups/chainguard-fips-image-jobs';
 
 /**
@@ -57,6 +58,9 @@ export class NightlyWorkflow {
       // Only the FIPS variants. The chainguard images are built — and scanned — by every branch
       // push, since the environment runs them.
       ...chainguardFipsImageJobs(dynamicConfig, environment),
+
+      // A push does not run it: this is what covers the branch itself.
+      checkGrapheneVersionsJob(dynamicConfig),
 
       // The nx lint & test suites below do not check formatting — this one does. 'all' rather than
       // the pull-request scope: on the reference branch there is no base to compare against.
