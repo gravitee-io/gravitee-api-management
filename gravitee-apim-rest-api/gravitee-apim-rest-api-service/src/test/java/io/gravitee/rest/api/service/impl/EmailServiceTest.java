@@ -1129,6 +1129,90 @@ public class EmailServiceTest {
             .containsExactlyInAnyOrder("noreply@example.com", "noreply@organization.com");
     }
 
+    @Test
+    public void should_warn_once_per_organization_when_the_stored_from_of_a_locked_organization_is_ignored() {
+        when(brandedSenderPolicy.isLocked(anyString())).thenReturn(true);
+        stubStoredSender("Organization <noreply@organization.com>", "[]");
+        stubInstallationSender(PLATFORM_DEFAULT_FROM, "[]");
+        stubTemplateResolution(ORGANIZATION_ID, "Test email title");
+        stubTemplateResolution("org-2", "Test email title");
+
+        List<ILoggingEvent> warnings = warningsWhenSending(
+            ORGANIZATION_CONTEXT,
+            ORGANIZATION_CONTEXT,
+            new ExecutionContext("org-2", "env-2"),
+            ORGANIZATION_CONTEXT
+        );
+
+        assertThat(warnings)
+            .extracting(ILoggingEvent::getFormattedMessage)
+            .allSatisfy(message ->
+                assertThat(message).contains("apim-branded-sender", "installation sender").doesNotContain("@", "organization.com")
+            )
+            .satisfiesExactly(
+                message -> assertThat(message).contains("[" + ORGANIZATION_ID + "]"),
+                message -> assertThat(message).contains("[org-2]")
+            );
+    }
+
+    @Test
+    public void should_warn_when_the_stored_branded_senders_of_a_locked_organization_are_ignored() {
+        when(brandedSenderPolicy.isLocked(ORGANIZATION_ID)).thenReturn(true);
+        stubStoredSender(PLATFORM_DEFAULT_FROM, BRANDED_EXAMPLE_COM);
+        stubInstallationSender(PLATFORM_DEFAULT_FROM, "[]");
+        stubTemplateResolution(ORGANIZATION_ID, "Test email title");
+
+        assertThat(warningsWhenSending(ORGANIZATION_CONTEXT)).hasSize(1);
+    }
+
+    @Test
+    public void should_not_warn_when_a_locked_organization_has_no_stored_sender_to_ignore() {
+        when(brandedSenderPolicy.isLocked(ORGANIZATION_ID)).thenReturn(true);
+        stubStoredSender(PLATFORM_DEFAULT_FROM, "[]");
+        stubInstallationSender(PLATFORM_DEFAULT_FROM, "[]");
+        stubTemplateResolution(ORGANIZATION_ID, "Test email title");
+
+        assertThat(warningsWhenSending(ORGANIZATION_CONTEXT)).isEmpty();
+    }
+
+    @Test
+    public void should_warn_again_when_the_organization_is_locked_again_after_being_unlocked() {
+        when(brandedSenderPolicy.isLocked(ORGANIZATION_ID)).thenReturn(true, true, false, true, true);
+        stubStoredSender("Organization <noreply@organization.com>", "[]");
+        stubInstallationSender(PLATFORM_DEFAULT_FROM, "[]");
+        stubTemplateResolution(ORGANIZATION_ID, "Test email title");
+
+        assertThat(warningsWhenSending(ORGANIZATION_CONTEXT, ORGANIZATION_CONTEXT)).hasSize(1);
+        assertThat(warningsWhenSending(ORGANIZATION_CONTEXT)).isEmpty();
+        assertThat(warningsWhenSending(ORGANIZATION_CONTEXT, ORGANIZATION_CONTEXT)).hasSize(1);
+    }
+
+    @Test
+    public void should_still_send_from_the_installation_sender_when_locked_and_the_context_has_no_organization() throws Exception {
+        when(brandedSenderPolicy.isLocked(null)).thenReturn(true);
+        stubStoredSender("Organization <noreply@organization.com>", "[]");
+        stubInstallationSender(PLATFORM_DEFAULT_FROM, "[]");
+        stubTemplateResolution(null, "Test email title");
+
+        assertThat(warningsWhenSending(new ExecutionContext(null, "env-1"))).hasSize(1);
+
+        assertThat(captureSentMessage().getFrom()).isEqualTo(PLATFORM_DEFAULT_FROM);
+    }
+
+    private List<ILoggingEvent> warningsWhenSending(ExecutionContext... contexts) {
+        return captureLogs(EmailServiceImpl.class, () -> {
+            for (ExecutionContext context : contexts) {
+                service.sendEmailNotification(
+                    context,
+                    new EmailNotificationBuilder().template(TEMPLATE).to("developer@example.com").build()
+                );
+            }
+        })
+            .stream()
+            .filter(event -> event.getLevel() == Level.WARN)
+            .toList();
+    }
+
     private void stubStoredSender(String from, String brandedSendersJson) {
         when(parameterService.findAll(anyList(), anyString(), any(ParameterReferenceType.class), any(ExecutionContext.class))).thenReturn(
             Map.of(
