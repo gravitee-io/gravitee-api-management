@@ -265,7 +265,7 @@ jobs:
       - cmd-azure-artifacts-token
       - run:
           name: Build core
-          command: mvn -s .gravitee.settings.xml clean install --no-transfer-progress --update-snapshots -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=false -T 8 -P all-modules
+          command: mvn -s .gravitee.settings.xml clean install --no-transfer-progress --update-snapshots -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=false -T 8 -P all-modules -Dskip.ui.build=true
           environment:
             BUILD_ID: "1234"
             BUILD_NUMBER: "1234"
@@ -299,29 +299,6 @@ jobs:
             - ./gravitee-apim-rest-api/gravitee-apim-rest-api-management/gravitee-apim-rest-api-management-rest/target/classes/console-openapi.*
             - ./gravitee-apim-distribution/gravitee-apim-distribution-standalone/gravitee-apim-distribution-standalone-rest-api/target/distribution
             - ./gravitee-apim-distribution/gravitee-apim-distribution-standalone/gravitee-apim-distribution-standalone-gateway/target/distribution
-  job-check-graphene-versions:
-    docker:
-      - image: cimg/node:24.22.1
-    resource_class: small
-    steps:
-      - checkout
-      - attach_workspace:
-          at: .
-      - restore_cache:
-          keys:
-            - gravitee-api-management-v16-check-graphene-versions-{{ checksum ".circleci/ci/package-lock.json" }}
-      - run:
-          name: Install CI project dependencies
-          command: npm ci --prefer-offline --no-audit --no-fund
-          working_directory: .circleci/ci
-      - save_cache:
-          paths:
-            - .circleci/ci/node_modules
-          key: gravitee-api-management-v16-check-graphene-versions-{{ checksum ".circleci/ci/package-lock.json" }}
-      - run:
-          name: Check graphene versions across bundled Gamma modules
-          command: npx ts-node src/graphene-versions/check.ts
-          working_directory: .circleci/ci
   job-test-definition:
     docker:
       - image: cimg/openjdk:25.0.3
@@ -695,88 +672,6 @@ jobs:
           path: gravitee-gamma/gravitee-gamma-module-portals/coverage/junit.xml
       - store_artifacts:
           path: gravitee-gamma/gravitee-gamma-module-portals/coverage/lcov.info
-  job-nx-format-check:
-    docker:
-      - image: cimg/node:24.22.1
-    resource_class: medium
-    steps:
-      - checkout
-      - cmd-install-yarn
-      - cmd-workspace-install
-      - attach_workspace:
-          at: .
-      - run:
-          name: Check prettier formatting for nx projects
-          command: yarn prettier
-      - cmd-notify-on-failure
-  job-nx-webui-lint-test:
-    parameters:
-      apim-ui-project-workdir:
-        type: string
-        default: ""
-        description: the directory name of the UI project
-      nx-project:
-        type: string
-        default: ""
-        description: the Nx project name
-      resource_class:
-        type: string
-        default: medium
-        description: Resource class to use for executor
-      max-workers:
-        type: string
-        default: 35%
-        description: Maximum number of workers for Jest tests
-    docker:
-      - image: cimg/node:24.22.1
-    resource_class: << parameters.resource_class >>
-    steps:
-      - checkout
-      - cmd-install-yarn
-      - cmd-workspace-install
-      - attach_workspace:
-          at: .
-      - run:
-          name: Check License
-          command: yarn nx run << parameters.nx-project >>:lint-license
-      - run:
-          name: Run ESLint
-          command: yarn nx run << parameters.nx-project >>:lint-eslint
-      - run:
-          name: Run unit tests
-          command: yarn << parameters.nx-project >>:test:ci
-      - cmd-notify-on-failure
-      - persist_to_workspace:
-          root: .
-          paths:
-            - << parameters.apim-ui-project-workdir >>/coverage/lcov.info
-      - store_artifacts:
-          path: << parameters.apim-ui-project-workdir >>/coverage/lcov.info
-      - store_test_results:
-          path: << parameters.apim-ui-project-workdir >>/coverage/junit.xml
-  job-gamma-webui-build:
-    docker:
-      - image: cimg/node:24.22.1
-    resource_class: large
-    steps:
-      - checkout
-      - attach_workspace:
-          at: .
-      - setup_remote_docker:
-          version: default
-      - cmd-install-yarn
-      - cmd-workspace-install
-      - run:
-          name: Update Build version
-          command: "sed -i 's/\"version\": \".*\"/\"version\": \"4.2.3-SNAPSHOT\"/' gravitee-gamma/gravitee-gamma-control-plane-webui/build.json"
-      - run:
-          name: Build Gamma UI
-          command: NODE_OPTIONS=--max_old_space_size=4086 yarn gamma-console:build:prod
-      - cmd-notify-on-failure
-      - persist_to_workspace:
-          root: .
-          paths:
-            - gravitee-gamma/gravitee-gamma-control-plane-webui/dist
   job-validate-workflow-status:
     docker:
       - image: cimg/base:stable
@@ -812,12 +707,6 @@ workflows:
             - cicd-orchestrator
           requires:
             - Validate backend
-      - job-check-graphene-versions:
-          name: Check graphene versions
-          context:
-            - cicd-orchestrator
-          requires:
-            - Build backend
       - job-test-definition:
           name: Test definition & common
           context:
@@ -924,28 +813,11 @@ workflows:
           name: Test gamma UI
           context:
             - cicd-orchestrator
-      - job-nx-format-check:
-          name: Check prettier formatting for nx projects
-          context:
-            - cicd-orchestrator
-      - job-nx-webui-lint-test:
-          name: Lint & test Gamma Console
-          context:
-            - cicd-orchestrator
-          apim-ui-project-workdir: gravitee-gamma/gravitee-gamma-control-plane-webui
-          nx-project: gamma-console
-          resource_class: xlarge
-          max-workers: "4"
-      - job-gamma-webui-build:
-          name: Build Gamma Console
-          context:
-            - cicd-orchestrator
       - job-validate-workflow-status:
           name: Validate workflow status
           requires:
             - Helm Chart - Lint & Test
             - Build backend
-            - Check graphene versions
             - Test definition & common
             - Test gateway
             - Test gateway integration
@@ -956,9 +828,6 @@ workflows:
             - Test kafka-explorer
             - Test gamma
             - Test gamma UI
-            - Check prettier formatting for nx projects
-            - Lint & test Gamma Console
-            - Build Gamma Console
 orbs:
   keeper: gravitee-io/keeper@0.7.4
   helm: circleci/helm@3.0.0
