@@ -18,8 +18,10 @@ package io.gravitee.rest.api.service.impl;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import io.gravitee.apim.core.notification.model.*;
 import io.gravitee.common.http.HttpMethod;
@@ -33,12 +35,15 @@ import io.gravitee.rest.api.service.notification.Hook;
 import io.gravitee.rest.api.service.notifiers.WebNotifierService;
 import io.gravitee.rest.api.service.notifiers.WebhookNotifierPolicy;
 import io.gravitee.rest.api.service.notifiers.impl.WebhookNotifierServiceImpl;
+import io.gravitee.rest.api.service.spring.ImportConfiguration;
 import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -53,12 +58,16 @@ public class WebhookNotifierServiceImplTest {
     @Mock
     private WebNotifierService webNotifierService;
 
+    @Mock
+    private ImportConfiguration importConfiguration;
+
     @InjectMocks
     private WebhookNotifierServiceImpl webhookNotifierService;
 
     @BeforeEach
     void setUp() {
         useWebhookPolicy(new MockEnvironment().withProperty("notifiers.webhook.whitelist[0]", "http://example.com/webhook"));
+        lenient().when(importConfiguration.isAllowImportFromPrivate()).thenReturn(true);
     }
 
     private void useWebhookPolicy(MockEnvironment environment) {
@@ -199,6 +208,55 @@ public class WebhookNotifierServiceImplTest {
         webhookNotifierService.trigger(ORGANIZATION_ID, ApiHook.API_STARTED, genericNotificationConfig, new HashMap<>());
 
         verify(webNotifierService, never()).request(anyString(), any(), anyString(), any(), anyString(), anyBoolean());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "http://127.0.0.1:18083/hooks", "https://invalid-url.not-exist.invalid/hooks" })
+    public void shouldNotSendWebhookWhenTheDestinationIsNotAllowed(String url) {
+        when(importConfiguration.isAllowImportFromPrivate()).thenReturn(false);
+        useWebhookPolicy(new MockEnvironment());
+
+        webhookNotifierService.trigger(ORGANIZATION_ID, ApiHook.API_STARTED, webhook(url), new HashMap<>());
+
+        verify(webNotifierService, never()).request(anyString(), any(), anyString(), any(), anyString(), anyBoolean());
+    }
+
+    @Test
+    public void shouldNotSendWebhookWhenTheConfigIsMissing() {
+        when(importConfiguration.isAllowImportFromPrivate()).thenReturn(false);
+        useWebhookPolicy(new MockEnvironment());
+
+        webhookNotifierService.trigger(ORGANIZATION_ID, ApiHook.API_STARTED, webhook(null), new HashMap<>());
+
+        verify(webNotifierService, never()).request(anyString(), any(), anyString(), any(), anyString(), anyBoolean());
+    }
+
+    @Test
+    public void shouldSendWebhookToAPrivateDestinationWhenPrivateDestinationsAreAllowed() {
+        when(importConfiguration.isAllowImportFromPrivate()).thenReturn(true);
+        useWebhookPolicy(new MockEnvironment());
+
+        webhookNotifierService.trigger(ORGANIZATION_ID, ApiHook.API_STARTED, webhook("http://127.0.0.1:18083/hooks"), new HashMap<>());
+
+        verify(webNotifierService).request(anyString(), any(), anyString(), any(), anyString(), anyBoolean());
+    }
+
+    @Test
+    public void shouldSendWebhookToAPrivateDestinationThatMatchesTheWhitelist() {
+        when(importConfiguration.isAllowImportFromPrivate()).thenReturn(false);
+        useWebhookPolicy(new MockEnvironment().withProperty("notifiers.webhook.whitelist[0]", "http://127.0.0.1:18083"));
+
+        webhookNotifierService.trigger(ORGANIZATION_ID, ApiHook.API_STARTED, webhook("http://127.0.0.1:18083/hooks"), new HashMap<>());
+
+        verify(webNotifierService).request(anyString(), any(), anyString(), any(), anyString(), anyBoolean());
+    }
+
+    private static GenericNotificationConfig webhook(String url) {
+        GenericNotificationConfig genericNotificationConfig = new GenericNotificationConfig();
+        genericNotificationConfig.setId("123");
+        genericNotificationConfig.setNotifier("default-webhook");
+        genericNotificationConfig.setConfig(url);
+        return genericNotificationConfig;
     }
 
     @Nested

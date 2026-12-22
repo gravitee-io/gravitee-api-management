@@ -1849,6 +1849,15 @@ public class UserServiceTest {
     }
 
     @Test
+    public void shouldDropRedirectUrlWhenItHasNoConnectionHost() {
+        setField(userService, "portalWhitelist", List.of("https://portal.example.com"));
+
+        String sanitizedUrl = invokeMethod(userService, "sanitizePortalRedirectUrl", EXECUTION_CONTEXT, "/reset");
+
+        assertNull(sanitizedUrl);
+    }
+
+    @Test
     public void shouldDropRedirectUrlWhenWhitelistIsEmptyAndNoPortalUrlIsResolvable() {
         setField(userService, "portalWhitelist", List.of());
         when(installationAccessQueryService.getPortalUrls(ENVIRONMENT)).thenReturn(List.of());

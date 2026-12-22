@@ -36,6 +36,11 @@ class WebhookNotifierPolicyTest {
         }
 
         @Test
+        void should_expose_the_configured_whitelist() {
+            assertThat(policy.getWhitelist()).containsExactly("https://a.example/");
+        }
+
+        @Test
         void should_reject_a_host_that_only_shares_the_entry_without_its_slash() {
             assertThat(policy.isAllowed("https://a.example.evil/")).isFalse();
         }

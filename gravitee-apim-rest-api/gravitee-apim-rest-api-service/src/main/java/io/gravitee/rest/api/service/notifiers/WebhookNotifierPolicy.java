@@ -24,7 +24,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Applies {@code notifiers.webhook.enabled} and {@code notifiers.webhook.whitelist} to the URLs of webhook
- * notifications. An empty whitelist allows every URL.
+ * notifications. An empty whitelist does not restrict the host; private destinations still follow
+ * {@code imports.allow-from-private} unless the URL matches a whitelist entry.
  */
 @Component
 public class WebhookNotifierPolicy {
@@ -53,6 +54,10 @@ public class WebhookNotifierPolicy {
 
     public boolean isAllowed(String url) {
         return enabled && isWhitelisted(url);
+    }
+
+    public List<String> getWhitelist() {
+        return List.copyOf(whitelist);
     }
 
     private boolean isWhitelisted(String url) {

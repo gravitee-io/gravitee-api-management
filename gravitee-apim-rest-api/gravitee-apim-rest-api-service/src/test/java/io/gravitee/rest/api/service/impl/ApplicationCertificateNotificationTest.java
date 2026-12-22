@@ -56,6 +56,7 @@ import io.gravitee.rest.api.service.notification.NotificationParamsBuilder;
 import io.gravitee.rest.api.service.notifiers.WebNotifierService;
 import io.gravitee.rest.api.service.notifiers.WebhookNotifierPolicy;
 import io.gravitee.rest.api.service.notifiers.impl.WebhookNotifierServiceImpl;
+import io.gravitee.rest.api.service.spring.ImportConfiguration;
 import java.io.StringReader;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -443,6 +444,9 @@ class ApplicationCertificateNotificationTest {
             "webhookNotifierPolicy",
             new WebhookNotifierPolicy(new MockEnvironment().withProperty("notifiers.webhook.whitelist[0]", "http://example.com/webhook"))
         );
+        ImportConfiguration importConfiguration = mock(ImportConfiguration.class);
+        when(importConfiguration.isAllowImportFromPrivate()).thenReturn(true);
+        ReflectionTestUtils.setField(webhook, "importConfiguration", importConfiguration);
         GenericNotificationConfig config = new GenericNotificationConfig();
         config.setId("notification-1");
         config.setConfig("http://example.com/webhook");

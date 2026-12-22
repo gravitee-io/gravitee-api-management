@@ -780,9 +780,11 @@ documentation:
     max-content-size: -1 # Max size of content in bytes to be stored in audit logs when importing an API. Default is -1 meaning their is no limit.
 
 #imports:
-  # Enable / disable import from private hosts. Enabled by default. (See https://en.wikipedia.org/wiki/Private_network)
-#  allow-from-private: true
-  # Empty whitelist means all urls are allowed. Note: allow-from-private is ignored when whitelist is defined.
+  # Enable / disable Management API fetches from private hosts, including API imports, documentation pages,
+  # HTTP messages and webhook notifications. Disabled by default. (See https://en.wikipedia.org/wiki/Private_network)
+#  allow-from-private: false
+  # Empty whitelist means public urls are allowed; private destinations still follow allow-from-private.
+  # Note: allow-from-private is ignored when whitelist is defined.
   # Documentation page sources (http, git, GitHub, GitLab and Bitbucket fetchers) accept http, https, ssh and git urls
   # and the scp-like form user@host:path, whatever the whitelist says; local paths and file: urls are refused.
   # A whitelist entry is a prefix of the source address as written, so an scp-like address needs an entry in that form
@@ -832,7 +834,8 @@ notifiers:
 #      keyStorePassword:
 #  webhook:
 #    enabled: true
-    # Empty whitelist means all urls are allowed.
+    # Empty whitelist means public urls are allowed. Private destinations also require
+    # imports.allow-from-private, unless the URL matches a whitelist entry.
 #    whitelist:
 #      - https://whitelist.domain1.com
 #      - https://restricted.domain2.com/whitelisted/path

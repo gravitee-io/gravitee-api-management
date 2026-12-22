@@ -20,17 +20,23 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.common.http.HttpMethod;
 import io.gravitee.rest.api.service.HttpClientService;
 import io.gravitee.rest.api.service.exceptions.ApiDefinitionFetchException;
+import io.gravitee.rest.api.service.exceptions.UrlForbiddenException;
+import io.gravitee.rest.api.service.spring.ImportConfiguration;
 import io.vertx.core.buffer.Buffer;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.support.PropertySourcesPlaceholderConfigurer;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class FetchApiDefinitionFromUrlDomainServiceImplTest {
@@ -77,5 +83,22 @@ class FetchApiDefinitionFromUrlDomainServiceImplTest {
         assertThatThrownBy(() -> service.fetch(ORGANIZATION_ID, URL, List.of(), false))
             .isInstanceOf(ApiDefinitionFetchException.class)
             .hasMessageNotContainingAny("404", "Connection refused");
+    }
+
+    @Test
+    void should_refuse_a_private_url_before_fetching() {
+        boolean allowPrivate;
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.register(PropertySourcesPlaceholderConfigurer.class);
+            context.register(ImportConfiguration.class);
+            context.refresh();
+            allowPrivate = context.getBean(ImportConfiguration.class).isAllowImportFromPrivate();
+        }
+
+        assertThatThrownBy(() ->
+            service.fetch(ORGANIZATION_ID, "http://127.0.0.1:18083/api-definition.json", List.of(), allowPrivate)
+        ).isInstanceOf(UrlForbiddenException.class);
+
+        verify(httpClientService, never()).request(any(), any(), any(), any(), any(), any());
     }
 }
