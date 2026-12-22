@@ -175,7 +175,7 @@ public class JdbcLicenseRepository extends JdbcAbstractPageableRepository<Licens
 
             Long total = jdbcTemplate.queryForObject("select count(*) from " + this.tableName + where, Long.class, args.toArray());
             List<License> licenses = jdbcTemplate.query(
-                select + " order by reference_type, reference_id " + createPagingClause(pageable.pageSize(), pageable.from()),
+                select + " order by reference_id, reference_type " + createPagingClause(pageable.pageSize(), pageable.from()),
                 getRowMapper(),
                 args.toArray()
             );
