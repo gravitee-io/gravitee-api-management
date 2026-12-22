@@ -69,7 +69,7 @@ export const MODULE_CATALOG = [
     {
         id: 'esm',
         label: 'Event Stream Management',
-        tagline: 'Manage Kafka clusters, services, and event mesh',
+        tagline: 'Manage Kafka and MQTT services, clusters, and event mesh',
         overviewUrl:
             'https://www.gravitee.io/platform/kafka-gateway?utm_campaign=61447086-AI%20Hub%20Product%20Cross-sell&utm_source=aihub&utm_medium=product&utm_content=kafkagateway',
     },
