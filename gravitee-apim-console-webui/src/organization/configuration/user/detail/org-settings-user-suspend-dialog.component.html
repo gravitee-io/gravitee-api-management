@@ -1,0 +1,34 @@
+<!--
+
+    Copyright (C) 2015 The Gravitee team (http://gravitee.io)
+
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+            http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+
+-->
+<h2 mat-dialog-title>{{ data.again ? 'Suspend user again' : 'Suspend user' }}</h2>
+
+<mat-dialog-content>
+  <p><strong>{{ data.displayName }}</strong> loses access at once: its sessions are revoked and it can no longer log in.</p>
+  @if (data.again) {
+    <p>Suspending again revokes the sessions opened since, and retries what the previous suspension could not halt.</p>
+  }
+  <mat-checkbox [formControl]="haltResources" data-testid="user-suspend-halt-resources">
+    Also pause the accepted subscriptions of the applications it owns, and stop the started APIs it owns
+  </mat-checkbox>
+  <p>A reactivation resumes neither the subscriptions nor the APIs.</p>
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+  <button mat-button [mat-dialog-close]="undefined">Cancel</button>
+  <button mat-flat-button color="warn" (click)="onSuspend()" data-testid="user-suspend-confirm">Suspend</button>
+</mat-dialog-actions>
