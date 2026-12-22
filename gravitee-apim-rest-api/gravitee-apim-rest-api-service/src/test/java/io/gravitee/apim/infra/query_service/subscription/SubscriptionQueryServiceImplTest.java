@@ -19,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -38,6 +39,7 @@ import java.time.ZoneId;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -233,6 +235,33 @@ public class SubscriptionQueryServiceImplTest {
             assertThat(throwable)
                 .isInstanceOf(TechnicalDomainException.class)
                 .hasMessage("An error occurs while trying to find active plan's subscription");
+        }
+    }
+
+    @Nested
+    class FindAcceptedByApplicationIds {
+
+        @Test
+        void should_search_the_accepted_subscriptions_of_the_applications_whatever_they_subscribe_to() throws TechnicalException {
+            when(subscriptionRepository.search(any())).thenAnswer(invocation -> List.of(aSubscription("s1").application("app-1").build()));
+
+            var result = service.findAcceptedByApplicationIds(Set.of("app-1", "app-2"));
+
+            assertThat(result).extracting(SubscriptionEntity::getId).containsExactly("s1");
+            var captor = ArgumentCaptor.forClass(SubscriptionCriteria.class);
+            verify(subscriptionRepository).search(captor.capture());
+            assertThat(captor.getValue()).satisfies(criteria -> {
+                assertThat(criteria.getStatuses()).containsExactly("ACCEPTED");
+                assertThat(criteria.getApplications()).containsExactlyInAnyOrder("app-1", "app-2");
+                assertThat(criteria.getApis()).isNullOrEmpty();
+            });
+        }
+
+        @Test
+        void should_not_search_without_applications() throws TechnicalException {
+            assertThat(service.findAcceptedByApplicationIds(Set.of())).isEmpty();
+
+            verify(subscriptionRepository, never()).search(any());
         }
     }
 

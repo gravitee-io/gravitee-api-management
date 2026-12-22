@@ -27,6 +27,7 @@ import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
@@ -77,6 +78,22 @@ public class SubscriptionQueryServiceImpl implements SubscriptionQueryService {
             return subscriptionRepository.search(criteria).stream().map(subscriptionAdapter::toEntity).toList();
         } catch (TechnicalException e) {
             throw new TechnicalDomainException("An error occurs while trying to find active plan's subscription", e);
+        }
+    }
+
+    @Override
+    public List<SubscriptionEntity> findAcceptedByApplicationIds(Set<String> applicationIds) {
+        if (applicationIds.isEmpty()) {
+            return List.of();
+        }
+        var criteria = SubscriptionCriteria.builder()
+            .statuses(List.of(SubscriptionStatus.ACCEPTED.name()))
+            .applications(List.copyOf(applicationIds))
+            .build();
+        try {
+            return subscriptionRepository.search(criteria).stream().map(subscriptionAdapter::toEntity).toList();
+        } catch (TechnicalException e) {
+            throw new TechnicalDomainException("An error occurs while trying to find the subscriptions of applications", e);
         }
     }
 
