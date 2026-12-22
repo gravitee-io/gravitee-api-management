@@ -15,9 +15,34 @@
  */
 import { commands, Config } from '../../circleci-config';
 import { config } from '../../config';
+import { VERSIONS_WITHOUT_REPOSITORY_TESTS } from '../../workflows/groups/changed-files';
 import { AbstractTestJob } from './abstract-job-test';
 import { UbuntuExecutor } from '../../executors';
 import { CircleCIEnvironment } from '../../pipelines';
+
+const RESOLVED_DEPENDENCIES = 'target/resolved-dependencies.txt';
+
+/**
+ * A root pom change that only bumps VERSIONS_WITHOUT_REPOSITORY_TESTS skips this job, which holds as
+ * long as no repository module resolves what they govern. Read from the run itself: whatever changes
+ * those dependencies runs this job.
+ */
+function checkVersionsWithoutTests(): commands.Run {
+  const groups = [...new Set(Object.values(VERSIONS_WITHOUT_REPOSITORY_TESTS))].map((group) => group.replace(/\./g, '\\.'));
+  return new commands.Run({
+    name: 'Check the versions that skip this job',
+    command: `RESOLVED=$(find gravitee-apim-repository -path '*/${RESOLVED_DEPENDENCIES}')
+if [ -z "$RESOLVED" ]; then
+  echo "No resolved dependencies to check."
+  exit 1
+fi
+if grep -HE '^ *(${groups.join('|')}):' $RESOLVED; then
+  echo "A repository module resolves the dependencies above, but a bump of their version skips this job."
+  echo "Remove their property from VERSIONS_WITHOUT_REPOSITORY_TESTS in .circleci/ci/src/workflows/groups/changed-files.ts"
+  exit 1
+fi`,
+  });
+}
 
 export class TestRepositoryJob extends AbstractTestJob {
   public static create(dynamicConfig: Config, environment: CircleCIEnvironment) {
@@ -30,8 +55,9 @@ export class TestRepositoryJob extends AbstractTestJob {
           name: `Run repository tests`,
           // Need to use `verify` phase to get repo-test's jar build and shared to mongodb and jdbc repos
           // and then collect and merge all coverage reports
-          command: `mvn --fail-fast -s ${config.maven.settingsFile} verify --no-transfer-progress -Drepository-modules -Dskip.validation=true -Dgravitee.archrules.skip=true -T 2C`,
+          command: `mvn --fail-fast -s ${config.maven.settingsFile} verify --no-transfer-progress -Drepository-modules -Dskip.validation=true -Dgravitee.archrules.skip=true -T 2C dependency:list -DoutputFile=${RESOLVED_DEPENDENCIES}`,
         }),
+        checkVersionsWithoutTests(),
       ],
       UbuntuExecutor.create('large'),
       ['gravitee-apim-repository/gravitee-apim-repository-coverage/target/site/jacoco-aggregate/'],
