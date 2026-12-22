@@ -48,7 +48,7 @@ export interface TasksResponse {
 
 export type TaskCategory = 'SUBSCRIPTION' | 'API_REVIEW' | 'CHANGES_REQUESTED' | 'USER_REGISTRATION' | 'API_PROMOTION' | 'HUMAN_APPROVAL';
 
-export type TaskAreaKey = 'apim' | 'esm' | 'mcp' | 'ai' | 'llm' | 'kafka' | 'users' | 'aim';
+export type TaskAreaKey = 'apim' | 'esm' | 'mcp' | 'ai' | 'llm' | 'kafka' | 'mqtt' | 'users' | 'aim';
 
 export interface TaskArea {
     readonly key: TaskAreaKey;
