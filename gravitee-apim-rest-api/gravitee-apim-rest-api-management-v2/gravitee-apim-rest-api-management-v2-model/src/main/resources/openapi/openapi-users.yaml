@@ -131,6 +131,50 @@ paths:
                 default:
                     $ref: "#/components/responses/Error"
 
+    /users/{userId}/_suspend:
+        parameters:
+            - $ref: "#/components/parameters/userIdParam"
+        post:
+            tags:
+                - Users
+            summary: Suspend a user
+            description: |
+                Block an active user at once: every session the user holds is revoked, and logins, personal access
+                tokens and session renewals are refused on every Management API node within seconds. The user keeps
+                its memberships, so a reactivation restores its access as it was.
+
+                Suspending a suspended user revokes again the sessions opened since. Only an active or suspended user
+                can be suspended, and nobody can suspend themselves.
+
+                User must have the ORGANIZATION_USERS[UPDATE] permission.
+            operationId: suspendUser
+            responses:
+                "204":
+                    description: The user is suspended.
+                default:
+                    $ref: "#/components/responses/Error"
+
+    /users/{userId}/_reactivate:
+        parameters:
+            - $ref: "#/components/parameters/userIdParam"
+        post:
+            tags:
+                - Users
+            summary: Reactivate a suspended user
+            description: |
+                Give a suspended user its access back. The sessions revoked by the suspension stay revoked: the user
+                has to log in again.
+
+                Reactivating an active user changes nothing. Only an active or suspended user can be reactivated.
+
+                User must have the ORGANIZATION_USERS[UPDATE] permission.
+            operationId: reactivateUser
+            responses:
+                "204":
+                    description: The user is active.
+                default:
+                    $ref: "#/components/responses/Error"
+
 components:
     schemas:
         UserApi:
