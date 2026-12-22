@@ -82,6 +82,7 @@ import io.gravitee.apim.core.installation.query_service.InstallationAccessQueryS
 import io.gravitee.apim.core.license.domain_service.GraviteeLicenseDomainService;
 import io.gravitee.apim.core.member.domain_service.CRDMembersDomainService;
 import io.gravitee.apim.core.member.domain_service.ValidateCRDMembersDomainService;
+import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.newtai.service_provider.NewtAIProvider;
 import io.gravitee.apim.core.parameters.domain_service.ParametersDomainService;
 import io.gravitee.apim.core.permission.domain_service.PermissionDomainService;
@@ -820,7 +821,8 @@ public class ResourceContextConfiguration {
         CloseSubscriptionDomainService closeSubscriptionDomainService,
         ApiCrudService apiCrudService,
         PlanCrudService planCrudService,
-        SubscriptionCrudService subscriptionCrudService
+        SubscriptionCrudService subscriptionCrudService,
+        ApplicationPrimaryOwnerDomainService applicationPrimaryOwnerDomainService
     ) {
         return new SubscriptionCRDSpecDomainServiceImpl(
             subscriptionService,
@@ -829,7 +831,8 @@ public class ResourceContextConfiguration {
             closeSubscriptionDomainService,
             apiCrudService,
             planCrudService,
-            subscriptionCrudService
+            subscriptionCrudService,
+            applicationPrimaryOwnerDomainService
         );
     }
 

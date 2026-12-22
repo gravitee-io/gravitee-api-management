@@ -18,6 +18,7 @@ package io.gravitee.apim.infra.domain_service.subscription;
 import io.gravitee.apim.core.api.crud_service.ApiCrudService;
 import io.gravitee.apim.core.api.exception.ApiNotFoundException;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
 import io.gravitee.apim.core.subscription.domain_service.AcceptSubscriptionDomainService;
@@ -64,6 +65,8 @@ public class SubscriptionCRDSpecDomainServiceImpl implements SubscriptionCRDSpec
     private final PlanCrudService planCrudService;
 
     private final SubscriptionCrudService subscriptionCrudService;
+
+    private final ApplicationPrimaryOwnerDomainService applicationPrimaryOwnerDomainService;
 
     @Override
     public SubscriptionEntity createOrUpdate(AuditInfo auditInfo, String apiId, SubscriptionCRDSpec spec) {
@@ -156,6 +159,8 @@ public class SubscriptionCRDSpecDomainServiceImpl implements SubscriptionCRDSpec
 
     private SubscriptionEntity restoreAsAccepted(AuditInfo auditInfo, SubscriptionEntity existing, SubscriptionCRDSpec spec) {
         log.debug("Restoring closed subscription [{}]", spec.getId());
+        // Checked before the restore: the path with API keys accepts without going through the accept service.
+        applicationPrimaryOwnerDomainService.assertNotSuspended(auditInfo.organizationId(), existing.getApplicationId());
         subscriptionService.restore(toExecutionContext(auditInfo), existing.getId());
         return getAutoAccept(auditInfo, spec, existing.getId());
     }
