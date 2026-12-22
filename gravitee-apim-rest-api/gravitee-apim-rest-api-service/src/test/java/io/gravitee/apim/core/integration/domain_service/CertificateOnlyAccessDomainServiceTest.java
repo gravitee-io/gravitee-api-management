@@ -30,6 +30,7 @@ import io.gravitee.apim.infra.adapter.GraviteeJacksonMapper;
 import io.gravitee.definition.model.federation.FederatedPlan;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.rest.api.model.context.OriginContext;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -127,6 +128,27 @@ class CertificateOnlyAccessDomainServiceTest {
         givenBrokers(Map.of(PRODUCT_ID, List.of(ENABLED)));
 
         assertThat(service.notCheckedOnAllBrokers(MTLS_PLAN)).isEmpty();
+    }
+
+    @Test
+    void should_let_an_mtls_plan_through_when_its_unresolved_broker_is_declared_self_hosted() {
+        var unresolved = new IntegrationAgentState.Broker("ms-onprem", null, null, null, null, null, null);
+        integrationCrudService.initWith(
+            List.of(
+                IntegrationFixture.anApiIntegration()
+                    .withId(INTEGRATION_ID)
+                    .withAgentState(
+                        IntegrationAgentState.initial()
+                            .withBrokers(Map.of(PRODUCT_ID, List.of(DISABLED, unresolved)))
+                            .withSelfHostedDeclaration(
+                                new IntegrationAgentState.SelfHostedDeclaration("ms-onprem", "admin", Instant.EPOCH, "accepted")
+                            )
+                    )
+            )
+        );
+
+        assertThat(service.holdReason(MTLS_PLAN)).isEmpty();
+        assertThat(service.notCheckedOnAllBrokers(MTLS_PLAN)).contains("Gravitee does not check certificate-only access on all brokers");
     }
 
     @Test

@@ -16,19 +16,21 @@
 package io.gravitee.apim.core.integration.model;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
  * Whether a provider product only lets clients in with a certificate: every broker behind it is a Solace Cloud broker read
  * with basic authentication disabled. Anything else, a broker never read included, leaves it not confirmed: Gravitee never
- * infers a self-hosted broker.
+ * infers a self-hosted broker. A broker an environment admin declared self-hosted is not checked while it does not resolve.
  *
  * @param product the product named in the messages
  * @param issues why each broker is not confirmed, empty when the product is confirmed
+ * @param selfHosted the messaging service ids of the brokers not checked because they are declared self-hosted
  */
-public record CertificateOnlyAccess(String product, List<BrokerIssue> issues) {
+public record CertificateOnlyAccess(String product, List<BrokerIssue> issues, List<String> selfHosted) {
     static final String EXISTS = "EXISTS";
     static final String DOES_NOT_EXIST = "DOES_NOT_EXIST";
     static final String ENABLED = "ENABLED";
@@ -58,19 +60,34 @@ public record CertificateOnlyAccess(String product, List<BrokerIssue> issues) {
         }
     }
 
+    public CertificateOnlyAccess(String product, List<BrokerIssue> issues) {
+        this(product, issues, List.of());
+    }
+
     public static CertificateOnlyAccess of(String product, List<IntegrationAgentState.Broker> brokers) {
+        return of(product, brokers, Set.of());
+    }
+
+    /** A broker of {@code declared} that does not resolve is listed as self-hosted rather than as an issue. */
+    public static CertificateOnlyAccess of(String product, List<IntegrationAgentState.Broker> brokers, Set<String> declared) {
         if (brokers == null || brokers.isEmpty()) {
             return new CertificateOnlyAccess(product, List.of(new BrokerIssue(null, Issue.NOT_RESOLVED)));
         }
-        var issues = brokers
-            .stream()
-            .map(broker -> {
-                var issue = issueOf(broker);
-                return issue != null ? new BrokerIssue(broker.messagingServiceId(), issue, broker.issueSince(), broker.msgVpnName()) : null;
-            })
-            .filter(Objects::nonNull)
-            .toList();
-        return new CertificateOnlyAccess(product, issues);
+        var issues = new ArrayList<BrokerIssue>();
+        var selfHosted = new ArrayList<String>();
+        brokers.forEach(broker -> {
+            var issue = issueOf(broker);
+            if (issue == Issue.NOT_RESOLVED && isDeclared(broker, declared)) {
+                selfHosted.add(broker.messagingServiceId());
+            } else if (issue != null) {
+                issues.add(new BrokerIssue(broker.messagingServiceId(), issue, broker.issueSince(), broker.msgVpnName()));
+            }
+        });
+        return new CertificateOnlyAccess(product, List.copyOf(issues), List.copyOf(selfHosted));
+    }
+
+    private static boolean isDeclared(IntegrationAgentState.Broker broker, Set<String> declared) {
+        return broker != null && broker.messagingServiceId() != null && declared.contains(broker.messagingServiceId());
     }
 
     /** Why this broker is not confirmed, null when it is. */
@@ -104,9 +121,9 @@ public record CertificateOnlyAccess(String product, List<BrokerIssue> issues) {
         return issues.isEmpty();
     }
 
-    /** Whether Gravitee checks every broker of the product: none is unresolved. */
+    /** Whether Gravitee checks every broker of the product: none is unresolved or declared self-hosted. */
     public boolean allBrokersChecked() {
-        return issues.stream().noneMatch(issue -> issue.issue() == Issue.NOT_RESOLVED);
+        return selfHosted.isEmpty() && issues.stream().noneMatch(issue -> issue.issue() == Issue.NOT_RESOLVED);
     }
 
     /** One message per broker that is not confirmed. */

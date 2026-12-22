@@ -567,10 +567,80 @@ class IntegrationAgentStateTest {
                 .withBrokers(Map.of("product-1", List.of()))
                 .withProductPlanSettings(Map.of())
                 .withStatusSyncFailure("other failure")
+                .withSelfHostedDeclaration(new IntegrationAgentState.SelfHostedDeclaration("ms-1", "admin", START, "accepted"))
                 .organizationRead(null);
 
             assertThat(changed.heldSince()).isEqualTo(START);
             assertThat(changed.couldNotSyncSince()).isEqualTo(START);
+        }
+    }
+
+    @Nested
+    class SelfHostedDeclarations {
+
+        private static final IntegrationAgentState.SelfHostedDeclaration DECLARATION = new IntegrationAgentState.SelfHostedDeclaration(
+            "ms-onprem",
+            "admin",
+            Instant.parse("2026-12-22T10:00:00Z"),
+            "accepted"
+        );
+
+        private final IntegrationAgentState declared = new IntegrationAgentState(
+            UPGRADED,
+            true,
+            "org-1",
+            "org-1",
+            Map.of(),
+            Map.of("product-1", List.of(new IntegrationAgentState.Broker("ms-onprem", null, null, null, null, null, null))),
+            null
+        ).withSelfHostedDeclaration(DECLARATION);
+
+        @Test
+        void should_keep_the_declarations_on_every_other_change() {
+            assertThat(declared.connected(Set.of(), null).selfHostedDeclarations()).containsExactly(DECLARATION);
+            assertThat(declared.connected(UPGRADED, "org-1").selfHostedDeclarations()).containsExactly(DECLARATION);
+            assertThat(declared.organizationRead("org-2").selfHostedDeclarations()).containsExactly(DECLARATION);
+            assertThat(declared.withBrokers(Map.of("product-2", List.of())).selfHostedDeclarations()).containsExactly(DECLARATION);
+            assertThat(declared.withStatusSyncFailure("failure").selfHostedDeclarations()).containsExactly(DECLARATION);
+            assertThat(declared.withProductPlanSettings(Map.of()).selfHostedDeclarations()).containsExactly(DECLARATION);
+            assertThat(declared.streaksFrom(declared, DECLARATION.declaredAt()).selfHostedDeclarations()).containsExactly(DECLARATION);
+        }
+
+        @Test
+        void should_not_check_a_declared_broker_in_the_certificate_only_access() {
+            var access = declared.certificateOnlyAccess("Orders", "product-1");
+
+            assertThat(access.confirmed()).isTrue();
+            assertThat(access.selfHosted()).containsExactly("ms-onprem");
+            assertThat(
+                declared.withoutSelfHostedDeclaration("ms-onprem").certificateOnlyAccess("Orders", "product-1").confirmed()
+            ).isFalse();
+        }
+
+        @Test
+        void should_find_a_broker_under_any_product() {
+            var state = declared.withBrokers(
+                Map.of(
+                    "product-1",
+                    declared.brokers().get("product-1"),
+                    "product-2",
+                    List.of(new IntegrationAgentState.Broker("ms-2", "cs-2", "EXISTS", "DISABLED", null, null, null))
+                )
+            );
+
+            assertThat(state.brokerOf("ms-2")).map(IntegrationAgentState.Broker::cloudServiceId).hasValue("cs-2");
+            assertThat(state.brokerOf("ms-onprem")).isPresent();
+            assertThat(state.brokerOf("ms-unknown")).isEmpty();
+            assertThat(IntegrationAgentState.initial().brokerOf("ms-2")).isEmpty();
+        }
+
+        @Test
+        void should_keep_the_other_declarations_on_a_withdrawal() {
+            var other = new IntegrationAgentState.SelfHostedDeclaration("ms-other", "admin", DECLARATION.declaredAt(), "accepted");
+
+            var state = declared.withSelfHostedDeclaration(other).withoutSelfHostedDeclaration("ms-onprem");
+
+            assertThat(state.selfHostedDeclarations()).containsExactly(other);
         }
     }
 }

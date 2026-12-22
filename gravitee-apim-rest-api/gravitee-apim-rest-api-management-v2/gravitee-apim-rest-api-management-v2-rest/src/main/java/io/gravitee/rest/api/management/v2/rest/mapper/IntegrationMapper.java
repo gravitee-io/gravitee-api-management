@@ -36,6 +36,7 @@ import io.gravitee.rest.api.management.v2.rest.model.IntegrationAccessLeftToRemo
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationAgentState;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationBrokerCertificateOnlyIssue;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationProductCertificateOnlyAccess;
+import io.gravitee.rest.api.management.v2.rest.model.IntegrationSelfHostedDeclaration;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
@@ -133,7 +134,33 @@ public interface IntegrationMapper {
             .agentUpgradeRequired(apiIntegration.agentUpgradeRequired())
             .agentDowngraded(state.downgraded())
             .statusSyncFailure(state.statusSyncFailure())
-            .certificateOnlyAccess(mapCertificateOnlyAccess(state));
+            .certificateOnlyAccess(mapCertificateOnlyAccess(state))
+            .selfHostedDeclarations(
+                state.selfHostedDeclarations() != null ? state.selfHostedDeclarations().stream().map(this::map).toList() : null
+            )
+            .selfHostedProductCount(selfHostedProductCount(state));
+    }
+
+    default IntegrationSelfHostedDeclaration map(
+        io.gravitee.apim.core.integration.model.IntegrationAgentState.SelfHostedDeclaration declaration
+    ) {
+        return new IntegrationSelfHostedDeclaration()
+            .messagingServiceId(declaration.messagingServiceId())
+            .declaredBy(declaration.declaredBy())
+            .declaredAt(declaration.declaredAt() != null ? declaration.declaredAt().atOffset(ZoneOffset.UTC) : null)
+            .acceptance(declaration.acceptance());
+    }
+
+    private static Integer selfHostedProductCount(io.gravitee.apim.core.integration.model.IntegrationAgentState state) {
+        if (state.brokers() == null || state.selfHostedDeclarations() == null || state.selfHostedDeclarations().isEmpty()) {
+            return null;
+        }
+        return (int) state
+            .brokers()
+            .keySet()
+            .stream()
+            .filter(productId -> !state.certificateOnlyAccess(productId, productId).selfHosted().isEmpty())
+            .count();
     }
 
     private static List<IntegrationProductCertificateOnlyAccess> mapCertificateOnlyAccess(
@@ -148,7 +175,7 @@ public interface IntegrationMapper {
             .stream()
             .sorted()
             .map(productId -> {
-                var access = CertificateOnlyAccess.of(productId, state.brokersOf(productId));
+                var access = state.certificateOnlyAccess(productId, productId);
                 var notCheckedOnAllBrokers = access.allBrokersChecked() ? null : CertificateOnlyAccess.NOT_CHECKED_ON_ALL_BROKERS_MESSAGE;
                 return new IntegrationProductCertificateOnlyAccess()
                     .productId(productId)

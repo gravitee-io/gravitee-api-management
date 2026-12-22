@@ -43,6 +43,7 @@ public class IntegrationAgentState {
     private String statusSyncFailure;
     private Date heldSince;
     private Date couldNotSyncSince;
+    private List<SelfHostedDeclaration> selfHostedDeclarations;
 
     /**
      * Incremented by every write of the state, see {@code IntegrationRepository#updateAgentState}.
@@ -73,5 +74,17 @@ public class IntegrationAgentState {
         private String managementPort;
         private Date issueSince;
         private String msgVpnName;
+    }
+
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder(toBuilder = true)
+    @Data
+    public static class SelfHostedDeclaration {
+
+        private String messagingServiceId;
+        private String declaredBy;
+        private Date declaredAt;
+        private String acceptance;
     }
 }
