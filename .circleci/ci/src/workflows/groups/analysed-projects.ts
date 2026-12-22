@@ -56,8 +56,8 @@ import {
  * neither. The `predicate` narrows the pull-request scope; the nightly ignores it.
  *
  * `sonar` is an attribute, not a category: kafka-explorer, the two gamma suites and the
- * integration tests have no analysis because the coverage aggregation module does not list them,
- * and that is the only thing that sets them apart. Splitting them into a second list is what let
+ * integration tests have no analysis because no report of theirs is handed to one, and that is
+ * the only thing that sets them apart. Splitting them into a second list is what let
  * them fall out of the nightly unnoticed.
  */
 export interface Suite {
