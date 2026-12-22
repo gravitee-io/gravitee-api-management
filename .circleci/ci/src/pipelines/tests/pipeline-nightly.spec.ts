@@ -64,7 +64,7 @@ describe('Nightly', () => {
       ...environment,
       action: 'pull_requests',
       branch: 'APIM-1234-my-custom-branch',
-      changedFiles: ['pom.xml'],
+      changedFiles: ['.circleci/config.yml'],
     }).stringify();
 
     expect(sonarJobs(nightly)).toEqual(sonarJobs(pullRequest));
