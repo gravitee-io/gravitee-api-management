@@ -108,6 +108,15 @@ public class SubscriptionQueryServiceInMemory implements SubscriptionQueryServic
     }
 
     @Override
+    public List<SubscriptionEntity> findAcceptedByApplicationIds(Set<String> applicationIds) {
+        return storage
+            .stream()
+            .filter(s -> applicationIds.contains(s.getApplicationId()))
+            .filter(s -> s.getStatus() == SubscriptionEntity.Status.ACCEPTED)
+            .toList();
+    }
+
+    @Override
     public List<SubscriptionEntity> findActiveByApplicationIdsAndApiIds(Set<String> applicationIds, Set<String> apiIds) {
         return storage
             .stream()

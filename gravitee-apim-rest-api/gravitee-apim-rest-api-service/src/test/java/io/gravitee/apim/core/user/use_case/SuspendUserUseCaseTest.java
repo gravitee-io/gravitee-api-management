@@ -30,6 +30,7 @@ import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
 import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
 import io.gravitee.rest.api.service.exceptions.UserStateConflictException;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -78,6 +79,7 @@ class SuspendUserUseCaseTest extends AbstractUseCaseTest {
         cut.execute(new SuspendUserUseCase.Input(TARGET_ID, AUDIT_INFO));
 
         assertThat(auditCrudService.storage())
+            .filteredOn(audit -> audit.getEvent().equals("USER_SUSPENDED"))
             .usingRecursiveFieldByFieldElementComparatorIgnoringFields("patch")
             .containsExactly(
                 AuditEntity.builder()
@@ -91,6 +93,21 @@ class SuspendUserUseCaseTest extends AbstractUseCaseTest {
                     .createdAt(INSTANT_NOW.atZone(ZoneId.systemDefault()))
                     .build()
             );
+    }
+
+    @Test
+    void should_invalidate_the_access_once_the_suspension_is_saved() {
+        givenUser("ACTIVE", ORG_ID);
+        var statusSeenOnInvalidation = new ArrayList<String>();
+        cut = new SuspendUserUseCase(
+            userCrudService,
+            (organizationId, userId) -> statusSeenOnInvalidation.add(userCrudService.getBaseUser(userId).getStatus()),
+            new AuditDomainService(auditCrudService, userCrudService, new JacksonJsonDiffProcessor())
+        );
+
+        cut.execute(new SuspendUserUseCase.Input(TARGET_ID, AUDIT_INFO));
+
+        assertThat(statusSeenOnInvalidation).containsExactly("SUSPENDED");
     }
 
     @Test
