@@ -30,25 +30,33 @@ import {
 } from '../features/users/hooks/useOrganizationUser';
 import {
     useProcessUserRegistration,
+    useReactivateOrganizationUser,
     useResetOrganizationUserPassword,
+    useSuspendOrganizationUser,
     useUpdateOrganizationUserRoles,
     useUpdateOrganizationUserServiceAccount,
 } from '../features/users/hooks/useUserMutations';
-import type { OrganizationUser } from '../features/users/types/user';
+import type { OrganizationUser, UserSuspension } from '../features/users/types/user';
 import {
     ORGANIZATION_USER_CREATE_PERMISSION,
     ORGANIZATION_USER_DELETE_PERMISSION,
     ORGANIZATION_USER_UPDATE_PERMISSION,
 } from '../features/users/utils/userPermissions';
 import { notify } from '../shared/notify';
+import { fetchCurrentUser } from '../shared/services/currentUser';
 
 jest.mock('@gravitee/gamma-modules-sdk', () => ({
     useHasPermission: jest.fn(),
     useEnvironment: jest.fn().mockReturnValue({ id: 'DEFAULT' }),
 }));
 
+jest.mock('../shared/services/currentUser', () => ({
+    ...jest.requireActual('../shared/services/currentUser'),
+    fetchCurrentUser: jest.fn(),
+}));
+
 jest.mock('../shared/notify', () => ({
-    notify: { success: jest.fn(), error: jest.fn() },
+    notify: { success: jest.fn(), error: jest.fn(), warning: jest.fn() },
 }));
 
 jest.mock('../features/users/hooks/useOrganizationUser', () => ({
@@ -92,6 +100,8 @@ jest.mock('../features/users/hooks/useUserMutations', () => ({
     useUpdateOrganizationUserRoles: jest.fn(),
     useUpdateOrganizationUserServiceAccount: jest.fn(),
     useResetOrganizationUserPassword: jest.fn(),
+    useSuspendOrganizationUser: jest.fn(),
+    useReactivateOrganizationUser: jest.fn(),
 }));
 
 const mockUseHasPermission = jest.mocked(useHasPermission);
@@ -103,6 +113,8 @@ const mockUseProcessUserRegistration = jest.mocked(useProcessUserRegistration);
 const mockUseUpdateOrganizationUserServiceAccount = jest.mocked(useUpdateOrganizationUserServiceAccount);
 const mockUseUpdateOrganizationUserRoles = jest.mocked(useUpdateOrganizationUserRoles);
 const mockUseResetOrganizationUserPassword = jest.mocked(useResetOrganizationUserPassword);
+const mockUseSuspendOrganizationUser = jest.mocked(useSuspendOrganizationUser);
+const mockUseReactivateOrganizationUser = jest.mocked(useReactivateOrganizationUser);
 
 async function commitOrganizationRoleChange(user: ReturnType<typeof userEvent.setup>, roleLabel: string) {
     await user.click(screen.getByRole('button', { name: 'Organization roles' }));
@@ -215,6 +227,14 @@ describe('UserDetailPage', () => {
             mutate: jest.fn(),
             isPending: false,
         } as unknown as ReturnType<typeof useResetOrganizationUserPassword>);
+        mockUseSuspendOrganizationUser.mockReturnValue({
+            mutate: jest.fn(),
+            isPending: false,
+        } as unknown as ReturnType<typeof useSuspendOrganizationUser>);
+        mockUseReactivateOrganizationUser.mockReturnValue({
+            mutate: jest.fn(),
+            isPending: false,
+        } as unknown as ReturnType<typeof useReactivateOrganizationUser>);
     });
 
     afterEach(() => {
@@ -725,5 +745,204 @@ describe('UserDetailPage', () => {
         await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Reset' }));
 
         await waitFor(() => expect(notify.success).toHaveBeenCalledWith('The password of user "Anna Schmidt" has been successfully reset'));
+    });
+
+    describe('kill switch', () => {
+        function givenUserWithStatus(status: string) {
+            mockUseOrganizationUser.mockReturnValue({
+                data: { ...DETAIL_USER, status, source: 'gravitee' },
+                isLoading: false,
+                isError: false,
+            } as ReturnType<typeof useOrganizationUser>);
+        }
+
+        beforeEach(() => {
+            jest.mocked(fetchCurrentUser).mockResolvedValue({ id: 'admin-id' });
+        });
+
+        function givenSuspensionResult(suspension: UserSuspension) {
+            const mutate = jest.fn((_haltResources: boolean, options?: { onSuccess?: (result: UserSuspension) => void }) =>
+                options?.onSuccess?.(suspension),
+            );
+            mockUseSuspendOrganizationUser.mockReturnValue({
+                mutate,
+                isPending: false,
+            } as unknown as ReturnType<typeof useSuspendOrganizationUser>);
+            return mutate;
+        }
+
+        it('offers to suspend an active user, not to reactivate it', async () => {
+            mockUseHasPermission.mockReturnValue(true);
+            givenUserWithStatus('ACTIVE');
+
+            renderUserDetailPage();
+
+            expect(await screen.findByRole('button', { name: 'Suspend user' })).toBeTruthy();
+            expect(screen.queryByRole('button', { name: 'Reactivate user' })).toBeNull();
+        });
+
+        it('suspends the user after confirm and reports what it halted', async () => {
+            const user = userEvent.setup();
+            mockUseHasPermission.mockReturnValue(true);
+            givenUserWithStatus('ACTIVE');
+            const mutate = givenSuspensionResult({
+                pausedSubscriptions: ['subscription-1'],
+                stoppedApis: ['api-1', 'api-2'],
+                failures: [],
+            });
+
+            renderUserDetailPage();
+
+            await user.click(await screen.findByRole('button', { name: 'Suspend user' }));
+            await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Suspend' }));
+
+            expect(mutate).toHaveBeenCalledWith(true, expect.anything());
+            await waitFor(() =>
+                expect(notify.success).toHaveBeenCalledWith(
+                    'User "Anna Schmidt" has been suspended: 1 subscription(s) paused, 2 API(s) stopped',
+                ),
+            );
+        });
+
+        it('suspends the user without halting its resources when the box is unchecked', async () => {
+            const user = userEvent.setup();
+            mockUseHasPermission.mockReturnValue(true);
+            givenUserWithStatus('ACTIVE');
+            const mutate = givenSuspensionResult({ pausedSubscriptions: [], stoppedApis: [], failures: [] });
+
+            renderUserDetailPage();
+
+            await user.click(await screen.findByRole('button', { name: 'Suspend user' }));
+            const dialog = await screen.findByRole('dialog');
+            await user.click(within(dialog).getByRole('checkbox', { name: "Halt the user's resources" }));
+            await user.click(within(dialog).getByRole('button', { name: 'Suspend' }));
+
+            expect(mutate).toHaveBeenCalledWith(false, expect.anything());
+        });
+
+        it('does not offer to suspend the signed-in user', async () => {
+            jest.mocked(fetchCurrentUser).mockResolvedValue({ id: 'user-1' });
+            mockUseHasPermission.mockReturnValue(true);
+            givenUserWithStatus('ACTIVE');
+
+            renderUserDetailPage();
+
+            await waitFor(() => expect(fetchCurrentUser).toHaveBeenCalled());
+            await waitFor(() => expect(screen.queryByRole('button', { name: 'Suspend user' })).toBeNull());
+        });
+
+        it('warns about what the suspension could not halt', async () => {
+            const user = userEvent.setup();
+            mockUseHasPermission.mockReturnValue(true);
+            givenUserWithStatus('ACTIVE');
+            givenSuspensionResult({
+                pausedSubscriptions: [],
+                stoppedApis: [],
+                failures: [
+                    { type: 'API', id: 'api-1', message: 'Could not be stopped' },
+                    { type: 'SUBSCRIPTION' },
+                ],
+            });
+
+            renderUserDetailPage();
+
+            await user.click(await screen.findByRole('button', { name: 'Suspend user' }));
+            await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Suspend' }));
+
+            await waitFor(() =>
+                expect(notify.warning).toHaveBeenCalledWith(
+                    expect.stringContaining(
+                        'api api-1 (Could not be stopped), subscriptions (not listed). Suspend again to retry.',
+                    ),
+                    { duration: Infinity },
+                ),
+            );
+            expect(notify.success).not.toHaveBeenCalled();
+        });
+
+        it('offers to reactivate a suspended user, and nothing that needs an active account', async () => {
+            const user = userEvent.setup();
+            const mutate = jest.fn((_value: undefined, options?: { onSuccess?: () => void }) => options?.onSuccess?.());
+            mockUseReactivateOrganizationUser.mockReturnValue({
+                mutate,
+                isPending: false,
+            } as unknown as ReturnType<typeof useReactivateOrganizationUser>);
+            mockUseHasPermission.mockReturnValue(true);
+            givenUserWithStatus('SUSPENDED');
+
+            renderUserDetailPage();
+
+            expect((await screen.findByRole('button', { name: 'Suspend user' })).textContent).toBe('Suspend again');
+            expect(screen.queryByRole('button', { name: 'Reset password' })).toBeNull();
+            await user.click(await screen.findByRole('button', { name: 'Reactivate user' }));
+            await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Reactivate' }));
+
+            expect(mutate).toHaveBeenCalled();
+            await waitFor(() => expect(notify.success).toHaveBeenCalledWith('User "Anna Schmidt" has been reactivated'));
+        });
+
+        it('says in both dialogs what happens to the tokens, and what suspending again does', async () => {
+            const user = userEvent.setup();
+            mockUseHasPermission.mockReturnValue(true);
+            givenUserWithStatus('SUSPENDED');
+
+            renderUserDetailPage();
+
+            await user.click(await screen.findByRole('button', { name: 'Suspend user' }));
+            const suspendDialog = await screen.findByRole('dialog', { name: 'Suspend user again' });
+            expect(suspendDialog.textContent).toContain('their personal access tokens are deleted');
+            expect(suspendDialog.textContent).toContain('Suspending again signs out the sessions opened since');
+            await user.click(within(suspendDialog).getByRole('button', { name: 'Cancel' }));
+
+            await user.click(await screen.findByRole('button', { name: 'Reactivate user' }));
+            const reactivateDialog = await screen.findByRole('dialog', { name: 'Reactivate user' });
+            expect(reactivateDialog.textContent).toContain('has to create new personal access tokens');
+        });
+
+        it('does not suspend the user when the dialog is cancelled', async () => {
+            const user = userEvent.setup();
+            mockUseHasPermission.mockReturnValue(true);
+            givenUserWithStatus('ACTIVE');
+            const mutate = givenSuspensionResult({ pausedSubscriptions: [], stoppedApis: [], failures: [] });
+
+            renderUserDetailPage();
+
+            await user.click(await screen.findByRole('button', { name: 'Suspend user' }));
+            await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+
+            await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+            expect(mutate).not.toHaveBeenCalled();
+        });
+
+        it('shows the error when the suspension or the reactivation fails', async () => {
+            const user = userEvent.setup();
+            const error = new Error('Internal error');
+            const failing = { mutate: jest.fn((_value, options) => options?.onError?.(error)), isPending: false };
+            mockUseSuspendOrganizationUser.mockReturnValue(failing as unknown as ReturnType<typeof useSuspendOrganizationUser>);
+            mockUseReactivateOrganizationUser.mockReturnValue(failing as unknown as ReturnType<typeof useReactivateOrganizationUser>);
+            mockUseHasPermission.mockReturnValue(true);
+            givenUserWithStatus('SUSPENDED');
+
+            renderUserDetailPage();
+
+            await user.click(await screen.findByRole('button', { name: 'Suspend user' }));
+            await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Suspend' }));
+            expect(notify.error).toHaveBeenCalledWith(error, 'Failed to suspend user.');
+            await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+
+            await user.click(await screen.findByRole('button', { name: 'Reactivate user' }));
+            await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Reactivate' }));
+            expect(notify.error).toHaveBeenCalledWith(error, 'Failed to reactivate user.');
+            expect(notify.success).not.toHaveBeenCalled();
+        });
+
+        it('hides the kill switch without update permission', () => {
+            givenUserWithStatus('ACTIVE');
+
+            renderUserDetailPage();
+
+            expect(screen.queryByRole('button', { name: 'Suspend user' })).toBeNull();
+            expect(screen.queryByRole('button', { name: 'Reactivate user' })).toBeNull();
+        });
     });
 });
