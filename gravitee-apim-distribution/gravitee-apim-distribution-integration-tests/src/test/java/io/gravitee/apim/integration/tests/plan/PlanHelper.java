@@ -16,12 +16,11 @@
 package io.gravitee.apim.integration.tests.plan;
 
 import static io.gravitee.apim.integration.tests.plan.oauth2.MockOAuth2Resource.RESOURCE_ID;
-import static io.gravitee.policy.jwt.alg.Signature.HMAC_HS256;
-import static io.gravitee.policy.v3.jwt.resolver.KeyResolver.GIVEN_KEY;
 import static java.time.temporal.ChronoUnit.HOURS;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jwt.JWTClaimsSet;
@@ -33,8 +32,6 @@ import io.gravitee.definition.model.v4.plan.PlanMode;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
 import io.gravitee.gateway.api.service.Subscription;
-import io.gravitee.policy.jwt.configuration.JWTPolicyConfiguration;
-import io.gravitee.policy.oauth2.configuration.OAuth2PolicyConfiguration;
 import io.vertx.core.http.HttpClientOptions;
 import io.vertx.core.net.PemKeyCertOptions;
 import java.net.URL;
@@ -114,7 +111,7 @@ public class PlanHelper {
             customClaims.forEach(jwtClaimsSetBuilder::claim);
         }
 
-        SignedJWT signedJWT = new SignedJWT(new JWSHeader(HMAC_HS256.getAlg()), jwtClaimsSetBuilder.build());
+        SignedJWT signedJWT = new SignedJWT(new JWSHeader(JWSAlgorithm.HS256), jwtClaimsSetBuilder.build());
         signedJWT.sign(new MACSigner(JWT_SECRET));
         return signedJWT.serialize();
     }
@@ -145,15 +142,7 @@ public class PlanHelper {
             jwtPlan.setApi(api.getId());
             jwtPlan.setSecurity("JWT");
             jwtPlan.setStatus("PUBLISHED");
-            JWTPolicyConfiguration configuration = new JWTPolicyConfiguration();
-            configuration.setSignature(HMAC_HS256);
-            configuration.setResolverParameter(JWT_SECRET);
-            configuration.setPublicKeyResolver(GIVEN_KEY);
-            try {
-                jwtPlan.setSecurityDefinition(new ObjectMapper().writeValueAsString(configuration));
-            } catch (JsonProcessingException e) {
-                throw new RuntimeException("Failed to set JWT policy configuration", e);
-            }
+            jwtPlan.setSecurityDefinition(jwtConfiguration().toString());
             plans.add(jwtPlan);
         }
 
@@ -163,16 +152,7 @@ public class PlanHelper {
             jwtPlan.setApi(api.getId());
             jwtPlan.setSecurity("JWT");
             jwtPlan.setStatus("PUBLISHED");
-            JWTPolicyConfiguration configuration = new JWTPolicyConfiguration();
-            configuration.setSignature(HMAC_HS256);
-            configuration.setResolverParameter(JWT_SECRET);
-            configuration.setPublicKeyResolver(GIVEN_KEY);
-            configuration.setClientIdClaim("act.repository");
-            try {
-                jwtPlan.setSecurityDefinition(new ObjectMapper().writeValueAsString(configuration));
-            } catch (JsonProcessingException e) {
-                throw new RuntimeException("Failed to set JWT policy configuration", e);
-            }
+            jwtPlan.setSecurityDefinition(nestedJwtConfiguration().toString());
             plans.add(jwtPlan);
         }
 
@@ -185,14 +165,7 @@ public class PlanHelper {
             oauth2Plan.setApi(api.getId());
             oauth2Plan.setSecurity("OAUTH2");
             oauth2Plan.setStatus("PUBLISHED");
-
-            OAuth2PolicyConfiguration configuration = new OAuth2PolicyConfiguration();
-            configuration.setOauthResource(RESOURCE_ID);
-            try {
-                oauth2Plan.setSecurityDefinition(new ObjectMapper().writeValueAsString(configuration));
-            } catch (JsonProcessingException e) {
-                throw new RuntimeException("Failed to set OAuth2 policy configuration", e);
-            }
+            oauth2Plan.setSecurityDefinition(oauth2Configuration().toString());
             plans.add(oauth2Plan);
         }
         if (plans.isEmpty()) {
@@ -227,70 +200,39 @@ public class PlanHelper {
         }
 
         if (planIds.contains("jwt")) {
-            try {
-                JWTPolicyConfiguration configuration = new JWTPolicyConfiguration();
-                configuration.setSignature(HMAC_HS256);
-                configuration.setResolverParameter(JWT_SECRET);
-                configuration.setPublicKeyResolver(GIVEN_KEY);
-
-                io.gravitee.definition.model.v4.plan.Plan jwtPlan = io.gravitee.definition.model.v4.plan.Plan.builder()
-                    .id(PLAN_JWT_ID)
-                    .name("plan-jwt-name")
-                    .security(
-                        PlanSecurity.builder().type("jwt").configuration(new ObjectMapper().writeValueAsString(configuration)).build()
-                    )
-                    .status(PlanStatus.PUBLISHED)
-                    .mode(PlanMode.STANDARD)
-                    .build();
-                plans.add(jwtPlan);
-            } catch (JsonProcessingException e) {
-                throw new RuntimeException("Failed to set JWT policy configuration", e);
-            }
+            io.gravitee.definition.model.v4.plan.Plan jwtPlan = io.gravitee.definition.model.v4.plan.Plan.builder()
+                .id(PLAN_JWT_ID)
+                .name("plan-jwt-name")
+                .security(PlanSecurity.builder().type("jwt").configuration(jwtConfiguration().toString()).build())
+                .status(PlanStatus.PUBLISHED)
+                .mode(PlanMode.STANDARD)
+                .build();
+            plans.add(jwtPlan);
         }
 
         if (planIds.contains("jwt-nested")) {
-            try {
-                JWTPolicyConfiguration configuration = new JWTPolicyConfiguration();
-                configuration.setSignature(HMAC_HS256);
-                configuration.setResolverParameter(JWT_SECRET);
-                configuration.setPublicKeyResolver(GIVEN_KEY);
-                configuration.setClientIdClaim("act.repository");
-
-                io.gravitee.definition.model.v4.plan.Plan jwtPlan = io.gravitee.definition.model.v4.plan.Plan.builder()
-                    .id(PLAN_JWT_NESTED_ID)
-                    .name("plan-jwt-nested-name")
-                    .security(
-                        PlanSecurity.builder().type("jwt").configuration(new ObjectMapper().writeValueAsString(configuration)).build()
-                    )
-                    .status(PlanStatus.PUBLISHED)
-                    .mode(PlanMode.STANDARD)
-                    .build();
-                plans.add(jwtPlan);
-            } catch (JsonProcessingException e) {
-                throw new RuntimeException("Failed to set JWT policy configuration", e);
-            }
+            io.gravitee.definition.model.v4.plan.Plan jwtPlan = io.gravitee.definition.model.v4.plan.Plan.builder()
+                .id(PLAN_JWT_NESTED_ID)
+                .name("plan-jwt-nested-name")
+                .security(PlanSecurity.builder().type("jwt").configuration(nestedJwtConfiguration().toString()).build())
+                .status(PlanStatus.PUBLISHED)
+                .mode(PlanMode.STANDARD)
+                .build();
+            plans.add(jwtPlan);
         }
 
         if (planIds.contains("oauth2")) {
             List<io.gravitee.definition.model.v4.resource.Resource> resources = new ArrayList<>();
             resources.add(io.gravitee.definition.model.v4.resource.Resource.builder().name(RESOURCE_ID).type(RESOURCE_ID).build());
             api.setResources(resources);
-            try {
-                OAuth2PolicyConfiguration configuration = new OAuth2PolicyConfiguration();
-                configuration.setOauthResource(RESOURCE_ID);
-                io.gravitee.definition.model.v4.plan.Plan oauth2Plan = io.gravitee.definition.model.v4.plan.Plan.builder()
-                    .id(PLAN_OAUTH2_ID)
-                    .name("plan-oauth2-name")
-                    .security(
-                        PlanSecurity.builder().type("oauth2").configuration(new ObjectMapper().writeValueAsString(configuration)).build()
-                    )
-                    .status(PlanStatus.PUBLISHED)
-                    .mode(PlanMode.STANDARD)
-                    .build();
-                plans.add(oauth2Plan);
-            } catch (JsonProcessingException e) {
-                throw new RuntimeException("Failed to set OAuth2 policy configuration", e);
-            }
+            io.gravitee.definition.model.v4.plan.Plan oauth2Plan = io.gravitee.definition.model.v4.plan.Plan.builder()
+                .id(PLAN_OAUTH2_ID)
+                .name("plan-oauth2-name")
+                .security(PlanSecurity.builder().type("oauth2").configuration(oauth2Configuration().toString()).build())
+                .status(PlanStatus.PUBLISHED)
+                .mode(PlanMode.STANDARD)
+                .build();
+            plans.add(oauth2Plan);
         }
 
         if (planIds.contains("mtls")) {
@@ -308,6 +250,24 @@ public class PlanHelper {
         }
 
         api.setPlans(plans);
+    }
+
+    // Written as the JSON an API definition carries, not through the configuration classes of the policies:
+    // referencing those would tie every test using this helper to the JWT and OAuth2 plugins.
+    private static ObjectNode jwtConfiguration() {
+        return new ObjectMapper()
+            .createObjectNode()
+            .put("signature", "HMAC_HS256")
+            .put("publicKeyResolver", "GIVEN_KEY")
+            .put("resolverParameter", JWT_SECRET);
+    }
+
+    private static ObjectNode nestedJwtConfiguration() {
+        return jwtConfiguration().put("clientIdClaim", "act.repository");
+    }
+
+    private static ObjectNode oauth2Configuration() {
+        return new ObjectMapper().createObjectNode().put("oauthResource", RESOURCE_ID);
     }
 
     public static void configureTrustedHttpClient(HttpClientOptions options, int gatewayPort, boolean withCert) {

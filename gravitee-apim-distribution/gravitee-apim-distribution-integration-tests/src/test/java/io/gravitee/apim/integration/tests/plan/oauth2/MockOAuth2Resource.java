@@ -34,7 +34,7 @@ import java.util.List;
  */
 public class MockOAuth2Resource extends OAuth2Resource<MockOAuth2Resource.MockOAuth2ResourceConfiguration> {
 
-    public static String RESOURCE_ID = "mock-oauth2-resource";
+    public static final String RESOURCE_ID = "mock-oauth2-resource";
 
     @Override
     public void introspect(String accessToken, Handler<OAuth2Response> responseHandler) {
