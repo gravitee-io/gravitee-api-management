@@ -77,7 +77,7 @@ export function backendJobs(
   let sonarAnalysisJob: Job | undefined;
 
   BACKEND_SUITES.forEach((suite) => {
-    if (filterJobs && !suite.predicate(environment.changedFiles)) {
+    if (filterJobs && !suite.predicate(environment.changedFiles, environment)) {
       return;
     }
 

@@ -15,7 +15,15 @@
  */
 import { EventEmitter } from 'node:events';
 import { spawn } from 'node:child_process';
-import { changedFiles, changedVersionProperties, diffRef, refsUnder, toChangedPaths, toChangedVersionProperties } from '../git';
+import {
+  changedFiles,
+  changedVersionProperties,
+  diffRef,
+  refsUnder,
+  toChangedPaths,
+  toChangedVersionProperties,
+  toChangesOnlyVersionProperties,
+} from '../git';
 
 jest.mock('node:child_process', () => ({ spawn: jest.fn() }));
 
@@ -150,6 +158,29 @@ describe('toChangedVersionProperties', () => {
     ].join('\n');
 
     expect(toChangedVersionProperties(stdout)).toEqual(['tika.version']);
+  });
+});
+
+describe('toChangesOnlyVersionProperties', () => {
+  const header = ['diff --git a/pom.xml b/pom.xml', 'index 1..2 100644', '--- a/pom.xml', '+++ b/pom.xml', '@@ -152 +152 @@'];
+  const bump = ['-    <kafka.version>4.3.0</kafka.version>', '+    <kafka.version>4.4.0</kafka.version>'];
+  const diff = (...lines: string[]) => [...header, ...lines, ''].join('\n');
+
+  it('is true when every line is a version property', () => {
+    expect(toChangesOnlyVersionProperties(diff(...bump))).toBe(true);
+  });
+
+  it.each([
+    ['a dependency', '+        <artifactId>postgresql</artifactId>'],
+    ['another property', '+    <skipTests>true</skipTests>'],
+    ['the project version', '-    <version>1.0</version>'],
+    ['a comment that opens like a diff header', '---- >'],
+  ])('is false as soon as %s changes too', (_, line) => {
+    expect(toChangesOnlyVersionProperties(diff(...bump, line))).toBe(false);
+  });
+
+  it('is false when the root pom does not change', () => {
+    expect(toChangesOnlyVersionProperties('')).toBe(false);
   });
 });
 

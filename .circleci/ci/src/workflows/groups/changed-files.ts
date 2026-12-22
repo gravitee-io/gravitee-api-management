@@ -197,7 +197,48 @@ export function shouldTestReporter(changedFiles: string[]): boolean {
   );
 }
 
-export function shouldTestRepository(changedFiles: string[]): boolean {
+/** What is known of a root pom change beyond the file itself. */
+export type RootPomChange = { changedVersionProperties?: string[]; changesOnlyVersionProperties?: boolean };
+
+/**
+ * The root pom versions of what no repository module resolves, at any scope, directly or not.
+ *
+ * Established with `mvn dependency:list` on the repository modules. Listing these rather than the
+ * versions that do matter errs the safe way: a property added to the root pom runs the tests until
+ * someone checks it and adds it here.
+ */
+const VERSIONS_WITHOUT_REPOSITORY_TESTS = [
+  'gravitee-agent-provider-api.version',
+  'gravitee-alert-api.version',
+  'gravitee-cloud-initializer.version',
+  'gravitee-cockpit-api.version',
+  'gravitee-common-mcp.version',
+  'gravitee-connector-http.version',
+  'gravitee-exchange.version',
+  'gravitee-fetcher-api.version',
+  'gravitee-integration-api.version',
+  'gravitee-json-validation.version',
+  'gravitee-notifier-api.version',
+  'gravitee-resource-ai-model-api.version',
+  'gravitee-resource-api.version',
+  'gravitee-resource-auth-provider-api.version',
+  'gravitee-resource-cache-provider-api.version',
+  'gravitee-resource-content-provider-api.version',
+  'gravitee-resource-oauth2-provider-api.version',
+  'gravitee-resource-schema-registry-provider-api.version',
+  'gravitee-resource-storage-api.version',
+  'gravitee-runtime-overlay-definition.version',
+  'gravitee-scoring-api.version',
+  'gravitee-spec-gen-api.version',
+  'kafka.version',
+];
+
+function leavesRepositoryAlone({ changedVersionProperties = [], changesOnlyVersionProperties = false }: RootPomChange): boolean {
+  return changesOnlyVersionProperties && changedVersionProperties.every((property) => VERSIONS_WITHOUT_REPOSITORY_TESTS.includes(property));
+}
+
+export function shouldTestRepository(allChangedFiles: string[], rootPom: RootPomChange = {}): boolean {
+  const changedFiles = leavesRepositoryAlone(rootPom) ? allChangedFiles.filter((file) => file !== 'pom.xml') : allChangedFiles;
   const mavenProjectsIdentifiers = ['gravitee-apim-definition', 'gravitee-apim-repository'];
   // These are subtrees of gravitee-apim-reporter, so they are matched on the full path.
   // gravitee-apim-repository-elasticsearch takes these two at test scope: it seeds its fixtures
