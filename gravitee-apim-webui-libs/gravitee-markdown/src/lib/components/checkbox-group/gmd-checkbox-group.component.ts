@@ -14,11 +14,12 @@
  * limitations under the License.
  */
 import { CommonModule } from '@angular/common';
-import { Component, computed, effect, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal } from '@angular/core';
 
 import { GmdConfigError, GmdFieldErrorCode, GmdFieldState } from '../../models/formField';
+import { GMD_RESOLVED_OPTIONS } from '../../services/gmd-resolved-options';
 import { GmdFormFieldBase } from '../form-field-base/gmd-form-field-base.component';
-import { elFallbackErrors, emptyFieldKeyErrors, isElExpression, parseBoolean, parseElFallback } from '../form-helpers';
+import { elFallbackErrors, elOptions, emptyFieldKeyErrors, isElExpression, parseBoolean } from '../form-helpers';
 
 @Component({
   selector: 'gmd-checkbox-group',
@@ -28,6 +29,8 @@ import { elFallbackErrors, emptyFieldKeyErrors, isElExpression, parseBoolean, pa
   standalone: true,
 })
 export class GmdCheckboxGroupComponent extends GmdFormFieldBase {
+  private readonly resolvedOptions = inject(GMD_RESOLVED_OPTIONS, { optional: true });
+
   // Inputs
   fieldKey = input<string | undefined>();
   name = input<string>('');
@@ -72,9 +75,8 @@ export class GmdCheckboxGroupComponent extends GmdFormFieldBase {
     const opts = this.options();
     if (!opts) return [];
 
-    // EL expression: show only fallback values in form builder preview
     if (isElExpression(opts)) {
-      return parseElFallback(opts);
+      return elOptions(opts, this.resolvedOptions?.()[(this.fieldKey() ?? '').trim()]);
     }
 
     return opts
