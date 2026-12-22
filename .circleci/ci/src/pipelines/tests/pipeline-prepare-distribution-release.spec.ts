@@ -51,6 +51,20 @@ describe('Prepare distribution release workflow tests', () => {
     expect(generated).not.toContain('core_4.13.0');
   });
 
+  it('should refuse a pinned core that misses fixes of the branch, before tagging', function () {
+    const generated = tagStep(generatePrepareDistributionReleaseConfig(environment));
+
+    expect(generated.indexOf('exit 1')).toBeGreaterThan(-1);
+    expect(generated.indexOf('exit 1')).toBeLessThan(generated.indexOf('git commit -m "4.13.0"'));
+  });
+
+  it('should only list the missing fixes when an outdated core is allowed', function () {
+    const generated = tagStep(generatePrepareDistributionReleaseConfig({ ...environment, allowOutdatedCore: true }));
+
+    expect(generated).toContain('Core commits that came with an integration test');
+    expect(generated).not.toContain('exit 1');
+  });
+
   it('should push the branch before the tag', function () {
     const generated = tagStep(generatePrepareDistributionReleaseConfig(environment));
 

@@ -35,6 +35,7 @@ export function announceMode(dryRun) {
 const DRY_RUN = 'dry-run';
 const WITH_DISTRIBUTION = 'with-distribution';
 const PRE_RELEASE = 'pre-release';
+const ALLOW_OUTDATED_CORE = 'allow-outdated-core';
 
 /** Same flag to a hurried hand, a different key to minimist. */
 const looksLikeDryRun = (flag) => ['dryrun', 'dry'].includes(flag.toLowerCase().replace(/[-_]/g, ''));
@@ -65,6 +66,14 @@ export function isDryRun() {
  */
 export function isWithDistribution() {
   return !!argv[WITH_DISTRIBUTION];
+}
+
+/**
+ * Whether the distribution is released although the core it pins misses fixes the branch carries.
+ * @returns {boolean}
+ */
+export function isOutdatedCoreAllowed() {
+  return !!argv[ALLOW_OUTDATED_CORE];
 }
 
 const HOTFIX_QUALIFIER = /-hotfix\.\d+$/;
@@ -133,7 +142,10 @@ const VERSION = /^\d+\.\d+\.\d+(-.+)?$/;
  */
 export function parseArguments() {
   const script = process.argv.findIndex((arg) => arg.endsWith('.mjs'));
-  globalThis.argv = parseArgv(process.argv.slice(script + 1), { string: ['_'], boolean: [DRY_RUN, WITH_DISTRIBUTION, PRE_RELEASE] });
+  globalThis.argv = parseArgv(process.argv.slice(script + 1), {
+    string: ['_'],
+    boolean: [DRY_RUN, WITH_DISTRIBUTION, PRE_RELEASE, ALLOW_OUTDATED_CORE],
+  });
   return globalThis.argv;
 }
 

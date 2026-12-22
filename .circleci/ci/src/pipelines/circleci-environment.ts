@@ -25,6 +25,8 @@ export type CircleCIEnvironment = {
   isDryRun: boolean;
   /** Asked of a core release preparation: the distribution release follows the core one. */
   withDistribution?: boolean;
+  /** Asked of a distribution release: go ahead although the pinned core misses fixes of the branch. */
+  allowOutdatedCore?: boolean;
   /** Read from the tag of a core release: it asks for the distribution release to follow. */
   releaseDistributionAfter?: boolean;
   dockerTagAsLatest?: boolean;
