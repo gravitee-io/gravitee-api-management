@@ -580,7 +580,20 @@ jobs:
       - cmd-azure-artifacts-token
       - run:
           name: Run repository tests
-          command: mvn --fail-fast -s .gravitee.settings.xml verify --no-transfer-progress -Drepository-modules -Dskip.validation=true -Dgravitee.archrules.skip=true -T 2C
+          command: mvn --fail-fast -s .gravitee.settings.xml verify --no-transfer-progress -Drepository-modules -Dskip.validation=true -Dgravitee.archrules.skip=true -T 2C dependency:list -DoutputFile=target/resolved-dependencies.txt
+      - run:
+          name: Check the versions that skip this job
+          command: |-
+            RESOLVED=$(find gravitee-apim-repository -path '*/target/resolved-dependencies.txt')
+            if [ -z "$RESOLVED" ]; then
+              echo "No resolved dependencies to check."
+              exit 1
+            fi
+            if grep -HE '^ *(io\.gravitee\.agentprovider|io\.gravitee\.alert|com\.graviteesource\.cloud|io\.gravitee\.cockpit|com\.graviteesource\.common|io\.gravitee\.connector|io\.gravitee\.exchange|io\.gravitee\.fetcher|io\.gravitee\.integration|io\.gravitee\.json|io\.gravitee\.notifier|io\.gravitee\.resource|io\.gravitee\.runtime\.overlay|io\.gravitee\.scoring|io\.gravitee\.spec\.gen\.api|org\.apache\.kafka):' $RESOLVED; then
+              echo "A repository module resolves the dependencies above, but a bump of their version skips this job."
+              echo "Remove their property from VERSIONS_WITHOUT_REPOSITORY_TESTS in .circleci/ci/src/workflows/groups/changed-files.ts"
+              exit 1
+            fi
       - run:
           name: Save test results
           command: |-
