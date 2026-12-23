@@ -17,6 +17,8 @@
     "prepare_core_release": "zx steps/prepare_core_release.mjs",
     "prepare_core_and_distribution_release": "zx steps/prepare_core_release.mjs --with-distribution",
     "prepare_distribution_release": "zx steps/prepare_distribution_release.mjs",
+    "prepare_pre_release": "zx steps/prepare_pre_release.mjs",
+    "prepare_final_release": "zx steps/prepare_final_release.mjs",
     "zx": "zx --quiet"
   },
   "packageManager": "yarn@4.1.1"

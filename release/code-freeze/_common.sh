@@ -40,7 +40,7 @@ if [ -f "$SCRIPT_DIR/../.env" ]; then
 fi
 
 # Check required tools
-REQUIRED_TOOLS=(git gh az helm jq curl)
+REQUIRED_TOOLS=(git gh jq curl)
 MISSING_TOOLS=()
 for TOOL in "${REQUIRED_TOOLS[@]}"; do
     if ! command -v "$TOOL" &> /dev/null; then
@@ -61,10 +61,6 @@ FULL_VERSION="${REVISION}${CHANGELIST}"
 MAJOR=$(echo "$REVISION" | cut -d. -f1)
 MINOR=$(echo "$REVISION" | cut -d. -f2)
 BRANCH_NAME="${MAJOR}.${MINOR}.x"
-
-ALPHA_SUFFIX="-alpha.1"
-ALPHA_VERSION="${REVISION}${ALPHA_SUFFIX}"
-ALPHA_VERSION_SNAPSHOT="${ALPHA_VERSION}-SNAPSHOT"
 
 NEXT_MINOR=$((MINOR + 1))
 NEXT_REVISION="${MAJOR}.${NEXT_MINOR}.0"

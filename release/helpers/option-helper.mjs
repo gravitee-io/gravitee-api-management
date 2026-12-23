@@ -35,6 +35,8 @@ export function announceMode(dryRun) {
 const DRY_RUN = 'dry-run';
 const WITH_DISTRIBUTION = 'with-distribution';
 const PRE_RELEASE = 'pre-release';
+const BETA = 'beta';
+const RC = 'rc';
 
 /** Same flag to a hurried hand, a different key to minimist. */
 const looksLikeDryRun = (flag) => ['dryrun', 'dry'].includes(flag.toLowerCase().replace(/[-_]/g, ''));
@@ -65,6 +67,21 @@ export function isDryRun() {
  */
 export function isWithDistribution() {
   return !!argv[WITH_DISTRIBUTION];
+}
+
+/**
+ * The kind of pre-release a line moves into: an alpha unless `--beta` or `--rc` says otherwise.
+ * @returns {'alpha' | 'beta' | 'rc'}
+ */
+export function getPreReleaseKind() {
+  if (argv[BETA] && argv[RC]) {
+    console.log(chalk.red(`--${BETA} and --${RC} were both given. Pick one.`));
+    process.exit(1);
+  }
+  if (argv[BETA]) {
+    return BETA;
+  }
+  return argv[RC] ? RC : 'alpha';
 }
 
 const HOTFIX_QUALIFIER = /-hotfix\.\d+$/;
@@ -133,7 +150,10 @@ const VERSION = /^\d+\.\d+\.\d+(-.+)?$/;
  */
 export function parseArguments() {
   const script = process.argv.findIndex((arg) => arg.endsWith('.mjs'));
-  globalThis.argv = parseArgv(process.argv.slice(script + 1), { string: ['_'], boolean: [DRY_RUN, WITH_DISTRIBUTION, PRE_RELEASE] });
+  globalThis.argv = parseArgv(process.argv.slice(script + 1), {
+    string: ['_'],
+    boolean: [DRY_RUN, WITH_DISTRIBUTION, PRE_RELEASE, BETA, RC],
+  });
   return globalThis.argv;
 }
 
