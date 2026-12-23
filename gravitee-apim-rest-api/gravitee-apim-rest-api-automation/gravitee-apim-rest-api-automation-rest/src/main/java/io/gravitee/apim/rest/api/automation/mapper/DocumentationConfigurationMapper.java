@@ -20,6 +20,7 @@ import io.gravitee.apim.core.portal_page.model.OpenApiConfiguration;
 import io.gravitee.apim.core.portal_page.model.RedocConfiguration;
 import io.gravitee.apim.core.portal_page.model.SwaggerUiConfiguration;
 import io.gravitee.apim.rest.api.automation.model.DocumentationConfiguration;
+import io.gravitee.apim.rest.api.automation.model.DocumentationOpenApiConfiguration;
 import io.gravitee.apim.rest.api.automation.model.DocumentationSwaggerConfiguration;
 import java.util.Objects;
 
@@ -37,11 +38,12 @@ public final class DocumentationConfigurationMapper {
     private DocumentationConfigurationMapper() {}
 
     public static DeclaredOpenApiConfiguration toDomainConfiguration(DocumentationConfiguration wire) {
-        if (wire == null) {
+        var declared = wire == null ? null : wire.getOpenapi();
+        if (declared == null) {
             return null;
         }
-        var tryItUrl = Objects.requireNonNullElse(wire.getTryItURL(), "");
-        return new DeclaredOpenApiConfiguration(toDomainViewer(wire.getViewer()), tryItUrl, toDomainSwagger(wire.getSwagger()));
+        var tryItUrl = Objects.requireNonNullElse(declared.getTryItURL(), "");
+        return new DeclaredOpenApiConfiguration(toDomainViewer(declared.getViewer()), tryItUrl, toDomainSwagger(declared.getSwagger()));
     }
 
     public static DocumentationConfiguration toWireConfiguration(OpenApiConfiguration domain) {
@@ -49,22 +51,32 @@ public final class DocumentationConfigurationMapper {
             return null;
         }
         var wire = new DocumentationConfiguration();
-        return switch (domain) {
-            case RedocConfiguration redoc -> {
-                wire.setViewer(DocumentationConfiguration.ViewerEnum.REDOC);
-                wire.setTryItURL(redoc.tryItUrl());
-                yield wire;
+        wire.setOpenapi(
+            switch (domain) {
+                case RedocConfiguration redoc -> toWireOpenApi(DocumentationOpenApiConfiguration.ViewerEnum.REDOC, redoc.tryItUrl(), null);
+                case SwaggerUiConfiguration swagger -> toWireOpenApi(
+                    DocumentationOpenApiConfiguration.ViewerEnum.SWAGGER,
+                    swagger.tryItUrl(),
+                    toWireSwagger(swagger)
+                );
             }
-            case SwaggerUiConfiguration swagger -> {
-                wire.setViewer(DocumentationConfiguration.ViewerEnum.SWAGGER);
-                wire.setTryItURL(swagger.tryItUrl());
-                wire.setSwagger(toWireSwagger(swagger));
-                yield wire;
-            }
-        };
+        );
+        return wire;
     }
 
-    private static OpenApiConfiguration.Viewer toDomainViewer(DocumentationConfiguration.ViewerEnum declared) {
+    private static DocumentationOpenApiConfiguration toWireOpenApi(
+        DocumentationOpenApiConfiguration.ViewerEnum viewer,
+        String tryItUrl,
+        DocumentationSwaggerConfiguration swagger
+    ) {
+        var openapi = new DocumentationOpenApiConfiguration();
+        openapi.setViewer(viewer);
+        openapi.setTryItURL(tryItUrl);
+        openapi.setSwagger(swagger);
+        return openapi;
+    }
+
+    private static OpenApiConfiguration.Viewer toDomainViewer(DocumentationOpenApiConfiguration.ViewerEnum declared) {
         return declared == null ? null : OpenApiConfiguration.Viewer.valueOf(declared.getValue());
     }
 

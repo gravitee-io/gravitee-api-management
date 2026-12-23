@@ -37,7 +37,7 @@ import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.use_case.CreateOrUpdateApiDocumentationUseCase;
 import io.gravitee.apim.core.portal_page.use_case.ValidateApiDocumentationUseCase;
 import io.gravitee.apim.core.validation.Validator;
-import io.gravitee.apim.rest.api.automation.model.DocumentationConfiguration;
+import io.gravitee.apim.rest.api.automation.model.DocumentationOpenApiConfiguration;
 import io.gravitee.apim.rest.api.automation.model.DocumentationState;
 import io.gravitee.apim.rest.api.automation.resource.base.AbstractResourceTest;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
@@ -95,7 +95,9 @@ class ApiDocumentationsResourceTest extends AbstractResourceTest {
                     .put(Entity.json(readJSON("api-documentation-unknown-viewer.json")))
             ) {
                 assertThat(response.getStatus()).isEqualTo(400);
-                assertThat(response.readEntity(String.class)).contains("configuration.viewer").contains("Unexpected value 'RAPIDOC'");
+                assertThat(response.readEntity(String.class))
+                    .contains("configuration.openapi.viewer")
+                    .contains("Unexpected value 'RAPIDOC'");
                 verifyNoInteractions(validateApiDocumentationUseCase);
                 verifyNoInteractions(createOrUpdateApiDocumentationUseCase);
             }
@@ -112,7 +114,7 @@ class ApiDocumentationsResourceTest extends AbstractResourceTest {
             ) {
                 assertThat(response.getStatus()).isEqualTo(400);
                 assertThat(response.readEntity(String.class))
-                    .contains("configuration.swagger.docExpansion")
+                    .contains("configuration.openapi.swagger.docExpansion")
                     .contains("Unexpected value 'all'");
                 verifyNoInteractions(validateApiDocumentationUseCase);
                 verifyNoInteractions(createOrUpdateApiDocumentationUseCase);
@@ -129,7 +131,7 @@ class ApiDocumentationsResourceTest extends AbstractResourceTest {
                     .put(Entity.json(readJSON("api-documentation-missing-viewer.json")))
             ) {
                 assertThat(response.getStatus()).isEqualTo(400);
-                assertThat(response.readEntity(String.class)).contains("configuration.viewer").contains("must not be null");
+                assertThat(response.readEntity(String.class)).contains("configuration.openapi.viewer").contains("must not be null");
                 verifyNoInteractions(validateApiDocumentationUseCase);
                 verifyNoInteractions(createOrUpdateApiDocumentationUseCase);
             }
@@ -322,10 +324,12 @@ class ApiDocumentationsResourceTest extends AbstractResourceTest {
                 assertThat(response.getStatus()).isEqualTo(200);
                 var state = response.readEntity(DocumentationState.class);
                 SoftAssertions.assertSoftly(soft -> {
-                    soft.assertThat(state.getConfiguration().getViewer()).isEqualTo(DocumentationConfiguration.ViewerEnum.SWAGGER);
-                    soft.assertThat(state.getConfiguration().getTryItURL()).isEqualTo("https://api.example.com");
-                    soft.assertThat(state.getConfiguration().getSwagger().getMaxDisplayedTags()).isEqualTo(5);
-                    soft.assertThat(state.getConfiguration().getSwagger().getDocExpansion().getValue()).isEqualTo("list");
+                    soft
+                        .assertThat(state.getConfiguration().getOpenapi().getViewer())
+                        .isEqualTo(DocumentationOpenApiConfiguration.ViewerEnum.SWAGGER);
+                    soft.assertThat(state.getConfiguration().getOpenapi().getTryItURL()).isEqualTo("https://api.example.com");
+                    soft.assertThat(state.getConfiguration().getOpenapi().getSwagger().getMaxDisplayedTags()).isEqualTo(5);
+                    soft.assertThat(state.getConfiguration().getOpenapi().getSwagger().getDocExpansion().getValue()).isEqualTo("list");
                 });
             }
         }
@@ -343,7 +347,9 @@ class ApiDocumentationsResourceTest extends AbstractResourceTest {
                     .put(Entity.json(readJSON("api-documentation-unknown-viewer.json")))
             ) {
                 assertThat(response.getStatus()).isEqualTo(400);
-                assertThat(response.readEntity(String.class)).contains("configuration.viewer").contains("Unexpected value 'RAPIDOC'");
+                assertThat(response.readEntity(String.class))
+                    .contains("configuration.openapi.viewer")
+                    .contains("Unexpected value 'RAPIDOC'");
                 verifyNoInteractions(validateApiDocumentationUseCase);
                 verifyNoInteractions(createOrUpdateApiDocumentationUseCase);
             }
@@ -359,7 +365,7 @@ class ApiDocumentationsResourceTest extends AbstractResourceTest {
             ) {
                 assertThat(response.getStatus()).isEqualTo(400);
                 assertThat(response.readEntity(String.class))
-                    .contains("configuration.swagger.docExpansion")
+                    .contains("configuration.openapi.swagger.docExpansion")
                     .contains("Unexpected value 'all'");
                 verifyNoInteractions(validateApiDocumentationUseCase);
                 verifyNoInteractions(createOrUpdateApiDocumentationUseCase);
@@ -375,7 +381,7 @@ class ApiDocumentationsResourceTest extends AbstractResourceTest {
                     .put(Entity.json(readJSON("api-documentation-missing-viewer.json")))
             ) {
                 assertThat(response.getStatus()).isEqualTo(400);
-                assertThat(response.readEntity(String.class)).contains("configuration.viewer").contains("must not be null");
+                assertThat(response.readEntity(String.class)).contains("configuration.openapi.viewer").contains("must not be null");
                 verifyNoInteractions(validateApiDocumentationUseCase);
                 verifyNoInteractions(createOrUpdateApiDocumentationUseCase);
             }
@@ -544,10 +550,12 @@ class ApiDocumentationsResourceTest extends AbstractResourceTest {
                 assertThat(response.getStatus()).isEqualTo(200);
                 var state = response.readEntity(DocumentationState.class);
                 SoftAssertions.assertSoftly(soft -> {
-                    soft.assertThat(state.getConfiguration().getViewer()).isEqualTo(DocumentationConfiguration.ViewerEnum.SWAGGER);
-                    soft.assertThat(state.getConfiguration().getTryItURL()).isEqualTo("https://api.example.com");
-                    soft.assertThat(state.getConfiguration().getSwagger().getMaxDisplayedTags()).isEqualTo(5);
-                    soft.assertThat(state.getConfiguration().getSwagger().getDocExpansion().getValue()).isEqualTo("list");
+                    soft
+                        .assertThat(state.getConfiguration().getOpenapi().getViewer())
+                        .isEqualTo(DocumentationOpenApiConfiguration.ViewerEnum.SWAGGER);
+                    soft.assertThat(state.getConfiguration().getOpenapi().getTryItURL()).isEqualTo("https://api.example.com");
+                    soft.assertThat(state.getConfiguration().getOpenapi().getSwagger().getMaxDisplayedTags()).isEqualTo(5);
+                    soft.assertThat(state.getConfiguration().getOpenapi().getSwagger().getDocExpansion().getValue()).isEqualTo("list");
                 });
             }
         }

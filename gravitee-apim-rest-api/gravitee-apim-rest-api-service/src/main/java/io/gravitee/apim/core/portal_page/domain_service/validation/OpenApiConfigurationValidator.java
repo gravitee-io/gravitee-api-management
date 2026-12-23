@@ -42,30 +42,32 @@ public final class OpenApiConfigurationValidator {
             return errors;
         }
         if (type != null && type != PortalPageContentType.OPENAPI) {
-            errors.add(Validator.Error.severe("configuration is only supported on an OPENAPI page (was: %s)", type));
+            errors.add(Validator.Error.severe("configuration.openapi is only supported on an OPENAPI page (was: %s)", type));
         }
         if (declared.viewer() == null) {
-            errors.add(Validator.Error.severe("configuration.viewer must not be null"));
+            errors.add(Validator.Error.severe("configuration.openapi.viewer must not be null"));
             return errors;
         }
         if (declared.viewer() == OpenApiConfiguration.Viewer.REDOC && declared.declaresSwaggerSettings()) {
             errors.add(
                 Validator.Error.severe(
-                    "configuration.swagger is not accepted with configuration.viewer REDOC: remove it to use the REDOC viewer"
+                    "configuration.openapi.swagger is not accepted with configuration.openapi.viewer REDOC: remove it to use the REDOC viewer"
                 )
             );
         }
         if (declaresTryItUrl(declared) && !HttpUrls.isHttpUrl(declared.tryItUrl())) {
             errors.add(
                 Validator.Error.severe(
-                    "configuration.tryItURL must be empty, or an http or https URL with a host (was: %s)",
+                    "configuration.openapi.tryItURL must be empty, or an http or https URL with a host (was: %s)",
                     declared.tryItUrl()
                 )
             );
         }
         if (declaresTryItUrl(declared) && declared.declaresSwaggerSettings() && declared.swagger().entrypointsAsServers()) {
             errors.add(
-                Validator.Error.severe("configuration.tryItURL must be empty when configuration.swagger.entrypointsAsServers is true")
+                Validator.Error.severe(
+                    "configuration.openapi.tryItURL must be empty when configuration.openapi.swagger.entrypointsAsServers is true"
+                )
             );
         }
         return errors;

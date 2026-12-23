@@ -591,7 +591,9 @@ class CreateOrUpdatePortalDocumentationUseCaseTest {
         );
 
         assertThat(throwable).isInstanceOf(ValidationDomainException.class);
-        assertThat(throwable.getMessage()).contains("configuration.swagger is not accepted with configuration.viewer REDOC");
+        assertThat(throwable.getMessage()).contains(
+            "configuration.openapi.swagger is not accepted with configuration.openapi.viewer REDOC"
+        );
         assertThat(crudService.storage()).isEmpty();
     }
 
@@ -651,7 +653,7 @@ class CreateOrUpdatePortalDocumentationUseCaseTest {
         var throwable = catchThrowable(() -> useCase.execute(openApiInput(declaredSwagger("/my-api", false))));
 
         assertThat(throwable).isInstanceOf(ValidationDomainException.class);
-        assertThat(throwable.getMessage()).contains("configuration.tryItURL must be empty, or an http or https URL with a host");
+        assertThat(throwable.getMessage()).contains("configuration.openapi.tryItURL must be empty, or an http or https URL with a host");
         assertThat(crudService.storage()).isEmpty();
     }
 
