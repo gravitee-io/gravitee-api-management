@@ -214,6 +214,23 @@ public class FederatedMtlsCertificateRulesDomainServiceImpl implements Federated
     }
 
     @Override
+    public Optional<String> deletionWarning(ClientCertificate deleted) {
+        try {
+            if (federatedMtlsSubscriptions(deleted.applicationId()).isEmpty()) {
+                return Optional.empty();
+            }
+            return FederatedMtlsCertificateRules.deletionWarning(
+                deleted,
+                liveCertificates(deleted.applicationId()),
+                TimeProvider.instantNow()
+            );
+        } catch (RuntimeException e) {
+            log.warn("Unable to compute the deletion warning of certificate {}: {}", deleted.id(), e.getClass().getSimpleName());
+            return Optional.empty();
+        }
+    }
+
+    @Override
     public List<String> writeViolations(
         String applicationId,
         Collection<ClientCertificate> before,

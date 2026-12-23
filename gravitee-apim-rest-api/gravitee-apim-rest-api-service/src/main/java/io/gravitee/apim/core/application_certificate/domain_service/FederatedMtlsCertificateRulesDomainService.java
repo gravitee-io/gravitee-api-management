@@ -90,6 +90,13 @@ public interface FederatedMtlsCertificateRulesDomainService {
     void recordCertificates(String applicationId, Collection<ClientCertificate> written);
 
     /**
+     * The warning for the deletion of this certificate while another one with the same CN stays active: the broker only
+     * sees the CN, so it still accepts the deleted one. Empty when the application has no pending, accepted or paused
+     * federated mTLS subscription, or when the warning cannot be computed: it is advisory and never blocks a deletion.
+     */
+    Optional<String> deletionWarning(ClientCertificate deleted);
+
+    /**
      * Rules broken by a certificate write, empty when the application has no pending, accepted or paused
      * federated mTLS subscription. The application's CN is the one recorded on those subscriptions.
      *
