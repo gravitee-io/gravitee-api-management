@@ -182,6 +182,7 @@ public class HttpConnector implements ProxyConnector {
             ctx.metrics().setEndpoint(absoluteUri);
             ObservableHttpClientRequest observableHttpClientRequest = new ObservableHttpClientRequest(options);
             Span httpRequestSpan = ctx.getTracer().startSpanFrom(observableHttpClientRequest);
+            final AtomicBoolean spanEnded = new AtomicBoolean();
             // Tracks the upstream request between pool acquisition and the response head so that disposing the chain
             // (typically a client abort) releases the pooled connection instead of holding it until the request
             // timeout fires. From the response head onward, cancellation is handled by the response chunks'
@@ -227,9 +228,15 @@ public class HttpConnector implements ProxyConnector {
                     ObservableHttpClientResponse observableHttpClientResponse = new ObservableHttpClientResponse(
                         endpointResponse.getDelegate()
                     );
-                    ctx.getTracer().endWithResponse(httpRequestSpan, observableHttpClientResponse);
+                    if (spanEnded.compareAndSet(false, true)) {
+                        ctx.getTracer().endWithResponse(httpRequestSpan, observableHttpClientResponse);
+                    }
                 })
-                .doOnError(throwable -> ctx.getTracer().endOnError(httpRequestSpan, throwable))
+                .doOnError(throwable -> {
+                    if (spanEnded.compareAndSet(false, true)) {
+                        ctx.getTracer().endOnError(httpRequestSpan, throwable);
+                    }
+                })
                 .ignoreElement()
                 .doOnDispose(() -> {
                     // Set before the reset below so the retry predicate can tell this self-inflicted stream reset
@@ -237,7 +244,13 @@ public class HttpConnector implements ProxyConnector {
                     // a genuine peer-initiated close/reset; otherwise disposal can race an onError into the still-live
                     // retry() and send an unwanted extra request on a chain that's already being torn down.
                     cancelled.set(true);
-                    resetPendingUpstreamRequest(ctx, pendingUpstreamRequest, absoluteUri);
+                    try {
+                        if (spanEnded.compareAndSet(false, true)) {
+                            ctx.getTracer().endOnError(httpRequestSpan, "Upstream request cancelled");
+                        }
+                    } finally {
+                        resetPendingUpstreamRequest(ctx, pendingUpstreamRequest, absoluteUri);
+                    }
                 });
         } catch (Exception e) {
             return Completable.error(e);
