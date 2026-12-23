@@ -58,8 +58,10 @@ describe('resolveArea', () => {
         expect(resolveArea('a2a-proxy')).toEqual({ key: 'ai', label: 'AI Agent' });
     });
 
-    it('labels native as Kafka', () => {
+    it('labels native as Kafka, or as MQTT when its listener type says so', () => {
         expect(resolveArea('native')).toEqual({ key: 'kafka', label: 'Kafka' });
+        expect(resolveArea('native', 'KAFKA')).toEqual({ key: 'kafka', label: 'Kafka' });
+        expect(resolveArea('native', 'MQTT')).toEqual({ key: 'mqtt', label: 'MQTT' });
     });
 
     it('falls back to API Management for proxy, missing, and unknown types', () => {
@@ -89,6 +91,7 @@ describe('toTaskView', () => {
         'api-llm': { name: 'Concierge Agent', apiType: 'llm-proxy' },
         'api-a2a': { name: 'Dispatch Agent', apiType: 'a2a-proxy' },
         'api-kafka': { name: 'Orders Stream', apiType: 'native' },
+        'api-mqtt': { name: 'Plant Sensors', apiType: 'native', listenerType: 'MQTT' },
         'api-message': { name: 'Booking Events', apiType: 'message' },
         'product-1': { name: 'Travel Suite' },
     };
@@ -167,6 +170,14 @@ describe('toTaskView', () => {
         expect(view.to).toBe('/environments/prod/esm/kafka-apis/api-kafka/subscriptions');
     });
 
+    it('labels an MQTT subscription as MQTT and deep-links it to the esm MQTT subscription detail', () => {
+        const view = toTaskView(subscription('api-mqtt'), metadata, resolveEnvHrid);
+
+        expect(view.area).toEqual({ key: 'mqtt', label: 'MQTT' });
+        expect(view.toModuleId).toBe('esm');
+        expect(view.to).toBe('/environments/prod/esm/mqtt-apis/api-mqtt/consumers/subscriptions/sub-api-mqtt');
+    });
+
     it('deep-links a message subscription to the esm subscriptions list, not to apim', () => {
         const view = toTaskView(subscription('api-message'), metadata, resolveEnvHrid);
 
@@ -231,6 +242,16 @@ describe('toTaskView', () => {
 
         expect(view.toModuleId).toBe('esm');
         expect(view.to).toBe('/environments/prod/esm/kafka-apis/api-kafka');
+    });
+
+    it('deep-links an MQTT review task to the esm mqtt-apis page', () => {
+        const entity: TaskEntity = { type: 'IN_REVIEW', created_at: 1, data: { referenceId: 'api-mqtt' } };
+
+        const view = toTaskView(entity, metadata, resolveEnvHrid);
+
+        expect(view.area.key).toBe('mqtt');
+        expect(view.toModuleId).toBe('esm');
+        expect(view.to).toBe('/environments/prod/esm/mqtt-apis/api-mqtt');
     });
 
     it('deep-links an MCP review task to the mcp-proxy API page', () => {

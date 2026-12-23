@@ -48,6 +48,7 @@ const AREA_CLASS: Record<TaskAreaKey, string> = {
     ai: 'border-highlight/30 text-highlight',
     llm: 'border-highlight/30 text-highlight',
     kafka: 'border-warning/30 text-warning',
+    mqtt: 'border-warning/30 text-warning',
     users: 'border-success/30 text-success',
     aim: 'border-highlight/30 text-highlight',
 };
