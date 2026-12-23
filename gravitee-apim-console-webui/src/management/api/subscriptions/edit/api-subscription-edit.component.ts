@@ -231,6 +231,7 @@ export class ApiSubscriptionEditComponent implements OnInit {
             canUseCustomApiKey: this.canUseCustomApiKey,
             sharedApiKeyMode: this.hasSharedApiKeyMode,
             isFederated: this.isFederatedApi,
+            solaceMtlsSubscription: this.isSolaceApi && this.subscription.plan.securityType === 'MTLS' ? this.apiSubscription : undefined,
           },
           role: 'alertdialog',
           id: 'validateSubscriptionDialog',

@@ -131,6 +131,7 @@
           </dd>
         </dl>
         @if (isSolaceApi) {
+          <federated-approval-check [subscription]="apiSubscription" />
           <federated-access [subscription]="apiSubscription" />
         }
       </mat-card-content>

@@ -1,0 +1,100 @@
+<!--
+
+    Copyright (C) 2015 The Gravitee team (http://gravitee.io)
+
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+            http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+
+-->
+@if (isPendingMtls()) {
+  @if (subscription().approvalHold; as hold) {
+    <gio-banner-warning data-testid="approval-check-hold">
+      Approval on hold
+      <span gioBannerBody>
+        <div>{{ hold.reason ?? 'The reason could not be loaded' }}</div>
+        <div>Since: {{ (hold.since | date: 'medium') ?? 'could not be loaded' }}</div>
+        @for (broker of hold.brokers; track $index) {
+          <div>
+            @if (broker.msgVpnName) {
+              {{ broker.msgVpnName }}: {{ broker.message }}
+            } @else {
+              Message VPN of {{ broker.messagingServiceId ?? 'a broker' }}: could not be loaded. {{ broker.message }}
+            }
+          </div>
+        }
+      </span>
+    </gio-banner-warning>
+  } @else if (holdUnavailable()) {
+    <gio-banner-warning data-testid="approval-check-hold">Whether the approval is on hold could not be loaded</gio-banner-warning>
+  }
+
+  <gio-banner-info data-testid="approval-check-reminder">
+    Before you approve
+    <span gioBannerBody>
+      <div>Check with the broker administrator first that no client username equal to this CN exists on these Message VPNs.</div>
+      <div>If a basic authentication value is old or comes from Mission Control, check the setting in Broker Manager before approving.</div>
+    </span>
+  </gio-banner-info>
+
+  <dl class="gio-description-list">
+    <dt>Client username (certificate CN)</dt>
+    <dd data-testid="approval-check-client-username">{{ subscription().federatedMtlsCommonName ?? couldNotBeLoaded }}</dd>
+
+    <dt>Message VPNs</dt>
+    <dd data-testid="approval-check-brokers">
+      @for (broker of subscription().approvalBrokers; track $index) {
+        <div>
+          @if (broker.msgVpnName) {
+            {{ broker.msgVpnName }}
+          } @else {
+            Message VPN of {{ broker.messagingServiceId ?? 'a broker' }}: could not be loaded
+          }
+          <ul>
+            <li>
+              Basic authentication:
+              @switch (broker.basicAuthentication) {
+                @case ('ENABLED') {
+                  enabled
+                }
+                @case ('DISABLED') {
+                  disabled
+                }
+                @default {
+                  could not be loaded
+                }
+              }
+            </li>
+            <li>
+              @switch (broker.source) {
+                @case ('BROKER') {
+                  Read from the broker
+                }
+                @case ('MISSION_CONTROL') {
+                  Mission Control value, can be several hours behind the broker
+                }
+                @default {
+                  Source: could not be loaded
+                }
+              }
+            </li>
+            <li>Read time: {{ (broker.readAt | date: 'medium') ?? 'could not be loaded' }}</li>
+          </ul>
+        </div>
+      } @empty {
+        {{ couldNotBeLoaded }}
+      }
+      @if (subscription().approvalBrokers?.length) {
+        <div>Brokers that Gravitee cannot find in Solace Cloud are not named.</div>
+      }
+    </dd>
+  </dl>
+}

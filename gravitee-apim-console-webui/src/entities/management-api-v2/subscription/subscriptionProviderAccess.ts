@@ -50,4 +50,24 @@ export interface SubscriptionFederatedCertificate {
   notAfter?: Date;
 }
 
-export type SubscriptionUnavailableFact = 'PROVIDER_ACCESS' | 'FEDERATED_CERTIFICATES' | 'APPROVAL_HOLD' | 'CERTIFICATE_FLAG';
+export interface SubscriptionApprovalHold {
+  reason?: string;
+  since?: Date;
+  brokers?: { messagingServiceId?: string; msgVpnName?: string; message?: string }[];
+}
+
+/** The last read of the basic authentication setting of a broker. What could not be read is absent. */
+export interface BrokerBasicAuthenticationRead {
+  messagingServiceId?: string;
+  msgVpnName?: string;
+  basicAuthentication?: 'ENABLED' | 'DISABLED';
+  source?: 'BROKER' | 'MISSION_CONTROL';
+  readAt?: Date;
+}
+
+export type SubscriptionUnavailableFact =
+  | 'PROVIDER_ACCESS'
+  | 'FEDERATED_CERTIFICATES'
+  | 'APPROVAL_HOLD'
+  | 'CERTIFICATE_FLAG'
+  | 'APPROVAL_BROKERS';

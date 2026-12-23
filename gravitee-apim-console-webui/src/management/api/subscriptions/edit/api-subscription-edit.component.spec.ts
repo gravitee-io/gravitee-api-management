@@ -91,6 +91,13 @@ describe('ApiSubscriptionEditComponent', () => {
     error: jest.fn(),
   };
 
+  const PENDING_MTLS_SUBSCRIPTION = (): Subscription => ({
+    ...BASIC_SUBSCRIPTION(),
+    status: 'PENDING',
+    plan: { id: 'mtls-plan', name: 'mTLS plan', security: { type: 'MTLS' } },
+    federatedMtlsCommonName: 'client-cn',
+  });
+
   const init = async () => {
     await TestBed.configureTestingModule({
       imports: [ApiSubscriptionsModule, NoopAnimationsModule, GioTestingModule, MatIconTestingModule],
@@ -198,6 +205,67 @@ describe('ApiSubscriptionEditComponent', () => {
       expect(fixture.nativeElement.querySelector('[data-testid="federated-access-status"]')?.textContent.trim()).toEqual('Granted');
       const harness = await loader.getHarness(ApiSubscriptionEditHarness);
       expect(await harness.footerIsVisible()).toEqual(false);
+    });
+
+    it('should not show the approval check of a pending mTLS subscription on a federated API of another provider', async () => {
+      await initComponent({ subscription: PENDING_MTLS_SUBSCRIPTION(), api: fakeApiFederated({ id: API_ID }) });
+      expectApiKeyListGet();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('federated-approval-check')).toBeNull();
+
+      const harness = await loader.getHarness(ApiSubscriptionEditHarness);
+      await harness.openValidateDialog();
+      const validateDialog = await rootLoader.getHarness(ApiPortalSubscriptionValidateDialogHarness);
+      expect(await validateDialog.getText()).not.toContain('Before you approve');
+    });
+
+    it('should not add the approval check to the dialog of a pending OAuth2 subscription of a Solace API', async () => {
+      await initComponent({
+        subscription: { ...PENDING_MTLS_SUBSCRIPTION(), plan: { id: 'plan', name: 'Plan', security: { type: 'OAUTH2' } } },
+        api: fakeApiFederated({
+          id: API_ID,
+          originContext: { origin: 'INTEGRATION', integrationId: 'integration', integrationName: 'Solace', provider: 'solace' },
+        }),
+      });
+      expectApiKeyListGet();
+      fixture.detectChanges();
+
+      const harness = await loader.getHarness(ApiSubscriptionEditHarness);
+      await harness.openValidateDialog();
+      await rootLoader.getHarness(ApiPortalSubscriptionValidateDialogHarness);
+      expect(document.querySelector('#validateSubscriptionDialog federated-approval-check')).toBeNull();
+    });
+
+    it.each<[string, Partial<Subscription>, string]>([
+      ['known', { approvalBrokers: [{ messagingServiceId: 'service-1', msgVpnName: 'vpn-1' }] }, 'vpn-1'],
+      ['not loaded', { unavailableFacts: ['APPROVAL_BROKERS'] }, 'Could not be loaded'],
+    ])('should show what to check on the page and in the dialog, then approve, with Message VPNs %s', async (_, facts, expected) => {
+      await initComponent({
+        subscription: { ...PENDING_MTLS_SUBSCRIPTION(), ...facts },
+        api: fakeApiFederated({
+          id: API_ID,
+          originContext: { origin: 'INTEGRATION', integrationId: 'integration', integrationName: 'Solace', provider: 'solace' },
+        }),
+      });
+      expectApiKeyListGet();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('[data-testid="approval-check-brokers"]')?.textContent).toContain(expected);
+
+      const harness = await loader.getHarness(ApiSubscriptionEditHarness);
+      await harness.openValidateDialog();
+      const validateDialog = await rootLoader.getHarness(ApiPortalSubscriptionValidateDialogHarness);
+      const dialogText = await validateDialog.getText();
+      expect(dialogText).toContain('Before you approve');
+      expect(dialogText).toContain('client-cn');
+      expect(dialogText).toContain(expected);
+      // The check can be longer than the dialog: the keyboard reaches it, to scroll it.
+      expect(document.querySelector<HTMLElement>('#validateSubscriptionDialog federated-approval-check').tabIndex).toEqual(0);
+
+      await validateDialog.validateSubscription();
+      expectApiSubscriptionValidate(SUBSCRIPTION_ID, {}, BASIC_SUBSCRIPTION());
+      expectApiSubscriptionGet(BASIC_SUBSCRIPTION());
+      expectApiKeyListGet();
+      expectApiGet();
     });
 
     it('should not show the Solace access on a federated API of another provider', async () => {

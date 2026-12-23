@@ -16,6 +16,8 @@
 import { SubscriptionConsumerConfiguration } from './subscriptionConsumerConfiguration';
 import { SubscriptionConsumerStatus } from './subscriptionConsumerStatus';
 import {
+  BrokerBasicAuthenticationRead,
+  SubscriptionApprovalHold,
   SubscriptionCertificateFlag,
   SubscriptionFederatedCertificate,
   SubscriptionProviderAccess,
@@ -106,6 +108,10 @@ export interface Subscription {
   federatedMtlsCommonNameConfirmed?: boolean;
   /** A paused federated mTLS subscription keeps its access on the broker. */
   brokerAccessStillLive?: boolean;
+  /** Pending federated mTLS subscriptions only, on single reads. */
+  approvalHold?: SubscriptionApprovalHold;
+  /** Pending federated mTLS subscriptions only, on single reads: where the approval creates the client username. */
+  approvalBrokers?: BrokerBasicAuthenticationRead[];
   /** The facts above that could not be loaded, as opposed to having no value. */
   unavailableFacts?: SubscriptionUnavailableFact[];
 

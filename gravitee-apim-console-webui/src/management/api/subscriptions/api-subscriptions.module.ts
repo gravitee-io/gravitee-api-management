@@ -52,6 +52,7 @@ import { ApiSubscriptionListComponent } from './list/api-subscription-list.compo
 import { ApiPortalSubscriptionChangeEndDateDialogComponent } from './components/dialogs/change-end-date/api-portal-subscription-change-end-date-dialog.component';
 import { ApiPortalSubscriptionValidateDialogComponent } from './components/dialogs/validate/api-portal-subscription-validate-dialog.component';
 import { FederatedAccessComponent } from './components/federated-access/federated-access.component';
+import { FederatedApprovalCheckComponent } from './components/federated-access/federated-approval-check.component';
 import { ApiKeyValidationComponent } from './components/api-key-validation/api-key-validation.component';
 import { ApiPortalSubscriptionRejectDialogComponent } from './components/dialogs/reject/api-portal-subscription-reject-dialog.component';
 import { ApiPortalSubscriptionRenewDialogComponent } from './components/dialogs/renew/api-portal-subscription-renew-dialog.component';
@@ -115,6 +116,7 @@ import { SubscriptionMetadataViewerComponent } from '../../../shared/components/
     SubscriptionEditPushConfigComponent,
     SubscriptionMetadataViewerComponent,
     FederatedAccessComponent,
+    FederatedApprovalCheckComponent,
   ],
   providers: [DatePipe],
 })
