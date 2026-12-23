@@ -79,4 +79,15 @@ class CsvFormatterTest extends AbstractFormatterTest {
 
         assertThat(formatter.format(given)).hasToString(expected);
     }
+
+    @Test
+    void should_format_v4_metrics_with_null_remote_and_local_address() {
+        var given = readGiven("v4/metrics.json", Metrics.class);
+        given.setRemoteAddress(null);
+        given.setLocalAddress(null);
+
+        var expected = readExpected("csv/v4/metrics.csv").replace(";\"127.0.0.1\";\"127.0.0.1\";", ";\"0.0.0.0\";\"\";");
+
+        assertThat(formatter.format(given)).hasToString(expected);
+    }
 }

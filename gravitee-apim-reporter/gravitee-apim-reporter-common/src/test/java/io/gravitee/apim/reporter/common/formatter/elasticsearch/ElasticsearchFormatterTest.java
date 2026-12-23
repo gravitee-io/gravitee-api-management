@@ -246,4 +246,42 @@ class ElasticsearchFormatterTest extends AbstractFormatterTest {
                 .isEqualTo(JSON_LINES.readLines(expected));
         }
     }
+
+    @Test
+    void should_format_v4_metrics_with_null_remote_and_local_address() throws IOException {
+        var utcZone = ZoneId.of("UTC");
+
+        try (var javaTime = mockStatic(ZoneId.class)) {
+            javaTime.when(ZoneId::systemDefault).thenReturn(utcZone);
+
+            resetFormatter();
+
+            var given = readGiven("v4/metrics.json", io.gravitee.reporter.api.v4.metric.Metrics.class);
+            given.setRemoteAddress(null);
+            given.setLocalAddress(null);
+
+            var actual = JSON.readTree(formatter.format(given).getBytes());
+
+            assertThat(actual.path("remote-address").asText()).isEqualTo("0.0.0.0");
+            assertThat(actual.has("local-address")).isFalse();
+        }
+    }
+
+    @Test
+    void should_format_v3_metrics_with_null_remote_address() throws IOException {
+        var utcZone = ZoneId.of("UTC");
+
+        try (var javaTime = mockStatic(ZoneId.class)) {
+            javaTime.when(ZoneId::systemDefault).thenReturn(utcZone);
+
+            resetFormatter();
+
+            var given = readGiven("metrics.json", io.gravitee.reporter.api.http.Metrics.class);
+            given.setRemoteAddress(null);
+
+            var actual = JSON.readTree(formatter.format(given).getBytes());
+
+            assertThat(actual.path("remote-address").asText()).isEqualTo("0.0.0.0");
+        }
+    }
 }
