@@ -5,6 +5,7 @@ This file documents all notable changes to [Gravitee.io API Management 3.x](http
 
 ### 4.10.58
 - Add `hazelcast.networkPolicy.enabled`, which renders a NetworkPolicy for the pods that run Hazelcast members: the gateway when `gateway.cluster.type` is `hazelcast`, and the Management API when `api.federation.enabled` is true. The Hazelcast ports then accept connections from the pods of the same component only. The other ports the chart knows for these pods (HTTP servers, Kafka, bridge, technical API, federation) stay open to any source, unless `hazelcast.networkPolicy.allowOtherPorts` is `false`. Kubernetes adds up the policies that select a pod, so set it to `false` when your own policies already allow the traffic these pods need. A port the chart does not know needs a policy of your own. The gateway cluster port is 5701, the default port of a Hazelcast member, which the Hazelcast configuration file of the gateway must use. Each Hazelcast port must differ from every other port of the pod. Off by default, so nothing is rendered and nothing changes.
+- Bump the Gravitee node Hazelcast cache and cluster plugins to 7.29.3, to stay consistent with `gravitee-node.version` in the APIM `pom.xml`.
 
 ### 4.10.55
 - Bump the Gravitee node Hazelcast cache and cluster plugins to 7.29.2, to stay consistent with `gravitee-node.version` in the APIM `pom.xml`.
