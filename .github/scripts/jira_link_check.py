@@ -25,6 +25,7 @@ PROJECT_KEYS = frozenset(
     {
         "AE",
         "AIAM",
+        "AIHUB",
         "AM",
         "APIM",
         "ARCHI",

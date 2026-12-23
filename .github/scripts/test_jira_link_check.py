@@ -64,6 +64,9 @@ class CandidateTest(unittest.TestCase):
     def test_template_placeholder_is_not_a_key(self):
         self.assertEqual(check.candidate_keys("APIM-XXX", "", ""), [])
 
+    def test_aihub_key_in_title(self):
+        self.assertEqual(check.candidate_keys("fix: end upstream spans [AIHUB-300]", "", ""), ["AIHUB-300"])
+
     def test_branch_is_uppercased(self):
         self.assertEqual(check.candidate_keys("", "feat/cj-5407-widget", ""), ["CJ-5407"])
 
