@@ -15,8 +15,9 @@
  */
 import { Navigate } from 'react-router-dom';
 
+import { getPrimaryHrid } from '@gravitee/gamma-ui-shared/environment';
+
 import { useEnvironmentStore } from './environment.store';
-import { getPrimaryHrid } from './environment.utils';
 import { EnvironmentsLoadFailed } from './EnvironmentsLoadFailed';
 
 /**

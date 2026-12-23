@@ -15,20 +15,14 @@
  */
 import { useMatch } from 'react-router-dom';
 
+import { getPrimaryHrid } from '@gravitee/gamma-ui-shared/environment';
+
 import type { Environment } from './environment.types';
 import { ENVIRONMENT_ROUTE } from '../../shared/config/routes';
 
 /** Read from the address rather than the route params, so the shell above the environment route sees it too. */
 export function useEnvHrid(): string {
     return useMatch(`${ENVIRONMENT_ROUTE}/*`)?.params.envHrid ?? '';
-}
-
-/**
- * First human-readable id for URLs, or technical id when no hrids exist.
- */
-export function getPrimaryHrid(environment: Environment): string {
-    const h = environment.hrids?.[0];
-    return h ?? environment.id;
 }
 
 /**

@@ -24,7 +24,13 @@ import {
     type ObservabilityFeaturesConfig,
 } from '@gravitee/gamma-lib-observability';
 
-import { PERMISSIVE_CAPABILITIES, SETTINGS_READ_MODE_HINT } from '../observability';
+import {
+    LOGS_COLUMNS_STORAGE_KEY,
+    PERMISSIVE_CAPABILITIES,
+    SETTINGS_READ_MODE_HINT,
+    TRACES_COLUMNS_STORAGE_KEY,
+    observabilityFor,
+} from '../observability';
 
 jest.mock('@gravitee/gamma-lib-observability', () => {
     const actual = jest.requireActual('@gravitee/gamma-lib-observability');
@@ -36,6 +42,13 @@ const LOG_ROW: LogEntityRef = { apiType: 'HTTP_PROXY', apiId: 'api-1', planId: '
 
 function declaredConfig(): ObservabilityFeaturesConfig {
     const [config] = jest.mocked(defineObservabilityFeatures).mock.calls[0] as [ObservabilityFeaturesConfig];
+    return config;
+}
+
+function configDeclaredFor(environmentHrid: string): ObservabilityFeaturesConfig {
+    const calls = jest.mocked(defineObservabilityFeatures).mock.calls.length;
+    observabilityFor(environmentHrid);
+    const [config] = jest.mocked(defineObservabilityFeatures).mock.calls[calls] as [ObservabilityFeaturesConfig];
     return config;
 }
 
@@ -84,5 +97,40 @@ describe('observability settings', () => {
 describe('observability capabilities', () => {
     it('lets users create, edit and delete custom dashboards', () => {
         expect(PERMISSIVE_CAPABILITIES['observability.dashboards.write']).toBe(true);
+    });
+});
+
+describe('observability column choices', () => {
+    it('keeps the logs columns under its own key, apart from the other modules that share the origin', () => {
+        expect(LOGS_COLUMNS_STORAGE_KEY).toBe('gravitee-apim-logs-columns');
+        expect(declaredConfig().features.logs?.columnVisibilityStorageKey).toBe(LOGS_COLUMNS_STORAGE_KEY);
+        expect(configDeclaredFor('default').features.logs?.columnVisibilityStorageKey).toBe(LOGS_COLUMNS_STORAGE_KEY);
+    });
+
+    it('keeps the traces columns under its own key, apart from the other modules that share the origin', () => {
+        expect(TRACES_COLUMNS_STORAGE_KEY).toBe('gravitee-apim-traces-columns');
+        expect(declaredConfig().features.tracing?.columnVisibilityStorageKey).toBe(TRACES_COLUMNS_STORAGE_KEY);
+        expect(configDeclaredFor('default').features.tracing?.columnVisibilityStorageKey).toBe(TRACES_COLUMNS_STORAGE_KEY);
+    });
+});
+
+describe('observability logs export', () => {
+    it('names the exported file after the module and the environment', () => {
+        expect(configDeclaredFor('prod-eu').features.logs?.export).toEqual({ fileNamePrefix: 'apim-logs-prod-eu' });
+    });
+
+    it('declares no export without an environment', () => {
+        expect(declaredConfig().features.logs).not.toHaveProperty('export');
+    });
+
+    it('declares the same features for an environment, apart from the export', () => {
+        const { logs, ...features } = configDeclaredFor('prod-eu').features;
+        const { logs: logsWithoutEnvironment, ...featuresWithoutEnvironment } = declaredConfig().features;
+        const { export: logsExport, ...logsWithoutExport } = logs ?? {};
+
+        expect(logsExport).toBeDefined();
+        expect(logsWithoutExport).toEqual(logsWithoutEnvironment);
+        expect(features).toEqual(featuresWithoutEnvironment);
+        expect({ ...configDeclaredFor('prod-eu'), features: {} }).toEqual({ ...declaredConfig(), features: {} });
     });
 });

@@ -15,11 +15,12 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import { getPrimaryHrid } from '@gravitee/gamma-ui-shared/environment';
+
 import { useHumanApprovals, type HumanApprovals } from './humanApprovals';
 import { humanApprovalsInboxPath, humanApprovalToTaskView, toTaskView } from './tasks.mapping';
 import type { TasksResponse, TaskView } from './tasks.types';
 import { useEnvironmentStore } from '../../features/environment/environment.store';
-import { getPrimaryHrid } from '../../features/environment/environment.utils';
 import { useCurrentEnvHrid } from '../../features/environment/useCurrentEnvHrid';
 import { managementApi, request } from '../../shared/api/api-client';
 

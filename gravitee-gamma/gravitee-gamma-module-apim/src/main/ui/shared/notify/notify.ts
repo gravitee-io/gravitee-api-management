@@ -23,7 +23,7 @@ const ERROR_DURATION_MS = 10_000;
 
 /**
  * Transient feedback for APIM pages (API Proxy and API Product).
- * The single toast host lives in {@link ApimToaster}, mounted once in `AppRoutes`.
+ * They render in the shell's single Toaster; in standalone dev, in {@link ApimToaster}.
  * API failures from confirm/action dialogs are toast-only (no inline dialog error prop).
  */
 export const notify = {
