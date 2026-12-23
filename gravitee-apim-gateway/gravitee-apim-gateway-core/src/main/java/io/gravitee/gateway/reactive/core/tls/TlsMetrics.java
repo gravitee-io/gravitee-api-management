@@ -186,19 +186,8 @@ public final class TlsMetrics {
         if (ctx == null || session == null) {
             return;
         }
-        endpoint(ctx, ctx.metrics(), session, fallbackHost);
-    }
-
-    /**
-     * Records endpoint TLS telemetry on an explicit {@link Metrics} instance after resolving the live capture policy
-     * from {@code ctx} (failing closed when absent).
-     */
-    public static void endpoint(BaseExecutionContext ctx, Metrics metrics, SSLSession session) {
-        endpoint(ctx, metrics, session, null);
-    }
-
-    public static void endpoint(BaseExecutionContext ctx, Metrics metrics, SSLSession session, String fallbackHost) {
-        if (ctx == null || metrics == null || session == null) {
+        final Metrics metrics = ctx.metrics();
+        if (metrics == null) {
             return;
         }
         final TlsCapturePolicy policy = resolvePolicy(ctx);
@@ -216,10 +205,6 @@ public final class TlsMetrics {
         endpoint(metrics, session, true, null);
     }
 
-    public static void endpoint(Metrics metrics, SSLSession session, boolean includeCertificateMetadata) {
-        endpoint(metrics, session, includeCertificateMetadata, null);
-    }
-
     public static void endpoint(Metrics metrics, SSLSession session, boolean includeCertificateMetadata, String fallbackHost) {
         if (metrics == null || session == null) {
             return;
@@ -233,28 +218,6 @@ public final class TlsMetrics {
         endpointHost(session)
             .or(() -> normalizeHost(fallbackHost))
             .ifPresent(host -> putKeyword(metrics, ENDPOINT + "host", host));
-    }
-
-    /**
-     * Records an unencrypted plain HTTP outbound endpoint connection on {@code ctx.metrics()} after checking the live
-     * capture policy (failing closed when absent or when plain HTTP capture is disabled).
-     */
-    public static void endpointPlainHttp(HttpBaseExecutionContext ctx, String endpointHost) {
-        if (ctx == null) {
-            return;
-        }
-        endpointPlainHttp(ctx, ctx.metrics(), endpointHost);
-    }
-
-    public static void endpointPlainHttp(BaseExecutionContext ctx, Metrics metrics, String endpointHost) {
-        if (ctx == null || metrics == null) {
-            return;
-        }
-        final TlsCapturePolicy policy = resolvePolicy(ctx);
-        if (!policy.enabled() || !policy.includePlainHttp()) {
-            return;
-        }
-        endpointPlainHttp(metrics, endpointHost);
     }
 
     /**

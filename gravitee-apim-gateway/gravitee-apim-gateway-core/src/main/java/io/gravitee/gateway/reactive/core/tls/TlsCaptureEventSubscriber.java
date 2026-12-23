@@ -21,8 +21,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.gravitee.gateway.api.genericevent.GenericEvent;
 import io.gravitee.gateway.api.genericevent.GenericEventSubscriber;
 import java.time.Instant;
-import java.util.Locale;
-import java.util.Set;
 import lombok.CustomLog;
 
 /**
@@ -34,7 +32,6 @@ public class TlsCaptureEventSubscriber implements GenericEventSubscriber {
 
     public static final String KIND = "gateway.tls-capture";
     public static final String EVENT_ID = "default";
-    private static final Set<String> VALID_MODES = Set.of("OFF", "CONTINUOUS", "SNAPSHOT");
 
     private final DefaultTlsCaptureRegistry registry;
     private final ObjectMapper objectMapper;
@@ -64,12 +61,6 @@ public class TlsCaptureEventSubscriber implements GenericEventSubscriber {
             var payload = objectMapper.readValue(event.payload(), Payload.class);
             if (payload == null) {
                 throw new IllegalArgumentException("Null TLS capture payload");
-            }
-            if (payload.mode() != null && !payload.mode().isBlank()) {
-                var normalizedMode = payload.mode().trim().toUpperCase(Locale.ROOT);
-                if (!VALID_MODES.contains(normalizedMode)) {
-                    throw new IllegalArgumentException("Unsupported TLS capture mode: " + payload.mode());
-                }
             }
             var expiresAt = parseExpiresAt(payload.expiresAt(), event.expiresAt());
             var enabled = Boolean.TRUE.equals(payload.enabled());
@@ -134,5 +125,5 @@ public class TlsCaptureEventSubscriber implements GenericEventSubscriber {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record Payload(Boolean enabled, String mode, Boolean includePlainHttp, Boolean includeCertificateMetadata, String expiresAt) {}
+    private record Payload(Boolean enabled, Boolean includePlainHttp, Boolean includeCertificateMetadata, String expiresAt) {}
 }

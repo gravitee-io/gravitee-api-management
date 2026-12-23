@@ -33,7 +33,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Accumulates a single search. A parent bucket can span pages, so ranking must wait for the last page. */
-public final class CompositeFacetsResponseAdapter extends AbstractResponseAdapter {
+public final class CompositeFacetsResponseAdapter {
 
     private final FacetsQuery query;
     private final MetricName metric;

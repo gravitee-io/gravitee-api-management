@@ -156,7 +156,7 @@ class TlsMetricsTest {
             when(session.getLocalCertificates()).thenReturn(chain);
 
             TlsMetrics.inbound(metrics, session, false);
-            TlsMetrics.endpoint(metrics, session, false);
+            TlsMetrics.endpoint(metrics, session, false, null);
 
             verify(session, never()).getLocalCertificates();
             verify(session, never()).getPeerCertificates();
@@ -381,7 +381,7 @@ class TlsMetricsTest {
 
         @Test
         void should_omit_backend_certificate_metadata_when_disabled() throws Exception {
-            TlsMetrics.endpoint(metrics, session(HYBRID, certificate("RSA", "SHA256withRSA")), false);
+            TlsMetrics.endpoint(metrics, session(HYBRID, certificate("RSA", "SHA256withRSA")), false, null);
 
             assertThat(metrics.keywordAdditionalMetrics())
                 .containsEntry("keyword_tls_endpoint_protocol", "TLSv1.3")

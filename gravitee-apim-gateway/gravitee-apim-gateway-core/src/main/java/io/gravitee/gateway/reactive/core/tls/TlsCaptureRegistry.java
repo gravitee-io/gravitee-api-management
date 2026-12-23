@@ -24,10 +24,6 @@ public interface TlsCaptureRegistry {
 
     TlsCapturePolicy policyFor(String environmentId);
 
-    default boolean isActiveFor(String environmentId) {
-        return policyFor(environmentId).enabled();
-    }
-
     static TlsCaptureRegistry alwaysEnabled() {
         return environmentId -> TlsCapturePolicy.ENABLED_DEFAULT;
     }

@@ -26,15 +26,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
-import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 /**
- * Discovers live gateway instances via {@link InstanceService} and evaluates each node's Java/OpenSSL runtime for
+ * Discovers live gateway instances via {@link InstanceService} and evaluates each node's Java runtime for
  * native ML-KEM post-quantum support and TLS capture hook compatibility.
  */
-@CustomLog
 @Service
 @RequiredArgsConstructor
 public class InstanceGatewayTlsReadinessProvider implements GatewayTlsReadinessProvider {
@@ -46,11 +44,6 @@ public class InstanceGatewayTlsReadinessProvider implements GatewayTlsReadinessP
     private static final int MIN_CAPTURE_APIM_MAJOR = 4;
     private static final int MIN_CAPTURE_APIM_MINOR = 15;
     private static final String TLS_CAPTURE_ENABLED_PROPERTY = "tls.capture.enabled";
-    private static final List<String> OPENSSL_VERSION_KEYS = List.of(
-        "openssl.version",
-        "io.netty.handler.ssl.openssl.version",
-        "netty.tcnative.openssl.version"
-    );
 
     private final InstanceService instanceService;
 
@@ -74,7 +67,7 @@ public class InstanceGatewayTlsReadinessProvider implements GatewayTlsReadinessP
         var props = instance.getSystemProperties() == null ? Map.<String, String>of() : instance.getSystemProperties();
         var javaVersion = firstNonBlank(props.get("java.version"), props.get("java.runtime.version"));
         var osName = firstNonBlank(props.get("os.name"), null);
-        var capability = assessPqcCapability(javaVersion, props);
+        var capability = assessPqcCapability(javaVersion);
         var started = instance.getState() == InstanceState.STARTED;
         var captureHookActive =
             captureActive && started && supportsTlsCaptureHook(instance.getVersion()) && isGatewayTlsCaptureEnabled(props);
@@ -105,17 +98,13 @@ public class InstanceGatewayTlsReadinessProvider implements GatewayTlsReadinessP
         return true;
     }
 
-    static Capability assessPqcCapability(String javaVersion, Map<String, String> systemProperties) {
+    static Capability assessPqcCapability(String javaVersion) {
         var major = parseJavaMajor(javaVersion);
         if (major >= MIN_PQC_JAVA_MAJOR) {
             return new Capability(true, "JDK " + javaVersion + " supports native ML-KEM hybrid key exchange");
         }
-        var openSslVersion = findOpenSslVersion(systemProperties);
-        if (openSslVersion != null && isOpenSslPqcCapable(openSslVersion)) {
-            return new Capability(true, "OpenSSL " + openSslVersion + " supports ML-KEM hybrid key exchange");
-        }
         if (major > 0) {
-            return new Capability(false, "JDK " + javaVersion + " lacks native ML-KEM (requires JDK 24+ or OpenSSL 3.5+)");
+            return new Capability(false, "JDK " + javaVersion + " lacks native ML-KEM (requires JDK 24+)");
         }
         return new Capability(false, "Runtime version not reported");
     }
@@ -155,50 +144,6 @@ public class InstanceGatewayTlsReadinessProvider implements GatewayTlsReadinessP
             return -1;
         }
         return -1;
-    }
-
-    static String findOpenSslVersion(Map<String, String> systemProperties) {
-        if (systemProperties == null || systemProperties.isEmpty()) {
-            return null;
-        }
-        for (var key : OPENSSL_VERSION_KEYS) {
-            var candidate = extractSemverVersion(systemProperties.get(key));
-            if (candidate != null) {
-                return candidate;
-            }
-        }
-        for (var entry : systemProperties.entrySet()) {
-            var key = entry.getKey();
-            if (key != null && key.toLowerCase(Locale.ROOT).contains("openssl")) {
-                var candidate = extractSemverVersion(entry.getValue());
-                if (candidate != null) {
-                    return candidate;
-                }
-            }
-        }
-        return null;
-    }
-
-    private static String extractSemverVersion(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        var trimmed = raw.trim();
-        return SEMVER.matcher(trimmed).find() ? trimmed : null;
-    }
-
-    private static boolean isOpenSslPqcCapable(String version) {
-        var matcher = SEMVER.matcher(version);
-        if (!matcher.find()) {
-            return false;
-        }
-        try {
-            var major = Integer.parseInt(matcher.group(1));
-            var minor = Integer.parseInt(matcher.group(2));
-            return major > 3 || (major == 3 && minor >= 5);
-        } catch (NumberFormatException ignored) {
-            return false;
-        }
     }
 
     private static String firstNonBlank(String primary, String fallback) {

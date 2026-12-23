@@ -28,7 +28,6 @@ import io.gravitee.rest.api.service.InstanceService;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import java.time.Instant;
 import java.util.Date;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -48,27 +47,9 @@ class InstanceGatewayTlsReadinessProviderTest {
     void should_assess_jdk_versions_for_native_ml_kem_capability(String javaVersion, int expectedMajor, boolean expectedCapable) {
         assertThat(InstanceGatewayTlsReadinessProvider.parseJavaMajor(javaVersion)).isEqualTo(expectedMajor);
 
-        var capability = InstanceGatewayTlsReadinessProvider.assessPqcCapability(javaVersion, Map.of());
+        var capability = InstanceGatewayTlsReadinessProvider.assessPqcCapability(javaVersion);
         assertThat(capability.capable()).isEqualTo(expectedCapable);
         assertThat(capability.reason()).contains(javaVersion);
-    }
-
-    @Test
-    void should_skip_boolean_openssl_properties_and_find_semver_version() {
-        var props = new LinkedHashMap<String, String>();
-        props.put("http.ssl.openssl", "true");
-        props.put("io.netty.handler.ssl.openssl.useTasks", "true");
-        props.put("io.netty.handler.ssl.openssl.version", "3.5.1");
-
-        var capability = InstanceGatewayTlsReadinessProvider.assessPqcCapability("21.0.5", props);
-
-        assertThat(capability.capable()).isTrue();
-        assertThat(capability.reason()).contains("OpenSSL 3.5.1");
-
-        var oldOpenSslProps = new LinkedHashMap<String, String>();
-        oldOpenSslProps.put("http.ssl.openssl", "true");
-        oldOpenSslProps.put("openssl.version", "3.4.0");
-        assertThat(InstanceGatewayTlsReadinessProvider.assessPqcCapability("21.0.5", oldOpenSslProps).capable()).isFalse();
     }
 
     @Test

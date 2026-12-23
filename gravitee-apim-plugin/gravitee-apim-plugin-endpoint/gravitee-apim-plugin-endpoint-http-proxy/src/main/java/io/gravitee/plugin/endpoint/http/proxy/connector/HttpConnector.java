@@ -591,11 +591,7 @@ public class HttpConnector implements ProxyConnector {
         if (connection == null) {
             return;
         }
-        try {
-            recordEndpointTls(ctx, connection.isSsl(), connection.sslSession());
-        } catch (RuntimeException e) {
-            ctx.withLogger(log).warn("Failed to record endpoint TLS telemetry", e);
-        }
+        recordEndpointTls(ctx, connection.isSsl(), connection.sslSession());
     }
 
     /**

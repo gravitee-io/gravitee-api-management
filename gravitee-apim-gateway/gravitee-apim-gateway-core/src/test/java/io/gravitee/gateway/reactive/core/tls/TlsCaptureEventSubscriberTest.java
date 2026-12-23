@@ -122,24 +122,11 @@ class TlsCaptureEventSubscriberTest {
     }
 
     @Test
-    void should_fail_closed_on_malformed_or_invalid_mode_payload_even_with_enabled_default() {
+    void should_fail_closed_on_malformed_payload_even_with_enabled_default() {
         var enabledByDefault = new DefaultTlsCaptureRegistry(clock, true, TlsCapturePolicy.ENABLED_DEFAULT);
         var cut = new TlsCaptureEventSubscriber(enabledByDefault, new ObjectMapper());
 
         cut.onUpsert(new GenericEvent(TlsCaptureEventSubscriber.KIND, "default", "DEFAULT", "DEFAULT", null, NOW, "{not-json"));
-        assertThat(enabledByDefault.policyFor("DEFAULT")).isEqualTo(TlsCapturePolicy.DISABLED);
-
-        cut.onUpsert(
-            new GenericEvent(
-                TlsCaptureEventSubscriber.KIND,
-                "default",
-                "DEFAULT",
-                "DEFAULT",
-                null,
-                NOW,
-                "{\"enabled\":true,\"mode\":\"BOGUS\"}"
-            )
-        );
         assertThat(enabledByDefault.policyFor("DEFAULT")).isEqualTo(TlsCapturePolicy.DISABLED);
     }
 

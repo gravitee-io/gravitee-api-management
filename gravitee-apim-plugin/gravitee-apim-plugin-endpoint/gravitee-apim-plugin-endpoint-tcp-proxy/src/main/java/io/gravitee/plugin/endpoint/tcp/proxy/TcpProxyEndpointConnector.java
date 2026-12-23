@@ -113,11 +113,7 @@ public class TcpProxyEndpointConnector extends AbstractService<Connector> implem
             final String fallbackHost = target != null && target.getHost() != null ? target.getHost() + ":" + target.getPort() : null;
             TlsMetrics.endpoint(httpCtx, sslSession, fallbackHost);
         } catch (RuntimeException e) {
-            try {
-                ctx.withLogger(log).warn("Failed to record TCP endpoint TLS telemetry", e);
-            } catch (RuntimeException ignored) {
-                // Telemetry logging must never abort a live backend connection.
-            }
+            ctx.withLogger(log).warn("Failed to record TCP endpoint TLS telemetry", e);
         }
     }
 
