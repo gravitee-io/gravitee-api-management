@@ -58,9 +58,7 @@ export class TestRestApiJob extends AbstractTestJob {
           command: `mvn --fail-fast -s ${config.maven.settingsFile} dependency:properties jacoco:prepare-agent surefire:test --no-transfer-progress -Drest-api-modules -pl '!.,!gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer' -nsu ${mavenParallelism('large')}`,
         }),
         // kafka-explorer has a suite of its own, so its classes, which the archive brings back, stay out.
-        ...coverageReport('gravitee-apim-rest-api', coverageReportPath('gravitee-apim-rest-api'), [
-          'gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer',
-        ]),
+        ...coverageReport('gravitee-apim-rest-api', ['gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer']),
       ],
       UbuntuExecutor.create('large'),
       [coverageReportPath('gravitee-apim-rest-api')],
