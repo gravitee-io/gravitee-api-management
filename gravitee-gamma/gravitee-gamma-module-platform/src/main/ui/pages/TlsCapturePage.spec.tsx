@@ -87,7 +87,7 @@ const DEFAULT_STATE: TlsCaptureState = {
             lastHeartbeatAt: '2026-12-16T11:50:00Z',
             state: 'started',
             pqcCapable: false,
-            pqcCapabilityReason: 'JDK 21.0.4 requires JDK 24+ or OpenSSL 3.5+ for ML-KEM',
+            pqcCapabilityReason: 'JDK 21.0.4 requires JDK 24+ for ML-KEM',
             captureHookActive: false,
         },
     ],
@@ -187,7 +187,9 @@ describe('TlsCapturePage', () => {
         expect(screen.queryByRole('button', { name: /save changes/i })).not.toBeInTheDocument();
 
         expect(screen.getByTestId('tls-capture-gateway-count')).toHaveTextContent('2');
-        expect(screen.getByTestId('tls-capture-non-pqc-warning')).toHaveTextContent('1 gateway does not support post-quantum key exchange');
+        expect(screen.getByTestId('tls-capture-non-pqc-warning')).toHaveTextContent(
+            '1 gateway does not support post-quantum key exchange (requires JDK 24+).',
+        );
         expect(screen.getByTestId('tls-capture-gw-host-gw-1')).toHaveTextContent('gw-pqc.internal');
         expect(screen.getByTestId('tls-capture-gw-version-gw-1')).toHaveTextContent('4.15.0-SNAPSHOT');
         expect(screen.getByTestId('tls-capture-gw-jdk-gw-1')).toHaveTextContent('JDK 25.0.5.1');
@@ -340,7 +342,7 @@ describe('TlsCapturePage', () => {
     });
 
     it('disables controls and hides save bar when the user lacks environment-settings-u', () => {
-        mockUseHasPermission.mockReturnValue(false);
+        mockUseHasPermission.mockImplementation(({ anyOf }) => !anyOf?.includes('environment-settings-u'));
         renderPage();
 
         expect(screen.getByLabelText('Enable TLS capture')).toBeDisabled();
@@ -348,15 +350,25 @@ describe('TlsCapturePage', () => {
         expect(screen.getByLabelText('Include certificate metadata')).toBeDisabled();
         expect(screen.getByTestId('tls-capture-mode-continuous')).toBeDisabled();
         expect(screen.queryByRole('button', { name: /save changes/i })).not.toBeInTheDocument();
+        expect(screen.getByTestId('tls-capture-gateway-count')).toHaveTextContent('2');
     });
 
-    it('shows expired banner and Active/Inactive capture badges when capture is enabled or expired', () => {
+    it('hides connected gateways card when the user lacks environment-instance-r', () => {
+        mockUseHasPermission.mockImplementation(({ anyOf }) => !anyOf?.includes('environment-instance-r'));
+        mockQueryState({ ...DEFAULT_STATE, gateways: [] });
+        renderPage();
+
+        expect(screen.getByLabelText('Enable TLS capture')).toBeEnabled();
+        expect(screen.queryByTestId('tls-capture-gateway-count')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('tls-capture-no-gateways')).not.toBeInTheDocument();
+    });
+
+    it('shows Active and Inactive capture badges when capture is enabled', () => {
         mockQueryState({
             ...DEFAULT_STATE,
             enabled: true,
-            expired: true,
-            mode: 'SNAPSHOT',
-            expiresAt: '2026-12-15T10:00:00Z',
+            expired: false,
+            mode: 'CONTINUOUS',
             gateways: [
                 { ...DEFAULT_STATE.gateways[0]!, captureHookActive: true },
                 { ...DEFAULT_STATE.gateways[1]!, captureHookActive: false },
@@ -364,9 +376,28 @@ describe('TlsCapturePage', () => {
         });
         renderPage();
 
-        expect(screen.getByTestId('tls-capture-expired-banner')).toHaveTextContent('Timed capture ended on');
+        expect(screen.queryByTestId('tls-capture-expired-banner')).not.toBeInTheDocument();
         expect(screen.getByTestId('tls-capture-gw-hook-gw-1')).toHaveTextContent('Active');
         expect(screen.getByTestId('tls-capture-gw-hook-gw-2')).toHaveTextContent('Inactive');
+    });
+
+    it('shows expired banner and Off capture badges when a timed snapshot has expired', () => {
+        mockQueryState({
+            ...DEFAULT_STATE,
+            enabled: false,
+            expired: true,
+            mode: 'SNAPSHOT',
+            expiresAt: '2026-12-15T10:00:00Z',
+            gateways: [
+                { ...DEFAULT_STATE.gateways[0]!, captureHookActive: false },
+                { ...DEFAULT_STATE.gateways[1]!, captureHookActive: false },
+            ],
+        });
+        renderPage();
+
+        expect(screen.getByTestId('tls-capture-expired-banner')).toHaveTextContent('Timed capture ended on');
+        expect(screen.getByTestId('tls-capture-gw-hook-gw-1')).toHaveTextContent('Off');
+        expect(screen.getByTestId('tls-capture-gw-hook-gw-2')).toHaveTextContent('Off');
     });
 
     it('shows empty state when no gateways are connected', () => {

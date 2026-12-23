@@ -87,7 +87,7 @@ export function ConnectedGatewaysCard({
                         <TriangleAlertIcon className="size-4" aria-hidden />
                         <AlertDescription>
                             {nonPqcGatewayCount} {nonPqcGatewayCount === 1 ? 'gateway does' : 'gateways do'} not support post-quantum key
-                            exchange (requires JDK 24+ or OpenSSL 3.5+).
+                            exchange (requires JDK 24+).
                         </AlertDescription>
                     </Alert>
                 ) : null}

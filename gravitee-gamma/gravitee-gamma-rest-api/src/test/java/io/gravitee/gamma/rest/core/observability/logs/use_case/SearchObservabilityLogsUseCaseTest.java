@@ -1044,7 +1044,7 @@ class SearchObservabilityLogsUseCaseTest {
             // native connections, an unknown entrypoint and a request refused before one was resolved.
             // Only the families that scope themselves and what the signals do not cover are excluded.
             assertThat(query.entrypointScope().ids())
-                .containsExactly("edge", "authzen", "tcp-proxy")
+                .containsExactly("edge", "authzen", "tcp-proxy", "webhook-tls")
                 .doesNotContain("sse", "webhook", "websocket", "native-kafka", "http-proxy", "mcp-studio");
             assertThat(query.conditions()).noneMatch(condition -> "ENTRYPOINT".equals(condition.name()));
         }

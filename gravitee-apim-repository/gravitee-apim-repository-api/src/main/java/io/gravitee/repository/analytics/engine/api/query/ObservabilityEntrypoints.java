@@ -87,7 +87,14 @@ public enum ObservabilityEntrypoints {
     WEBHOOK("webhook", "gravitee-entrypoint-webhook", Scope.LOGS_ONLY, AddedKind.NONE),
     WEBSOCKET("websocket", "gravitee-entrypoint-websocket", Scope.LOGS_ONLY, AddedKind.NONE),
 
-    TCP_PROXY("tcp-proxy", "gravitee-apim-plugin-entrypoint-tcp-proxy", Scope.EXCLUDED, AddedKind.NONE);
+    TCP_PROXY("tcp-proxy", "gravitee-apim-plugin-entrypoint-tcp-proxy", Scope.EXCLUDED, AddedKind.NONE),
+
+    /**
+     * Identifies synthetic outbound TLS observation documents emitted by the webhook entrypoint, not real
+     * client connections. Excluded from analytics and logs defaults while kept in gateway TLS telemetry
+     * queries.
+     */
+    WEBHOOK_TLS("webhook-tls", null, Scope.EXCLUDED, AddedKind.NONE);
 
     /**
      * What observability does with an entrypoint's traffic. Every entrypoint must pick one, so a
@@ -152,9 +159,16 @@ public enum ObservabilityEntrypoints {
     /**
      * Entrypoints left out of gateway TLS telemetry queries: only the dedicated families (Edge and AuthZ)
      * that serve non-gateway or separate-index signals. Keeps HTTP, Message async (SSE, WebSocket, Webhook),
-     * Native Kafka, and TCP Proxy connection documents in scope without changing HTTP request analytics defaults.
+     * Native Kafka, TCP Proxy, and synthetic TLS observation documents in scope without changing HTTP request
+     * analytics defaults.
      */
     public static final List<String> TLS_EXCLUDED_IDS = idsWithScope(Scope.DEDICATED_FAMILY);
+
+    /**
+     * Synthetic entrypoint ids emitted solely to carry TLS observations rather than real client connections.
+     * Excluded from legacy Console v4 analytics and legacy Console Connection Logs unless explicitly requested.
+     */
+    public static final List<String> SYNTHETIC_TLS_IDS = List.of(WEBHOOK_TLS.id());
 
     /**
      * Synthetic {@code ENTRYPOINT} filter value standing for documents written without an

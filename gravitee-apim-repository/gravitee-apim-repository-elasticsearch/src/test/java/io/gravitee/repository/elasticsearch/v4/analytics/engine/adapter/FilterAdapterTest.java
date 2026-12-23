@@ -780,11 +780,12 @@ class FilterAdapterTest {
                 "sse",
                 "webhook",
                 "websocket",
-                "tcp-proxy"
+                "tcp-proxy",
+                "webhook-tls"
             );
             assertThat(
                 mustNot.getJsonObject(1).getJsonObject("terms").getJsonArray(ENTRYPOINT_FIELD + ".keyword").getList()
-            ).containsExactly("native-kafka", "edge", "authzen", "sse", "webhook", "websocket", "tcp-proxy");
+            ).containsExactly("native-kafka", "edge", "authzen", "sse", "webhook", "websocket", "tcp-proxy", "webhook-tls");
         }
 
         @Test
@@ -899,7 +900,55 @@ class FilterAdapterTest {
             var adapted = filterAdapter.adaptForHTTP(query);
 
             assertThat(adapted.getJsonObject(1)).isEqualTo(EntrypointScopeClause.tlsDefault());
+            assertThat(adapted.getJsonObject(1).encode()).doesNotContain(ObservabilityEntrypoints.WEBHOOK_TLS.id());
             assertThat(adapted).hasSize(2);
+        }
+
+        @Test
+        void should_exclude_synthetic_webhook_tls_from_default_http_scope_but_keep_it_in_tls_scope() {
+            var defaultQuery = new MeasuresQuery(
+                buildTimeRange(),
+                List.of(new Filter(Filter.Name.API, Filter.Operator.EQ, API_ID)),
+                List.of(new MetricMeasuresQuery(Metric.HTTP_REQUESTS, Set.of(Measure.COUNT)))
+            );
+            var defaultAdapted = filterAdapter.adaptForHTTP(defaultQuery);
+            assertThat(defaultAdapted.getJsonObject(defaultAdapted.size() - 1).encode()).contains(
+                ObservabilityEntrypoints.WEBHOOK_TLS.id()
+            );
+
+            var tlsFacet = new AdditionalMetricField(AdditionalMetricField.ValueType.KEYWORD, "keyword_tls_protocol");
+            var tlsQuery = new FacetsQuery(
+                buildTimeRange(),
+                List.of(new Filter(Filter.Name.API, Filter.Operator.EQ, API_ID)),
+                List.of(new MetricMeasuresQuery(Metric.HTTP_REQUESTS, Set.of(Measure.COUNT))),
+                List.of(tlsFacet)
+            );
+            var tlsAdapted = filterAdapter.adaptForHTTP(tlsQuery);
+            assertThat(tlsAdapted.getJsonObject(tlsAdapted.size() - 1).encode()).doesNotContain(ObservabilityEntrypoints.WEBHOOK_TLS.id());
+        }
+
+        @Test
+        void should_preserve_dedicated_family_combined_with_all_gateway_entrypoints_sentinel() throws JsonProcessingException {
+            var metricFilter = new Filter(
+                Filter.Name.ENTRYPOINT,
+                Filter.Operator.IN,
+                List.of(ObservabilityEntrypoints.ALL_GATEWAY_ENTRYPOINTS_VALUE, ObservabilityEntrypoints.EDGE.id())
+            );
+            var combinedMetric = new MetricMeasuresQuery(Metric.HTTP_REQUESTS, Set.of(Measure.COUNT), List.of(metricFilter), List.of());
+            var ordinaryMetric = new MetricMeasuresQuery(Metric.HTTP_ERRORS, Set.of(Measure.COUNT));
+            var query = new MeasuresQuery(buildTimeRange(), List.of(), List.of(combinedMetric, ordinaryMetric));
+
+            var jsonQuery = JSON.readTree(new HTTPMeasuresQueryAdapter().adapt(query));
+
+            // Outer scope is unconstrained because a metric explicitly names a TLS-excluded family ("edge").
+            assertThat(jsonQuery.at("/query/bool/filter")).hasSize(1);
+            var combinedScope = jsonQuery.at("/aggs/HTTP_REQUESTS#__COUNTED__/filter/bool/filter/0/bool/must/0");
+            assertThat(combinedScope.toString()).isEqualTo(
+                EntrypointScopeClause.excluding(List.of(ObservabilityEntrypoints.AUTHZ.id())).encode()
+            );
+            assertThat(jsonQuery.at("/aggs/HTTP_ERRORS#__COUNTED__/filter").toString()).contains(
+                EntrypointScopeClause.analyticsDefault().encode()
+            );
         }
 
         @Test

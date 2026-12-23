@@ -17,6 +17,7 @@ package io.gravitee.repository.elasticsearch.v4.shared;
 
 import io.gravitee.repository.analytics.engine.api.query.ObservabilityEntrypoints;
 import io.gravitee.repository.analytics.engine.api.query.TrafficScope;
+import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Keys;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import java.util.ArrayList;
@@ -86,6 +87,28 @@ public final class EntrypointScopeClause {
     }
 
     /**
+     * Restricts an already-built search body so documents whose {@code entrypoint-id} is in {@code ids}
+     * are excluded, preserving the existing query and all other top-level clauses (aggregations, sort, collapse).
+     */
+    public static String excludeFrom(String search, Collection<String> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return search;
+        }
+        var exclusion = excluding(ids);
+        var json = new JsonObject(search);
+        var query = json.getJsonObject(Keys.QUERY);
+        if (query == null) {
+            json.put(Keys.QUERY, exclusion);
+        } else {
+            json.put(
+                Keys.QUERY,
+                JsonObject.of(Keys.BOOL, JsonObject.of("must", JsonArray.of(query), Keys.FILTER, JsonArray.of(exclusion)))
+            );
+        }
+        return json.encode();
+    }
+
+    /**
      * Documents whose entrypoint is one of the values, {@link ObservabilityEntrypoints#NO_ENTRYPOINT_VALUE}
      * selecting the documents without an entrypoint id. No value selects nothing, as an empty {@code IN} does
      * everywhere else in the query builders.
@@ -95,7 +118,10 @@ public final class EntrypointScopeClause {
             return JsonObject.of("match_none", JsonObject.of());
         }
         if (values.contains(ObservabilityEntrypoints.ALL_GATEWAY_ENTRYPOINTS_VALUE)) {
-            return tlsDefault();
+            var remaining = ObservabilityEntrypoints.TLS_EXCLUDED_IDS.stream()
+                .filter(id -> !values.contains(id))
+                .toList();
+            return excluding(remaining);
         }
         var wanted = new JsonArray();
         var declaredIds = withoutSyntheticValue(values);

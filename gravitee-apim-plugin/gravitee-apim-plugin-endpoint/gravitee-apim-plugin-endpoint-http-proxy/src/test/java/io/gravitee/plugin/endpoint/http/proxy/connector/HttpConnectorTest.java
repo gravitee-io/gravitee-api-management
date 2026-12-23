@@ -367,6 +367,27 @@ class HttpConnectorTest {
     }
 
     @Test
+    void should_clear_stale_endpoint_tls_metrics_on_plaintext_fallback_and_preserve_inbound() throws InterruptedException {
+        final Metrics realMetrics = Metrics.builder().enabled(true).build();
+        realMetrics.putAdditionalKeywordMetric("keyword_tls_protocol", "TLSv1.3");
+        realMetrics.putAdditionalKeywordMetric("keyword_tls_endpoint_protocol", "TLSv1.3");
+        realMetrics.putAdditionalKeywordMetric("keyword_tls_endpoint_group", "X25519MLKEM768");
+        realMetrics.putAdditionalMetric("bool_tls_endpoint_offered-pqc", true);
+        when(ctx.metrics()).thenReturn(realMetrics);
+        when(request.method()).thenReturn(HttpMethod.GET);
+        wiremock.stubFor(get("/team").willReturn(ok(BACKEND_RESPONSE_BODY)));
+
+        final TestObserver<Void> obs = cut.connect(ctx).test();
+
+        assertNoTimeout(obs);
+        obs.assertComplete();
+        assertThat(realMetrics.keywordAdditionalMetrics())
+            .containsEntry("keyword_tls_protocol", "TLSv1.3")
+            .doesNotContainKeys("keyword_tls_endpoint_protocol", "keyword_tls_endpoint_group");
+        assertThat(realMetrics.boolAdditionalMetrics()).isNullOrEmpty();
+    }
+
+    @Test
     void should_record_backend_connection_reset_on_metrics_when_response_stream_fails() {
         when(metrics.getErrorKey()).thenReturn(null);
 

@@ -27,6 +27,7 @@ import io.gravitee.repository.analytics.engine.api.query.Filter;
 import io.gravitee.repository.analytics.engine.api.query.FilterName;
 import io.gravitee.repository.analytics.engine.api.query.FilterOutcome;
 import io.gravitee.repository.analytics.engine.api.query.MeasuresQuery;
+import io.gravitee.repository.analytics.engine.api.query.ObservabilityEntrypoints;
 import io.gravitee.repository.analytics.engine.api.query.Query;
 import io.gravitee.repository.analytics.engine.api.query.TimeSeriesQuery;
 import io.gravitee.repository.analytics.engine.api.result.FacetsResult;
@@ -41,6 +42,7 @@ import io.gravitee.repository.elasticsearch.utils.ClusterUtils;
 import io.gravitee.repository.elasticsearch.v4.analytics.adapter.*;
 import io.gravitee.repository.elasticsearch.v4.analytics.engine.adapter.*;
 import io.gravitee.repository.elasticsearch.v4.shared.ConnectionPhaseClause;
+import io.gravitee.repository.elasticsearch.v4.shared.EntrypointScopeClause;
 import io.gravitee.repository.log.v4.api.AnalyticsRepository;
 import io.gravitee.repository.log.v4.model.analytics.*;
 import io.reactivex.rxjava3.annotations.NonNull;
@@ -185,7 +187,9 @@ public class AnalyticsElasticsearchRepository extends AbstractElasticsearchRepos
                 this.client.search(
                     index,
                     null,
-                    ConnectionPhaseClause.excludeEndsFrom(SearchRequestsCountQueryAdapter.adapt(query, isEntrypointIdKeyword))
+                    excludeSyntheticTls(
+                        ConnectionPhaseClause.excludeEndsFrom(SearchRequestsCountQueryAdapter.adapt(query, isEntrypointIdKeyword))
+                    )
                 )
             )
             .map(SearchRequestsCountResponseAdapter::adapt)
@@ -206,7 +210,11 @@ public class AnalyticsElasticsearchRepository extends AbstractElasticsearchRepos
         return fieldTypes(index, ENTRYPOINT_ID_FIELD)
             .map(types -> types.stream().allMatch(KEYWORD::equals))
             .flatMap(isEntrypointIdKeyword ->
-                this.client.search(index, null, SearchAverageConnectionDurationQueryAdapter.adapt(query, isEntrypointIdKeyword))
+                this.client.search(
+                    index,
+                    null,
+                    excludeSyntheticTls(SearchAverageConnectionDurationQueryAdapter.adapt(query, isEntrypointIdKeyword))
+                )
             )
             .map(SearchAverageConnectionDurationResponseAdapter::adapt)
             .blockingGet();
@@ -224,7 +232,11 @@ public class AnalyticsElasticsearchRepository extends AbstractElasticsearchRepos
         return fieldTypes(indices, ENTRYPOINT_ID_FIELD)
             .map(types -> types.stream().allMatch(KEYWORD::equals))
             .flatMap(isEntrypointIdKeyword ->
-                client.search(indices, null, ConnectionPhaseClause.excludeEndsFrom(adapter.adaptQuery(query, isEntrypointIdKeyword)))
+                client.search(
+                    indices,
+                    null,
+                    excludeSyntheticTls(ConnectionPhaseClause.excludeEndsFrom(adapter.adaptQuery(query, isEntrypointIdKeyword)))
+                )
             )
             .map(adapter::adaptResponse)
             .blockingGet();
@@ -255,7 +267,9 @@ public class AnalyticsElasticsearchRepository extends AbstractElasticsearchRepos
         var indexes = String.join(",", List.of(indexV2Request, indexV4Metrics));
 
         var apiIdFields = List.of("api-id");
-        var esQuery = ConnectionPhaseClause.excludeEndsFrom(AggregateValueCountByFieldAdapter.adaptQueryForFields(apiIdFields, criteria));
+        var esQuery = excludeSyntheticTls(
+            ConnectionPhaseClause.excludeEndsFrom(AggregateValueCountByFieldAdapter.adaptQueryForFields(apiIdFields, criteria))
+        );
 
         log.debug("Search response top hit query: {}", esQuery);
         return client.search(indexes, null, esQuery).map(AggregateValueCountByFieldAdapter::adaptResponse).blockingGet();
@@ -284,8 +298,8 @@ public class AnalyticsElasticsearchRepository extends AbstractElasticsearchRepos
         var indexes = String.join(",", List.of(indexV2Request, indexV4Metrics));
 
         var applicationIdFields = List.of("application-id");
-        var esQuery = ConnectionPhaseClause.excludeEndsFrom(
-            AggregateValueCountByFieldAdapter.adaptQueryForFields(applicationIdFields, criteria)
+        var esQuery = excludeSyntheticTls(
+            ConnectionPhaseClause.excludeEndsFrom(AggregateValueCountByFieldAdapter.adaptQueryForFields(applicationIdFields, criteria))
         );
 
         log.debug("Search response top apps query: {}", esQuery);
@@ -298,7 +312,7 @@ public class AnalyticsElasticsearchRepository extends AbstractElasticsearchRepos
         var indexV4Metrics = this.indexNameGenerator.getWildcardIndexName(queryContext.placeholder(), Type.V4_METRICS, clusters);
         var indexes = String.join(",", List.of(indexV2Request, indexV4Metrics));
 
-        var esQuery = ConnectionPhaseClause.excludeEndsFrom(SearchTopFailedApisAdapter.adaptQuery(criteria));
+        var esQuery = excludeSyntheticTls(ConnectionPhaseClause.excludeEndsFrom(SearchTopFailedApisAdapter.adaptQuery(criteria)));
 
         log.debug("Search top failed apis query: {}", esQuery);
         return this.client.search(indexes, null, esQuery).map(SearchTopFailedApisAdapter::adaptResponse).blockingGet();
@@ -322,7 +336,7 @@ public class AnalyticsElasticsearchRepository extends AbstractElasticsearchRepos
         var indexV2 = this.indexNameGenerator.getWildcardIndexName(queryContext.placeholder(), Type.REQUEST, clusters);
         var index = String.join(",", indexV4, indexV2);
         var adapter = new GroupByQueryAdapter();
-        var esQuery = ConnectionPhaseClause.excludeEndsFrom(adapter.adapt(query));
+        var esQuery = excludeSyntheticTls(ConnectionPhaseClause.excludeEndsFrom(adapter.adapt(query)));
 
         log.debug("Search group by query: {}", esQuery);
         return client.search(index, null, esQuery).map(adapter::adaptResponse).blockingGet();
@@ -334,7 +348,7 @@ public class AnalyticsElasticsearchRepository extends AbstractElasticsearchRepos
         var indexV2 = this.indexNameGenerator.getWildcardIndexName(queryContext.placeholder(), Type.REQUEST, clusters);
         var index = String.join(",", indexV4, indexV2);
         var adapter = new StatsQueryAdapter();
-        var esQuery = adapter.adapt(query);
+        var esQuery = excludeSyntheticTls(adapter.adapt(query));
 
         log.debug("Search stats query: {}", esQuery);
         return client.search(index, null, esQuery).map(adapter::adaptResponse).blockingGet();
@@ -345,10 +359,14 @@ public class AnalyticsElasticsearchRepository extends AbstractElasticsearchRepos
         var indexV4 = this.indexNameGenerator.getWildcardIndexName(queryContext.placeholder(), Type.V4_METRICS, clusters);
         var indexV2 = this.indexNameGenerator.getWildcardIndexName(queryContext.placeholder(), Type.REQUEST, clusters);
         var index = String.join(",", indexV4, indexV2);
-        var esQuery = ConnectionPhaseClause.excludeEndsFrom(SearchRequestsCountByEventQueryAdapter.adapt(query));
+        var esQuery = excludeSyntheticTls(ConnectionPhaseClause.excludeEndsFrom(SearchRequestsCountByEventQueryAdapter.adapt(query)));
         log.debug("Search Request total counts query: {}", esQuery);
 
         return client.search(index, null, esQuery).map(SearchRequestsCountByEventQueryAdapter::adaptResponse).blockingGet();
+    }
+
+    private static String excludeSyntheticTls(String search) {
+        return EntrypointScopeClause.excludeFrom(search, ObservabilityEntrypoints.SYNTHETIC_TLS_IDS);
     }
 
     @Override

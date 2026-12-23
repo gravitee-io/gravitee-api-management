@@ -64,7 +64,8 @@ class ObservabilityEntrypointsTest {
                 "sse",
                 "webhook",
                 "websocket",
-                "tcp-proxy"
+                "tcp-proxy",
+                "webhook-tls"
             );
         }
 
@@ -74,12 +75,19 @@ class ObservabilityEntrypointsTest {
          */
         @Test
         void should_exclude_from_logs_only_the_dedicated_families_and_the_unsupported() {
-            assertThat(ObservabilityEntrypoints.LOGS_EXCLUDED_IDS).containsExactly("edge", "authzen", "tcp-proxy");
+            assertThat(ObservabilityEntrypoints.LOGS_EXCLUDED_IDS).containsExactly("edge", "authzen", "tcp-proxy", "webhook-tls");
         }
 
         @Test
         void should_exclude_from_tls_telemetry_only_the_dedicated_families() {
             assertThat(ObservabilityEntrypoints.TLS_EXCLUDED_IDS).containsExactly("edge", "authzen");
+        }
+
+        @Test
+        void should_expose_synthetic_tls_observation_entrypoint_ids() {
+            assertThat(ObservabilityEntrypoints.SYNTHETIC_TLS_IDS).containsExactly("webhook-tls");
+            assertThat(ObservabilityEntrypoints.declares("webhook-tls")).isTrue();
+            assertThat(ObservabilityEntrypoints.WEBHOOK_TLS.pluginArtifactId()).isEmpty();
         }
 
         @Test

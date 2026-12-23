@@ -49,6 +49,7 @@ export function TlsCapturePage() {
 
 function EnvironmentTlsCapturePage({ environmentId }: Readonly<{ environmentId: string }>) {
     const canEdit = useHasPermission({ anyOf: ['environment-settings-u'] });
+    const canReadGateways = useHasPermission({ anyOf: ['environment-instance-r'] });
     const queryClient = useQueryClient();
     const { data: state, isLoading, isError, error } = useTlsCaptureState(environmentId);
     const saveMutation = useUpdateTlsCaptureSettings();
@@ -141,7 +142,7 @@ function EnvironmentTlsCapturePage({ environmentId }: Readonly<{ environmentId: 
                 onChange={setDraft}
             />
 
-            <ConnectedGatewaysCard gateways={state?.gateways ?? []} captureEnabled={state?.enabled ?? false} />
+            {canReadGateways ? <ConnectedGatewaysCard gateways={state?.gateways ?? []} captureEnabled={state?.enabled ?? false} /> : null}
         </OrgSettingsFormShell>
     );
 }

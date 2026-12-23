@@ -596,9 +596,15 @@ public class HttpConnector implements ProxyConnector {
 
     /**
      * Records outbound TLS handshake metadata on the request metrics while respecting the environment capture policy.
+     * Clears any previously recorded endpoint TLS metadata when a failover or retry lands on a plaintext hop.
      */
     protected void recordEndpointTls(final HttpExecutionContext ctx, final boolean ssl, final SSLSession sslSession) {
         if (!ssl || sslSession == null) {
+            try {
+                TlsMetrics.clearEndpoint(ctx.metrics());
+            } catch (RuntimeException e) {
+                ctx.withLogger(log).warn("Failed to clear endpoint TLS telemetry", e);
+            }
             return;
         }
         try {

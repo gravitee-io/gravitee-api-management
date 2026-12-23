@@ -20,6 +20,7 @@ import io.gravitee.elasticsearch.model.SearchHits;
 import io.gravitee.elasticsearch.model.TotalHits;
 import io.gravitee.elasticsearch.utils.Type;
 import io.gravitee.repository.analytics.AnalyticsException;
+import io.gravitee.repository.analytics.engine.api.query.ObservabilityEntrypoints;
 import io.gravitee.repository.common.query.QueryContext;
 import io.gravitee.repository.elasticsearch.AbstractElasticsearchRepository;
 import io.gravitee.repository.elasticsearch.configuration.RepositoryConfiguration;
@@ -42,6 +43,7 @@ import io.gravitee.repository.elasticsearch.v4.log.adapter.nativeapi.NativeApiMe
 import io.gravitee.repository.elasticsearch.v4.log.adapter.nativeapi.NativeApiMetricsFindResponseAdapter;
 import io.gravitee.repository.elasticsearch.v4.log.adapter.nativeapi.NativeApiMetricsSearchQueryAdapter;
 import io.gravitee.repository.elasticsearch.v4.log.adapter.nativeapi.NativeApiMetricsSearchResponseAdapter;
+import io.gravitee.repository.elasticsearch.v4.shared.EntrypointScopeClause;
 import io.gravitee.repository.log.v4.api.MetricsRepository;
 import io.gravitee.repository.log.v4.model.LogResponse;
 import io.gravitee.repository.log.v4.model.authz.AuthzDecisionLog;
@@ -112,7 +114,7 @@ public class MetricsElasticsearchRepository extends AbstractElasticsearchReposit
             return withinResultWindow(searchV2AndV4(v2Index, v4Index, query));
         }
         if (readsV4) {
-            return withinResultWindow(search(v4Index, SearchMetricsQueryAdapter.adaptOnePerConnection(query)));
+            return withinResultWindow(search(v4Index, adaptV4Search(query)));
         }
         return withinResultWindow(search(v2Index, SearchMetricsQueryAdapter.adapt(query)));
     }
@@ -134,9 +136,7 @@ public class MetricsElasticsearchRepository extends AbstractElasticsearchReposit
         var upToPage = MetricsQuery.builder().filter(query.getFilter()).page(1).size(query.getPage() * query.getSize()).build();
 
         return Single.zip(
-            this.client.search(v4Index, null, SearchMetricsQueryAdapter.adaptOnePerConnection(upToPage)).map(
-                SearchMetricsResponseAdapter::adapt
-            ),
+            this.client.search(v4Index, null, adaptV4Search(upToPage)).map(SearchMetricsResponseAdapter::adapt),
             this.client.search(v2Index, null, SearchMetricsQueryAdapter.adapt(upToPage)).map(SearchMetricsResponseAdapter::adapt),
             (v4, v2) ->
                 new LogResponse<>(
@@ -148,6 +148,32 @@ public class MetricsElasticsearchRepository extends AbstractElasticsearchReposit
                         .toList()
                 )
         ).blockingGet();
+    }
+
+    /**
+     * Adapts a v4 connection-log search, excluding synthetic TLS observation documents on the legacy Console
+     * runtime logs path (when no {@code entrypointScope} is set) unless the caller explicitly asked for them.
+     * Gamma logs pass an explicit {@code entrypointScope} whose default already excludes them via
+     * {@link ObservabilityEntrypoints#LOGS_EXCLUDED_IDS}.
+     */
+    private static String adaptV4Search(MetricsQuery query) {
+        var search = SearchMetricsQueryAdapter.adaptOnePerConnection(query);
+        var excludedSyntheticIds = syntheticTlsIdsToExclude(query);
+        return excludedSyntheticIds.isEmpty() ? search : EntrypointScopeClause.excludeFrom(search, excludedSyntheticIds);
+    }
+
+    private static List<String> syntheticTlsIdsToExclude(MetricsQuery query) {
+        var filter = query != null ? query.getFilter() : null;
+        if (filter != null && filter.getEntrypointScope() != null) {
+            return List.of();
+        }
+        var entrypointIds = filter != null ? filter.getEntrypointIds() : null;
+        if (entrypointIds == null || entrypointIds.isEmpty()) {
+            return ObservabilityEntrypoints.SYNTHETIC_TLS_IDS;
+        }
+        return ObservabilityEntrypoints.SYNTHETIC_TLS_IDS.stream()
+            .filter(id -> !entrypointIds.contains(id))
+            .toList();
     }
 
     private LogResponse<Metrics> search(String index, String search) {

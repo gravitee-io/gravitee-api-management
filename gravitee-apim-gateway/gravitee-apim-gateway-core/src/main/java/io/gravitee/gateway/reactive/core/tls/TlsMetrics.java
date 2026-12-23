@@ -108,15 +108,13 @@ public final class TlsMetrics {
         if (ctx == null) {
             return TlsCapturePolicy.DISABLED;
         }
-        TlsCaptureRegistry registry = safeGetComponent(ctx, TlsCaptureRegistry.class);
-        Map<String, Object> internalAttributes = null;
+        TlsCaptureRegistry registry = null;
+        final Map<String, Object> internalAttributes = safeGetInternalAttributes(ctx);
+        if (internalAttributes != null && internalAttributes.get(TlsCaptureRegistry.CONTEXT_ATTRIBUTE) instanceof TlsCaptureRegistry r) {
+            registry = r;
+        }
         if (registry == null) {
-            internalAttributes = safeGetInternalAttributes(ctx);
-            if (
-                internalAttributes != null && internalAttributes.get(TlsCaptureRegistry.CONTEXT_ATTRIBUTE) instanceof TlsCaptureRegistry r
-            ) {
-                registry = r;
-            }
+            registry = safeGetComponent(ctx, TlsCaptureRegistry.class);
         }
         if (registry != null) {
             final TlsCapturePolicy live = registry.policyFor(resolveEnvironmentId(ctx, internalAttributes));
@@ -247,13 +245,21 @@ public final class TlsMetrics {
         if (existing == null || existing.isEmpty()) {
             return;
         }
+        boolean hasEndpointTls = false;
+        for (AdditionalMetric metric : existing) {
+            if (metric != null && isEndpointTlsMetric(metric.name())) {
+                hasEndpointTls = true;
+                break;
+            }
+        }
+        if (!hasEndpointTls) {
+            return;
+        }
         final List<AdditionalMetric> retained = existing
             .stream()
             .filter(metric -> metric != null && !isEndpointTlsMetric(metric.name()))
             .toList();
-        if (retained.size() != existing.size()) {
-            metrics.setAdditionalMetrics(retained);
-        }
+        metrics.setAdditionalMetrics(retained);
     }
 
     private static boolean isEndpointTlsMetric(String name) {

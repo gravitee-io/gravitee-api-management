@@ -19,6 +19,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.gravitee.apim.reporter.common.formatter.AbstractFormatterTest;
 import io.gravitee.apim.reporter.common.formatter.Type;
+import io.gravitee.reporter.api.v4.metric.Metrics;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -60,6 +62,21 @@ class CsvFormatterTest extends AbstractFormatterTest {
     void should_format(String testName, String className, String input, String output) {
         var given = readGiven(input, className);
         var expected = readExpected(output);
+        assertThat(formatter.format(given)).hasToString(expected);
+    }
+
+    @Test
+    void should_format_v4_metrics_with_null_http_method_for_tcp_proxy_connection() {
+        var given = readGiven("v4/metrics.json", Metrics.class);
+        given.setHttpMethod(null);
+        given.setEntrypointId("tcp-proxy");
+        given.setEndpoint("tcps://backend.internal:9443");
+
+        var expected = readExpected("csv/v4/metrics.csv")
+            .replace(";\"GET\";", ";\"\";")
+            .replace(";\"http-get\";", ";\"tcp-proxy\";")
+            .replace(";\"https://api.gravitee.io/echo\";", ";\"tcps://backend.internal:9443\";");
+
         assertThat(formatter.format(given)).hasToString(expected);
     }
 }

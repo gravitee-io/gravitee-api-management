@@ -84,6 +84,54 @@ class EntrypointScopeClauseTest {
     }
 
     @Test
+    void should_keep_explicit_dedicated_families_alongside_the_all_gateway_entrypoints_sentinel() {
+        assertThat(
+            EntrypointScopeClause.exactly(
+                List.of(ObservabilityEntrypoints.ALL_GATEWAY_ENTRYPOINTS_VALUE, ObservabilityEntrypoints.EDGE.id())
+            )
+        ).isEqualTo(EntrypointScopeClause.excluding(List.of(ObservabilityEntrypoints.AUTHZ.id())));
+    }
+
+    @Test
+    void should_match_all_when_exactly_names_all_gateway_entrypoints_and_all_dedicated_families() {
+        assertThat(
+            EntrypointScopeClause.exactly(
+                List.of(
+                    ObservabilityEntrypoints.ALL_GATEWAY_ENTRYPOINTS_VALUE,
+                    ObservabilityEntrypoints.EDGE.id(),
+                    ObservabilityEntrypoints.AUTHZ.id()
+                )
+            )
+        ).isEqualTo(JsonObject.of("match_all", JsonObject.of()));
+    }
+
+    @Test
+    void should_exclude_ids_from_an_existing_search_while_preserving_its_query_and_top_level_fields() {
+        var originalQuery = JsonObject.of("term", JsonObject.of("api-id", "api-1"));
+        var search = JsonObject.of("size", 0, "query", originalQuery, "aggs", JsonObject.of()).encode();
+
+        var result = new JsonObject(EntrypointScopeClause.excludeFrom(search, ObservabilityEntrypoints.SYNTHETIC_TLS_IDS));
+
+        assertThat(result.getInteger("size")).isZero();
+        assertThat(result.getJsonObject("aggs")).isEqualTo(JsonObject.of());
+        var bool = result.getJsonObject("query").getJsonObject("bool");
+        assertThat(bool.getJsonArray("must")).containsExactly(originalQuery);
+        assertThat(bool.getJsonArray("filter")).containsExactly(
+            EntrypointScopeClause.excluding(ObservabilityEntrypoints.SYNTHETIC_TLS_IDS)
+        );
+        assertThat(EntrypointScopeClause.tlsDefault().encode()).doesNotContain(ObservabilityEntrypoints.WEBHOOK_TLS.id());
+    }
+
+    @Test
+    void should_exclude_ids_from_a_search_without_an_existing_query_and_noop_when_ids_are_empty() {
+        var search = JsonObject.of("size", 0).encode();
+
+        var excluded = new JsonObject(EntrypointScopeClause.excludeFrom(search, ObservabilityEntrypoints.SYNTHETIC_TLS_IDS));
+        assertThat(excluded.getJsonObject("query")).isEqualTo(EntrypointScopeClause.excluding(ObservabilityEntrypoints.SYNTHETIC_TLS_IDS));
+        assertThat(EntrypointScopeClause.excludeFrom(search, List.of())).isEqualTo(search);
+    }
+
+    @Test
     void should_invert_the_tls_default_when_excluding_the_all_gateway_entrypoints_sentinel() {
         assertThat(EntrypointScopeClause.excluding(List.of(ObservabilityEntrypoints.ALL_GATEWAY_ENTRYPOINTS_VALUE))).isEqualTo(
             EntrypointScopeClause.exactly(ObservabilityEntrypoints.TLS_EXCLUDED_IDS)

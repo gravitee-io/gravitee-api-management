@@ -104,10 +104,12 @@ public class TcpProxyEndpointConnector extends AbstractService<Connector> implem
                 httpCtx.metrics().setEndpoint(scheme + "://" + target.getHost() + ":" + target.getPort());
             }
             if (backendSocket == null || !backendSocket.isSsl()) {
+                TlsMetrics.clearEndpoint(httpCtx.metrics());
                 return;
             }
             final SSLSession sslSession = backendSocket.sslSession();
             if (sslSession == null) {
+                TlsMetrics.clearEndpoint(httpCtx.metrics());
                 return;
             }
             final String fallbackHost = target != null && target.getHost() != null ? target.getHost() + ":" + target.getPort() : null;

@@ -506,6 +506,21 @@ class TlsMetricsTest {
         }
 
         @Test
+        void should_prefer_internal_attribute_registry_over_component_provider_on_hot_path() {
+            final DefaultTlsCaptureRegistry registry = new DefaultTlsCaptureRegistry(Clock.systemUTC(), true, TlsCapturePolicy.DISABLED);
+            final TlsCapturePolicy expected = new TlsCapturePolicy(true, false, true, null);
+            registry.upsert("env-hot", expected);
+
+            final HttpBaseExecutionContext ctx = mock(HttpBaseExecutionContext.class);
+            when(ctx.getInternalAttributes()).thenReturn(
+                Map.of(TlsCaptureRegistry.CONTEXT_ATTRIBUTE, registry, TlsCapturePolicy.ENVIRONMENT_ATTRIBUTE, "env-hot")
+            );
+
+            assertThat(TlsMetrics.resolvePolicy(ctx)).isEqualTo(expected);
+            verify(ctx, never()).getComponent(any());
+        }
+
+        @Test
         void should_atomically_clear_stale_endpoint_metrics_across_hops_and_preserve_inbound() throws Exception {
             TlsMetrics.inbound(metrics, session(HYBRID, null));
             final SSLSession firstHop = session(HYBRID, certificate("RSA", "SHA256withRSA"));

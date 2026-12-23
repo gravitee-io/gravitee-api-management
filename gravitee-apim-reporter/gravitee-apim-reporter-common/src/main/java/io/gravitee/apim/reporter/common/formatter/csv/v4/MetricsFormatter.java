@@ -52,7 +52,7 @@ public class MetricsFormatter extends SingleValueFormatter<Metrics> {
         appendString(buffer, metrics.getUri());
         appendString(buffer, metrics.getPathInfo());
         appendString(buffer, metrics.getMappedPath());
-        appendString(buffer, metrics.getHttpMethod().name());
+        appendString(buffer, metrics.getHttpMethod() != null ? metrics.getHttpMethod().name() : null);
         appendInt(buffer, metrics.getStatus());
         appendString(buffer, metrics.getEntrypointId());
         appendString(buffer, metrics.getEndpoint());

@@ -260,6 +260,43 @@ class TcpProxyEndpointConnectorTest {
     }
 
     @Test
+    void should_clear_stale_endpoint_tls_metrics_on_plain_tcp_fallback_and_preserve_inbound() throws Exception {
+        TcpProxyEndpointConnector plainConnector = factory.createConnector(
+            deploymentContext,
+            """
+            {
+                "target": {
+                    "host": "localhost",
+                    "port": %d
+                }
+            }
+            """.formatted(server.actualPort()),
+            null
+        );
+        try {
+            when(proxySocket.toFlowable()).thenReturn(Flowable.empty());
+            VertxTcpRequest request = new VertxTcpRequest(proxySocket, new UUID());
+            DefaultExecutionContext context = createContext(vertx, request, new VertxTcpResponse(request));
+            Metrics metrics = Metrics.builder().enabled(true).build();
+            metrics.putAdditionalKeywordMetric("keyword_tls_protocol", "TLSv1.3");
+            metrics.putAdditionalKeywordMetric("keyword_tls_endpoint_protocol", "TLSv1.3");
+            metrics.putAdditionalKeywordMetric("keyword_tls_endpoint_group", "X25519MLKEM768");
+            metrics.putAdditionalMetric("bool_tls_endpoint_offered-pqc", true);
+            context.metrics(metrics);
+
+            plainConnector.connect(context).test().awaitDone(10, TimeUnit.SECONDS).assertComplete();
+
+            assertThat(metrics.getEndpoint()).isEqualTo("tcp://localhost:" + server.actualPort());
+            assertThat(metrics.keywordAdditionalMetrics())
+                .containsEntry("keyword_tls_protocol", "TLSv1.3")
+                .doesNotContainKeys("keyword_tls_endpoint_protocol", "keyword_tls_endpoint_group");
+            assertThat(metrics.boolAdditionalMetrics()).isNullOrEmpty();
+        } finally {
+            plainConnector.stop();
+        }
+    }
+
+    @Test
     void should_fail_closed_when_tls_capture_policy_is_missing() throws Exception {
         SelfSignedCertificate cert = SelfSignedCertificate.create("localhost");
         NetServer tlsServer = vertx
