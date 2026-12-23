@@ -24,6 +24,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
 import { IntegrationOverviewComponent } from './integration-overview.component';
+import { SolaceIntegrationStateComponent } from './solace-integration-state/solace-integration-state.component';
 
 import { IntegrationStatusComponent } from '../components/integration-status/integration-status.component';
 import { GioPermissionModule } from '../../../shared/components/gio-permission/gio-permission.module';
@@ -52,6 +53,7 @@ import { IsA2aIntegration } from '../pipes/is-a2a-integration.pipe';
     GioTableWrapperModule,
 
     IntegrationStatusComponent,
+    SolaceIntegrationStateComponent,
     MapProviderNamePipe,
     IsApiIntegration,
     IsA2aIntegration,

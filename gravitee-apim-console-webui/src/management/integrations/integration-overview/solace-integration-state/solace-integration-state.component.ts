@@ -1,0 +1,189 @@
+/*
+ * Copyright (C) 2015 The Gravitee team (http://gravitee.io)
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import { DatePipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { MatCardModule } from '@angular/material/card';
+import { RouterLink } from '@angular/router';
+import moment from 'moment';
+import { of } from 'rxjs';
+import { catchError, filter, map, switchMap } from 'rxjs/operators';
+
+import { PlanSecurityType } from '../../../../entities/management-api-v2';
+import { IntegrationsService } from '../../../../services-ngx/integrations.service';
+import { COULD_NOT_BE_LOADED } from '../../../api/subscriptions/components/federated-access/federated-access';
+import {
+  ApiIntegration,
+  BrokerRead,
+  IntegrationAgentState,
+  IntegrationHealth,
+  IntegrationHealthFact,
+  StuckCount,
+} from '../../integrations.model';
+
+const PLAN_TYPE_LABELS: Record<PlanSecurityType, string> = {
+  KEY_LESS: 'Keyless',
+  API_KEY: 'API Key',
+  OAUTH2: 'OAuth2',
+  JWT: 'JWT',
+  MTLS: 'mTLS',
+};
+
+const HOLD_LABELS: Record<IntegrationAgentState['holdReason'], string> = {
+  ORGANIZATION_UNREADABLE: 'Organization unreadable',
+  ORGANIZATION_MISMATCH: 'Organization mismatch',
+};
+
+const age = (date: string): string => moment.duration(moment().diff(date)).humanize();
+
+/** What is held, missing or late on a Solace integration. The integration and its health are two reads: one can fail alone. */
+@Component({
+  selector: 'solace-integration-state',
+  templateUrl: './solace-integration-state.component.html',
+  styleUrls: ['./solace-integration-state.component.scss'],
+  imports: [DatePipe, MatCardModule, RouterLink],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class SolaceIntegrationStateComponent {
+  private readonly integrationsService = inject(IntegrationsService);
+
+  integrationId = input.required<string>();
+  /** Absent when it could not be read. */
+  integration = input<ApiIntegration>();
+
+  protected readonly couldNotBeLoaded = COULD_NOT_BE_LOADED;
+  protected readonly age = age;
+
+  private readonly ingesting = computed(() => !!this.integration()?.pendingJob);
+  // The integration is read every second during an ingestion: the health is read at first, then when the ingestion ends
+  private readonly healthRead = toSignal<{ health?: IntegrationHealth; failed?: boolean }>(
+    toObservable(this.ingesting).pipe(
+      filter((ingesting, index) => index === 0 || !ingesting),
+      switchMap(() =>
+        this.integrationsService.getIntegrationHealth(this.integrationId()).pipe(
+          map(health => ({ health })),
+          catchError(() => of({ failed: true })),
+        ),
+      ),
+    ),
+  );
+  protected readonly health = computed(() => this.healthRead()?.health);
+  /** What to show instead of the health: it is being read, or its read failed. */
+  protected readonly healthGap = computed(() => {
+    if (this.health()) {
+      return undefined;
+    }
+    return this.healthRead() ? COULD_NOT_BE_LOADED : 'Loading…';
+  });
+  // Another provider has no health: without the integration, only a health tells that this one is Solace
+  protected readonly visible = computed(() => !!this.integration() || !!this.health());
+
+  protected readonly state = computed<IntegrationAgentState>(() => this.integration()?.agentState ?? {});
+  protected readonly mtls = computed(() => {
+    if (!this.integration()) {
+      return COULD_NOT_BE_LOADED;
+    }
+    const supported = this.state().mtlsSupported;
+    if (supported == null) {
+      return 'Not reported by the agent';
+    }
+    return supported ? 'Supported' : 'Not supported';
+  });
+  protected readonly agentProblems = computed(() => {
+    const state = this.state();
+    return [
+      state.holdMessage ?? HOLD_LABELS[state.holdReason],
+      state.agentUpgradeRequired && 'Agent upgrade required: this agent does not report which Solace access belongs to a subscription',
+      state.agentDowngraded && 'Agent downgraded: upgrade the agent',
+      state.statusSyncFailure,
+      state.statusSyncError && 'Status sync error: the last three status reads of a subscription failed',
+      this.integration()?.unavailableFacts?.includes('STATUS_SYNC_ERROR') && 'Status sync error: could not be loaded',
+    ].filter(problem => !!problem);
+  });
+  protected readonly defaultPlanTypes = computed(() => {
+    if (!this.integration()) {
+      return COULD_NOT_BE_LOADED;
+    }
+    return (
+      this.state()
+        .defaultPlanTypes?.map(type => PLAN_TYPE_LABELS[type])
+        .join(', ') || 'Not reported by the agent'
+    );
+  });
+  protected readonly oldestRead = computed(() => {
+    const oldest = this.health()?.oldestSuccessfulRead;
+    if (oldest) {
+      return `${age(oldest)} ago`;
+    }
+    return this.health()?.heldSince ? 'Not read while the integration is held' : 'No status read yet';
+  });
+
+  protected readonly subscriptionCounts = computed(() => {
+    const health = this.health();
+    return [
+      { id: 'error', label: 'Error for more than 1 hour', value: this.stuck(health?.error) },
+      { id: 'unknown', label: 'Unknown for more than 1 hour', value: this.stuck(health?.unknown) },
+      { id: 'not-found', label: 'Not found in Solace for more than 24 hours', value: this.stuck(health?.notFound) },
+      {
+        id: 'approval-overdue',
+        label: 'Approved (not live yet), more than 1 hour past the time allowed',
+        value: this.stuck(health?.approvalOverdue),
+      },
+      {
+        id: 'live-on-closed',
+        label: 'Live access on a closed subscription for more than 1 hour',
+        value: this.stuck(health?.liveAccessOnClosed),
+      },
+      {
+        id: 'unread',
+        label: 'Watched access requests the last sync could not read',
+        value: this.unavailable('UNREAD_ACCESS_REQUESTS') ? COULD_NOT_BE_LOADED : this.stuck(health?.unreadAccessRequests),
+      },
+    ];
+  });
+  protected readonly leftToRemove = computed(() =>
+    (this.health()?.accessesLeftToRemove ?? []).map(access => {
+      const kind = access.kind === 'REGISTRATION' ? 'App registration' : 'Access request';
+      const asked = access.listedAt ? `removal asked ${age(access.listedAt)} ago` : 'removal asked';
+      const state =
+        access.state === 'PENDING' ? 'removal not asked yet' : `${asked}, ${access.lastOutcome?.toLowerCase() ?? 'no answer yet'}`;
+      return `${kind} of subscription ${access.subscriptionId}: ${state}`;
+    }),
+  );
+
+  protected readonly products = computed(() =>
+    [...(this.state().certificateOnlyAccess ?? [])].sort((a, b) => Number(!!a.confirmed) - Number(!!b.confirmed)),
+  );
+  protected readonly reservedPrefixCount = computed(() => this.integration()?.reservedPrefixClientIdCount ?? 0);
+  protected readonly reservedPrefixUnavailable = computed(
+    () => !this.integration() || this.integration().unavailableFacts?.includes('RESERVED_PREFIX_CLIENT_IDS'),
+  );
+
+  protected unavailable(fact: IntegrationHealthFact): boolean {
+    return !!this.health()?.unavailableFacts?.includes(fact);
+  }
+
+  protected stuck(stuck?: StuckCount): string {
+    if (!stuck?.count) {
+      return 'None';
+    }
+    return stuck.oldestSince ? `${stuck.count}, the oldest for ${age(stuck.oldestSince)}` : `${stuck.count}`;
+  }
+
+  protected brokerName(read: BrokerRead): string {
+    return read.msgVpnName ?? `Message VPN of ${read.messagingServiceId} (could not be loaded)`;
+  }
+}

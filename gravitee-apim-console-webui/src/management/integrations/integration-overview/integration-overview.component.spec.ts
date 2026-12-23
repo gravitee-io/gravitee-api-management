@@ -138,6 +138,48 @@ describe('IntegrationOverviewComponent', () => {
     }));
   });
 
+  describe('Solace state', () => {
+    const healthUrl = `${CONSTANTS_TESTING.env.v2BaseURL}/integrations/${integrationId}/health`;
+    const mtls = () => fixture.nativeElement.querySelector('[data-testid="solace-mtls"]')?.textContent.trim();
+
+    it('should be shown on a Solace integration', fakeAsync(async () => {
+      await init();
+      tick(1);
+      expectIntegrationGetRequest(fakeIntegration({ id: integrationId, provider: 'solace', agentState: { mtlsSupported: true } }));
+      expectFederatedAPIsGetRequest();
+      fixture.detectChanges();
+      httpTestingController.expectOne(healthUrl).flush(null);
+
+      expect(mtls()).toEqual('Supported');
+    }));
+
+    it('should not be read nor shown for another provider', fakeAsync(async () => {
+      await init();
+      tick(1);
+      expectIntegrationGetRequest();
+      expectFederatedAPIsGetRequest();
+      fixture.detectChanges();
+
+      httpTestingController.expectNone(healthUrl);
+      expect(fixture.nativeElement.querySelector('solace-integration-state')).toBeNull();
+    }));
+
+    it('should show what the health read gives when the integration cannot be read', fakeAsync(async () => {
+      await init();
+      tick(1);
+      httpTestingController
+        .expectOne(`${CONSTANTS_TESTING.env.v2BaseURL}/integrations/${integrationId}`)
+        .flush({ message: 'boom' }, { status: 500, statusText: 'Server Error' });
+      fixture.detectChanges();
+      httpTestingController.expectOne(healthUrl).flush({ federatedMtlsSubscriptions: 3, unavailableFacts: [] });
+      fixture.detectChanges();
+
+      expect(mtls()).toEqual('Could not be loaded');
+      expect(fixture.nativeElement.querySelector('[data-testid="solace-mtls-subscriptions"]').textContent.trim()).toEqual('3');
+      expect(fixture.nativeElement.querySelector('[data-testid="integration-provider"]')).toBeNull();
+    }));
+  });
+
   describe('federated APIs table', () => {
     it('should display a panel without data', fakeAsync(async (): Promise<void> => {
       await init();

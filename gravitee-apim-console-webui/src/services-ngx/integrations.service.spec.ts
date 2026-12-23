@@ -53,6 +53,19 @@ describe('IntegrationsService', () => {
     });
   });
 
+  describe('get integration health', () => {
+    it('should call API', done => {
+      const health = { federatedMtlsSubscriptions: 2 };
+
+      service.getIntegrationHealth('int').subscribe(res => {
+        expect(res).toEqual(health);
+        done();
+      });
+
+      httpTestingController.expectOne({ method: 'GET', url: url + '/int/health' }).flush(health);
+    });
+  });
+
   describe('create', () => {
     it('should call API', done => {
       const fakeData: CreateIntegrationPayload = {

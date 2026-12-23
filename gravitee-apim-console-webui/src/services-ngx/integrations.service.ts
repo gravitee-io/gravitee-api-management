@@ -27,6 +27,7 @@ import {
   FederatedAPIsResponse,
   AsyncJobStatus,
   Integration,
+  IntegrationHealth,
   IntegrationIngestionResponse,
   IntegrationPreview,
   IntegrationResponse,
@@ -78,6 +79,10 @@ export class IntegrationsService {
 
   public getIntegration(id: string): Observable<Integration> {
     return this.httpClient.get<Integration>(`${this.url}/${id}`).pipe(tap(integration => this.currentIntegration$.next(integration)));
+  }
+
+  public getIntegrationHealth(id: string): Observable<IntegrationHealth> {
+    return this.httpClient.get<IntegrationHealth>(`${this.url}/${id}/health`);
   }
 
   public createIntegration(payload: CreateIntegrationPayload): Observable<Integration> {

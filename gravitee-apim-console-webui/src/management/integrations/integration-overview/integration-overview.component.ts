@@ -22,7 +22,7 @@ import { BehaviorSubject, EMPTY, Subject, timer } from 'rxjs';
 import { isEqual } from 'lodash';
 
 import { IntegrationsService } from '../../../services-ngx/integrations.service';
-import { AgentStatus, Integration, isApiIntegration } from '../integrations.model';
+import { AgentStatus, Integration, isApiIntegration, SOLACE_PROVIDER } from '../integrations.model';
 import { SnackBarService } from '../../../services-ngx/snack-bar.service';
 import { GioTableWrapperFilters } from '../../../shared/components/gio-table-wrapper/gio-table-wrapper.component';
 
@@ -34,6 +34,7 @@ import { GioTableWrapperFilters } from '../../../shared/components/gio-table-wra
 })
 export class IntegrationOverviewComponent implements OnInit {
   protected readonly AgentStatus = AgentStatus;
+  protected readonly SOLACE_PROVIDER = SOLACE_PROVIDER;
   private destroyRef: DestroyRef = inject(DestroyRef);
 
   public integration: Integration;
@@ -48,7 +49,7 @@ export class IntegrationOverviewComponent implements OnInit {
   public nbTotalInstances = this.federatedAPIs.length;
   private stopPolling$ = new Subject<void>();
   private filters$ = new BehaviorSubject<GioTableWrapperFilters>(this.filters);
-  private integrationId = this.activatedRoute.snapshot.paramMap.get('integrationId');
+  protected integrationId = this.activatedRoute.snapshot.paramMap.get('integrationId');
 
   constructor(
     public readonly integrationsService: IntegrationsService,
