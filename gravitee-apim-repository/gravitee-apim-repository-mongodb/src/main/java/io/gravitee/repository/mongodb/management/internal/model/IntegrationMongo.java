@@ -117,5 +117,6 @@ public class IntegrationMongo extends DeprecatedAuditable {
         private String declaredBy;
         private Date declaredAt;
         private String acceptance;
+        private Date droppedAt;
     }
 }

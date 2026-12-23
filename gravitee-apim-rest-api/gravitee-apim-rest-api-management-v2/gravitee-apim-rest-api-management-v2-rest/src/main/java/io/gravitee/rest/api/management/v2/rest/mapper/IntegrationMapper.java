@@ -138,7 +138,8 @@ public interface IntegrationMapper {
             .selfHostedDeclarations(
                 state.selfHostedDeclarations() != null ? state.selfHostedDeclarations().stream().map(this::map).toList() : null
             )
-            .selfHostedProductCount(selfHostedProductCount(state));
+            .selfHostedProductCount(selfHostedProductCount(state))
+            .selfHostedDroppedCount(selfHostedDroppedCount(state));
     }
 
     default IntegrationSelfHostedDeclaration map(
@@ -148,7 +149,19 @@ public interface IntegrationMapper {
             .messagingServiceId(declaration.messagingServiceId())
             .declaredBy(declaration.declaredBy())
             .declaredAt(declaration.declaredAt() != null ? declaration.declaredAt().atOffset(ZoneOffset.UTC) : null)
-            .acceptance(declaration.acceptance());
+            .acceptance(declaration.acceptance())
+            .droppedAt(declaration.droppedAt() != null ? declaration.droppedAt().atOffset(ZoneOffset.UTC) : null);
+    }
+
+    private static Integer selfHostedDroppedCount(io.gravitee.apim.core.integration.model.IntegrationAgentState state) {
+        if (state.selfHostedDeclarations() == null || state.selfHostedDeclarations().isEmpty()) {
+            return null;
+        }
+        return (int) state
+            .selfHostedDeclarations()
+            .stream()
+            .filter(declaration -> !declaration.holds())
+            .count();
     }
 
     private static Integer selfHostedProductCount(io.gravitee.apim.core.integration.model.IntegrationAgentState state) {

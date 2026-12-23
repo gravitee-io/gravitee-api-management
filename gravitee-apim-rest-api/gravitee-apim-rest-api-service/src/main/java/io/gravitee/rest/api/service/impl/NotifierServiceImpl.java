@@ -246,7 +246,18 @@ public class NotifierServiceImpl extends AbstractService implements NotifierServ
     @Override
     @Async
     public void trigger(final ExecutionContext executionContext, final PortalHook hook, Map<String, Object> params) {
-        var dataBuilder = TriggerNotificationsData.builder().hook(hook).params(params);
+        trigger(executionContext, hook, params, null);
+    }
+
+    @Override
+    @Async
+    public void trigger(
+        final ExecutionContext executionContext,
+        final PortalHook hook,
+        Map<String, Object> params,
+        List<Recipient> recipients
+    ) {
+        var dataBuilder = TriggerNotificationsData.builder().hook(hook).params(params).recipients(recipients);
         if (executionContext.hasEnvironmentId()) {
             dataBuilder.referenceType(NotificationReferenceType.ENVIRONMENT).referenceId(executionContext.getEnvironmentId());
         } else {

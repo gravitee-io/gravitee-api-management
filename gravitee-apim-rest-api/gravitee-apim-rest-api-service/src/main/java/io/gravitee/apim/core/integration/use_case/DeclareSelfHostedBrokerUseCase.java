@@ -44,7 +44,6 @@ public class DeclareSelfHostedBrokerUseCase {
     public static final String PREREQUISITE =
         "A self-hosted broker must have basic authentication disabled on its Message VPN: Gravitee does not check it.";
     static final int MAX_ACCEPTANCE_LENGTH = 2000;
-    static final String EXISTS = "EXISTS";
     static final String DOES_NOT_EXIST = "DOES_NOT_EXIST";
 
     private final IntegrationCrudService integrationCrudService;
@@ -71,7 +70,8 @@ public class DeclareSelfHostedBrokerUseCase {
             input.messagingServiceId(),
             auditInfo.actor().userId(),
             TimeProvider.instantNow(),
-            acceptance
+            acceptance,
+            null
         );
         integrationCrudService.updateAgentState(input.integrationId(), stored -> {
             checkDeclarable(stored, input.messagingServiceId());
@@ -98,7 +98,7 @@ public class DeclareSelfHostedBrokerUseCase {
         if (broker.cloudServiceId() == null || broker.cloudServiceId().isBlank() || DOES_NOT_EXIST.equals(broker.serviceState())) {
             return;
         }
-        if (EXISTS.equals(broker.serviceState())) {
+        if (broker.resolves()) {
             throw new ValidationDomainException(
                 "Messaging service " + messagingServiceId + " resolves in Solace Cloud: Gravitee checks its certificate-only access"
             );

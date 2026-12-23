@@ -141,7 +141,7 @@ class CertificateOnlyAccessDomainServiceTest {
                         IntegrationAgentState.initial()
                             .withBrokers(Map.of(PRODUCT_ID, List.of(DISABLED, unresolved)))
                             .withSelfHostedDeclaration(
-                                new IntegrationAgentState.SelfHostedDeclaration("ms-onprem", "admin", Instant.EPOCH, "accepted")
+                                new IntegrationAgentState.SelfHostedDeclaration("ms-onprem", "admin", Instant.EPOCH, "accepted", null)
                             )
                     )
             )

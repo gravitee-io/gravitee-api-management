@@ -31,6 +31,11 @@ public enum PortalHook implements Hook {
     PASSWORD_RESET("Password Reset", "Triggered when a password is reset", "USER"),
     NEW_SUPPORT_TICKET("New Support Ticket", "Triggered when a new support ticket is created", "SUPPORT"),
     FEDERATED_APIS_INGESTION_COMPLETE("Ingestion complete", "Triggered when an ingestion has completed.", "FEDERATION"),
+    SELF_HOSTED_BROKER_DROPPED(
+        "Self-hosted broker declaration dropped",
+        "Triggered when a status sync finds a broker declared self-hosted in Solace Cloud and drops its declaration.",
+        "FEDERATION"
+    ),
     GROUP_INVITATION("Group invitation", "Triggered when an user is invited in a group", "GROUP"),
     MESSAGE("Message", "Used when sending a custom message to an Environment Role", null, true);
 

@@ -106,7 +106,7 @@ class SelfHostedBrokerUseCaseTest {
         void should_declare_a_service_without_cloud_service_id_and_audit_the_acceptance() {
             var output = declare.execute(declareInput("ms-onprem", "  " + ACCEPTANCE + " "));
 
-            var expected = new SelfHostedDeclaration("ms-onprem", USER_ID, NOW, ACCEPTANCE);
+            var expected = new SelfHostedDeclaration("ms-onprem", USER_ID, NOW, ACCEPTANCE, null);
             assertThat(output.declaration()).isEqualTo(expected);
             assertThat(output.prerequisite()).contains("basic authentication disabled on its Message VPN");
             assertThat(storedState().selfHostedDeclarations()).containsExactly(expected);

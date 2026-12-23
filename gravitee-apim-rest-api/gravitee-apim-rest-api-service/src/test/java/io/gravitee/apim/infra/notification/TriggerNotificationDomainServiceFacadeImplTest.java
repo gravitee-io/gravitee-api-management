@@ -56,6 +56,7 @@ import io.gravitee.apim.core.notification.model.hook.ApiHookContext;
 import io.gravitee.apim.core.notification.model.hook.ApplicationHookContext;
 import io.gravitee.apim.core.notification.model.hook.HookContextEntry;
 import io.gravitee.apim.core.notification.model.hook.portal.PortalHookContext;
+import io.gravitee.apim.core.notification.model.hook.portal.SelfHostedBrokerDroppedHookContext;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
 import io.gravitee.apim.infra.notification.internal.TemplateDataFetcher;
@@ -1158,6 +1159,27 @@ public class TriggerNotificationDomainServiceFacadeImplTest {
                     .email("jane.doe@gravitee.io")
                     .build()
             );
+        }
+
+        @Test
+        public void should_send_a_self_hosted_drop_to_the_given_recipients_with_the_messaging_service() {
+            givenExistingIntegration(IntegrationFixture.anIntegration().withId(INTEGRATION_ID));
+            var recipients = List.of(Recipient.portalUser("admin-id"), Recipient.email("admin@gio.test"));
+
+            service.triggerPortalNotification(
+                ORGANIZATION_ID,
+                ENVIRONMENT_ID,
+                new SelfHostedBrokerDroppedHookContext(INTEGRATION_ID, "ms-onprem"),
+                recipients
+            );
+
+            verify(notifierService).trigger(
+                eq(new ExecutionContext(ORGANIZATION_ID, ENVIRONMENT_ID)),
+                eq(PortalHook.SELF_HOSTED_BROKER_DROPPED),
+                paramsCaptor.capture(),
+                eq(recipients)
+            );
+            assertThat(paramsCaptor.getValue()).containsEntry("messagingServiceId", "ms-onprem").containsKey("integration");
         }
 
         static class SimplePortalHookContextForTest extends PortalHookContext {

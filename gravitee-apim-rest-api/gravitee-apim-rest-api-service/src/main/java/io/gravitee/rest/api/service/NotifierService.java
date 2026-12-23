@@ -54,6 +54,7 @@ public interface NotifierService {
         List<Recipient> additionalRecipients
     );
     void trigger(ExecutionContext executionContext, final PortalHook hook, Map<String, Object> params);
+    void trigger(ExecutionContext executionContext, PortalHook hook, Map<String, Object> params, List<Recipient> recipients);
     List<NotifierEntity> list();
     Set<io.gravitee.rest.api.model.NotifierEntity> findAll();
     io.gravitee.rest.api.model.NotifierEntity findById(String notifier);

@@ -18,4 +18,5 @@ package io.gravitee.apim.core.audit.model.event;
 public enum SelfHostedBrokerAuditEvent implements AuditEvent {
     SELF_HOSTED_BROKER_DECLARED,
     SELF_HOSTED_BROKER_WITHDRAWN,
+    SELF_HOSTED_BROKER_DROPPED,
 }
