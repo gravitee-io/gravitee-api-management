@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -42,6 +43,7 @@ import io.gravitee.rest.api.service.exceptions.NotifierDisabledException;
 import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.notification.NotificationTemplateService;
 import io.gravitee.rest.api.service.notifiers.WebhookNotifierPolicy;
+import io.gravitee.rest.api.service.spring.ImportConfiguration;
 import io.gravitee.rest.api.service.v4.ApiTemplateService;
 import io.vertx.core.buffer.Buffer;
 import java.net.ConnectException;
@@ -82,6 +84,9 @@ class MessageService_CreateTest {
     @Mock
     private NotificationTemplateService notificationTemplateService;
 
+    @Mock
+    private ImportConfiguration importConfiguration;
+
     private ExecutionContext executionContext;
 
     @BeforeEach
@@ -90,6 +95,7 @@ class MessageService_CreateTest {
         GraviteeContext.setCurrentEnvironment("DEFAULT");
         executionContext = GraviteeContext.getExecutionContext();
         useWebhookPolicy(new MockEnvironment());
+        lenient().when(importConfiguration.isAllowImportFromPrivate()).thenReturn(true);
     }
 
     private void useWebhookPolicy(MockEnvironment environment) {

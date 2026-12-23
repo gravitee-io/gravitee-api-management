@@ -15,16 +15,23 @@
  */
 package io.gravitee.rest.api.service.sanitizer;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import io.gravitee.rest.api.service.exceptions.UrlForbiddenException;
+import java.net.InetAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Collections;
+import java.util.concurrent.TimeUnit;
 import org.apache.commons.text.RandomStringGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -63,6 +70,39 @@ public class UrlSanitizerUtilsTest {
     @Test
     public void checkAllowed_public() {
         UrlSanitizerUtils.checkAllowed("https://www.gravitee.io/", Collections.emptyList(), false);
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = { "   " })
+    public void checkAllowed_rejects_a_null_or_blank_url(String url) {
+        assertThrows(InvalidDataException.class, () -> UrlSanitizerUtils.checkAllowed(url, Collections.emptyList(), false));
+    }
+
+    @Test
+    public void checkAllowed_refuses_a_url_whose_connection_host_is_missing() {
+        assertThrows(UrlForbiddenException.class, () ->
+            UrlSanitizerUtils.checkAllowed("http://docs_server:8080/hooks", Collections.emptyList(), true)
+        );
+    }
+
+    @Test
+    public void checkAllowed_refuses_a_relative_url() {
+        assertThrows(UrlForbiddenException.class, () ->
+            UrlSanitizerUtils.checkAllowed("/reset", Collections.singletonList("https://portal.example.com"), true)
+        );
+    }
+
+    @Test
+    public void checkAllowed_refuses_a_whitelisted_url_whose_connection_host_is_missing() {
+        assertThrows(UrlForbiddenException.class, () ->
+            UrlSanitizerUtils.checkAllowed("http://docs_server:8080/hooks", Collections.singletonList("http://docs_server:8080"), true)
+        );
+    }
+
+    @Test
+    public void isPrivate_rejects_a_url_whose_connection_host_is_missing() {
+        assertThrows(InvalidDataException.class, () -> UrlSanitizerUtils.isPrivate("http://docs_server:8080"));
     }
 
     @Test
@@ -107,6 +147,62 @@ public class UrlSanitizerUtilsTest {
     @Test
     public void isNotPrivate() {
         assertFalse(UrlSanitizerUtils.isPrivate("https://www.gravitee.io/"));
+    }
+
+    @Test
+    public void isPrivate_when_the_public_resolver_sees_a_loopback_host() {
+        assertTrue(UrlSanitizerUtils.isPrivate("http://localhost/"));
+    }
+
+    @Test
+    public void public_isPrivate_uses_every_address_from_the_system_resolver() throws Exception {
+        Path hosts = Files.createTempFile("url-sanitizer-hosts", ".txt");
+        Files.writeString(hosts, "203.0.113.10 mixed-resolver.test\n127.0.0.1 mixed-resolver.test\n");
+        try {
+            Process process = new ProcessBuilder(
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-Djdk.net.hosts.file=" + hosts.toAbsolutePath(),
+                "-cp",
+                System.getProperty("java.class.path"),
+                UrlSanitizerResolverProbe.class.getName()
+            )
+                .redirectErrorStream(true)
+                .start();
+            boolean finished = process.waitFor(30, TimeUnit.SECONDS);
+            if (!finished) {
+                process.destroyForcibly();
+            }
+            assertThat(finished).isTrue();
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            assertThat(process.exitValue()).isZero();
+            assertThat(output).contains("addresses=2").contains("private=true");
+        } finally {
+            Files.deleteIfExists(hosts);
+        }
+    }
+
+    @Test
+    public void isPrivate_when_any_resolved_address_is_private() throws Exception {
+        assertTrue(
+            UrlSanitizerUtils.isPrivate("https://mixed.example/", host ->
+                new InetAddress[] {
+                    InetAddress.getByAddress("mixed.example", InetAddress.getByName("203.0.113.10").getAddress()),
+                    InetAddress.getByAddress("mixed.example", InetAddress.getByName("127.0.0.1").getAddress()),
+                }
+            )
+        );
+    }
+
+    @Test
+    public void isNotPrivate_when_every_resolved_address_is_public() throws Exception {
+        assertFalse(
+            UrlSanitizerUtils.isPrivate("https://public.example/", host ->
+                new InetAddress[] {
+                    InetAddress.getByAddress("public.example", InetAddress.getByName("203.0.113.10").getAddress()),
+                    InetAddress.getByAddress("public.example", InetAddress.getByName("203.0.113.11").getAddress()),
+                }
+            )
+        );
     }
 
     @Test

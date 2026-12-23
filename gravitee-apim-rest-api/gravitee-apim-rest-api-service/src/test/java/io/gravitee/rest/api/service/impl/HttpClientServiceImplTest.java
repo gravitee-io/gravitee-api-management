@@ -65,6 +65,10 @@ class HttpClientServiceImplTest {
                     if (req.path().startsWith("/hang")) {
                         return; // accept the request and never answer it
                     }
+                    if (req.path().startsWith("/secret")) {
+                        req.response().setStatusCode(500).end("internal-response-body");
+                        return;
+                    }
                     req.response().setStatusCode(req.path().startsWith("/ko") ? 500 : 200).end("{}");
                 })
                 .listen(0, "localhost")
@@ -85,6 +89,13 @@ class HttpClientServiceImplTest {
     @Test
     void should_return_the_response_body() {
         assertThat(cut.request(ORGANIZATION_ID, HttpMethod.GET, baseUrl + "/ok", null, null, false).toString()).isEqualTo("{}");
+    }
+
+    @Test
+    void should_not_include_the_remote_response_body_in_the_error() {
+        assertThatThrownBy(() -> cut.request(ORGANIZATION_ID, HttpMethod.GET, baseUrl + "/secret", null, null, false))
+            .hasMessageContaining("Status code: 500")
+            .hasMessageNotContaining("internal-response-body");
     }
 
     @Test
