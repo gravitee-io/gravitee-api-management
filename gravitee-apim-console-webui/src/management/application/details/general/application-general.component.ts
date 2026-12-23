@@ -55,7 +55,8 @@ export class ApplicationGeneralComponent implements OnInit {
   public isLoadingData = true;
   public isReadOnly = false;
   public certificates: ClientCertificate[] = [];
-  public certificatesDisplayedColumns = ['name', 'createdAt', 'endsAt', 'status', 'actions'];
+  public certificatesDisplayedColumns = ['name', 'createdAt', 'graviteeDates', 'endsAt', 'status', 'actions'];
+  public certificateDeletionWarning?: string;
   public isLoadingCertificates = false;
   public initialApplicationGeneralFormsValue: unknown;
   private destroyRef = inject(DestroyRef);
@@ -296,7 +297,8 @@ export class ApplicationGeneralComponent implements OnInit {
       .pipe(
         filter(confirm => confirm === true),
         switchMap(() => this.applicationService.deleteCertificate(this.activatedRoute.snapshot.params.applicationId, cert.id)),
-        tap(() => {
+        tap(response => {
+          this.certificateDeletionWarning = response?.warning;
           this.snackBarService.success(`Certificate "${cert.name}" has been deleted.`);
           this.loadCertificates();
         }),

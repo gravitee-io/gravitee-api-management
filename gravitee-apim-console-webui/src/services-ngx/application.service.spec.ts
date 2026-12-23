@@ -571,7 +571,8 @@ describe('ApplicationService', () => {
       const appId = 'my-app-id';
       const certId = 'cert-id';
 
-      applicationService.deleteCertificate(appId, certId).subscribe(() => {
+      applicationService.deleteCertificate(appId, certId).subscribe(response => {
+        expect(response?.warning).toEqual('Still accepted');
         done();
       });
 
@@ -580,7 +581,7 @@ describe('ApplicationService', () => {
           method: 'DELETE',
           url: `${CONSTANTS_TESTING.env.baseURL}/applications/${appId}/certificates/${certId}`,
         })
-        .flush({});
+        .flush({ warning: 'Still accepted' });
     });
   });
 

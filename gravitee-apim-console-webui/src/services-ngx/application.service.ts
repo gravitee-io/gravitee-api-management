@@ -31,6 +31,7 @@ import { ApplicationSubscriptionApiKey } from '../entities/subscription/Applicat
 import {
   ClientCertificate,
   CreateClientCertificate,
+  DeleteCertificateResponse,
   UpdateClientCertificate,
   ValidateCertificateResponse,
 } from '../entities/application/ClientCertificate';
@@ -243,8 +244,10 @@ export class ApplicationService {
     );
   }
 
-  deleteCertificate(applicationId: string, certificateId: string): Observable<void> {
-    return this.http.delete<void>(`${this.constants.env.baseURL}/applications/${applicationId}/certificates/${certificateId}`);
+  deleteCertificate(applicationId: string, certificateId: string): Observable<DeleteCertificateResponse | null> {
+    return this.http.delete<DeleteCertificateResponse | null>(
+      `${this.constants.env.baseURL}/applications/${applicationId}/certificates/${certificateId}`,
+    );
   }
 
   validateCertificate(applicationId: string, certificate: string): Observable<ValidateCertificateResponse> {

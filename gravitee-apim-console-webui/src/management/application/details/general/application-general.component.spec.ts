@@ -25,7 +25,7 @@ import { MatInputHarness } from '@angular/material/input/testing';
 import { MatButtonHarness } from '@angular/material/button/testing';
 import { ActivatedRoute } from '@angular/router';
 import { MatDialog } from '@angular/material/dialog';
-import { EMPTY } from 'rxjs';
+import { EMPTY, of } from 'rxjs';
 
 import { ApplicationGeneralComponent } from './application-general.component';
 import { ApplicationGeneralModule } from './application-general.module';
@@ -369,6 +369,99 @@ describe('ApplicationGeneralInfoComponent', () => {
         .flush(null);
 
       expectListCertificatesRequest([]);
+    });
+  });
+
+  describe('Certificates of a federated mTLS subscription', () => {
+    const certificate = (overrides: Partial<ClientCertificate> = {}): ClientCertificate => ({
+      id: 'cert-1',
+      name: 'My Certificate',
+      createdAt: '2026-01-15T10:00:00',
+      certificateExpiration: '2027-03-20T10:00:00',
+      status: ClientCertificateStatus.ACTIVE,
+      ...overrides,
+    });
+
+    const init = async (certificates: ClientCertificate[]) => {
+      expectListApplicationRequest(fakeApplication({ type: 'SIMPLE' }));
+      expectApplicationTypeRequest(fakeApplicationType());
+      expectListCertificatesRequest(certificates);
+      fixture.detectChanges();
+      await waitImageCheck();
+    };
+
+    const deleteFirstCertificate = async (response: { warning: string } | null) => {
+      const [deleteButton] = await loader.getAllHarnesses(MatButtonHarness.with({ selector: '[data-testid="delete-certificate-button"]' }));
+      await deleteButton.click();
+      await (await rootLoader.getHarness(GioConfirmDialogHarness)).confirm();
+      httpTestingController
+        .expectOne({ url: `${CONSTANTS_TESTING.env.baseURL}/applications/${APPLICATION_ID}/certificates/cert-1`, method: 'DELETE' })
+        .flush(response);
+      expectListCertificatesRequest([certificate({ id: 'cert-2' })]);
+      fixture.detectChanges();
+    };
+
+    const warningBanner = (): HTMLElement => fixture.nativeElement.querySelector('[data-testid="certificate-deletion-warning"]');
+
+    it.each([
+      [
+        'the format rule',
+        "Certificate refused by the federated mTLS rules: the CN 'a b' must only contain letters, digits, '.', '-' and '_'",
+      ],
+      ['the collision', "Certificate refused by the federated mTLS rules: the CN 'orders' is reserved"],
+      [
+        'the two ways out of a different CN',
+        'Certificate refused by the federated mTLS rules: different CN. Keep the CN, or close the subscription',
+      ],
+    ])('should show %s of a refused certificate as the API returns it', async (_, message) => {
+      await init([]);
+      jest.spyOn(TestBed.inject(MatDialog), 'open').mockReturnValue({ afterClosed: () => of({ name: 'New', certificate: 'PEM' }) } as any);
+
+      await (await loader.getHarness(MatButtonHarness.with({ selector: '[data-testid="add-certificate-button"]' }))).click();
+      httpTestingController
+        .expectOne({ url: `${CONSTANTS_TESTING.env.baseURL}/applications/${APPLICATION_ID}/certificates`, method: 'POST' })
+        .flush({ message }, { status: 400, statusText: 'Bad Request' });
+      fixture.detectChanges();
+
+      expect(document.body.textContent).toContain(message);
+    });
+
+    it('should show the X.509 expiry next to the Gravitee dates', async () => {
+      await init([
+        certificate({ startsAt: '2026-02-01T10:00:00', endsAt: '2026-11-30T10:00:00' }),
+        certificate({ id: 'cert-2', certificateExpiration: undefined }),
+      ]);
+
+      const cells = (column: string) =>
+        [...fixture.nativeElement.querySelectorAll(`.tls-card__table .mat-column-${column}`)].map(cell =>
+          (cell.children.length ? [...cell.children] : [cell]).map(node => node.textContent.replace(/\s+/g, ' ').trim()).join(' '),
+        );
+      expect(cells('endsAt')).toEqual(['Certificate expiry (X.509)', 'Mar 20, 2027, 10:00:00 AM', '—']);
+      expect(cells('graviteeDates')).toEqual([
+        'Active in Gravitee',
+        'From Feb 1, 2026, 10:00:00 AM Until Nov 30, 2026, 10:00:00 AM',
+        'No end date',
+      ]);
+    });
+
+    it('should keep the warning of a deletion on the page until it is dismissed', async () => {
+      await init([certificate(), certificate({ id: 'cert-2' })]);
+
+      await deleteFirstCertificate({ warning: 'The broker still accepts the deleted certificate' });
+
+      expect(warningBanner().textContent).toContain('The broker still accepts the deleted certificate');
+      expect(warningBanner().getAttribute('role')).toEqual('alert');
+
+      await (await loader.getHarness(MatButtonHarness.with({ text: 'Dismiss warning' }))).click();
+      expect(warningBanner()).toBeNull();
+    });
+
+    it('should not show a warning when the deletion returns none', async () => {
+      await init([certificate(), certificate({ id: 'cert-2' })]);
+
+      await deleteFirstCertificate(null);
+
+      expect(warningBanner()).toBeNull();
     });
   });
 

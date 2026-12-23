@@ -124,9 +124,9 @@ export class AddCertificateDialogComponent {
           this.cdr.detectChanges();
           this.stepper().next();
         },
-        error: () => {
+        error: ({ error }) => {
           this.isValidating = false;
-          this.validationError = 'Invalid certificate format';
+          this.validationError = error?.message ?? 'Invalid certificate format';
         },
       });
   }
