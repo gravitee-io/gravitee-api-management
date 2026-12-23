@@ -26,7 +26,7 @@ import io.gravitee.apim.core.portal_page.model.PortalPageContentId;
 import io.gravitee.apim.core.portal_page.model.PortalPageContentType;
 import io.gravitee.apim.core.portal_page.model.RedocConfiguration;
 import io.gravitee.apim.core.validation.Validator;
-import io.gravitee.apim.rest.api.automation.model.DocumentationConfiguration;
+import io.gravitee.apim.rest.api.automation.model.DocumentationOpenApiConfiguration;
 import io.gravitee.apim.rest.api.automation.model.DocumentationSpec;
 import java.util.List;
 import java.util.Optional;
@@ -117,8 +117,10 @@ class ApiDocumentationMapperTest {
             soft.assertThat(state.getApiHrid()).isEqualTo("pets-api");
             soft.assertThat(state.getPortalHrid()).isNull();
             soft.assertThat(state.getErrors()).isNull();
-            soft.assertThat(state.getConfiguration().getViewer()).isEqualTo(DocumentationConfiguration.ViewerEnum.REDOC);
-            soft.assertThat(state.getConfiguration().getSwagger()).isNull();
+            soft
+                .assertThat(state.getConfiguration().getOpenapi().getViewer())
+                .isEqualTo(DocumentationOpenApiConfiguration.ViewerEnum.REDOC);
+            soft.assertThat(state.getConfiguration().getOpenapi().getSwagger()).isNull();
         });
     }
 
@@ -148,11 +150,13 @@ class ApiDocumentationMapperTest {
         var state = ApiDocumentationMapper.INSTANCE.toDocumentationState(doc, null, "getting-started", "pets-api");
 
         SoftAssertions.assertSoftly(soft -> {
-            soft.assertThat(state.getConfiguration().getViewer()).isEqualTo(DocumentationConfiguration.ViewerEnum.SWAGGER);
-            soft.assertThat(state.getConfiguration().getTryItURL()).isEqualTo("https://api.example.com");
-            soft.assertThat(state.getConfiguration().getSwagger().getTryIt()).isTrue();
-            soft.assertThat(state.getConfiguration().getSwagger().getDocExpansion().getValue()).isEqualTo("list");
-            soft.assertThat(state.getConfiguration().getSwagger().getMaxDisplayedTags()).isEqualTo(5);
+            soft
+                .assertThat(state.getConfiguration().getOpenapi().getViewer())
+                .isEqualTo(DocumentationOpenApiConfiguration.ViewerEnum.SWAGGER);
+            soft.assertThat(state.getConfiguration().getOpenapi().getTryItURL()).isEqualTo("https://api.example.com");
+            soft.assertThat(state.getConfiguration().getOpenapi().getSwagger().getTryIt()).isTrue();
+            soft.assertThat(state.getConfiguration().getOpenapi().getSwagger().getDocExpansion().getValue()).isEqualTo("list");
+            soft.assertThat(state.getConfiguration().getOpenapi().getSwagger().getMaxDisplayedTags()).isEqualTo(5);
         });
     }
 

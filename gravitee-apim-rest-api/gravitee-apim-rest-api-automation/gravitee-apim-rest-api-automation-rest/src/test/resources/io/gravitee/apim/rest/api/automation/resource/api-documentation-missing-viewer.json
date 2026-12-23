@@ -5,6 +5,8 @@
   "content": "openapi: 3.0.0",
   "location": "/payments",
   "configuration": {
-    "tryItURL": ""
+    "openapi": {
+      "tryItURL": ""
+    }
   }
 }

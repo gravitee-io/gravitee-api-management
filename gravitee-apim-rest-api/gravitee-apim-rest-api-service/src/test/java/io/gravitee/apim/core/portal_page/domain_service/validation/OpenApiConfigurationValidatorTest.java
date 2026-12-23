@@ -38,7 +38,7 @@ class OpenApiConfigurationValidatorTest {
     void should_refuse_a_configuration_without_a_viewer() {
         var declared = new DeclaredOpenApiConfiguration(null, "", null);
 
-        assertThat(messages(declared, PortalPageContentType.OPENAPI)).containsExactly("configuration.viewer must not be null");
+        assertThat(messages(declared, PortalPageContentType.OPENAPI)).containsExactly("configuration.openapi.viewer must not be null");
     }
 
     @Test
@@ -53,7 +53,7 @@ class OpenApiConfigurationValidatorTest {
         var declared = new DeclaredOpenApiConfiguration(OpenApiConfiguration.Viewer.REDOC, "", null);
 
         assertThat(messages(declared, PortalPageContentType.GRAVITEE_MARKDOWN)).containsExactly(
-            "configuration is only supported on an OPENAPI page (was: GRAVITEE_MARKDOWN)"
+            "configuration.openapi is only supported on an OPENAPI page (was: GRAVITEE_MARKDOWN)"
         );
     }
 
@@ -62,7 +62,7 @@ class OpenApiConfigurationValidatorTest {
         var declared = new DeclaredOpenApiConfiguration(OpenApiConfiguration.Viewer.REDOC, "", aSwaggerSettingsBuilder().build());
 
         assertThat(messages(declared, PortalPageContentType.OPENAPI)).containsExactly(
-            "configuration.swagger is not accepted with configuration.viewer REDOC: remove it to use the REDOC viewer"
+            "configuration.openapi.swagger is not accepted with configuration.openapi.viewer REDOC: remove it to use the REDOC viewer"
         );
     }
 
@@ -71,7 +71,7 @@ class OpenApiConfigurationValidatorTest {
         var declared = new DeclaredOpenApiConfiguration(OpenApiConfiguration.Viewer.SWAGGER, "/my-api", null);
 
         assertThat(messages(declared, PortalPageContentType.OPENAPI)).containsExactly(
-            "configuration.tryItURL must be empty, or an http or https URL with a host (was: /my-api)"
+            "configuration.openapi.tryItURL must be empty, or an http or https URL with a host (was: /my-api)"
         );
     }
 
@@ -84,7 +84,7 @@ class OpenApiConfigurationValidatorTest {
         );
 
         assertThat(messages(declared, PortalPageContentType.OPENAPI)).containsExactly(
-            "configuration.tryItURL must be empty when configuration.swagger.entrypointsAsServers is true"
+            "configuration.openapi.tryItURL must be empty when configuration.openapi.swagger.entrypointsAsServers is true"
         );
     }
 

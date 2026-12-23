@@ -6,9 +6,11 @@
   "location": "/projects/alpha",
   "order": 1,
   "configuration": {
-    "viewer": "REDOC",
-    "swagger": {
-      "tryIt": true
+    "openapi": {
+      "viewer": "REDOC",
+      "swagger": {
+        "tryIt": true
+      }
     }
   }
 }

@@ -149,7 +149,7 @@ class ValidateApiDocumentationUseCaseTest {
         void should_report_a_configuration_declared_on_a_page_that_is_not_openapi() {
             assertReportsTheWriteRefusal(
                 configuredInput(PortalPageContentType.GRAVITEE_MARKDOWN, "# Hello", declaredRedoc()),
-                "configuration is only supported on an OPENAPI page (was: GRAVITEE_MARKDOWN)"
+                "configuration.openapi is only supported on an OPENAPI page (was: GRAVITEE_MARKDOWN)"
             );
         }
 
@@ -157,7 +157,7 @@ class ValidateApiDocumentationUseCaseTest {
         void should_report_a_try_it_url_declared_together_with_entrypoints_as_servers() {
             assertReportsTheWriteRefusal(
                 configuredInput(PortalPageContentType.OPENAPI, "openapi: 3.0.0", swaggerServingEntrypoints()),
-                "configuration.tryItURL must be empty when configuration.swagger.entrypointsAsServers is true"
+                "configuration.openapi.tryItURL must be empty when configuration.openapi.swagger.entrypointsAsServers is true"
             );
         }
 
@@ -165,7 +165,7 @@ class ValidateApiDocumentationUseCaseTest {
         void should_report_a_swagger_block_declared_with_the_redoc_viewer() {
             assertReportsTheWriteRefusal(
                 configuredInput(PortalPageContentType.OPENAPI, "openapi: 3.0.0", redocWithSwaggerSettings()),
-                "configuration.swagger is not accepted with configuration.viewer REDOC: remove it to use the REDOC viewer"
+                "configuration.openapi.swagger is not accepted with configuration.openapi.viewer REDOC: remove it to use the REDOC viewer"
             );
         }
 

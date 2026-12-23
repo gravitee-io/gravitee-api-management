@@ -6,12 +6,14 @@
   "location": "/projects/alpha",
   "order": 1,
   "configuration": {
-    "viewer": "SWAGGER",
-    "tryItURL": "https://api.example.com",
-    "swagger": {
-      "tryIt": true,
-      "docExpansion": "list",
-      "maxDisplayedTags": 5
+    "openapi": {
+      "viewer": "SWAGGER",
+      "tryItURL": "https://api.example.com",
+      "swagger": {
+        "tryIt": true,
+        "docExpansion": "list",
+        "maxDisplayedTags": 5
+      }
     }
   }
 }

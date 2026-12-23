@@ -3836,6 +3836,14 @@ components:
         - content
     DocumentationConfiguration:
       description: |
+        How the next-gen portal renders the page, with one block per type of page. A block is rejected
+        on a page of another type.
+      type: object
+      properties:
+        openapi:
+          $ref: "#/components/schemas/DocumentationOpenApiConfiguration"
+    DocumentationOpenApiConfiguration:
+      description: |
         How the next-gen portal renders an `OPENAPI` page. Rejected on any other type of page.
         Left out, the page keeps the configuration it has, and a new page uses `REDOC`. Removing the
         block therefore does not restore the defaults: declare it to set them.

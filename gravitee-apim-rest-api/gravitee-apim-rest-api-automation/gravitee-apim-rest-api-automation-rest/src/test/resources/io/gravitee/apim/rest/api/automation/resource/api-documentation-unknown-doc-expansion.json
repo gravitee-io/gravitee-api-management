@@ -5,7 +5,11 @@
   "content": "openapi: 3.0.0",
   "location": "/payments",
   "configuration": {
-    "viewer": "SWAGGER",
-    "swagger": { "docExpansion": "all" }
+    "openapi": {
+      "viewer": "SWAGGER",
+      "swagger": {
+        "docExpansion": "all"
+      }
+    }
   }
 }
