@@ -31,7 +31,7 @@ export class TestReporterJob extends AbstractTestJob {
           name: `Run reporter tests`,
           command: `mvn --fail-fast -s ${config.maven.settingsFile} test --no-transfer-progress -Dreporter-modules -Dskip.validation=true -Dgravitee.archrules.skip=true -T 2C`,
         }),
-        ...coverageReport('gravitee-apim-reporter', coverageReportPath('gravitee-apim-reporter')),
+        ...coverageReport('gravitee-apim-reporter'),
       ],
       UbuntuExecutor.create(),
       [coverageReportPath('gravitee-apim-reporter')],

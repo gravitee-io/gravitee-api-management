@@ -296,8 +296,13 @@ jobs:
       - run:
           name: Report the coverage
           command: |-
+            EXECUTION_DATA=$(find gravitee-apim-rest-api -path '*/target/jacoco.exec')
+            if [ -z "$EXECUTION_DATA" ]; then
+              echo "No jacoco.exec under gravitee-apim-rest-api: the tests ran without the JaCoCo agent." >&2
+              exit 1
+            fi
             mkdir -p $(dirname gravitee-apim-rest-api/target/jacoco/coverage.xml)
-            java -jar "$JACOCO_CLI" report $(find gravitee-apim-rest-api -path '*/target/jacoco.exec') \
+            java -jar "$JACOCO_CLI" report $EXECUTION_DATA \
               $(find gravitee-apim-rest-api \( -path '*/node_modules' -o -path '*/src' -o -path 'gravitee-apim-rest-api/gravitee-apim-rest-api-kafka-explorer' \) -prune -o -path '*/target/classes' -type d -print -prune | sed 's/^/--classfiles /') \
               --xml gravitee-apim-rest-api/target/jacoco/coverage.xml
       - run:

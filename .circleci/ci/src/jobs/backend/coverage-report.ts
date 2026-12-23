@@ -17,8 +17,8 @@ import { Command, commands } from '../../circleci-config';
 import { config } from '../../config';
 
 /** Where a test job leaves the coverage report of a zone, relative to the repository root. */
-export function coverageReportPath(zone: string, name = 'coverage'): string {
-  return `${zone}/target/jacoco/${name}.xml`;
+export function coverageReportPath(zone: string): string {
+  return `${zone}/target/jacoco/coverage.xml`;
 }
 
 /** Where the JaCoCo CLI sits in the local repository; `Build backend` hands it on through its cache. */
@@ -49,18 +49,25 @@ echo "export JACOCO_CLI=$JACOCO_CLI" >> "$BASH_ENV"`,
  * build pins for the agent that wrote the data, which `Build backend` leaves in the cache every test
  * job restores: Maven only runs here if that cache is missing.
  *
+ * Without any data file the CLI would only warn and report 0 %, so the step fails instead.
+ *
  * @param zone the zone directory, e.g. `gravitee-apim-gateway`
- * @param report where to write the report, from {@link coverageReportPath}
  * @param excludedModules module directories whose classes stay out of the report
  */
-export function coverageReport(zone: string, report: string, excludedModules: string[] = []): Command[] {
+export function coverageReport(zone: string, excludedModules: string[] = []): Command[] {
+  const report = coverageReportPath(zone);
   const pruned = ['*/node_modules', '*/src', ...excludedModules].map((path) => `-path '${path}'`).join(' -o ');
   return [
     fetchJacocoCli(),
     new commands.Run({
       name: 'Report the coverage',
-      command: `mkdir -p $(dirname ${report})
-java -jar "$JACOCO_CLI" report $(find ${zone} -path '*/target/jacoco.exec') \\
+      command: `EXECUTION_DATA=$(find ${zone} -path '*/target/jacoco.exec')
+if [ -z "$EXECUTION_DATA" ]; then
+  echo "No jacoco.exec under ${zone}: the tests ran without the JaCoCo agent." >&2
+  exit 1
+fi
+mkdir -p $(dirname ${report})
+java -jar "$JACOCO_CLI" report $EXECUTION_DATA \\
   $(find ${zone} \\( ${pruned} \\) -prune -o -path '*/target/classes' -type d -print -prune | sed 's/^/--classfiles /') \\
   --xml ${report}`,
     }),
