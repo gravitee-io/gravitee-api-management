@@ -35,6 +35,7 @@ import io.gravitee.definition.model.v4.plan.PlanMode;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.node.logging.NodeLoggerFactory;
 import io.gravitee.repository.management.model.Group;
+import io.gravitee.rest.api.management.v2.rest.mapper.DeletionWarningMapper;
 import io.gravitee.rest.api.management.v2.rest.mapper.FlowMapper;
 import io.gravitee.rest.api.management.v2.rest.mapper.PlanMapper;
 import io.gravitee.rest.api.management.v2.rest.model.CreateGenericPlan;
@@ -449,9 +450,7 @@ public class ApiPlansResource extends AbstractResource {
             return Response.status(Response.Status.NOT_FOUND).entity(planNotFoundError(planId)).build();
         }
 
-        planServiceV4.delete(executionContext, planId, acknowledged);
-
-        return Response.noContent().build();
+        return DeletionWarningMapper.answer(planServiceV4.delete(executionContext, planId, acknowledged));
     }
 
     @POST

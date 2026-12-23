@@ -35,9 +35,11 @@ import static org.mockito.Mockito.when;
 
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.application_certificate.model.FederatedMtlsCertificateFlag;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.DeletionWarningDomainService;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.federated_subscription_status.use_case.GetFederatedSubscriptionAccessUseCase;
 import io.gravitee.apim.core.subscription.exception.FederatedCloseRefusedException;
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
 import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.PortalApiProductSubscriptionDetails;
 import io.gravitee.apim.core.subscription.use_case.CloseSubscriptionUseCase;
@@ -58,6 +60,7 @@ import io.gravitee.rest.api.portal.rest.model.Error;
 import io.gravitee.rest.api.portal.rest.model.ErrorResponse;
 import io.gravitee.rest.api.portal.rest.model.Key;
 import io.gravitee.rest.api.portal.rest.model.Subscription;
+import io.gravitee.rest.api.portal.rest.model.SubscriptionCloseWarning;
 import io.gravitee.rest.api.portal.rest.model.SubscriptionConfigurationInput;
 import io.gravitee.rest.api.portal.rest.model.UpdateSubscriptionInput;
 import io.gravitee.rest.api.service.common.GraviteeContext;
@@ -110,6 +113,9 @@ class SubscriptionResourceTest extends AbstractResourceTest {
     @Autowired
     private GetFederatedSubscriptionAccessUseCase getFederatedSubscriptionAccessUseCase;
 
+    @Autowired
+    private DeletionWarningDomainService deletionWarningDomainService;
+
     private SubscriptionEntity subscriptionEntity;
 
     @BeforeEach
@@ -119,7 +125,8 @@ class SubscriptionResourceTest extends AbstractResourceTest {
             getPortalApiProductSubscriptionDetailsUseCase,
             closeSubscriptionUseCase,
             federatedMtlsCertificateRulesDomainService,
-            getFederatedSubscriptionAccessUseCase
+            getFederatedSubscriptionAccessUseCase,
+            deletionWarningDomainService
         );
 
         subscriptionEntity = new SubscriptionEntity();
@@ -689,6 +696,82 @@ class SubscriptionResourceTest extends AbstractResourceTest {
                 )
             ).thenReturn(false);
             assertEquals(HttpStatusCode.FORBIDDEN_403, target(SUBSCRIPTION).path("_close").request().post(null).getStatus());
+        }
+    }
+
+    @Nested
+    class CloseWarning {
+
+        private void givenOnlyTheClosePermission(boolean granted) {
+            reset(permissionService);
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.APPLICATION_SUBSCRIPTION,
+                    APPLICATION,
+                    RolePermissionAction.DELETE
+                )
+            ).thenReturn(granted);
+        }
+
+        @Test
+        void should_answer_the_message_vpns_named_by_the_warning() {
+            givenOnlyTheClosePermission(true);
+            when(deletionWarningDomainService.of(SUBSCRIPTION)).thenReturn(new DeletionWarning(List.of("vpn-a"), true));
+
+            var response = target(SUBSCRIPTION).path("_close-warning").request().get();
+
+            assertEquals(HttpStatusCode.OK_200, response.getStatus());
+            var warning = response.readEntity(SubscriptionCloseWarning.class);
+            assertEquals(List.of("vpn-a"), warning.getMessageVpns());
+            assertTrue(warning.getMessage().contains("Message VPN vpn-a"));
+        }
+
+        @Test
+        void should_answer_no_message_when_there_is_nothing_to_warn_about() {
+            givenOnlyTheClosePermission(true);
+            when(deletionWarningDomainService.of(SUBSCRIPTION)).thenReturn(DeletionWarning.NONE);
+
+            var warning = target(SUBSCRIPTION).path("_close-warning").request().get().readEntity(SubscriptionCloseWarning.class);
+
+            assertEquals(List.of(), warning.getMessageVpns());
+            assertNull(warning.getMessage());
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = SubscriptionStatus.class, names = { "PENDING", "CLOSED" })
+        void should_answer_no_warning_for_a_subscription_that_is_not_accepted_or_paused(SubscriptionStatus status) {
+            givenOnlyTheClosePermission(true);
+            subscriptionEntity.setStatus(status);
+            when(deletionWarningDomainService.of(SUBSCRIPTION)).thenReturn(new DeletionWarning(List.of("vpn-a"), true));
+
+            var response = target(SUBSCRIPTION).path("_close-warning").request().get();
+
+            assertEquals(HttpStatusCode.OK_200, response.getStatus());
+            var warning = response.readEntity(SubscriptionCloseWarning.class);
+            assertEquals(List.of(), warning.getMessageVpns());
+            assertNull(warning.getMessage());
+        }
+
+        @Test
+        void should_refuse_the_warning_without_the_close_permission() {
+            givenOnlyTheClosePermission(false);
+
+            var response = target(SUBSCRIPTION).path("_close-warning").request().get();
+
+            assertEquals(HttpStatusCode.FORBIDDEN_403, response.getStatus());
+            verifyNoInteractions(deletionWarningDomainService);
+        }
+
+        @Test
+        void should_not_answer_the_warning_of_a_subscription_from_another_environment() {
+            givenApiProductSubscription(SubscriptionStatus.ACCEPTED);
+            subscriptionEntity.setEnvironmentId("other-environment");
+
+            var response = target(SUBSCRIPTION).path("_close-warning").request().get();
+
+            assertEquals(HttpStatusCode.NOT_FOUND_404, response.getStatus());
+            verifyNoInteractions(deletionWarningDomainService);
         }
     }
 

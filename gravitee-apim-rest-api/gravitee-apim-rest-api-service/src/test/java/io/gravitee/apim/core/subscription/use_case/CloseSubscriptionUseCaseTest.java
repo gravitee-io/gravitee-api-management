@@ -19,6 +19,10 @@ import static fixtures.core.model.MembershipFixtures.anApplicationPrimaryOwnerUs
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.ThrowableAssert.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import fixtures.ApplicationModelFixtures;
 import fixtures.core.model.ApiFixtures;
@@ -49,6 +53,7 @@ import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.audit.model.AuditEntity;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.event.SubscriptionAuditEvent;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.DeletionWarningDomainService;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.integration.exception.IntegrationAgentRefusedException;
 import io.gravitee.apim.core.integration.exception.IntegrationSubscriptionException;
@@ -60,6 +65,7 @@ import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.domain_service.RejectSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.exception.FederatedCloseRefusedException;
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.apim.core.subscription.use_case.CloseSubscriptionUseCase.Input;
@@ -113,6 +119,7 @@ class CloseSubscriptionUseCaseTest {
     private final RoleQueryServiceInMemory roleQueryService = new RoleQueryServiceInMemory();
     private CloseSubscriptionUseCase usecase;
     private CloseSubscriptionDomainService closeSubscriptionDomainService;
+    private final DeletionWarningDomainService deletionWarningDomainService = mock(DeletionWarningDomainService.class);
 
     @BeforeEach
     void setUp() {
@@ -153,6 +160,8 @@ class CloseSubscriptionUseCaseTest {
             apiCrudService,
             integrationAgent
         );
+        closeSubscriptionDomainService.setDeletionWarningDomainService(deletionWarningDomainService);
+        when(deletionWarningDomainService.of(any(SubscriptionEntity.class))).thenReturn(DeletionWarning.NONE);
         usecase = new CloseSubscriptionUseCase(subscriptionCrudService, closeSubscriptionDomainService);
 
         membershipQueryService.initWith(List.of(anApplicationPrimaryOwnerUserMembership(APPLICATION_ID, USER_ID, ORGANIZATION_ID)));
@@ -576,6 +585,57 @@ class CloseSubscriptionUseCaseTest {
             .extracting(SubscriptionEntity::getId)
             .containsExactly(SUBSCRIPTION_ID);
         assertThat(subscriptionCrudService.get(subscription.getId()).getStatus()).isEqualTo(SubscriptionEntity.Status.CLOSED);
+    }
+
+    @Test
+    void should_answer_and_audit_the_message_vpns_of_the_deletion_warning_of_a_federated_close() {
+        givenAcceptedFederatedSubscription();
+        var warning = new DeletionWarning(List.of("vpn-a"), true);
+        when(deletionWarningDomainService.of(any(SubscriptionEntity.class))).thenReturn(warning);
+
+        var output = usecase.execute(new Input(SUBSCRIPTION_ID, AUDIT_INFO));
+
+        assertThat(output.deletionWarning()).isEqualTo(warning);
+        assertThat(output.subscription().getStatus()).isEqualTo(SubscriptionEntity.Status.CLOSED);
+        assertThat(auditCrudServiceInMemory.storage())
+            .extracting(AuditEntity::getEvent)
+            .containsExactly("SUBSCRIPTION_CLOSED", "SUBSCRIPTION_CLOSED");
+        assertThat(auditCrudServiceInMemory.storage()).allSatisfy(audit ->
+            assertThat(audit.getPatch()).contains("/deletionWarning").contains("vpn-a").contains("CLOSED")
+        );
+    }
+
+    @Test
+    void should_audit_no_deletion_warning_when_the_federated_close_warns_on_nothing() {
+        givenAcceptedFederatedSubscription();
+
+        var output = usecase.execute(new Input(SUBSCRIPTION_ID, AUDIT_INFO));
+
+        assertThat(output.deletionWarning()).isEqualTo(DeletionWarning.NONE);
+        assertThat(auditCrudServiceInMemory.storage()).allSatisfy(audit -> assertThat(audit.getPatch()).doesNotContain("deletionWarning"));
+    }
+
+    @Test
+    void should_not_compute_a_deletion_warning_for_a_close_without_an_integration() {
+        var api = givenExistingApi(ApiFixtures.aProxyApiV4());
+        var application = givenExistingApplication(
+            BaseApplicationEntity.builder().id(APPLICATION_ID).apiKeyMode(ApiKeyMode.EXCLUSIVE).build()
+        );
+        givenExistingSubscription(
+            SubscriptionFixtures.aSubscription()
+                .toBuilder()
+                .id(SUBSCRIPTION_ID)
+                .referenceId(api.getId())
+                .referenceType(SubscriptionReferenceType.API)
+                .applicationId(application.getId())
+                .status(SubscriptionEntity.Status.ACCEPTED)
+                .build()
+        );
+
+        var output = usecase.execute(new Input(SUBSCRIPTION_ID, AUDIT_INFO));
+
+        assertThat(output.deletionWarning()).isEqualTo(DeletionWarning.NONE);
+        verifyNoInteractions(deletionWarningDomainService);
     }
 
     @Test

@@ -17,7 +17,11 @@ package io.gravitee.apim.core.subscription.use_case;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import fixtures.core.model.ApiFixtures;
 import fixtures.core.model.PlanFixtures;
 import fixtures.core.model.SubscriptionFixtures;
 import inmemory.ApiCrudServiceInMemory;
@@ -46,11 +50,13 @@ import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditEntity;
 import io.gravitee.apim.core.audit.model.AuditEntity.AuditReferenceType;
 import io.gravitee.apim.core.environment.model.Environment;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.DeletionWarningDomainService;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.membership.query_service.MembershipQueryService;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.domain_service.RejectSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
@@ -83,6 +89,7 @@ class CloseExpiredSubscriptionsUseCaseTest {
     private final MembershipQueryService membershipQueryService = new MembershipQueryServiceInMemory(membershipCrudService);
     private final RoleQueryServiceInMemory roleQueryService = new RoleQueryServiceInMemory();
 
+    private CloseSubscriptionDomainService closeSubscriptionDomainService;
     private CloseExpiredSubscriptionsUseCase usecase;
 
     @BeforeEach
@@ -117,21 +124,22 @@ class CloseExpiredSubscriptionsUseCaseTest {
             triggerNotificationService
         );
 
+        closeSubscriptionDomainService = new CloseSubscriptionDomainService(
+            subscriptionCrudService,
+            applicationCrudService,
+            auditDomainService,
+            triggerNotificationService,
+            rejectSubscriptionDomainService,
+            revokeApiKeyDomainService,
+            apiCrudService,
+            new IntegrationAgentInMemory()
+        );
         usecase = new CloseExpiredSubscriptionsUseCase(
             subscriptionQueryService,
             environmentCrudService,
             apiCrudService,
             apiProductCrudService,
-            new CloseSubscriptionDomainService(
-                subscriptionCrudService,
-                applicationCrudService,
-                auditDomainService,
-                triggerNotificationService,
-                rejectSubscriptionDomainService,
-                revokeApiKeyDomainService,
-                apiCrudService,
-                new IntegrationAgentInMemory()
-            )
+            closeSubscriptionDomainService
         );
 
         givenExistingEnvironments(
@@ -218,6 +226,38 @@ class CloseExpiredSubscriptionsUseCaseTest {
             .hasSize(2)
             .extracting(SubscriptionEntity::getStatus)
             .containsExactly(SubscriptionEntity.Status.CLOSED, SubscriptionEntity.Status.CLOSED);
+    }
+
+    @Test
+    void should_audit_the_message_vpns_of_the_deletion_warning_of_an_expired_federated_subscription() {
+        var deletionWarnings = mock(DeletionWarningDomainService.class);
+        when(deletionWarnings.of(any(SubscriptionEntity.class))).thenReturn(new DeletionWarning(List.of("vpn-a"), true));
+        closeSubscriptionDomainService.setDeletionWarningDomainService(deletionWarnings);
+        givenExistingApis(List.of(ApiFixtures.aFederatedApi().toBuilder().id("federated-api").environmentId("env1").build()));
+        givenExistingSubscriptions(
+            List.of(
+                SubscriptionFixtures.aSubscription()
+                    .toBuilder()
+                    .id("s1")
+                    .apiId("federated-api")
+                    .referenceId("federated-api")
+                    .referenceType(SubscriptionReferenceType.API)
+                    .planId("plan1")
+                    .applicationId("app1")
+                    .status(SubscriptionEntity.Status.ACCEPTED)
+                    .endingAt(Instant.now().minusSeconds(30).atZone(ZoneId.systemDefault()))
+                    .build()
+            )
+        );
+
+        usecase.execute(new CloseExpiredSubscriptionsUseCase.Input(AUDIT_ACTOR));
+
+        assertThat(auditCrudServiceInMemory.storage())
+            .extracting(AuditEntity::getEvent)
+            .containsExactly("SUBSCRIPTION_CLOSED", "SUBSCRIPTION_CLOSED");
+        assertThat(auditCrudServiceInMemory.storage()).allSatisfy(audit ->
+            assertThat(audit.getPatch()).contains("/deletionWarning").contains("vpn-a")
+        );
     }
 
     @Test

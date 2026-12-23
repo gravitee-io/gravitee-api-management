@@ -20,8 +20,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -35,6 +37,7 @@ import io.gravitee.apim.core.application_certificate.domain_service.ClientCertif
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateValidationDomainService.CertificateInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
 import io.gravitee.apim.infra.domain_service.application.ValidateApplicationImagesDomainServiceImpl;
 import io.gravitee.definition.model.Origin;
 import io.gravitee.repository.exceptions.DuplicateKeyException;
@@ -200,6 +203,11 @@ public class ApplicationService_CreateTest {
     public void setup() {
         GraviteeContext.cleanContext();
         when(clientCertificateValidationDomainService.validateForCreation(any(), any(), any())).thenReturn(VALID_CERT_INFO);
+        lenient().when(federatedSubscriptionsClosureDomainService.closeAll(any(), any())).thenReturn(DeletionWarning.NONE);
+        lenient()
+            .when(federatedSubscriptionsClosureDomainService.closeAllOrInGraviteeOnly(any(), anyBoolean(), any()))
+            .thenReturn(DeletionWarning.NONE);
+        lenient().when(federatedSubscriptionsClosureDomainService.releaseClosedByProvider(any(), any())).thenReturn(DeletionWarning.NONE);
     }
 
     @Test

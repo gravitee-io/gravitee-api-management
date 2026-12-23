@@ -29,6 +29,7 @@ import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.audit.model.AuditProperties;
 import io.gravitee.apim.core.audit.model.event.SubscriptionAuditEvent;
 import io.gravitee.apim.core.federated_subscription_status.crud_service.FederatedSubscriptionStatusCrudService;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.DeletionWarningDomainService;
 import io.gravitee.apim.core.integration.exception.IntegrationAgentRefusedException;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.notification.domain_service.TriggerNotificationDomainService;
@@ -37,6 +38,7 @@ import io.gravitee.apim.core.notification.model.hook.SubscriptionClosedApiProduc
 import io.gravitee.apim.core.notification.model.hook.SubscriptionClosedApplicationHookContext;
 import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
 import io.gravitee.apim.core.subscription.exception.FederatedCloseRefusedException;
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
 import io.gravitee.apim.core.subscription.model.FederatedAccessRequest;
 import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
@@ -79,6 +81,8 @@ public class CloseSubscriptionDomainService {
     private SolaceNotFoundQueryService solaceNotFoundQueryService = subscription -> false;
     // Null until wired: nothing then stores the provider status of an access.
     private FederatedSubscriptionStatusCrudService federatedSubscriptionStatusCrudService;
+    // Null until wired: a close then warns on nothing.
+    private DeletionWarningDomainService deletionWarningDomainService;
 
     public static final String METADATA_CLOSED_WITH_OLD_AGENT = FederatedSubscriptionMetadata.CLOSED_WITH_OLD_AGENT;
     public static final String METADATA_CLOSED_WITH_OLD_AGENT_CLIENT_ID = FederatedSubscriptionMetadata.CLOSED_WITH_OLD_AGENT_CLIENT_ID;
@@ -123,9 +127,24 @@ public class CloseSubscriptionDomainService {
         this.federatedSubscriptionStatusCrudService = federatedSubscriptionStatusCrudService;
     }
 
+    @Inject
+    public void setDeletionWarningDomainService(DeletionWarningDomainService deletionWarningDomainService) {
+        this.deletionWarningDomainService = deletionWarningDomainService;
+    }
+
+    /** A closed subscription, with the broker username deletion warning of its close. */
+    public record Closed(SubscriptionEntity subscription, DeletionWarning deletionWarning) {}
+
     public SubscriptionEntity closeSubscription(String subscriptionId, AuditInfo auditInfo) {
-        var subscription = subscriptionCrudService.get(subscriptionId);
-        return closeSubscription(subscription, findSubscribedApi(subscription), auditInfo);
+        return closeWithWarning(subscriptionId, auditInfo).subscription();
+    }
+
+    public Closed closeWithWarning(String subscriptionId, AuditInfo auditInfo) {
+        return closeWithWarning(subscriptionCrudService.get(subscriptionId), auditInfo);
+    }
+
+    public Closed closeWithWarning(SubscriptionEntity subscription, AuditInfo auditInfo) {
+        return closeWithWarning(subscription, findSubscribedApi(subscription), auditInfo);
     }
 
     public SubscriptionEntity closeSubscription(String subscriptionId, Api api, AuditInfo auditInfo) {
@@ -134,7 +153,7 @@ public class CloseSubscriptionDomainService {
     }
 
     public SubscriptionEntity closeSubscription(SubscriptionEntity subscription, AuditInfo auditInfo) {
-        return closeSubscription(subscription, findSubscribedApi(subscription), auditInfo);
+        return closeWithWarning(subscription, auditInfo).subscription();
     }
 
     /**
@@ -153,16 +172,20 @@ public class CloseSubscriptionDomainService {
     }
 
     public SubscriptionEntity closeSubscription(SubscriptionEntity subscription, Api api, AuditInfo auditInfo) {
+        return closeWithWarning(subscription, api, auditInfo).subscription();
+    }
+
+    private Closed closeWithWarning(SubscriptionEntity subscription, Api api, AuditInfo auditInfo) {
         log.debug("Close subscription {}", subscription.getId());
 
         return switch (subscription.getStatus()) {
             case ACCEPTED, PAUSED -> closeAcceptedOrPausedSubscription(subscription, api, auditInfo);
-            case PENDING -> rejectSubscription(subscription, auditInfo);
-            case CLOSED, REJECTED -> subscription;
+            case PENDING -> new Closed(rejectSubscription(subscription, auditInfo), DeletionWarning.NONE);
+            case CLOSED, REJECTED -> new Closed(subscription, DeletionWarning.NONE);
         };
     }
 
-    private SubscriptionEntity closeAcceptedOrPausedSubscription(SubscriptionEntity subscriptionEntity, Api api, AuditInfo auditInfo) {
+    private Closed closeAcceptedOrPausedSubscription(SubscriptionEntity subscriptionEntity, Api api, AuditInfo auditInfo) {
         boolean isApiProduct = SubscriptionReferenceType.API_PRODUCT.equals(subscriptionEntity.getReferenceType());
 
         // Handle federated API unsubscribe (only for API subscriptions)
@@ -177,7 +200,7 @@ public class CloseSubscriptionDomainService {
             }
         }
 
-        return storeClose(subscriptionEntity, subscriptionEntity.close(), auditInfo);
+        return new Closed(storeClose(subscriptionEntity, subscriptionEntity.close(), auditInfo), DeletionWarning.NONE);
     }
 
     /**
@@ -185,7 +208,7 @@ public class CloseSubscriptionDomainService {
      * recorded before the command is sent, and stays recorded unless the command was refused before being sent: an error
      * reply does not tell whether the provider removed the access.
      */
-    private SubscriptionEntity closeConfirmedByIntegration(
+    private Closed closeConfirmedByIntegration(
         SubscriptionEntity subscriptionEntity,
         String integrationId,
         FederatedApi federatedApi,
@@ -201,6 +224,7 @@ public class CloseSubscriptionDomainService {
             );
             throw new FederatedCloseRefusedException(subscriptionEntity.getId(), NOT_FOUND_REASON);
         }
+        var warning = deletionWarningDomainService == null ? DeletionWarning.NONE : deletionWarningDomainService.of(subscriptionEntity);
         var requested = subscriptionCrudService.update(
             FederatedSubscriptionMetadata.with(
                 subscriptionEntity,
@@ -216,7 +240,10 @@ public class CloseSubscriptionDomainService {
         if (integrationAgent.closesWithOldAgent(integrationId)) {
             closed = labelClosedWithOldAgent(closed);
         }
-        return accessRemoved(storeClose(subscriptionEntity, closed, auditInfo));
+        var closedEntity = accessRemoved(
+            storeClose(subscriptionEntity, closed, auditInfo, SubscriptionAuditEvent.SUBSCRIPTION_CLOSED, warning)
+        );
+        return new Closed(closedEntity, warning);
     }
 
     private FederatedCloseRefusedException refuseClose(
@@ -371,16 +398,39 @@ public class CloseSubscriptionDomainService {
         AuditInfo auditInfo,
         SubscriptionAuditEvent event
     ) {
+        return storeClose(subscriptionEntity, closed, auditInfo, event, DeletionWarning.NONE);
+    }
+
+    private SubscriptionEntity storeClose(
+        SubscriptionEntity subscriptionEntity,
+        SubscriptionEntity closed,
+        AuditInfo auditInfo,
+        SubscriptionAuditEvent event,
+        DeletionWarning warning
+    ) {
         var closedSubscriptionEntity = subscriptionCrudService.update(closed);
 
         triggerNotifications(closedSubscriptionEntity, auditInfo);
 
-        createAudit(subscriptionEntity, closedSubscriptionEntity, auditInfo, event);
+        if (warning.present()) {
+            createAudit(
+                subscriptionEntity,
+                new AuditedClose(closedSubscriptionEntity, warning),
+                closedSubscriptionEntity.getUpdatedAt(),
+                auditInfo,
+                event
+            );
+        } else {
+            createAudit(subscriptionEntity, closedSubscriptionEntity, auditInfo, event);
+        }
 
         revokeApiKeys(subscriptionEntity, auditInfo);
 
         return closedSubscriptionEntity;
     }
+
+    /** The audited value of a close that may delete the broker username on Message VPNs. */
+    record AuditedClose(@JsonUnwrapped SubscriptionEntity subscription, DeletionWarning deletionWarning) {}
 
     /** The audited value of a refused close: the subscription as stored, and why the agent did not confirm. */
     record AuditedCloseRefusal(@JsonUnwrapped SubscriptionEntity subscription, String closeRefusal) {}

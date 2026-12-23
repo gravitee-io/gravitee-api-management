@@ -19,8 +19,10 @@ import static io.gravitee.rest.api.model.permissions.RolePermission.APPLICATION_
 import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE;
 
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.DeletionWarningDomainService;
 import io.gravitee.apim.core.federated_subscription_status.use_case.GetFederatedSubscriptionAccessUseCase;
 import io.gravitee.apim.core.portal_page.model.PortalNavigationItemViewerContext;
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
 import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.apim.core.subscription.use_case.CloseSubscriptionUseCase;
@@ -37,6 +39,7 @@ import io.gravitee.rest.api.portal.rest.mapper.SubscriptionMapper;
 import io.gravitee.rest.api.portal.rest.model.Key;
 import io.gravitee.rest.api.portal.rest.model.Subscription;
 import io.gravitee.rest.api.portal.rest.model.SubscriptionApprovalHold;
+import io.gravitee.rest.api.portal.rest.model.SubscriptionCloseWarning;
 import io.gravitee.rest.api.portal.rest.model.SubscriptionConfigurationInput;
 import io.gravitee.rest.api.portal.rest.model.SubscriptionProviderAccess;
 import io.gravitee.rest.api.portal.rest.model.UpdateSubscriptionInput;
@@ -83,6 +86,9 @@ public class SubscriptionResource extends AbstractResource {
     private GetFederatedSubscriptionAccessUseCase getFederatedSubscriptionAccessUseCase;
 
     @Inject
+    private DeletionWarningDomainService deletionWarningDomainService;
+
+    @Inject
     private SubscriptionService subscriptionService;
 
     @Inject
@@ -102,6 +108,8 @@ public class SubscriptionResource extends AbstractResource {
         SubscriptionStatus.ACCEPTED,
         SubscriptionStatus.PAUSED
     );
+    // Closing a pending subscription only rejects it, and a closed one has nothing left to close.
+    private static final Set<SubscriptionStatus> CLOSE_WARNING_STATUSES = Set.of(SubscriptionStatus.ACCEPTED, SubscriptionStatus.PAUSED);
 
     @GET
     @Produces(MediaType.APPLICATION_JSON)
@@ -251,6 +259,22 @@ public class SubscriptionResource extends AbstractResource {
         }
         closeSubscriptionUsecase.execute(new CloseSubscriptionUseCase.Input(subscriptionId, getAuditInfo()));
         return Response.noContent().build();
+    }
+
+    @GET
+    @Path("/_close-warning")
+    @Produces(MediaType.APPLICATION_JSON)
+    public SubscriptionCloseWarning getSubscriptionCloseWarning(@PathParam("subscriptionId") String subscriptionId) {
+        SubscriptionEntity subscriptionEntity = subscriptionService.findById(subscriptionId);
+        final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        validateApiProductEnvironment(executionContext, subscriptionEntity, isApiProductSubscription(subscriptionEntity));
+        if (!hasPermission(executionContext, APPLICATION_SUBSCRIPTION, subscriptionEntity.getApplication(), RolePermissionAction.DELETE)) {
+            throw new ForbiddenAccessException();
+        }
+        var warning = CLOSE_WARNING_STATUSES.contains(subscriptionEntity.getStatus())
+            ? deletionWarningDomainService.of(subscriptionId)
+            : DeletionWarning.NONE;
+        return new SubscriptionCloseWarning().messageVpns(warning.messageVpns()).message(warning.message());
     }
 
     @PUT

@@ -15,11 +15,14 @@
  */
 package io.gravitee.rest.api.service.impl;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.anyBoolean;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.notNull;
 import static org.mockito.Mockito.times;
@@ -30,6 +33,7 @@ import io.gravitee.apim.core.application_certificate.crud_service.ClientCertific
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.api.ApplicationRepository;
 import io.gravitee.repository.management.api.MembershipRepository;
@@ -49,6 +53,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
@@ -110,6 +115,34 @@ public class ApplicationService_ArchiveTest {
 
     @Mock
     private ClientCertificateRequestCrudService clientCertificateRequestCrudService;
+
+    @BeforeEach
+    void noDeletionWarningByDefault() {
+        lenient().when(federatedSubscriptionsClosureDomainService.closeAll(any(), any())).thenReturn(DeletionWarning.NONE);
+        lenient()
+            .when(federatedSubscriptionsClosureDomainService.closeAllOrInGraviteeOnly(any(), anyBoolean(), any()))
+            .thenReturn(DeletionWarning.NONE);
+        lenient().when(federatedSubscriptionsClosureDomainService.releaseClosedByProvider(any(), any())).thenReturn(DeletionWarning.NONE);
+    }
+
+    @Test
+    public void should_answer_the_deletion_warnings_of_the_closes_and_releases_merged() throws TechnicalException {
+        when(applicationRepository.findById(APPLICATION_ID)).thenReturn(Optional.of(application));
+        when(subscriptionService.findByApplicationAndPlan(GraviteeContext.getExecutionContext(), APPLICATION_ID, null)).thenReturn(
+            Collections.singleton(subscription)
+        );
+        when(subscription.getId()).thenReturn("sub");
+        when(federatedSubscriptionsClosureDomainService.closeAll(eq(List.of("sub")), notNull(AuditInfo.class))).thenReturn(
+            new DeletionWarning(List.of("vpn-b"), true)
+        );
+        when(federatedSubscriptionsClosureDomainService.releaseClosedByProvider(eq(List.of("sub")), notNull(AuditInfo.class))).thenReturn(
+            new DeletionWarning(List.of("vpn-a"), true)
+        );
+
+        var warning = applicationService.archive(GraviteeContext.getExecutionContext(), APPLICATION_ID, false, false);
+
+        assertEquals(new DeletionWarning(List.of("vpn-a", "vpn-b"), true), warning);
+    }
 
     @Test
     public void shouldArchive() throws TechnicalException {

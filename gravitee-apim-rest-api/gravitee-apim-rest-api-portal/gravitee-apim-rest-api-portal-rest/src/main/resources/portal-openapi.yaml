@@ -2982,6 +2982,38 @@ paths:
                                 $ref: "#/components/schemas/ErrorResponse"
                 500:
                     $ref: "#/components/responses/InternalServerError"
+    /subscriptions/{subscriptionId}/_close-warning:
+        parameters:
+            - $ref: "#/components/parameters/subscriptionIdParam"
+        get:
+            tags:
+                - Subscription
+            summary: Read the warning to show before closing a subscription
+            description: |
+                For a federated mTLS subscription, the Message VPNs where Solace may delete the broker username equal to the
+                application's certificate CN if the subscription is closed now. A warning computed from what Gravitee knows,
+                not a promise; no acknowledgement is needed to close.
+
+                User must have APPLICATION_SUBSCRIPTION[DELETE] permission.
+            operationId: getSubscriptionCloseWarning
+            x-gravitee-portal: next
+            responses:
+                200:
+                    description: The warning; `messageVpns` empty and `message` absent when there is nothing to warn about
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/SubscriptionCloseWarning"
+                403:
+                    $ref: "#/components/responses/PermissionError"
+                404:
+                    description: Subscription not found
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ErrorResponse"
+                500:
+                    $ref: "#/components/responses/InternalServerError"
     /subscriptions/{subscriptionId}/_changeConsumerStatus:
         parameters:
             - $ref: "#/components/parameters/subscriptionIdParam"
@@ -7263,6 +7295,17 @@ components:
                     description: When it was first held.
                     type: string
                     format: date-time
+        SubscriptionCloseWarning:
+            type: object
+            properties:
+                messageVpns:
+                    type: array
+                    description: The Message VPNs where Gravitee knows of no other live access request of the application.
+                    items:
+                        type: string
+                message:
+                    type: string
+                    description: The warning to show, absent when there is nothing to warn about.
         Subscription:
             required:
                 - id

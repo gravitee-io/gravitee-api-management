@@ -30,6 +30,7 @@ import io.gravitee.apim.core.flow.crud_service.FlowCrudService;
 import io.gravitee.apim.core.flow.domain_service.ApiResourceNames;
 import io.gravitee.apim.core.flow.domain_service.FlowValidationDomainService;
 import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
 import io.gravitee.apim.infra.adapter.PlanAdapter;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.flow.Flow;
@@ -564,12 +565,13 @@ public class PlanServiceImpl extends AbstractService implements PlanService {
     }
 
     @Override
-    public void delete(ExecutionContext executionContext, String planId, boolean acknowledged) {
+    public DeletionWarning delete(ExecutionContext executionContext, String planId, boolean acknowledged) {
         try {
             log.debug("Delete plan {}", planId);
 
             Plan plan = planRepository.findById(planId).orElseThrow(() -> new PlanNotFoundException(planId));
 
+            var warning = DeletionWarning.NONE;
             if (isNotFoundAtProvider(plan)) {
                 deleteEndedSubscriptions(executionContext, planId, acknowledged);
             } else if (plan.getSecurity() != Plan.PlanSecurityType.KEY_LESS) {
@@ -578,7 +580,7 @@ public class PlanServiceImpl extends AbstractService implements PlanService {
                     throw new PlanWithSubscriptionsException(planId);
                 }
                 // The accesses the provider closed are no longer watched once their plan is gone: deleted in the provider.
-                federatedSubscriptionsClosureDomainService.releaseClosedByProvider(
+                warning = federatedSubscriptionsClosureDomainService.releaseClosedByProvider(
                     subscriptions.stream().map(SubscriptionEntity::getId).toList(),
                     auditInfo(executionContext)
                 );
@@ -610,6 +612,7 @@ public class PlanServiceImpl extends AbstractService implements PlanService {
 
             //reorder plan
             reorderedAndSavePlansAfterRemove(plan);
+            return warning;
         } catch (TechnicalException ex) {
             log.error("An error occurs while trying to delete plan: {}", planId, ex);
             throw new TechnicalManagementException(String.format("An error occurs while trying to delete plan: %s", planId), ex);

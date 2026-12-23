@@ -20,11 +20,15 @@ import static io.gravitee.apim.core.api.model.Api.*;
 import static io.gravitee.common.http.HttpStatusCode.FORBIDDEN_403;
 import static io.gravitee.common.http.HttpStatusCode.NOT_FOUND_404;
 import static io.gravitee.common.http.HttpStatusCode.OK_200;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
 
 import inmemory.ApplicationCrudServiceInMemory;
 import inmemory.SubscriptionCrudServiceInMemory;
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.apim.core.subscription.use_case.CloseSubscriptionUseCase;
@@ -84,6 +88,7 @@ public class ApiSubscriptionsResource_CloseTest extends AbstractResourceTest {
     public void tearDown() {
         super.tearDown();
         subscriptionCrudServiceInMemory.reset();
+        reset(closeSubscriptionUsecase);
     }
 
     @Test
@@ -151,5 +156,46 @@ public class ApiSubscriptionsResource_CloseTest extends AbstractResourceTest {
             .asEntity(Subscription.class)
             .extracting(Subscription::getStatus)
             .isEqualTo(SubscriptionStatus.CLOSED);
+    }
+
+    @Test
+    public void should_answer_the_deletion_warning_of_the_close() {
+        var closed = SubscriptionEntity.builder()
+            .id(SUBSCRIPTION)
+            .apiId(API)
+            .referenceId(API)
+            .referenceType(SubscriptionReferenceType.API)
+            .planId(PLAN)
+            .applicationId(APPLICATION)
+            .status(SubscriptionEntity.Status.CLOSED)
+            .build();
+        doReturn(new CloseSubscriptionUseCase.Output(closed, new DeletionWarning(List.of("vpn-a", "vpn-b"), true)))
+            .when(closeSubscriptionUsecase)
+            .execute(any());
+
+        final Response response = rootTarget().request().post(Entity.json(null));
+
+        var warning = assertThat(response).hasStatus(OK_200).asEntity(Subscription.class).actual().getDeletionWarning();
+        assertThat(warning.getMessageVpns()).containsExactly("vpn-a", "vpn-b");
+        assertThat(warning.getComputed()).isTrue();
+        assertThat(warning.getMessage()).contains("Message VPNs vpn-a, vpn-b");
+    }
+
+    @Test
+    public void should_answer_no_deletion_warning_when_the_close_warns_on_nothing() {
+        var closed = SubscriptionEntity.builder()
+            .id(SUBSCRIPTION)
+            .apiId(API)
+            .referenceId(API)
+            .referenceType(SubscriptionReferenceType.API)
+            .planId(PLAN)
+            .applicationId(APPLICATION)
+            .status(SubscriptionEntity.Status.CLOSED)
+            .build();
+        doReturn(new CloseSubscriptionUseCase.Output(closed, DeletionWarning.NONE)).when(closeSubscriptionUsecase).execute(any());
+
+        final Response response = rootTarget().request().post(Entity.json(null));
+
+        assertThat(response).hasStatus(OK_200).asEntity(Subscription.class).extracting(Subscription::getDeletionWarning).isNull();
     }
 }

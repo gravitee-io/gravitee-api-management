@@ -29,6 +29,7 @@ import io.gravitee.apim.core.cn_reservation.crud_service.CnReservationCrudServic
 import io.gravitee.apim.core.cn_reservation.domain_service.CnReservationDomainService;
 import io.gravitee.apim.core.cn_reservation.query_service.CnApprovalInFlightQueryService;
 import io.gravitee.apim.core.federated_subscription_status.crud_service.FederatedSubscriptionStatusCrudService;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.DeletionWarningDomainService;
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessDomainService;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
@@ -52,7 +53,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * Spring injects the federated mTLS approvals into the accept service, the withdrawals into the reject service and the
- * leftover watch into both, and the certificate-only access check into the approval gate.
+ * leftover watch into both, the certificate-only access check into the approval gate, and the deletion warning into the close
+ * service.
  */
 class FederatedMtlsApprovalWiringTest {
 
@@ -91,7 +93,8 @@ class FederatedMtlsApprovalWiringTest {
                 NoFederatedSubscribeLeftoverWatch.class,
                 RejectSubscriptionDomainService.class,
                 CloseSubscriptionDomainService.class,
-                SolaceNotFoundQueryServiceImpl.class
+                SolaceNotFoundQueryServiceImpl.class,
+                DeletionWarningDomainService.class
             );
             context.refresh();
 
@@ -123,6 +126,9 @@ class FederatedMtlsApprovalWiringTest {
                     "federatedSubscriptionStatusCrudService"
                 )
             ).isSameAs(context.getBean(FederatedSubscriptionStatusCrudService.class));
+            assertThat(
+                ReflectionTestUtils.getField(context.getBean(CloseSubscriptionDomainService.class), "deletionWarningDomainService")
+            ).isSameAs(context.getBean(DeletionWarningDomainService.class));
         }
     }
 

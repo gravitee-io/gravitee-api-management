@@ -25,6 +25,9 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import fixtures.ApplicationModelFixtures;
 import fixtures.core.model.ApiFixtures;
@@ -52,12 +55,14 @@ import io.gravitee.apim.core.audit.model.AuditEntity;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.federated_subscription_status.domain_service.ClosedByProviderAccessDomainService;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.DeletionWarningDomainService;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.integration.exception.IntegrationSubscriptionException;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.subscription.exception.FederatedCloseRefusedException;
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.apim.core.subscription.service_provider.FederatedSubscribeLeftoverWatch;
@@ -138,9 +143,10 @@ class FederatedSubscriptionsClosureDomainServiceTest {
     private final Set<String> approvalsInFlight = new HashSet<>();
     private Api federatedApi;
     private FederatedSubscriptionsClosureDomainService service;
+    private CloseSubscriptionDomainService closeSubscriptionDomainService;
+    private ClosedByProviderAccessDomainService closedByProviderAccessDomainService;
 
     private final FederatedSubscriptionStatusCrudServiceInMemory statusCrudService = new FederatedSubscriptionStatusCrudServiceInMemory();
-    private ClosedByProviderAccessDomainService closedByProviderAccessDomainService;
 
     @BeforeEach
     void setUp() {
@@ -178,7 +184,7 @@ class FederatedSubscriptionsClosureDomainServiceTest {
                 public void endHold(SubscriptionEntity subscription) {}
             }
         );
-        var closeSubscriptionDomainService = new CloseSubscriptionDomainService(
+        closeSubscriptionDomainService = new CloseSubscriptionDomainService(
             subscriptionCrudService,
             applicationCrudService,
             auditDomainService,
@@ -750,7 +756,7 @@ class FederatedSubscriptionsClosureDomainServiceTest {
         );
         statusCrudService.initWith(
             List.of(
-                closedByProvider("revoked").organizationId("organization-1").build(),
+                closedByProvider("revoked").organizationId("organization-1").commonName("revoked-common-name").build(),
                 FederatedSubscriptionStatus.builder().subscriptionId("closed").integrationId("integration-id").build()
             )
         );
@@ -766,6 +772,63 @@ class FederatedSubscriptionsClosureDomainServiceTest {
         });
         assertThat(statusCrudService.findBySubscriptionId("closed")).hasValueSatisfying(status -> assertThat(status.releasedAt()).isNull());
         assertThat(auditCrudService.storage()).extracting(AuditEntity::getEvent).containsExactly("SUBSCRIPTION_ACCESS_RELEASED");
+        assertThat(auditCrudService.storage().get(0).getPatch())
+            .contains("registration-1")
+            .doesNotContain("deletionWarning")
+            .doesNotContain("revoked-common-name");
+    }
+
+    @Test
+    void should_answer_the_deletion_warnings_of_all_the_closes_merged() {
+        givenSubscriptions(
+            aSubscription("federated-1", federatedApi.getId(), ACCEPTED),
+            aSubscription("federated-2", federatedApi.getId(), ACCEPTED)
+        );
+        givenDeletionWarnings(Map.of("federated-1", new DeletionWarning(List.of("vpn-b"), true), "federated-2", warningOn("vpn-a")));
+
+        var warning = service.closeAll(List.of("federated-1", "federated-2"), AUDIT_INFO);
+
+        assertThat(warning).isEqualTo(new DeletionWarning(List.of("vpn-a", "vpn-b"), true));
+        assertThat(auditCrudService.storage())
+            .filteredOn(audit -> audit.getEvent().equals("SUBSCRIPTION_CLOSED"))
+            .extracting(AuditEntity::getPatch)
+            // one API and one application audit per close
+            .hasSize(4)
+            .allSatisfy(patch -> assertThat(patch).contains("deletionWarning"));
+    }
+
+    @Test
+    void should_answer_and_audit_the_deletion_warnings_of_the_releases_merged() {
+        givenSubscriptions(
+            aSubscription("revoked-1", federatedApi.getId(), CLOSED),
+            aSubscription("revoked-2", federatedApi.getId(), CLOSED)
+        );
+        statusCrudService.initWith(
+            List.of(closedByProvider("revoked-1").commonName("revoked-common-name").build(), closedByProvider("revoked-2").build())
+        );
+        givenDeletionWarnings(Map.of("revoked-1", warningOn("vpn-a"), "revoked-2", DeletionWarning.NOT_COMPUTED));
+
+        var warning = service.releaseClosedByProvider(List.of("revoked-1", "revoked-2"), AUDIT_INFO);
+
+        assertThat(warning.messageVpns()).containsExactly("vpn-a");
+        assertThat(warning.computed()).isFalse();
+        assertThat(auditCrudService.storage())
+            .extracting(AuditEntity::getPatch)
+            .hasSize(2)
+            .allSatisfy(patch -> assertThat(patch).contains("deletionWarning").doesNotContain("revoked-common-name"));
+    }
+
+    private static DeletionWarning warningOn(String messageVpn) {
+        return new DeletionWarning(List.of(messageVpn), true);
+    }
+
+    private void givenDeletionWarnings(Map<String, DeletionWarning> bySubscription) {
+        DeletionWarningDomainService deletionWarnings = mock(DeletionWarningDomainService.class);
+        when(deletionWarnings.of(any(SubscriptionEntity.class))).thenAnswer(call ->
+            bySubscription.get(call.<SubscriptionEntity>getArgument(0).getId())
+        );
+        closeSubscriptionDomainService.setDeletionWarningDomainService(deletionWarnings);
+        closedByProviderAccessDomainService.setDeletionWarningDomainService(deletionWarnings);
     }
 
     @Test

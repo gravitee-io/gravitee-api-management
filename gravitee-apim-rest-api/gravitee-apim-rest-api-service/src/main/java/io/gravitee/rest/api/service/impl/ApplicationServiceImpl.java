@@ -45,6 +45,7 @@ import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.integration.model.MtlsRegistrationPrefix;
 import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
 import io.gravitee.apim.core.utils.CollectionUtils;
 import io.gravitee.apim.core.validation.Validator;
 import io.gravitee.common.data.domain.Page;
@@ -1530,7 +1531,12 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
     }
 
     @Override
-    public void archive(final ExecutionContext executionContext, String applicationId, boolean closeInGraviteeOnly, boolean acknowledged) {
+    public DeletionWarning archive(
+        final ExecutionContext executionContext,
+        String applicationId,
+        boolean closeInGraviteeOnly,
+        boolean acknowledged
+    ) {
         try {
             log.debug("Delete application {}", applicationId);
 
@@ -1550,12 +1556,10 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
                 .environmentId(executionContext.getEnvironmentId())
                 .actor(getAuthenticatedUserAsAuditActor())
                 .build();
-            if (closeInGraviteeOnly) {
-                federatedSubscriptionsClosureDomainService.closeAllOrInGraviteeOnly(subscriptionIds, acknowledged, auditInfo);
-            } else {
-                federatedSubscriptionsClosureDomainService.closeAll(subscriptionIds, auditInfo);
-            }
-            federatedSubscriptionsClosureDomainService.releaseClosedByProvider(subscriptionIds, auditInfo);
+            var warning = closeInGraviteeOnly
+                ? federatedSubscriptionsClosureDomainService.closeAllOrInGraviteeOnly(subscriptionIds, acknowledged, auditInfo)
+                : federatedSubscriptionsClosureDomainService.closeAll(subscriptionIds, auditInfo);
+            warning = warning.and(federatedSubscriptionsClosureDomainService.releaseClosedByProvider(subscriptionIds, auditInfo));
             // After the subscriptions are closed, so that their keys are revoked first.
             apiKeyService.deleteByApplication(applicationId);
 
@@ -1573,6 +1577,7 @@ public class ApplicationServiceImpl extends AbstractService implements Applicati
             clientCertificateRequestCrudService.deleteByApplicationId(applicationId);
             // Audit
             createAuditLog(executionContext, APPLICATION_ARCHIVED, application.getUpdatedAt(), previousApplication, application);
+            return warning;
         } catch (TechnicalException ex) {
             throw new TechnicalManagementException(
                 String.format("An error occurs while trying to delete application %s", applicationId),

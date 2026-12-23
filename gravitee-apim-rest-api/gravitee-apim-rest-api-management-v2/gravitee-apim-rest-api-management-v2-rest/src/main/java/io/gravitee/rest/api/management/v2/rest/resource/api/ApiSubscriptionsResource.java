@@ -40,6 +40,7 @@ import io.gravitee.apim.core.subscription.use_case.RejectSubscriptionUseCase;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.management.v2.rest.mapper.*;
+import io.gravitee.rest.api.management.v2.rest.mapper.DeletionWarningMapper;
 import io.gravitee.rest.api.management.v2.rest.mapper.FederatedSubscriptionAccessMapper;
 import io.gravitee.rest.api.management.v2.rest.model.*;
 import io.gravitee.rest.api.management.v2.rest.model.Error;
@@ -641,7 +642,9 @@ public class ApiSubscriptionsResource extends AbstractResource {
                 )
                 .build()
         );
-        return Response.ok(subscriptionMapper.map(result.subscription())).build();
+        return Response.ok(
+            subscriptionMapper.map(result.subscription()).deletionWarning(DeletionWarningMapper.map(result.deletionWarning()))
+        ).build();
     }
 
     @POST
@@ -670,7 +673,11 @@ public class ApiSubscriptionsResource extends AbstractResource {
             )
         );
         var released = result.subscription();
-        return withFederatedAccess(subscriptionMapper.map(released), released.getApplicationId(), released.getFederatedMtlsCommonName());
+        return withFederatedAccess(
+            subscriptionMapper.map(released).deletionWarning(DeletionWarningMapper.map(result.deletionWarning())),
+            released.getApplicationId(),
+            released.getFederatedMtlsCommonName()
+        );
     }
 
     @POST

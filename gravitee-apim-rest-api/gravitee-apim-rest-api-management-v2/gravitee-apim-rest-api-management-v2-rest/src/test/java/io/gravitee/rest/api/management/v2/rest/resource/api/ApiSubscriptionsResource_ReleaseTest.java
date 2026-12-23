@@ -89,12 +89,29 @@ class ApiSubscriptionsResource_ReleaseTest extends ApiResourceTest {
         var released = assertThat(response).hasStatus(OK_200).asEntity(Subscription.class).actual();
         assertThat(released.getId()).isEqualTo(SUBSCRIPTION);
         assertThat(released.getProviderAccess().getReleasedAt()).isNotNull();
+        assertThat(released.getDeletionWarning()).isNull();
         var status = federatedSubscriptionStatusCrudServiceInMemory.findBySubscriptionId(SUBSCRIPTION).orElseThrow();
         assertThat(status.releasedAt()).isNotNull();
         assertThat(status.deletionState()).isEqualTo(FederatedSubscriptionStatus.DeletionState.PENDING);
         assertThat(auditCrudServiceInMemory.storage())
             .extracting(audit -> audit.getEvent())
             .containsExactly("SUBSCRIPTION_ACCESS_RELEASED");
+    }
+
+    @Test
+    void should_answer_that_the_deletion_warning_could_not_be_computed_and_still_release() {
+        subscriptionCrudServiceInMemory.initWith(
+            List.of(subscriptionCrudServiceInMemory.get(SUBSCRIPTION).toBuilder().federatedMtlsCommonName("client.example.com").build())
+        );
+
+        var response = rootTarget().request().post(Entity.json(null));
+
+        var warning = assertThat(response).hasStatus(OK_200).asEntity(Subscription.class).actual().getDeletionWarning();
+        assertThat(warning.getComputed()).isFalse();
+        assertThat(warning.getMessage()).contains("could not compute");
+        assertThat(
+            federatedSubscriptionStatusCrudServiceInMemory.findBySubscriptionId(SUBSCRIPTION).orElseThrow().releasedAt()
+        ).isNotNull();
     }
 
     @Test

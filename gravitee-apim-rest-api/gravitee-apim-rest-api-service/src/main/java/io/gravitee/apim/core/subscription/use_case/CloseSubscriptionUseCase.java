@@ -19,6 +19,7 @@ import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
 import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotFoundException;
@@ -52,8 +53,8 @@ public class CloseSubscriptionUseCase {
             throw new SubscriptionNotFoundException(input.subscriptionId);
         }
 
-        SubscriptionEntity closedSubscription = closeSubscriptionDomainService.closeSubscription(input.subscriptionId, input.auditInfo);
-        return new Output(closedSubscription);
+        var closed = closeSubscriptionDomainService.closeWithWarning(input.subscriptionId, input.auditInfo);
+        return new Output(closed.subscription(), closed.deletionWarning());
     }
 
     private void validateSubscription(SubscriptionEntity subscription, String referenceId, SubscriptionReferenceType referenceType) {
@@ -80,5 +81,9 @@ public class CloseSubscriptionUseCase {
         }
     }
 
-    public record Output(SubscriptionEntity subscription) {}
+    public record Output(SubscriptionEntity subscription, DeletionWarning deletionWarning) {
+        public Output(SubscriptionEntity subscription) {
+            this(subscription, DeletionWarning.NONE);
+        }
+    }
 }
