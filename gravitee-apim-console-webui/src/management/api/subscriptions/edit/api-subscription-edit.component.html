@@ -130,6 +130,9 @@
             <subscription-metadata-viewer [metadata]="subscription.metadata" />
           </dd>
         </dl>
+        @if (isSolaceApi) {
+          <federated-access [subscription]="apiSubscription" />
+        }
       </mat-card-content>
       <mat-card-actions>
         <ng-container

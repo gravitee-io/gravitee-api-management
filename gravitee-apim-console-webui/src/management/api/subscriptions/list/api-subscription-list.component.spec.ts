@@ -37,6 +37,7 @@ import {
   ApiKeyMode,
   ApiPlansResponse,
   ApiSubscriptionsResponse,
+  fakeApiFederated,
   fakeApiV4,
   fakePlanV4,
   fakeSubscription,
@@ -288,6 +289,39 @@ describe('ApiSubscriptionListComponent', () => {
           .getHarness(MatButtonHarness.with({ selector: '[aria-label="View the subscription details"]' }))
           .then(btn => btn.isDisabled()),
       ).toEqual(false);
+    }));
+
+    it('should show the Solace access of each subscription of a Solace API', fakeAsync(async () => {
+      const solaceApi = fakeApiFederated({
+        id: API_ID,
+        originContext: { origin: 'INTEGRATION', integrationId: 'integration', integrationName: 'Solace', provider: 'solace' },
+      });
+      await initComponent(
+        [
+          fakeSubscription({ providerAccess: { status: 'GRANTED', lastReadAt: new Date('2026-12-01T10:00:00.000Z') } }),
+          fakeSubscription({ providerAccess: undefined }),
+          fakeSubscription({ providerAccess: undefined, unavailableFacts: ['PROVIDER_ACCESS'] }),
+          fakeSubscription({ providerAccess: { status: 'NOT_FOUND' } }),
+          fakeSubscription({ status: 'CLOSED', metadata: { closedInGraviteeOnly: 'true' } }),
+        ],
+        solaceApi,
+      );
+
+      const { headerCells, rowCells } = await computeSubscriptionsTableCells();
+      expect(headerCells[0].providerAccess).toEqual('Solace access');
+      const cells = rowCells.map(row => row[8].replace(/\s+/g, ' ').trim());
+      expect(cells[0]).toMatch(/^Granted Last read: 2026-12-01 \d{2}:00:00$/);
+      expect(cells[1]).toEqual('Not read yet');
+      expect(cells[2]).toEqual('Could not be loaded');
+      expect(cells[3]).toEqual('Not found in Solace');
+      expect(cells[4]).toEqual('Not read yet Closed in Gravitee only');
+    }));
+
+    it('should not show the Solace access on a federated API of another provider', fakeAsync(async () => {
+      await initComponent([fakeSubscription()], fakeApiFederated({ id: API_ID }));
+
+      const { headerCells } = await computeSubscriptionsTableCells();
+      expect(headerCells[0].providerAccess).toBeUndefined();
     }));
 
     it('should display a table with one row and show edit button when user can update', fakeAsync(async () => {

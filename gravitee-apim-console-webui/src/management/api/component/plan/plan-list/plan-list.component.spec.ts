@@ -21,7 +21,7 @@ import { MatIconTestingModule } from '@angular/material/icon/testing';
 import { PlanListComponent, PlanDS, type PlanFilterState, type PlanListContext } from './plan-list.component';
 import { PlanListComponentHarness } from './plan-list.component.harness';
 
-import { PLAN_STATUS, PlanStatus, fakePlanV4 } from '../../../../../entities/management-api-v2';
+import { PLAN_STATUS, PlanStatus, fakePlanFederated, fakePlanV4 } from '../../../../../entities/management-api-v2';
 import { PlanMenuItemVM } from '../../../../../services-ngx/constants.service';
 
 const PLAN_MENU_ITEMS: PlanMenuItemVM[] = [
@@ -94,6 +94,29 @@ describe('PlanListComponent', () => {
       await create({ context: { isReadOnly: true } });
       const headers = await harness.getHeaderColumnNames();
       expect(headers['drag-icon']).toBeUndefined();
+    });
+  });
+
+  describe('federated plans', () => {
+    it('shows since when the plan is missing and what to know about certificate-only access', async () => {
+      const certificateOnlyAccess = 'Gravitee does not check certificate-only access on all brokers';
+      const plan = {
+        ...fakePlanFederated({ certificateOnlyAccess, notFoundInProviderSince: new Date('2026-12-01T10:00:00Z') }),
+        securityTypeLabel: 'mTLS',
+      } as PlanDS;
+      await create({ plans: [plan] });
+      const text = await harness.getTableText();
+      expect(text).toContain('mTLS');
+      expect(text).toContain('Plan not found in the latest product version');
+      expect(text).toContain(certificateOnlyAccess);
+    });
+
+    it('shows neither on a plan without them', async () => {
+      await create({ plans: [{ ...fakePlanFederated(), securityTypeLabel: 'OAuth2' } as PlanDS] });
+      const text = await harness.getTableText();
+      expect(text).toContain('OAuth2');
+      expect(text).not.toContain('Plan not found');
+      expect(text).not.toContain('certificate-only');
     });
   });
 

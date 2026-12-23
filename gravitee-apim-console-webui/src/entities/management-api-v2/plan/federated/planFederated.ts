@@ -18,4 +18,8 @@ import { BasePlan } from '../basePlan';
 export interface PlanFederated extends BasePlan {
   definitionVersion: 'FEDERATED';
   flows: [];
+  /** What to know about certificate-only access on the brokers of an mTLS plan. */
+  certificateOnlyAccess?: string;
+  /** Since when the provider no longer returns this plan. */
+  notFoundInProviderSince?: Date;
 }

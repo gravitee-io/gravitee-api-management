@@ -172,6 +172,41 @@ describe('ApiSubscriptionEditComponent', () => {
       expect(await harness.getConsumerStatus()).toEqual('FAILURE');
     });
 
+    it('should show the Solace access of a subscription of a Solace API', async () => {
+      await initComponent({
+        subscription: { ...BASIC_SUBSCRIPTION(), providerAccess: { status: 'GRANTED' } },
+        api: fakeApiFederated({
+          id: API_ID,
+          originContext: { origin: 'INTEGRATION', integrationId: 'integration', integrationName: 'Solace', provider: 'solace' },
+        }),
+      });
+      expectApiKeyListGet();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('[data-testid="federated-access-status"]')?.textContent.trim()).toEqual('Granted');
+    });
+
+    it('should show the Solace access of a subscription of the Kubernetes operator, without any action', async () => {
+      await initComponent({
+        subscription: { ...BASIC_SUBSCRIPTION(), origin: 'KUBERNETES', providerAccess: { status: 'GRANTED' } },
+        api: fakeApiFederated({
+          id: API_ID,
+          originContext: { origin: 'INTEGRATION', integrationId: 'integration', integrationName: 'Solace', provider: 'solace' },
+        }),
+      });
+      expectApiKeyListGet();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('[data-testid="federated-access-status"]')?.textContent.trim()).toEqual('Granted');
+      const harness = await loader.getHarness(ApiSubscriptionEditHarness);
+      expect(await harness.footerIsVisible()).toEqual(false);
+    });
+
+    it('should not show the Solace access on a federated API of another provider', async () => {
+      await initComponent({ api: fakeApiFederated({ id: API_ID }) });
+      expectApiKeyListGet();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('federated-access')).toBeNull();
+    });
+
     it('should load federated subscription', async () => {
       await initComponent({ api: fakeApiFederated({ id: API_ID }) });
       expectApiKeyListGet();
@@ -647,6 +682,21 @@ describe('ApiSubscriptionEditComponent', () => {
       expectApiSubscriptionGet(closedSubscription);
       expectApiKeyListGet();
       expectApiGet();
+    });
+    it('should show why a close is refused', async () => {
+      const harness = await loader.getHarness(ApiSubscriptionEditHarness);
+      await harness.openCloseDialog();
+      const closeDialog = await TestbedHarnessEnvironment.documentRootLoader(fixture).getHarness(
+        MatDialogHarness.with({ selector: '#confirmCloseSubscriptionDialog' }),
+      );
+      await (await closeDialog.getHarness(MatButtonHarness.with({ text: 'Close' }))).click();
+
+      httpTestingController
+        .expectOne({ url: `${CONSTANTS_TESTING.env.v2BaseURL}/apis/${API_ID}/subscriptions/${SUBSCRIPTION_ID}/_close`, method: 'POST' })
+        .flush({ message: 'Solace has not confirmed the removal' }, { status: 400, statusText: 'Bad Request' });
+
+      expect(fakeSnackBarService.error).toHaveBeenCalledWith('Solace has not confirmed the removal');
+      expect(await harness.getStatus()).toEqual('ACCEPTED');
     });
     it('should not close subscription on cancel', async () => {
       const harness = await loader.getHarness(ApiSubscriptionEditHarness);

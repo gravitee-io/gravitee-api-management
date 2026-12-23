@@ -24,6 +24,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import {
   PlanMode,
   PlanSecurityType,
+  Subscription,
   SubscriptionConsumerConfiguration,
   SubscriptionConsumerStatus,
   SubscriptionStatus,
@@ -63,6 +64,7 @@ import {
   ApiPortalSubscriptionExpireApiKeyDialogResult,
 } from '../components/dialogs/expire-api-key/api-portal-subscription-expire-api-key-dialog.component';
 import { ApiV2Service } from '../../../../services-ngx/api-v2.service';
+import { isSolaceApi } from '../components/federated-access/federated-access';
 
 interface SubscriptionDetailVM {
   id: string;
@@ -119,6 +121,9 @@ export class ApiSubscriptionEditComponent implements OnInit {
   displayedColumns: string[];
   hasSharedApiKeyMode: boolean;
   isFederatedApi: boolean;
+  isSolaceApi = false;
+  /** As the API returns it: the Solace access is shown from it. */
+  apiSubscription: Subscription;
   private apiId: string;
   private canUseCustomApiKey: boolean;
 
@@ -146,6 +151,8 @@ export class ApiSubscriptionEditComponent implements OnInit {
       .pipe(takeUntil(this.unsubscribe$))
       .subscribe(api => {
         this.isFederatedApi = api.definitionVersion === 'FEDERATED';
+        this.isSolaceApi = isSolaceApi(api);
+        this.changeDetectorRef.markForCheck();
       });
 
     this.apiSubscriptionService
@@ -153,6 +160,7 @@ export class ApiSubscriptionEditComponent implements OnInit {
       .pipe(
         switchMap(subscription => {
           if (subscription) {
+            this.apiSubscription = subscription;
             this.subscription = {
               id: subscription.id,
               origin: subscription.origin,
@@ -473,7 +481,7 @@ export class ApiSubscriptionEditComponent implements OnInit {
           this.snackBarService.success(`Subscription closed`);
           this.ngOnInit();
         },
-        err => this.snackBarService.error(err.message),
+        err => this.snackBarService.error(err.error?.message ?? err.message),
       );
   }
 
