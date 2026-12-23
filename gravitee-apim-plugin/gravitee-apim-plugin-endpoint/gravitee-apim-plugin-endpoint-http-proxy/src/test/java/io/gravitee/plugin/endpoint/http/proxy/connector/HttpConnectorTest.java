@@ -1767,6 +1767,9 @@ class HttpConnectorTest {
 
     @Test
     void should_not_retry_when_the_in_flight_request_is_reset_by_our_own_cancellation() throws InterruptedException {
+        final Span span = mock(Span.class);
+        when(ctx.getTracer()).thenReturn(tracer);
+        when(tracer.startSpanFrom(any())).thenReturn(span);
         when(request.method()).thenReturn(HttpMethod.GET);
         configuration.setTarget("http://localhost:" + wiremock.port() + SLOW_ENDPOINT);
         cut = new HttpConnector(configuration, sharedConfiguration, new HttpClientFactory());
@@ -1786,6 +1789,9 @@ class HttpConnectorTest {
         // Resetting the in-flight stream ourselves classifies exactly like a peer-initiated close, so only the flag
         // doOnDispose sets keeps the retry predicate from sending the request a second time.
         assertRequestCountStaysAt(slowRequests, 1);
+        verify(tracer).endOnError(span, "Upstream request cancelled");
+        verify(tracer, never()).endOnError(eq(span), any(Throwable.class));
+        verify(tracer, never()).endWithResponse(eq(span), any());
     }
 
     @Test
