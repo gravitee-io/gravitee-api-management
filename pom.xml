@@ -265,13 +265,8 @@
         <gravitee-fetcher-git.version>3.1.0</gravitee-fetcher-git.version>
         <gravitee-fetcher-github.version>2.2.4</gravitee-fetcher-github.version>
         <gravitee-fetcher-gitlab.version>2.1.3</gravitee-fetcher-gitlab.version>
-<<<<<<< HEAD
-        <gravitee-fetcher-http.version>2.1.1</gravitee-fetcher-http.version>
-        <gravitee-notifier-email.version>3.0.0</gravitee-notifier-email.version>
-=======
         <gravitee-fetcher-http.version>2.1.2</gravitee-fetcher-http.version>
-        <gravitee-notifier-email.version>2.0.0</gravitee-notifier-email.version>
->>>>>>> e3e297d (fix(deps): bump gravitee-fetcher-http to 2.1.2)
+        <gravitee-notifier-email.version>3.0.0</gravitee-notifier-email.version>
         <gravitee-notifier-slack.version>2.0.0</gravitee-notifier-slack.version>
         <gravitee-notifier-webhook.version>2.0.0</gravitee-notifier-webhook.version>
         <!-- Gateway Only -->
