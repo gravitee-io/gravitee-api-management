@@ -19,6 +19,7 @@ import static assertions.MAPIAssertions.assertThat;
 import static io.gravitee.common.http.HttpStatusCode.FORBIDDEN_403;
 import static io.gravitee.common.http.HttpStatusCode.NOT_FOUND_404;
 import static io.gravitee.common.http.HttpStatusCode.NO_CONTENT_204;
+import static io.gravitee.common.http.HttpStatusCode.OK_200;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -29,6 +30,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import inmemory.ApplicationCrudServiceInMemory;
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
+import io.gravitee.rest.api.management.v2.rest.model.DeletionWarningResponse;
 import io.gravitee.rest.api.management.v2.rest.resource.api.AbstractNonAdminApiResourceTest;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.model.permissions.RolePermission;
@@ -84,6 +87,21 @@ class ApplicationsResource_ArchiveTest extends AbstractNonAdminApiResourceTest {
 
         assertThat(response).hasStatus(NO_CONTENT_204);
         verify(applicationService).archive(any(), eq(APPLICATION), eq(false), eq(false));
+    }
+
+    @Test
+    void should_answer_the_deletion_warning_of_the_archive() {
+        when(applicationService.archive(any(), eq(APPLICATION), eq(false), eq(false))).thenReturn(
+            new DeletionWarning(List.of("vpn-a"), true)
+        );
+
+        var response = rootTarget().request().post(Entity.json(null));
+
+        assertThat(response).hasStatus(OK_200);
+        var warning = response.readEntity(DeletionWarningResponse.class).getDeletionWarning();
+        assertThat(warning.getMessageVpns()).containsExactly("vpn-a");
+        assertThat(warning.getComputed()).isTrue();
+        assertThat(warning.getMessage()).contains("Message VPN vpn-a");
     }
 
     @Test

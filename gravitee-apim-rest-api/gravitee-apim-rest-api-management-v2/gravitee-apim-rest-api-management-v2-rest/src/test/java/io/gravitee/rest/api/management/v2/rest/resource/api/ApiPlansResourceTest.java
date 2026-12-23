@@ -46,6 +46,7 @@ import io.gravitee.apim.core.plan.model.PlanWithFlows;
 import io.gravitee.apim.core.plan.use_case.CreatePlanUseCase;
 import io.gravitee.apim.core.plan.use_case.UpdateFederatedPlanUseCase;
 import io.gravitee.apim.core.plan.use_case.UpdatePlanUseCase;
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
 import io.gravitee.repository.exceptions.TechnicalException;
@@ -55,6 +56,7 @@ import io.gravitee.rest.api.management.v2.rest.mapper.PlanMapper;
 import io.gravitee.rest.api.management.v2.rest.model.CreatePlanV2;
 import io.gravitee.rest.api.management.v2.rest.model.CreatePlanV4;
 import io.gravitee.rest.api.management.v2.rest.model.DefinitionVersion;
+import io.gravitee.rest.api.management.v2.rest.model.DeletionWarningResponse;
 import io.gravitee.rest.api.management.v2.rest.model.Links;
 import io.gravitee.rest.api.management.v2.rest.model.Pagination;
 import io.gravitee.rest.api.management.v2.rest.model.Plan;
@@ -1781,6 +1783,27 @@ public class ApiPlansResourceTest extends AbstractResourceTest {
 
             assertThat(response).hasStatus(NO_CONTENT_204);
             verify(planServiceV4, times(1)).delete(GraviteeContext.getExecutionContext(), PLAN, false);
+        }
+
+        @Test
+        public void should_answer_the_deletion_warning_of_the_plan_deletion() {
+            when(planSearchService.findById(GraviteeContext.getExecutionContext(), PLAN)).thenReturn(
+                PlanFixtures.aPlanEntityV4()
+                    .toBuilder()
+                    .id(PLAN)
+                    .referenceId(API)
+                    .referenceType(GenericPlanEntity.ReferenceType.API)
+                    .build()
+            );
+            when(planServiceV4.delete(GraviteeContext.getExecutionContext(), PLAN, false)).thenReturn(DeletionWarning.NOT_COMPUTED);
+
+            final Response response = target.request().delete();
+
+            assertThat(response).hasStatus(OK_200);
+            var warning = response.readEntity(DeletionWarningResponse.class).getDeletionWarning();
+            assertThat(warning.getComputed()).isFalse();
+            assertThat(warning.getMessageVpns()).isEmpty();
+            assertThat(warning.getMessage()).contains("could not compute");
         }
 
         @Test

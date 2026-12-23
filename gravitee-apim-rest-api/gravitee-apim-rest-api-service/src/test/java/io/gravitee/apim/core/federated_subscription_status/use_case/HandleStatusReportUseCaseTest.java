@@ -20,7 +20,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.entry;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
@@ -49,6 +51,7 @@ import io.gravitee.apim.core.api_key.domain_service.RevokeApiKeyDomainService;
 import io.gravitee.apim.core.audit.domain_service.AuditDomainService;
 import io.gravitee.apim.core.audit.model.AuditEntity;
 import io.gravitee.apim.core.federated_subscription_status.domain_service.ClosedByProviderAccessDomainService;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.DeletionWarningDomainService;
 import io.gravitee.apim.core.federated_subscription_status.domain_service.FederatedAccessProperties;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.federated_subscription_status.use_case.HandleStatusReportUseCase.AgentUser;
@@ -69,6 +72,7 @@ import io.gravitee.apim.core.notification.model.hook.CertificateOnlyAccessHeldAp
 import io.gravitee.apim.core.notification.model.hook.FederatedSubscriptionAccessIssueApiHookContext;
 import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.domain_service.RejectSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
 import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.infra.domain_service.federated_subscription_status.FederatedAccessPropertiesImpl;
@@ -1829,6 +1833,90 @@ class HandleStatusReportUseCaseTest {
             var status = statusCrudService.findBySubscriptionId(FAILED).orElseThrow();
             assertThat(status.deletionKind()).isEqualTo(FederatedSubscriptionStatus.DeletionKind.REGISTRATION);
             assertThat(status.deletionState()).isEqualTo(FederatedSubscriptionStatus.DeletionState.PENDING);
+        }
+
+        @Test
+        void should_audit_the_message_vpns_of_the_deletion_warning_of_a_failed_approval_access_request_deleted() {
+            givenFailedApproval(RECENT);
+            givenStatus(
+                failedStatus()
+                    .deletionAsked(FederatedSubscriptionStatus.DeletionKind.ACCESS_REQUEST, Date.from(EARLIER))
+                    .deletionListed(Date.from(EARLIER))
+            );
+            givenDeletionWarningOn("vpn-a");
+
+            useCase.execute(
+                reportOutcomes(
+                    new DeletionOutcome(
+                        new ClosedByProviderAccessDomainService.Deletion(LeftoverFixtures.MTLS_REGISTRATION_ID, FAILED, "org-sent", FAILED),
+                        FederatedSubscriptionStatus.DeletionOutcome.DELETED
+                    )
+                )
+            );
+
+            assertThat(auditCrudService.storage())
+                .singleElement()
+                .satisfies(audit -> assertThat(audit.getPatch()).contains("/deletionWarning").contains("vpn-a").contains(FAILED));
+        }
+
+        @Test
+        void should_audit_the_message_vpns_of_the_deletion_warning_of_a_registration_deleted() {
+            givenFailedApproval(RECENT);
+            givenStatus(registrationDeletion(FederatedSubscriptionStatus.DeletionState.LISTED));
+            givenDeletionWarningOn("vpn-a");
+
+            useCase.execute(
+                reportOutcomes(
+                    new DeletionOutcome(
+                        new ClosedByProviderAccessDomainService.Deletion(
+                            FederatedSubscriptionStatus.DeletionKind.REGISTRATION,
+                            LeftoverFixtures.MTLS_REGISTRATION_ID,
+                            null,
+                            "org-sent",
+                            FAILED
+                        ),
+                        FederatedSubscriptionStatus.DeletionOutcome.DELETED
+                    )
+                )
+            );
+
+            assertThat(auditCrudService.storage())
+                .singleElement()
+                .satisfies(audit -> assertThat(audit.getPatch()).contains("/deletionWarning").contains("vpn-a").contains("REGISTRATION"));
+        }
+
+        @Test
+        void should_audit_no_deletion_warning_when_the_deletion_warns_on_nothing() {
+            givenFailedApproval(RECENT);
+            givenStatus(registrationDeletion(FederatedSubscriptionStatus.DeletionState.LISTED));
+            var deletionWarnings = mock(DeletionWarningDomainService.class);
+            when(deletionWarnings.of(any(SubscriptionEntity.class))).thenReturn(DeletionWarning.NONE);
+            closedByProviderAccessDomainService.setDeletionWarningDomainService(deletionWarnings);
+
+            useCase.execute(
+                reportOutcomes(
+                    new DeletionOutcome(
+                        new ClosedByProviderAccessDomainService.Deletion(
+                            FederatedSubscriptionStatus.DeletionKind.REGISTRATION,
+                            LeftoverFixtures.MTLS_REGISTRATION_ID,
+                            null,
+                            "org-sent",
+                            FAILED
+                        ),
+                        FederatedSubscriptionStatus.DeletionOutcome.DELETED
+                    )
+                )
+            );
+
+            assertThat(auditCrudService.storage())
+                .singleElement()
+                .satisfies(audit -> assertThat(audit.getPatch()).doesNotContain("deletionWarning").contains("REGISTRATION"));
+        }
+
+        private void givenDeletionWarningOn(String messageVpn) {
+            var deletionWarnings = mock(DeletionWarningDomainService.class);
+            when(deletionWarnings.of(any(SubscriptionEntity.class))).thenReturn(new DeletionWarning(List.of(messageVpn), true));
+            closedByProviderAccessDomainService.setDeletionWarningDomainService(deletionWarnings);
         }
 
         private void givenFailedApproval(Instant sentAt) {

@@ -123,6 +123,7 @@ import io.gravitee.apim.core.dashboard.use_case.ListDashboardsUseCase;
 import io.gravitee.apim.core.dictionary.domain_service.DictionaryAutomationDomainService;
 import io.gravitee.apim.core.documentation.domain_service.ValidatePageSourceDomainService;
 import io.gravitee.apim.core.environment.service_provider.EnvironmentTemplateModelProvider;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.DeletionWarningDomainService;
 import io.gravitee.apim.core.federated_subscription_status.use_case.GetFederatedSubscriptionAccessUseCase;
 import io.gravitee.apim.core.group.crud_service.GroupCrudService;
 import io.gravitee.apim.core.group.domain_service.ValidateGroupCRDDomainService;
@@ -1074,6 +1075,11 @@ public class ResourceContextConfiguration {
     @Bean
     public FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService() {
         return mock(FederatedMtlsCertificateRulesDomainService.class);
+    }
+
+    @Bean
+    public DeletionWarningDomainService deletionWarningDomainService() {
+        return mock(DeletionWarningDomainService.class);
     }
 
     @Bean

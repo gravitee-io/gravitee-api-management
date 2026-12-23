@@ -23,6 +23,7 @@ import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.common.http.MediaType;
 import io.gravitee.repository.management.model.ApplicationStatus;
 import io.gravitee.rest.api.management.v2.rest.mapper.ApplicationMapper;
+import io.gravitee.rest.api.management.v2.rest.mapper.DeletionWarningMapper;
 import io.gravitee.rest.api.management.v2.rest.model.ApplicationCRDSpec;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResource;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
@@ -108,6 +109,7 @@ public class ApplicationsResource extends AbstractResource {
 
     @POST
     @Path("/{applicationId}/_archive")
+    @Produces(MediaType.APPLICATION_JSON)
     @Permissions({ @Permission(value = RolePermission.APPLICATION_DEFINITION, acls = RolePermissionAction.DELETE) })
     public Response archiveApplication(
         @PathParam("applicationId") String applicationId,
@@ -120,8 +122,7 @@ public class ApplicationsResource extends AbstractResource {
         if (closeInGraviteeOnly && !isEnvironmentAdmin()) {
             throw new ForbiddenAccessException();
         }
-        applicationService.archive(executionContext, applicationId, closeInGraviteeOnly, acknowledged);
-        return Response.noContent().build();
+        return DeletionWarningMapper.answer(applicationService.archive(executionContext, applicationId, closeInGraviteeOnly, acknowledged));
     }
 
     private void authorizeImport(String applicationId, String environmentId) {

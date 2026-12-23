@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.service.v4.impl;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -30,6 +31,7 @@ import static org.mockito.Mockito.when;
 
 import io.gravitee.apim.core.flow.crud_service.FlowCrudService;
 import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
 import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.repository.exceptions.TechnicalException;
@@ -112,7 +114,7 @@ public class PlanService_DeleteTest {
         var leftovers = List.of(io.gravitee.apim.core.subscription.model.SubscriptionEntity.builder().id("closed").build());
         when(federatedSubscriptionsClosureDomainService.leftovers(List.of("closed", "rejected"))).thenReturn(leftovers);
 
-        planService.delete(GraviteeContext.getExecutionContext(), PLAN_ID, true);
+        assertThat(planService.delete(GraviteeContext.getExecutionContext(), PLAN_ID, true)).isEqualTo(DeletionWarning.NONE);
 
         var inOrder = inOrder(federatedSubscriptionsClosureDomainService, subscriptionService, planRepository);
         inOrder.verify(federatedSubscriptionsClosureDomainService).checkLeftoversAcknowledged(List.of("closed", "rejected"), true);
@@ -261,10 +263,14 @@ public class PlanService_DeleteTest {
         );
         when(plan.getReferenceId()).thenReturn(API_ID);
         when(planRepository.findByApi(any())).thenReturn(Collections.emptySet());
+        var released = new DeletionWarning(List.of("vpn-a"), true);
+        when(federatedSubscriptionsClosureDomainService.releaseClosedByProvider(eq(List.of("subscription-1")), notNull())).thenReturn(
+            released
+        );
 
-        planService.delete(GraviteeContext.getExecutionContext(), PLAN_ID);
+        var warning = planService.delete(GraviteeContext.getExecutionContext(), PLAN_ID, false);
 
-        verify(federatedSubscriptionsClosureDomainService).releaseClosedByProvider(eq(List.of("subscription-1")), notNull());
+        assertThat(warning).isEqualTo(released);
         verify(planRepository).delete(PLAN_ID);
     }
 

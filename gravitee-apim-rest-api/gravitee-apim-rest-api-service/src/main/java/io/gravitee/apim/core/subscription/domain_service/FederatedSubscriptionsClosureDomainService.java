@@ -27,6 +27,7 @@ import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
 import io.gravitee.apim.core.subscription.exception.FederatedCloseRefusedException;
 import io.gravitee.apim.core.subscription.exception.FederatedWithdrawalRefusedException;
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
 import io.gravitee.apim.core.subscription.model.FederatedAccessRequest;
 import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
@@ -122,13 +123,14 @@ public class FederatedSubscriptionsClosureDomainService {
     /**
      * Closes the subscriptions one by one. Refused as a whole, nothing closed, while the provider cannot confirm the close
      * of one of the federated ones or a pending one cannot be rejected; a close refused midway keeps the closes done and
-     * reports the rest, and running the action again resumes, the closed ones being skipped.
+     * reports the rest, and running the action again resumes, the closed ones being skipped. Answers the deletion warning
+     * of all the closes done.
      */
-    public void closeAll(Collection<String> subscriptionIds, AuditInfo auditInfo) {
-        closeAll(subscriptionIds, auditInfo, new Reads());
+    public DeletionWarning closeAll(Collection<String> subscriptionIds, AuditInfo auditInfo) {
+        return closeAll(subscriptionIds, auditInfo, new Reads());
     }
 
-    private void closeAll(Collection<String> subscriptionIds, AuditInfo auditInfo, Reads reads) {
+    private DeletionWarning closeAll(Collection<String> subscriptionIds, AuditInfo auditInfo, Reads reads) {
         var subscriptions = subscriptionIds.stream().map(subscriptionCrudService::get).toList();
         refuseWhenBlocked(subscriptions, PENDING_REFUSED, this::pendingRefusal);
         refuseWhenBlocked(
@@ -137,16 +139,20 @@ public class FederatedSubscriptionsClosureDomainService {
             subscription -> bulkCloseBlocker(subscription, reads),
             FederatedCloseRefusedException::new
         );
+        var warning = DeletionWarning.NONE;
         for (int i = 0; i < subscriptions.size(); i++) {
             try {
                 // Read again: an earlier close may run long, and the subscription may change meanwhile.
-                closeSubscriptionDomainService.closeSubscription(subscriptions.get(i).getId(), auditInfo);
+                warning = warning.and(
+                    closeSubscriptionDomainService.closeWithWarning(subscriptions.get(i).getId(), auditInfo).deletionWarning()
+                );
             } catch (FederatedCloseRefusedException e) {
                 throw notClosed(subscriptions, i, e, FederatedCloseRefusedException::new);
             } catch (FederatedWithdrawalRefusedException e) {
                 throw notClosed(subscriptions, i, e, ValidationDomainException::new);
             }
         }
+        return warning;
     }
 
     private static ValidationDomainException notClosed(
@@ -168,7 +174,7 @@ public class FederatedSubscriptionsClosureDomainService {
      * acknowledgement nothing is closed and the refusal lists the access requests that may remain. Refused as a whole,
      * nothing closed, while a pending one cannot be rejected.
      */
-    public void closeAllOrInGraviteeOnly(Collection<String> subscriptionIds, boolean acknowledged, AuditInfo auditInfo) {
+    public DeletionWarning closeAllOrInGraviteeOnly(Collection<String> subscriptionIds, boolean acknowledged, AuditInfo auditInfo) {
         var reads = new Reads();
         var subscriptions = subscriptionIds.stream().map(subscriptionCrudService::get).toList();
         refuseWhenBlocked(subscriptions, PENDING_REFUSED, this::pendingRefusal);
@@ -192,7 +198,7 @@ public class FederatedSubscriptionsClosureDomainService {
             );
             federatedSubscribeLeftoverWatch.watchClosedInGraviteeOnly(closed);
         });
-        closeAll(subscriptionIds, auditInfo, reads);
+        return closeAll(subscriptionIds, auditInfo, reads);
     }
 
     /**
@@ -229,12 +235,13 @@ public class FederatedSubscriptionsClosureDomainService {
     }
 
     /** Releases the accesses the provider closed among these subscriptions, so that the agent deletes them. */
-    public void releaseClosedByProvider(Collection<String> subscriptionIds, AuditInfo auditInfo) {
+    public DeletionWarning releaseClosedByProvider(Collection<String> subscriptionIds, AuditInfo auditInfo) {
         // Only the subscriptions with a watched access are read: a plan or an application can have many others.
         var watched = closedByProviderAccessDomainService.watched(subscriptionIds);
-        if (!watched.isEmpty()) {
-            closedByProviderAccessDomainService.releaseAll(watched.stream().map(subscriptionCrudService::get).toList(), auditInfo);
+        if (watched.isEmpty()) {
+            return DeletionWarning.NONE;
         }
+        return closedByProviderAccessDomainService.releaseAll(watched.stream().map(subscriptionCrudService::get).toList(), auditInfo);
     }
 
     /** The subscriptions whose access may remain in the provider, read before they are deleted. */

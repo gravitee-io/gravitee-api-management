@@ -20,6 +20,7 @@ import io.gravitee.apim.core.api.crud_service.ApiCrudService;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.federated_subscription_status.domain_service.ClosedByProviderAccessDomainService;
 import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotFoundException;
@@ -47,11 +48,11 @@ public class ReleaseFederatedAccessUseCase {
         ) {
             throw new SubscriptionNotFoundException(input.subscriptionId());
         }
-        closedByProviderAccessDomainService.release(subscription, input.auditInfo());
-        return new Output(subscription);
+        var warning = closedByProviderAccessDomainService.release(subscription, input.auditInfo());
+        return new Output(subscription, warning);
     }
 
     public record Input(String apiId, String subscriptionId, AuditInfo auditInfo) {}
 
-    public record Output(SubscriptionEntity subscription) {}
+    public record Output(SubscriptionEntity subscription, DeletionWarning deletionWarning) {}
 }

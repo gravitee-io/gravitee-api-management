@@ -74,7 +74,7 @@ public record CertificateOnlyAccess(String product, List<BrokerIssue> issues) {
     }
 
     /** Why this broker is not confirmed, null when it is. */
-    static Issue issueOf(IntegrationAgentState.Broker broker) {
+    public static Issue issueOf(IntegrationAgentState.Broker broker) {
         if (
             broker == null ||
             isBlank(broker.messagingServiceId()) ||

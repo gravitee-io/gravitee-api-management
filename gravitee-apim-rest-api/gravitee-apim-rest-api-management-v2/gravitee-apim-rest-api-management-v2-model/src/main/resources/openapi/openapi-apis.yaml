@@ -1634,6 +1634,12 @@ paths:
                       type: boolean
                       default: false
             responses:
+                "200":
+                    description: API's plan successfully deleted, with a warning that Solace may delete the broker username equal to the certificate CN of federated mTLS applications
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/DeletionWarningResponse"
                 "204":
                     description: API's plan successfully deleted
                 default:
@@ -2093,6 +2099,12 @@ paths:
                       type: boolean
                       default: false
             responses:
+                "200":
+                    description: Application archived, with a warning that Solace may delete the broker username equal to the certificate CN of federated mTLS applications
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/DeletionWarningResponse"
                 "204":
                     description: Application archived
                 default:
@@ -7495,6 +7507,28 @@ components:
                           description: |-
                               The full error of the federation agent when it failed a federated mTLS subscription, which is then
                               rejected with a short reason. Only in the answer of the accept call; never stored.
+        DeletionWarning:
+            type: object
+            description: |-
+                Set on the answer of a close or a release of a federated mTLS subscription, of an application archive or of a
+                plan delete, when Solace may delete the broker username equal to the application's certificate CN. A warning
+                computed from what Gravitee knows, not a promise: brokers Gravitee does not resolve are not named.
+            properties:
+                messageVpns:
+                    type: array
+                    description: The Message VPNs where Gravitee knows of no other live access request of the application.
+                    items:
+                        type: string
+                computed:
+                    type: boolean
+                    description: False when Gravitee could not compute the Message VPNs; the action was still done.
+                message:
+                    type: string
+        DeletionWarningResponse:
+            type: object
+            properties:
+                deletionWarning:
+                    $ref: "#/components/schemas/DeletionWarning"
         Subscription:
             allOf:
                 - $ref: "#/components/schemas/BaseSubscription"
@@ -7529,6 +7563,8 @@ components:
                           description: Details about the last failure encountered on this subscription.
                       certificateFlag:
                           $ref: "#/components/schemas/SubscriptionCertificateFlag"
+                      deletionWarning:
+                          $ref: "#/components/schemas/DeletionWarning"
                       status:
                           $ref: "#/components/schemas/SubscriptionStatus"
                       consumerStatus:

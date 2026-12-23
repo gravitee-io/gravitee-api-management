@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.service;
 
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.repository.management.model.ApplicationStatus;
@@ -116,8 +117,14 @@ public interface ApplicationService {
     /**
      * @param closeInGraviteeOnly close in Gravitee only the federated subscriptions whose close the provider cannot confirm
      * @param acknowledged the caller acknowledges that the access of those subscriptions may remain in the provider
+     * @return the Message VPNs where closing or releasing the federated mTLS subscriptions may delete the broker username
      */
-    void archive(final ExecutionContext executionContext, String applicationId, boolean closeInGraviteeOnly, boolean acknowledged);
+    DeletionWarning archive(
+        final ExecutionContext executionContext,
+        String applicationId,
+        boolean closeInGraviteeOnly,
+        boolean acknowledged
+    );
 
     InlinePictureEntity getPicture(final ExecutionContext executionContext, String apiId);
 
