@@ -32,7 +32,7 @@ export class TestDefinitionJob extends AbstractTestJob {
           name: `Run definition and common tests`,
           command: `mvn --fail-fast -s ${config.maven.settingsFile} test --no-transfer-progress -Ddefinition-common-modules -Dskip.validation=true -Dgravitee.archrules.skip=true ${mavenParallelism('small')}`,
         }),
-        ...coverageReport('gravitee-apim-definition', coverageReportPath('gravitee-apim-definition')),
+        ...coverageReport('gravitee-apim-definition'),
       ],
       OpenJdkExecutor.create('small'),
       [coverageReportPath('gravitee-apim-definition')],

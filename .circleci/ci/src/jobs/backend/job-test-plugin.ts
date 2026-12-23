@@ -31,7 +31,7 @@ export class TestPluginJob extends AbstractTestJob {
           name: `Run plugin tests`,
           command: `mvn --fail-fast -s ${config.maven.settingsFile} test --no-transfer-progress -Dplugin-modules -Dskip.validation=true -Dgravitee.archrules.skip=true -T 2C`,
         }),
-        ...coverageReport('gravitee-apim-plugin', coverageReportPath('gravitee-apim-plugin')),
+        ...coverageReport('gravitee-apim-plugin'),
       ],
       UbuntuExecutor.create(),
       [coverageReportPath('gravitee-apim-plugin')],
