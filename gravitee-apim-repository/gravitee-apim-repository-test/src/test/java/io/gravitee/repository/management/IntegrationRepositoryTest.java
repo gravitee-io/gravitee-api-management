@@ -195,7 +195,8 @@ public class IntegrationRepositoryTest extends AbstractManagementRepositoryTest 
                                 "ms-2",
                                 "admin-1",
                                 new Date(1700000120000L),
-                                "Basic authentication is disabled on the Message VPN"
+                                "Basic authentication is disabled on the Message VPN",
+                                new Date(1700000180000L)
                             )
                         )
                     )

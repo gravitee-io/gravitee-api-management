@@ -86,5 +86,6 @@ public class IntegrationAgentState {
         private String declaredBy;
         private Date declaredAt;
         private String acceptance;
+        private Date droppedAt;
     }
 }

@@ -32,6 +32,7 @@ import fixtures.ApplicationModelFixtures;
 import fixtures.core.model.ApiFixtures;
 import fixtures.core.model.IntegrationFixture;
 import fixtures.core.model.PlanFixtures;
+import fixtures.core.model.RoleFixtures;
 import fixtures.core.model.SubscriptionFixtures;
 import inmemory.ApiCrudServiceInMemory;
 import inmemory.ApiKeyCrudServiceInMemory;
@@ -43,7 +44,9 @@ import inmemory.FederatedSubscriptionStatusCrudServiceInMemory;
 import inmemory.InMemoryAlternative;
 import inmemory.IntegrationAgentInMemory;
 import inmemory.IntegrationCrudServiceInMemory;
+import inmemory.MembershipQueryServiceInMemory;
 import inmemory.PlanCrudServiceInMemory;
+import inmemory.RoleQueryServiceInMemory;
 import inmemory.SubscriptionCrudServiceInMemory;
 import inmemory.TriggerNotificationDomainServiceInMemory;
 import inmemory.UserCrudServiceInMemory;
@@ -62,19 +65,25 @@ import io.gravitee.apim.core.federated_subscription_status.use_case.HandleStatus
 import io.gravitee.apim.core.federated_subscription_status.use_case.HandleStatusReportUseCase.ProviderState;
 import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessDomainService;
 import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessNotificationDomainService;
+import io.gravitee.apim.core.integration.domain_service.SelfHostedDeclarationDropDomainService;
 import io.gravitee.apim.core.integration.model.CertificateOnlyAccess;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.integration.model.ProductPlanSetting;
+import io.gravitee.apim.core.membership.model.Membership;
+import io.gravitee.apim.core.membership.model.Role;
+import io.gravitee.apim.core.notification.model.Recipient;
 import io.gravitee.apim.core.notification.model.hook.ApiHookContext;
 import io.gravitee.apim.core.notification.model.hook.CertificateOnlyAccessHeldApiHookContext;
 import io.gravitee.apim.core.notification.model.hook.FederatedSubscriptionAccessIssueApiHookContext;
+import io.gravitee.apim.core.notification.model.hook.portal.SelfHostedBrokerDroppedHookContext;
 import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.domain_service.RejectSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.model.DeletionWarning;
 import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
+import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.apim.infra.domain_service.federated_subscription_status.FederatedAccessPropertiesImpl;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
 import io.gravitee.common.utils.TimeProvider;
@@ -152,6 +161,17 @@ class HandleStatusReportUseCaseTest {
         statusCrudService,
         auditDomainService
     );
+    private final RoleQueryServiceInMemory roleQueryService = new RoleQueryServiceInMemory();
+    private final MembershipQueryServiceInMemory membershipQueryService = new MembershipQueryServiceInMemory();
+    private final UserCrudServiceInMemory userCrudService = new UserCrudServiceInMemory();
+    private final SelfHostedDeclarationDropDomainService selfHostedDeclarationDropDomainService =
+        new SelfHostedDeclarationDropDomainService(
+            auditDomainService,
+            notificationService,
+            roleQueryService,
+            membershipQueryService,
+            userCrudService
+        );
     private final HandleStatusReportUseCase useCase = useCaseWith(new FederatedAccessPropertiesImpl(15, 5, 24, 10));
 
     private HandleStatusReportUseCase useCaseWith(FederatedAccessProperties properties) {
@@ -171,7 +191,8 @@ class HandleStatusReportUseCaseTest {
                 planCrudService,
                 statusCrudService,
                 properties
-            )
+            ),
+            selfHostedDeclarationDropDomainService
         );
     }
 
@@ -859,7 +880,8 @@ class HandleStatusReportUseCaseTest {
                     planCrudService,
                     statusCrudService,
                     new FederatedAccessPropertiesImpl(15, 5, 24, 10)
-                )
+                ),
+                selfHostedDeclarationDropDomainService
             );
 
             reading.execute(report(item(SUBSCRIPTION_ID, ProviderState.LIVE, null)));
@@ -989,7 +1011,8 @@ class HandleStatusReportUseCaseTest {
                     planCrudService,
                     statusCrudService,
                     new FederatedAccessPropertiesImpl(15, 5, 24, 10)
-                )
+                ),
+                selfHostedDeclarationDropDomainService
             );
         }
 
@@ -1178,7 +1201,8 @@ class HandleStatusReportUseCaseTest {
                     planCrudService,
                     statusCrudService,
                     new FederatedAccessPropertiesImpl(15, 5, 24, 10)
-                )
+                ),
+                selfHostedDeclarationDropDomainService
             );
 
             reading.execute(report(item(SUBSCRIPTION_ID, ProviderState.LIVE, null)));
@@ -2056,6 +2080,159 @@ class HandleStatusReportUseCaseTest {
             assertThat(closedAt).isNotNull();
             assertThat(Duration.between(revokedAt, closedAt)).isLessThanOrEqualTo(SYNC_INTERVAL);
             assertThat(subscriptionCrudService.get(revoked).getReasonMessage()).isEqualTo("Revoked in Solace");
+        }
+    }
+
+    @Nested
+    class SelfHostedDeclarations {
+
+        private static final IntegrationAgentState.SelfHostedDeclaration DECLARED = new IntegrationAgentState.SelfHostedDeclaration(
+            "ms-1",
+            "admin-1",
+            EARLIER,
+            "accepted",
+            null
+        );
+        private static final IntegrationAgentState.Broker UNRESOLVED = new IntegrationAgentState.Broker(
+            "ms-1",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+        );
+
+        @BeforeEach
+        void setUp() {
+            roleQueryService.resetSystemRoles(AGENT_USER.organizationId());
+            membershipQueryService.initWith(
+                List.of(
+                    Membership.builder()
+                        .id("membership-1")
+                        .memberId("admin-1")
+                        .memberType(Membership.Type.USER)
+                        .referenceType(Membership.ReferenceType.ENVIRONMENT)
+                        .referenceId(ENVIRONMENT_ID)
+                        .roleId(RoleFixtures.anEnvironmentAdminRole(AGENT_USER.organizationId()).getId())
+                        .build()
+                )
+            );
+            userCrudService.initWith(List.of(BaseUserEntity.builder().id("admin-1").email("admin-1@gio.test").build()));
+        }
+
+        @AfterEach
+        void tearDown() {
+            Stream.of(roleQueryService, membershipQueryService, userCrudService).forEach(InMemoryAlternative::reset);
+        }
+
+        @Test
+        void should_drop_a_declaration_once_its_broker_resolves_audit_it_and_notify_the_environment_admins() {
+            givenIntegration(CONNECTED.withSelfHostedDeclaration(DECLARED));
+
+            useCase.execute(brokersReport(BROKER));
+
+            assertThat(agentState().selfHostedDeclarations()).containsExactly(
+                new IntegrationAgentState.SelfHostedDeclaration("ms-1", "admin-1", EARLIER, "accepted", NOW)
+            );
+            assertThat(auditCrudService.storage()).extracting(AuditEntity::getEvent).containsExactly("SELF_HOSTED_BROKER_DROPPED");
+            assertThat(notificationService.getPortalRecipients()).containsExactly(
+                new TriggerNotificationDomainServiceInMemory.PortalNotification(
+                    Recipient.portalUser("admin-1"),
+                    new SelfHostedBrokerDroppedHookContext(INTEGRATION_ID, "ms-1")
+                ),
+                new TriggerNotificationDomainServiceInMemory.PortalNotification(
+                    Recipient.email("admin-1@gio.test"),
+                    new SelfHostedBrokerDroppedHookContext(INTEGRATION_ID, "ms-1")
+                )
+            );
+        }
+
+        @Test
+        void should_keep_a_declaration_while_its_broker_does_not_resolve() {
+            givenIntegration(CONNECTED.withSelfHostedDeclaration(DECLARED));
+
+            useCase.execute(brokersReport(UNRESOLVED));
+
+            assertThat(agentState().selfHostedDeclarations()).containsExactly(DECLARED);
+            assertThat(auditCrudService.storage()).isEmpty();
+            assertThat(notificationService.getPortalNotifications()).isEmpty();
+        }
+
+        @Test
+        void should_not_drop_a_dropped_declaration_again() {
+            var dropped = new IntegrationAgentState.SelfHostedDeclaration("ms-1", "admin-1", EARLIER, "accepted", EARLIER);
+            givenIntegration(CONNECTED.withSelfHostedDeclaration(dropped));
+
+            useCase.execute(brokersReport(BROKER));
+
+            assertThat(agentState().selfHostedDeclarations()).containsExactly(dropped);
+            assertThat(auditCrudService.storage()).isEmpty();
+            assertThat(notificationService.getPortalNotifications()).isEmpty();
+        }
+
+        @Test
+        void should_still_audit_the_drop_and_apply_the_report_when_the_admins_cannot_be_read() {
+            givenIntegration(CONNECTED.withSelfHostedDeclaration(DECLARED));
+            var failingRoles = new RoleQueryServiceInMemory() {
+                @Override
+                public Optional<Role> findByScopeAndName(Role.Scope scope, String name, String organizationId) {
+                    throw new IllegalStateException("roles unavailable");
+                }
+            };
+            var properties = new FederatedAccessPropertiesImpl(15, 5, 24, 10);
+            var reading = new HandleStatusReportUseCase(
+                integrationCrudService,
+                subscriptionCrudService,
+                apiCrudService,
+                statusCrudService,
+                closeSubscriptionDomainService(),
+                notificationService,
+                closedByProviderAccessDomainService,
+                properties,
+                certificateOnlyAccessNotification(),
+                LeftoverFixtures.leftoverAccessDomainService(
+                    apiCrudService,
+                    subscriptionCrudService,
+                    planCrudService,
+                    statusCrudService,
+                    properties
+                ),
+                new SelfHostedDeclarationDropDomainService(
+                    auditDomainService,
+                    notificationService,
+                    failingRoles,
+                    membershipQueryService,
+                    userCrudService
+                )
+            );
+
+            var output = reading.execute(
+                new Input(
+                    INTEGRATION_ID,
+                    ORGANIZATION_1,
+                    List.of(item(SUBSCRIPTION_ID, ProviderState.LIVE, null)),
+                    Map.of("product-1", List.of(BROKER)),
+                    null,
+                    null,
+                    0,
+                    AGENT_USER
+                )
+            );
+
+            assertThat(output.refusal()).isNull();
+            assertThat(agentState().selfHostedDeclaration("ms-1")).hasValueSatisfying(declaration ->
+                assertThat(declaration.droppedAt()).isEqualTo(NOW)
+            );
+            assertThat(auditCrudService.storage()).extracting(AuditEntity::getEvent).contains("SELF_HOSTED_BROKER_DROPPED");
+            assertThat(statusCrudService.storage())
+                .extracting(FederatedSubscriptionStatus::subscriptionId)
+                .containsExactly(SUBSCRIPTION_ID);
+            assertThat(notificationService.getPortalRecipients()).isEmpty();
+        }
+
+        private static Input brokersReport(IntegrationAgentState.Broker broker) {
+            return new Input(INTEGRATION_ID, ORGANIZATION_1, List.of(), Map.of("product-1", List.of(broker)), null, null, 0, AGENT_USER);
         }
     }
 

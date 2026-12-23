@@ -39,4 +39,5 @@ public enum HookContextEntry {
     CERTIFICATE_ONLY_HOLD_REASON,
     /** The kinds of issue that hold mTLS on that product, comma-separated: the notice gives the remedy of each. */
     CERTIFICATE_ONLY_HOLD_ISSUES,
+    MESSAGING_SERVICE_ID,
 }

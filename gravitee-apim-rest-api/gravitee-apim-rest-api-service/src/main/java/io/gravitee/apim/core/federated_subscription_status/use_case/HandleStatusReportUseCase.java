@@ -32,6 +32,7 @@ import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscr
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus.DeletionKind;
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessNotificationDomainService;
+import io.gravitee.apim.core.integration.domain_service.SelfHostedDeclarationDropDomainService;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.ProductPlanSetting;
@@ -104,6 +105,7 @@ public class HandleStatusReportUseCase {
     private final FederatedAccessProperties federatedAccessProperties;
     private final CertificateOnlyAccessNotificationDomainService certificateOnlyAccessNotificationDomainService;
     private final LeftoverAccessDomainService leftoverAccessDomainService;
+    private final SelfHostedDeclarationDropDomainService selfHostedDeclarationDropDomainService;
 
     public Output execute(Input input) {
         if (input.integrationId() == null) {
@@ -116,11 +118,12 @@ public class HandleStatusReportUseCase {
         if (integration.isEmpty()) {
             return Output.refused(NO_INTEGRATION_MESSAGE);
         }
+        var reportedAt = TimeProvider.instantNow();
         var before = new AtomicReference<IntegrationAgentState>();
         var state = integrationCrudService
             .updateAgentState(input.integrationId(), stored -> {
                 before.set(stored);
-                return applyToState(stored, input);
+                return applyToState(stored, input, reportedAt);
             })
             .orElse(null);
         if (state == null) {
@@ -136,6 +139,11 @@ public class HandleStatusReportUseCase {
             new AuditActor(input.agentUser() != null ? input.agentUser().userId() : null, null, null)
         );
         certificateOnlyAccessNotificationDomainService.notifyNewHolds(integration.get(), before.get(), state, auditInfo.organizationId());
+        var dropped = Objects.requireNonNullElse(state.selfHostedDeclarations(), List.<IntegrationAgentState.SelfHostedDeclaration>of())
+            .stream()
+            .filter(declaration -> reportedAt.equals(declaration.droppedAt()))
+            .toList();
+        selfHostedDeclarationDropDomainService.notifyDropped(input.integrationId(), dropped, auditInfo);
         // Outcomes first: a read that no longer finds what a listed deletion removed comes after the deletion.
         applyOutcomes(integration.get(), input.deletionOutcomes(), auditInfo);
         applyItems(integration.get(), state.recordedOrganizationId(), input.items(), auditInfo);
@@ -162,9 +170,10 @@ public class HandleStatusReportUseCase {
 
     /**
      * The organization read is recorded first, so that a matching read resumes a held integration. Brokers and plan settings are
-     * recorded only when the integration is neither held nor downgraded.
+     * recorded only when the integration is neither held nor downgraded; a self-hosted declaration whose broker these brokers
+     * resolve in Solace Cloud is then dropped at {@code reportedAt}.
      */
-    private static IntegrationAgentState applyToState(IntegrationAgentState stored, Input input) {
+    private static IntegrationAgentState applyToState(IntegrationAgentState stored, Input input, Instant reportedAt) {
         var state = stored;
         if (stored.reportsIdentity() && input.organization() != null) {
             state = stored.organizationRead(input.organization().failure() == null ? input.organization().id() : null);
@@ -172,7 +181,8 @@ public class HandleStatusReportUseCase {
         if (stoppedReason(state) != null) {
             return state;
         }
-        return state.withBrokers(validBrokers(input.brokers())).withProductPlanSettings(validSettings(input.productPlanSettings()));
+        var reported = state.withBrokers(validBrokers(input.brokers())).withProductPlanSettings(validSettings(input.productPlanSettings()));
+        return reported.withSelfHostedDeclarationsDropped(reported.resolvedSelfHostedDeclarations(), reportedAt);
     }
 
     /**

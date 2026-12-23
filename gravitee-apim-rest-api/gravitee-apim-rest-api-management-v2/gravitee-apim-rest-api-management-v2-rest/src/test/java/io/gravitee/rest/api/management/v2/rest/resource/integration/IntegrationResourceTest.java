@@ -1702,6 +1702,63 @@ public class IntegrationResourceTest extends AbstractResourceTest {
         }
 
         @Test
+        void should_count_the_dropped_declarations_and_show_when_each_was_dropped() {
+            var droppedAt = Instant.parse("2026-12-22T10:00:00Z");
+            var stored = integrationCrudServiceInMemory.findApiIntegrationById(INTEGRATION_ID).orElseThrow();
+            var state = stored
+                .agentState()
+                .withBrokers(
+                    Map.of(
+                        "product-1",
+                        stored.agentState().brokers().get("product-1"),
+                        "product-2",
+                        List.of(
+                            new io.gravitee.apim.core.integration.model.IntegrationAgentState.Broker(
+                                "ms-other",
+                                "cloud-3",
+                                "EXISTS",
+                                "DISABLED",
+                                "REACHABLE",
+                                null,
+                                "vpn-3"
+                            )
+                        )
+                    )
+                )
+                .withSelfHostedDeclaration(
+                    new io.gravitee.apim.core.integration.model.IntegrationAgentState.SelfHostedDeclaration(
+                        "ms-onprem",
+                        USER_NAME,
+                        droppedAt.minusSeconds(60),
+                        "accepted",
+                        null
+                    )
+                )
+                .withSelfHostedDeclaration(
+                    new io.gravitee.apim.core.integration.model.IntegrationAgentState.SelfHostedDeclaration(
+                        "ms-cloud",
+                        USER_NAME,
+                        droppedAt.minusSeconds(3600),
+                        "accepted",
+                        droppedAt
+                    )
+                );
+            integrationCrudServiceInMemory.initWith(List.of(stored.withAgentState(state)));
+
+            var agentState = target
+                .request()
+                .get()
+                .readEntity(io.gravitee.rest.api.management.v2.rest.model.Integration.class)
+                .getAgentState();
+
+            assertThat(agentState.getSelfHostedDroppedCount()).isEqualTo(1);
+            assertThat(agentState.getSelfHostedProductCount()).isEqualTo(1);
+            assertThat(agentState.getSelfHostedDeclarations())
+                .extracting(IntegrationSelfHostedDeclaration::getMessagingServiceId, IntegrationSelfHostedDeclaration::getDroppedAt)
+                .containsExactlyInAnyOrder(tuple("ms-onprem", null), tuple("ms-cloud", droppedAt.atOffset(ZoneOffset.UTC)));
+        }
+
+        @Test
         void should_declare_a_broker_self_hosted_and_show_it_in_the_integration() {
             var response = target
                 .path("/self-hosted-brokers/ms-onprem")

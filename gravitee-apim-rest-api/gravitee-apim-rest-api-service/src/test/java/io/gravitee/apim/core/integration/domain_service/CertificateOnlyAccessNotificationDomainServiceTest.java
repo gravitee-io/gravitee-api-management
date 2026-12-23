@@ -157,7 +157,7 @@ class CertificateOnlyAccessNotificationDomainServiceTest {
         var unresolved = new IntegrationAgentState.Broker("ms-onprem", null, null, null, null, null, null);
         var held = state(Map.of("product-1", List.of(unresolved)));
         var declared = held.withSelfHostedDeclaration(
-            new IntegrationAgentState.SelfHostedDeclaration("ms-onprem", "admin", Instant.parse("2026-12-22T10:00:00Z"), "accepted")
+            new IntegrationAgentState.SelfHostedDeclaration("ms-onprem", "admin", Instant.parse("2026-12-22T10:00:00Z"), "accepted", null)
         );
 
         service.notifyNewHolds(integration, IntegrationAgentState.initial(), declared, ORGANIZATION_ID);
@@ -172,7 +172,7 @@ class CertificateOnlyAccessNotificationDomainServiceTest {
         var named = new IntegrationAgentState.Broker("ms-1", "cloud-1", "EXISTS", "ENABLED", "REACHABLE", null, "vpn-orders");
         var unresolved = new IntegrationAgentState.Broker("ms-onprem", null, null, null, null, null, null);
         var declared = state(Map.of("product-1", List.of(named, unresolved))).withSelfHostedDeclaration(
-            new IntegrationAgentState.SelfHostedDeclaration("ms-onprem", "admin", Instant.parse("2026-12-22T10:00:00Z"), "accepted")
+            new IntegrationAgentState.SelfHostedDeclaration("ms-onprem", "admin", Instant.parse("2026-12-22T10:00:00Z"), "accepted", null)
         );
 
         service.notifyNewHolds(integration, IntegrationAgentState.initial(), declared, ORGANIZATION_ID);

@@ -45,4 +45,7 @@ public interface TriggerNotificationDomainService {
     );
 
     void triggerPortalNotification(String organizationId, String environmentId, final PortalHookContext context);
+
+    /** Also sends the notification to these recipients, on top of the ones configured for the hook. */
+    void triggerPortalNotification(String organizationId, String environmentId, PortalHookContext context, List<Recipient> recipients);
 }

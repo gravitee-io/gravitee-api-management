@@ -440,6 +440,25 @@ class NotifierServiceImplTest {
         }
 
         @Test
+        void should_notify_the_given_recipients_of_a_portal_hook_when_the_environment_has_no_notification_config() {
+            final Map<String, Object> params = Map.of();
+            final ExecutionContext executionContext = new ExecutionContext("org-1", "env-1");
+            final var hook = PortalHook.SELF_HOSTED_BROKER_DROPPED;
+
+            cut.trigger(executionContext, hook, params, List.of(Recipient.email("admin@gio.test"), Recipient.portalUser("admin-id")));
+
+            verify(portalNotificationService).create(
+                eq(executionContext),
+                eq(hook),
+                argThat(users -> users.equals(List.of("admin-id"))),
+                eq(params)
+            );
+            final ArgumentCaptor<Collection<String>> recipientsCaptor = ArgumentCaptor.forClass(Collection.class);
+            verify(emailNotifierService).trigger(eq(executionContext), eq(hook), eq(params), recipientsCaptor.capture());
+            assertThat(recipientsCaptor.getValue()).containsExactly("admin@gio.test");
+        }
+
+        @Test
         @SneakyThrows
         void should_deliver_portal_notifications_for_organization_scoped_hook() {
             final Map<String, Object> params = Map.of();

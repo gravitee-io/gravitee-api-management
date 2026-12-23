@@ -37,6 +37,10 @@ public class TriggerNotificationDomainServiceInMemory implements TriggerNotifica
     private final List<HookContext> hookNotifications = new ArrayList<>();
     private final List<ApplicationNotification> applicationNotifications = new ArrayList<>();
     private final List<PortalHookContext> portalNotifications = new ArrayList<>();
+    private final List<PortalNotification> portalRecipients = new ArrayList<>();
+
+    public record PortalNotification(Recipient recipient, PortalHookContext context) {}
+
     private final List<ApiHookContext> primaryOwnerNotifications = new ArrayList<>();
     private RuntimeException primaryOwnerNotificationFailure;
 
@@ -90,6 +94,17 @@ public class TriggerNotificationDomainServiceInMemory implements TriggerNotifica
         portalNotifications.add(hookContext);
     }
 
+    @Override
+    public void triggerPortalNotification(
+        String organizationId,
+        String environmentId,
+        PortalHookContext context,
+        List<Recipient> recipients
+    ) {
+        portalNotifications.add(context);
+        recipients.forEach(recipient -> portalRecipients.add(new PortalNotification(recipient, context)));
+    }
+
     public List<HookContext> getHookNotifications() {
         return Collections.unmodifiableList(hookNotifications);
     }
@@ -100,6 +115,11 @@ public class TriggerNotificationDomainServiceInMemory implements TriggerNotifica
 
     public List<PortalHookContext> getPortalNotifications() {
         return Collections.unmodifiableList(portalNotifications);
+    }
+
+    /** The portal notifications sent to recipients given by the caller. */
+    public List<PortalNotification> getPortalRecipients() {
+        return Collections.unmodifiableList(portalRecipients);
     }
 
     /** The API notifications also sent to the API's primary owner. */
@@ -117,6 +137,7 @@ public class TriggerNotificationDomainServiceInMemory implements TriggerNotifica
         hookNotifications.clear();
         applicationNotifications.clear();
         portalNotifications.clear();
+        portalRecipients.clear();
         primaryOwnerNotifications.clear();
     }
 }

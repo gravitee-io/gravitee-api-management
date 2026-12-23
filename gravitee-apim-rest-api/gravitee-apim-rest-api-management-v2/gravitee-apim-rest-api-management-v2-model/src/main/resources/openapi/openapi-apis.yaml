@@ -6610,6 +6610,9 @@ components:
                 selfHostedProductCount:
                     type: integer
                     description: How many provider products have a broker that is not checked because it is declared self-hosted
+                selfHostedDroppedCount:
+                    type: integer
+                    description: How many self-hosted declarations a status sync dropped because their broker resolved in Solace Cloud
         IntegrationProductCertificateOnlyAccess:
             type: object
             properties:
@@ -6650,6 +6653,10 @@ components:
                 acceptance:
                     type: string
                     description: The admin's written acceptance of the self-hosted prerequisite
+                droppedAt:
+                    type: string
+                    format: date-time
+                    description: When a status sync found the broker in Solace Cloud and dropped the declaration
                 prerequisite:
                     type: string
                     description: The prerequisite the declaration accepts, only in the answer to a declaration

@@ -567,7 +567,7 @@ class IntegrationAgentStateTest {
                 .withBrokers(Map.of("product-1", List.of()))
                 .withProductPlanSettings(Map.of())
                 .withStatusSyncFailure("other failure")
-                .withSelfHostedDeclaration(new IntegrationAgentState.SelfHostedDeclaration("ms-1", "admin", START, "accepted"))
+                .withSelfHostedDeclaration(new IntegrationAgentState.SelfHostedDeclaration("ms-1", "admin", START, "accepted", null))
                 .organizationRead(null);
 
             assertThat(changed.heldSince()).isEqualTo(START);
@@ -582,7 +582,8 @@ class IntegrationAgentStateTest {
             "ms-onprem",
             "admin",
             Instant.parse("2026-12-22T10:00:00Z"),
-            "accepted"
+            "accepted",
+            null
         );
 
         private final IntegrationAgentState declared = new IntegrationAgentState(
@@ -618,6 +619,56 @@ class IntegrationAgentStateTest {
         }
 
         @Test
+        void should_check_a_dropped_declaration_in_the_certificate_only_access() {
+            var dropped = declared.withSelfHostedDeclarationsDropped(List.of(DECLARATION), Instant.parse("2026-12-22T11:00:00Z"));
+
+            var access = dropped.certificateOnlyAccess("Orders", "product-1");
+
+            assertThat(access.confirmed()).isFalse();
+            assertThat(access.selfHosted()).isEmpty();
+        }
+
+        @Test
+        void should_drop_only_the_declaration_whose_broker_resolves() {
+            var other = new IntegrationAgentState.SelfHostedDeclaration(
+                "ms-other",
+                "admin",
+                Instant.parse("2026-12-22T10:00:00Z"),
+                "accepted",
+                null
+            );
+            var state = declared
+                .withBrokers(
+                    Map.of(
+                        "product-1",
+                        List.of(
+                            new IntegrationAgentState.Broker("ms-onprem", "cs-1", "EXISTS", null, null, null, null),
+                            new IntegrationAgentState.Broker("ms-other", null, null, null, null, null, null)
+                        )
+                    )
+                )
+                .withSelfHostedDeclaration(other);
+
+            var dropped = state.withSelfHostedDeclarationsDropped(
+                state.resolvedSelfHostedDeclarations(),
+                Instant.parse("2026-12-22T11:00:00Z")
+            );
+
+            assertThat(dropped.selfHostedDeclaration("ms-onprem")).hasValueSatisfying(declaration ->
+                assertThat(declaration.holds()).isFalse()
+            );
+            assertThat(dropped.selfHostedDeclaration("ms-other")).contains(other);
+        }
+
+        @Test
+        void should_resolve_a_broker_only_when_solace_cloud_found_its_service() {
+            assertThat(new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", null, null, null, null).resolves()).isTrue();
+            assertThat(new IntegrationAgentState.Broker("ms-1", null, "EXISTS", null, null, null, null).resolves()).isFalse();
+            assertThat(new IntegrationAgentState.Broker("ms-1", " ", "EXISTS", null, null, null, null).resolves()).isFalse();
+            assertThat(new IntegrationAgentState.Broker("ms-1", "cs-1", "DOES_NOT_EXIST", null, null, null, null).resolves()).isFalse();
+        }
+
+        @Test
         void should_find_a_broker_under_any_product() {
             var state = declared.withBrokers(
                 Map.of(
@@ -636,7 +687,7 @@ class IntegrationAgentStateTest {
 
         @Test
         void should_keep_the_other_declarations_on_a_withdrawal() {
-            var other = new IntegrationAgentState.SelfHostedDeclaration("ms-other", "admin", DECLARATION.declaredAt(), "accepted");
+            var other = new IntegrationAgentState.SelfHostedDeclaration("ms-other", "admin", DECLARATION.declaredAt(), "accepted", null);
 
             var state = declared.withSelfHostedDeclaration(other).withoutSelfHostedDeclaration("ms-onprem");
 

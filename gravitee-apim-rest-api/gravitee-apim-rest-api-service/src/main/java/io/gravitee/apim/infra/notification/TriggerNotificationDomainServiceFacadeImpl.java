@@ -146,6 +146,17 @@ public class TriggerNotificationDomainServiceFacadeImpl implements TriggerNotifi
         notifierService.trigger(new ExecutionContext(organizationId, environmentId), context.getHook(), notificationParameters);
     }
 
+    @Override
+    public void triggerPortalNotification(
+        String organizationId,
+        String environmentId,
+        PortalHookContext context,
+        List<Recipient> recipients
+    ) {
+        var notificationParameters = templateDataFetcher.fetchData(organizationId, context);
+        notifierService.trigger(new ExecutionContext(organizationId, environmentId), context.getHook(), notificationParameters, recipients);
+    }
+
     private static boolean missingCertificateData(ApplicationHook hook, Map<String, Object> notificationParameters) {
         return switch (hook) {
             case CSR_UPLOAD, CERTIFICATE_UPLOADED, CERTIFICATE_EXPIRY -> !notificationParameters.containsKey(

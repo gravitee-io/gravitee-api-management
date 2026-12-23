@@ -266,6 +266,11 @@ public class EmailNotificationBuilder {
             "federatedApisIngestionComplete.html",
             "Federated APIs ingestion complete for Integration ${integration.name}"
         ),
+        PORTAL_SELF_HOSTED_BROKER_DROPPED(
+            PortalHook.SELF_HOSTED_BROKER_DROPPED,
+            "selfHostedBrokerDropped.html",
+            "Self-hosted declaration dropped for Integration ${integration.name}"
+        ),
         TEMPLATES_FOR_ACTION_USER_REGISTRATION(
             ActionHook.USER_REGISTRATION,
             "userRegistration.html",

@@ -1,0 +1,11 @@
+<html>
+	<body>
+		<header style="text-align: center;">
+			<#include "header.html" />
+		</header>
+		<div style="margin-top: 50px; color: #424e5a;">
+			<p>Messaging service <code>${messagingServiceId?html}</code> of Integration <b>${integration.name?html}</b> was declared self-hosted, and the last status sync found it in Solace Cloud.</p>
+			<p>Its self-hosted declaration is dropped: Gravitee checks certificate-only access on this broker again for new mTLS approvals.</p>
+		</div>
+	</body>
+</html>

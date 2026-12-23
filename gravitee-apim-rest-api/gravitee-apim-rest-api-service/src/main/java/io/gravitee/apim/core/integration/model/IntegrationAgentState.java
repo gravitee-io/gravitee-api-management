@@ -117,7 +117,12 @@ public record IntegrationAgentState(
         String managementPort,
         Instant issueSince,
         String msgVpnName
-    ) {}
+    ) {
+        /** A successful Solace Cloud read found the service. */
+        public boolean resolves() {
+            return cloudServiceId != null && !cloudServiceId.isBlank() && "EXISTS".equals(serviceState);
+        }
+    }
 
     /**
      * An environment admin declared this messaging service self-hosted: Gravitee does not check certificate-only access on it
@@ -125,8 +130,19 @@ public record IntegrationAgentState(
      *
      * @param declaredBy the id of the admin who declared it
      * @param acceptance the admin's written acceptance of the self-hosted prerequisite
+     * @param droppedAt when a status sync found the service in Solace Cloud and dropped the declaration, null while it holds
      */
-    public record SelfHostedDeclaration(String messagingServiceId, String declaredBy, Instant declaredAt, String acceptance) {}
+    public record SelfHostedDeclaration(
+        String messagingServiceId,
+        String declaredBy,
+        Instant declaredAt,
+        String acceptance,
+        Instant droppedAt
+    ) {
+        public boolean holds() {
+            return droppedAt == null;
+        }
+    }
 
     /**
      * The agent connected with these capabilities and this organization read (null or blank when the read failed).
@@ -431,9 +447,45 @@ public record IntegrationAgentState(
         );
     }
 
+    /** The declarations that hold while their broker now resolves in Solace Cloud. */
+    public List<SelfHostedDeclaration> resolvedSelfHostedDeclarations() {
+        return declarations()
+            .stream()
+            .filter(SelfHostedDeclaration::holds)
+            .filter(declaration -> brokerOf(declaration.messagingServiceId()).filter(Broker::resolves).isPresent())
+            .toList();
+    }
+
+    /** Marks these declarations dropped, keeping them so that the integration state shows the drop. */
+    public IntegrationAgentState withSelfHostedDeclarationsDropped(List<SelfHostedDeclaration> dropped, Instant at) {
+        if (dropped.isEmpty()) {
+            return this;
+        }
+        return withDeclarations(
+            declarations()
+                .stream()
+                .map(declaration ->
+                    dropped.contains(declaration)
+                        ? new SelfHostedDeclaration(
+                            declaration.messagingServiceId(),
+                            declaration.declaredBy(),
+                            declaration.declaredAt(),
+                            declaration.acceptance(),
+                            at
+                        )
+                        : declaration
+                )
+                .toList()
+        );
+    }
+
     /** Whether the product only lets clients in with a certificate, the brokers declared self-hosted taken into account. */
     public CertificateOnlyAccess certificateOnlyAccess(String product, String productId) {
-        var declared = declarations().stream().map(SelfHostedDeclaration::messagingServiceId).collect(Collectors.toSet());
+        var declared = declarations()
+            .stream()
+            .filter(SelfHostedDeclaration::holds)
+            .map(SelfHostedDeclaration::messagingServiceId)
+            .collect(Collectors.toSet());
         return CertificateOnlyAccess.of(product, brokersOf(productId), declared);
     }
 
