@@ -85,9 +85,12 @@ class GetObservabilityFilterDefinitionsUseCaseTest {
             new GetObservabilityFilterDefinitionsUseCase.Input(ORGANIZATION, ENVIRONMENT, Set.of(Signal.LOGS), Set.of())
         );
 
-        // Every returned spec must declare LOGS; analytics-only filters (e.g. GATEWAY) drop out.
+        // Every returned spec must declare LOGS. Zone stays analytics-only; the dashboard dimensions do not.
         assertThat(output.filters()).allSatisfy(spec -> assertThat(spec.signals()).contains(Signal.LOGS));
-        assertThat(output.filters()).extracting(FilterSpec::name).contains("API", "URI").doesNotContain("GATEWAY", "HOST");
+        assertThat(output.filters())
+            .extracting(FilterSpec::name)
+            .contains("API", "URI", "GATEWAY", "HOST", "HTTP_PATH", "HTTP_PATH_MAPPING", "CONSUMER_IP")
+            .doesNotContain("ZONE");
     }
 
     @Test
@@ -143,10 +146,18 @@ class GetObservabilityFilterDefinitionsUseCaseTest {
             "HTTP_GATEWAY_RESPONSE_TIME",
             "ERROR_KEY",
             "REQUEST_ID",
-            "TRANSACTION_ID"
+            "TRANSACTION_ID",
+            "HTTP_PATH",
+            "HTTP_PATH_MAPPING",
+            "HOST",
+            "GATEWAY",
+            "CONSUMER_IP",
+            "GEO_IP_COUNTRY",
+            "HTTP_USER_AGENT_OS_NAME",
+            "HTTP_USER_AGENT_DEVICE"
         );
-        // A Message API records no connection-level body and no backend endpoint.
-        assertThat(names).doesNotContain("PAYLOAD", "ENDPOINT");
+        // A Message API records no connection-level body and no backend endpoint. Zone is not a logs filter.
+        assertThat(names).doesNotContain("PAYLOAD", "ENDPOINT", "ZONE");
     }
 
     @Nested

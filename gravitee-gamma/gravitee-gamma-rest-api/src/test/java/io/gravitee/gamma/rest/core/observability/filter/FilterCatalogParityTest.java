@@ -60,13 +60,15 @@ class FilterCatalogParityTest {
 
     /**
      * The connection document of a Message API carries these fields, and the engine's Message search applies each
-     * through the HTTP field it reads: the filter is offered on Message screens.
+     * through the HTTP field it reads. Logs match that same field, so the filter is offered on both signals.
      */
     @ParameterizedTest
     @ValueSource(
         strings = {
             "GATEWAY",
-            "ZONE",
+            "HOST",
+            "HTTP_PATH",
+            "HTTP_PATH_MAPPING",
             "GEO_IP_CITY",
             "GEO_IP_CONTINENT",
             "GEO_IP_COUNTRY",
@@ -74,10 +76,9 @@ class FilterCatalogParityTest {
             "CONSUMER_IP",
             "HTTP_USER_AGENT_DEVICE",
             "HTTP_USER_AGENT_OS_NAME",
-            "HTTP_PATH_MAPPING",
         }
     )
-    void should_offer_for_message_an_analytics_filter_the_message_search_applies(String name) {
+    void should_offer_for_message_a_connection_dimension_on_logs_and_analytics(String name) {
         var engineName = Filter.Name.valueOf(name);
 
         assertThat(FilterAdapter.outcome(AnalyticsSearchPath.MESSAGE, engineName)).isEqualTo(FilterOutcome.APPLIED);
@@ -85,9 +86,17 @@ class FilterCatalogParityTest {
             .isNotBlank()
             .isEqualTo(new HTTPFieldResolver().fromFilter(engineName));
         assertThat(StaticFilters.valueOf(name).toSpec()).satisfies(spec -> {
-            assertThat(spec.signals()).containsExactly(Signal.ANALYTICS);
+            assertThat(spec.signals()).containsExactlyInAnyOrder(Signal.LOGS, Signal.ANALYTICS);
             assertThat(spec.apiTypes()).contains(ApiType.MESSAGE);
         });
+    }
+
+    /** Zone is a dashboard dimension the logs search does not serve. */
+    @Test
+    void should_keep_zone_on_analytics_only() {
+        assertThat(FilterAdapter.outcome(AnalyticsSearchPath.MESSAGE, Filter.Name.ZONE)).isEqualTo(FilterOutcome.APPLIED);
+        assertThat(StaticFilters.ZONE.toSpec().signals()).containsExactly(Signal.ANALYTICS);
+        assertThat(StaticFilters.ZONE.toSpec().apiTypes()).contains(ApiType.MESSAGE);
     }
 
     /** The end user is a field of the connection document too: offered on Message screens, for logs and analytics alike. */

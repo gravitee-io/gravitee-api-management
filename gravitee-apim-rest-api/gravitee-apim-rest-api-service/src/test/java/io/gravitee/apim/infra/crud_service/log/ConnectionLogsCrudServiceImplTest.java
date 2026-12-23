@@ -638,6 +638,43 @@ class ConnectionLogsCrudServiceImplTest {
             assertThat(metricsQuery().getFilter().getUri()).isNull();
             assertThat(metricsQuery().getFilter().getEndpoint()).isEqualTo("https://backend.example.com");
         }
+
+        @Test
+        void should_pass_dashboard_dimensions_to_the_metrics_search_only() throws AnalyticsException {
+            bodyMatches(new ConnectionLogRequestIds(List.of("r-1"), true));
+            metricsFound(new LogResponse<>(1, List.of(Metrics.builder().requestId("r-1").build())));
+
+            search(
+                SearchLogsFilters.builder()
+                    .from(0L)
+                    .to(1L)
+                    .bodyText("needle")
+                    .dimensions(
+                        List.of(
+                            new SearchLogsFilters.DimensionCondition(
+                                "CONSUMER_IP",
+                                SearchLogsFilters.DimensionCondition.Operator.EQ,
+                                List.of("10.0.0.8")
+                            ),
+                            new SearchLogsFilters.DimensionCondition(
+                                "HTTP_PATH",
+                                SearchLogsFilters.DimensionCondition.Operator.EQ,
+                                List.of("/orders")
+                            )
+                        )
+                    )
+                    .build(),
+                new PageableImpl(1, 10)
+            );
+
+            assertThat(bodySearchFilter().getUri()).isNull();
+            assertThat(metricsQuery().getFilter().getUri()).isNull();
+            assertThat(metricsQuery().getFilter().getEndpoint()).isNull();
+            assertThat(metricsQuery().getFilter().getDimensions()).containsExactly(
+                new MetricsQuery.Filter.DimensionCondition("CONSUMER_IP", Filter.Operator.EQ, List.of("10.0.0.8")),
+                new MetricsQuery.Filter.DimensionCondition("HTTP_PATH", Filter.Operator.EQ, List.of("/orders"))
+            );
+        }
     }
 
     @Nested

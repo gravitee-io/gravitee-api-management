@@ -378,6 +378,12 @@ public class ConnectionLogsCrudServiceInMemory implements ConnectionLogsCrudServ
             }
         }
 
+        if (!CollectionUtils.isEmpty(logsFilters.dimensions())) {
+            for (var condition : logsFilters.dimensions()) {
+                predicate = predicate.and(connectionLog -> matchesDimension(condition, connectionLog));
+            }
+        }
+
         return predicate;
     }
 
@@ -386,6 +392,19 @@ public class ConnectionLogsCrudServiceInMemory implements ConnectionLogsCrudServ
             return false;
         }
         return match.prefixes().stream().anyMatch(stored::startsWith) || match.exact().contains(stored);
+    }
+
+    /**
+     * The stored row keeps host and gateway. Any other dimension is absent here, so it matches nothing:
+     * a condition must not leave the row in the result.
+     */
+    private static boolean matchesDimension(SearchLogsFilters.DimensionCondition condition, BaseConnectionLog connectionLog) {
+        var stored = switch (condition.name()) {
+            case "HOST" -> connectionLog.getHost();
+            case "GATEWAY" -> connectionLog.getGateway();
+            default -> null;
+        };
+        return stored != null && condition.values().contains(stored);
     }
 
     private static boolean matches(SearchLogsFilters.AdditionalMetricCondition condition, Map<String, Object> additionalMetrics) {

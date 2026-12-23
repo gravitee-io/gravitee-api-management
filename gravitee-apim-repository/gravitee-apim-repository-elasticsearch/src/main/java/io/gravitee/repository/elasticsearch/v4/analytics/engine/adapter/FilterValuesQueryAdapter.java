@@ -15,7 +15,6 @@
  */
 package io.gravitee.repository.elasticsearch.v4.analytics.engine.adapter;
 
-import com.google.common.net.InetAddresses;
 import io.gravitee.repository.analytics.engine.api.query.TrafficScope;
 import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Aggs;
 import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Limits;
@@ -24,6 +23,7 @@ import io.gravitee.repository.elasticsearch.utils.ElasticsearchDsl.Tokens;
 import io.gravitee.repository.elasticsearch.v4.log.adapter.connection.RequestV2MetricsV4Fields;
 import io.gravitee.repository.elasticsearch.v4.shared.EntrypointScopeClause;
 import io.gravitee.repository.log.v4.model.analytics.FilterValuesQuery;
+import io.gravitee.repository.log.v4.model.connection.IpAddressLiterals;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import java.util.ArrayList;
@@ -122,21 +122,12 @@ public class FilterValuesQueryAdapter {
     private static JsonObject valueClause(String field, String typed) {
         if (IP_FIELDS.contains(field)) {
             // An `ip` field takes neither a prefix nor a case-insensitive term: Elasticsearch refuses both.
-            return isIpAddress(typed)
+            return IpAddressLiterals.isLiteral(typed)
                 ? JsonObject.of(Query.TERM, JsonObject.of(field, typed))
                 : JsonObject.of("match_none", JsonObject.of());
         }
         // A prefix, never a substring: a leading wildcard would walk every term of the field.
         var prefix = JsonObject.of(Query.VALUE, typed, Query.CASE_INSENSITIVE, true);
         return JsonObject.of(Query.PREFIX, JsonObject.of(field, prefix));
-    }
-
-    /**
-     * A full IPv4 or IPv6 address written as a literal, parsed without any lookup: a host name is never resolved. A
-     * range ({@code 10.0.0.0/8}) or a scope id ({@code fe80::1%en0}) is no stored address, although Elasticsearch
-     * would accept either on an {@code ip} field.
-     */
-    private static boolean isIpAddress(String typed) {
-        return typed.indexOf('%') < 0 && InetAddresses.isInetAddress(typed);
     }
 }

@@ -111,6 +111,73 @@ class ConnectionLogsCrudServiceInMemoryTest {
     }
 
     @Test
+    void should_keep_a_call_whose_host_is_one_of_the_dimension_values() {
+        var storage = new ConnectionLogsCrudServiceInMemory();
+        storage.initWithConnectionLogs(
+            List.of(
+                BaseConnectionLog.builder()
+                    .apiId("api-1")
+                    .requestId("match")
+                    .timestamp("2024-01-02T00:00:00.000Z")
+                    .host("api.example.com")
+                    .build(),
+                BaseConnectionLog.builder()
+                    .apiId("api-1")
+                    .requestId("other")
+                    .timestamp("2024-01-02T00:00:00.000Z")
+                    .host("other.example.com")
+                    .build()
+            )
+        );
+
+        var matches = storage.searchApiConnectionLogs(
+            new ExecutionContext("org", "env"),
+            Set.of("api-1"),
+            SearchLogsFilters.builder()
+                .dimensions(
+                    List.of(
+                        new SearchLogsFilters.DimensionCondition(
+                            "HOST",
+                            SearchLogsFilters.DimensionCondition.Operator.IN,
+                            List.of("api.example.com")
+                        )
+                    )
+                )
+                .build(),
+            new PageableImpl(1, 10),
+            List.of(DefinitionVersion.V4)
+        );
+
+        assertThat(matches.logs()).extracting(BaseConnectionLog::getRequestId).containsExactly("match");
+    }
+
+    @Test
+    void should_drop_every_call_for_a_dimension_the_row_does_not_store() {
+        var storage = new ConnectionLogsCrudServiceInMemory();
+        storage.initWithConnectionLogs(List.of(log("one", "https://backend.example.com")));
+
+        var matches = storage.searchApiConnectionLogs(
+            new ExecutionContext("org", "env"),
+            Set.of("api-1"),
+            SearchLogsFilters.builder()
+                .dimensions(
+                    List.of(
+                        new SearchLogsFilters.DimensionCondition(
+                            "CONSUMER_IP",
+                            SearchLogsFilters.DimensionCondition.Operator.EQ,
+                            List.of("10.0.0.8")
+                        )
+                    )
+                )
+                .build(),
+            new PageableImpl(1, 10),
+            List.of(DefinitionVersion.V4)
+        );
+
+        assertThat(matches.logs()).isEmpty();
+    }
+
+    @Test
     void should_keep_every_call_when_no_endpoint_prefix_is_set() {
         var storage = new ConnectionLogsCrudServiceInMemory();
         storage.initWithConnectionLogs(List.of(log("one", null), log("two", "https://backend.example.com")));
