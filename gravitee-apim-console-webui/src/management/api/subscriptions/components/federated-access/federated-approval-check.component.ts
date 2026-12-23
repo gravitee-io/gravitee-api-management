@@ -21,7 +21,7 @@ import { COULD_NOT_BE_LOADED } from './federated-access';
 
 import { Subscription } from '../../../../../entities/management-api-v2';
 
-/** What to check on the brokers before approving a pending mTLS subscription. Shows nothing on another subscription. */
+/** What to check on the brokers before approving a pending mTLS subscription, and why an approval or a recreation is on hold. */
 @Component({
   selector: 'federated-approval-check',
   templateUrl: './federated-approval-check.component.html',
@@ -36,5 +36,9 @@ export class FederatedApprovalCheckComponent {
     const { status, plan } = this.subscription();
     return status === 'PENDING' && plan?.security?.type === 'MTLS';
   });
+  /** What waits: the approval of a pending subscription, or the recreation of the access of an accepted one. */
+  protected heldAction = computed(() =>
+    this.isPendingMtls() ? 'approval' : this.subscription().status === 'ACCEPTED' ? 'recreation' : undefined,
+  );
   protected holdUnavailable = computed(() => this.subscription().unavailableFacts?.includes('APPROVAL_HOLD'));
 }

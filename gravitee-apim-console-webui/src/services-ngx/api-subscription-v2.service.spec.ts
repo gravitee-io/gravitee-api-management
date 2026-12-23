@@ -281,6 +281,23 @@ describe('ApiSubscriptionV2Service', () => {
     });
   });
 
+  describe.each(['recreate', 'release'] as const)('%s', action => {
+    it('should call API', done => {
+      const subscription = fakeSubscription({ id: 'my-subscription' });
+      apiSubscriptionV2Service[action]('my-subscription', API_ID).subscribe(response => {
+        expect(response).toEqual(subscription);
+        done();
+      });
+
+      const req = httpTestingController.expectOne({
+        url: `${CONSTANTS_TESTING.env.v2BaseURL}/apis/${API_ID}/subscriptions/my-subscription/_${action}`,
+        method: 'POST',
+      });
+      expect(req.request.body).toEqual({});
+      req.flush(subscription);
+    });
+  });
+
   describe('verify', () => {
     it('should call the endpoint', done => {
       const apiId = 'my-api-id';

@@ -17,6 +17,7 @@ import { SubscriptionConsumerConfiguration } from './subscriptionConsumerConfigu
 import { SubscriptionConsumerStatus } from './subscriptionConsumerStatus';
 import {
   BrokerBasicAuthenticationRead,
+  DeletionWarning,
   SubscriptionApprovalHold,
   SubscriptionCertificateFlag,
   SubscriptionFederatedCertificate,
@@ -108,10 +109,15 @@ export interface Subscription {
   federatedMtlsCommonNameConfirmed?: boolean;
   /** A paused federated mTLS subscription keeps its access on the broker. */
   brokerAccessStillLive?: boolean;
-  /** Pending federated mTLS subscriptions only, on single reads. */
+  /** Federated mTLS subscriptions only, on single reads, while an approval or a recreation is on hold. */
   approvalHold?: SubscriptionApprovalHold;
-  /** Pending federated mTLS subscriptions only, on single reads: where the approval creates the client username. */
+  /**
+   * Federated mTLS subscriptions only, on single reads, when pending or not found in Solace: where the approval or the recreation
+   * creates the client username.
+   */
   approvalBrokers?: BrokerBasicAuthenticationRead[];
+  /** On the answer of a close or a release of a federated mTLS subscription only. */
+  deletionWarning?: DeletionWarning;
   /** The facts above that could not be loaded, as opposed to having no value. */
   unavailableFacts?: SubscriptionUnavailableFact[];
 

@@ -782,6 +782,272 @@ describe('ApiSubscriptionEditComponent', () => {
     });
   });
 
+  describe('Solace actions', () => {
+    const SOLACE_API = fakeApiFederated({
+      id: API_ID,
+      originContext: { origin: 'INTEGRATION', integrationId: 'integration', integrationName: 'Solace', provider: 'solace' },
+    });
+    const NOT_FOUND_MTLS = (): Subscription => ({
+      ...BASIC_SUBSCRIPTION(),
+      plan: { id: 'mtls-plan', name: 'mTLS plan', security: { type: 'MTLS' } },
+      providerAccess: { status: 'NOT_FOUND' },
+      metadata: { identityConfirmed: 'true', registrationId: 'registration' },
+      federatedMtlsCommonName: '<b>client</b>',
+      approvalBrokers: [{ messagingServiceId: 'service-1', msgVpnName: 'vpn-1' }, { messagingServiceId: 'service-2' }],
+    });
+    const CLOSED_BY_SOLACE = (): Subscription => ({
+      ...NOT_FOUND_MTLS(),
+      status: 'CLOSED',
+      providerAccess: { status: 'REVOKED', closedBySolace: 'REVOKED' },
+    });
+
+    const initSolace = async (subscription: Subscription, api: GenericApi = SOLACE_API, permissions?: string[]) => {
+      await initComponent({ subscription, api, permissions });
+      expectApiKeyListGet();
+      fixture.detectChanges();
+    };
+    const buttons = (text: string) => loader.getAllHarnesses(MatButtonHarness.with({ text }));
+    const openDialog = async (button: string, id: string) => {
+      await (await buttons(button))[0].click();
+      return rootLoader.getHarness(MatDialogHarness.with({ selector: `#${id}` }));
+    };
+    const confirm = async (button: string, id: string, confirmButton: string) => {
+      const dialog = await openDialog(button, id);
+      await (await dialog.getHarness(MatButtonHarness.with({ text: confirmButton }))).click();
+    };
+    const recreate = () => confirm('Recreate in Solace', 'confirmRecreateSubscriptionDialog', 'Recreate');
+    const release = () => confirm('Release', 'confirmReleaseSubscriptionDialog', 'Release');
+    const close = () => confirm('Close subscription', 'confirmCloseSubscriptionDialog', 'Close');
+    const expectAction = (action: string) =>
+      httpTestingController.expectOne({
+        url: `${CONSTANTS_TESTING.env.v2BaseURL}/apis/${API_ID}/subscriptions/${SUBSCRIPTION_ID}/${action}`,
+        method: 'POST',
+      });
+    const expectReload = (subscription: Subscription, api: GenericApi = SOLACE_API) => {
+      expectApiSubscriptionGet(subscription);
+      expectApiKeyListGet();
+      expectApiGet(api);
+      fixture.detectChanges();
+    };
+    const text = (testId: string): string | undefined =>
+      fixture.nativeElement.querySelector(`[data-testid="${testId}"]`)?.textContent.replace(/\s+/g, ' ').trim();
+
+    it('should name the client username and the Message VPNs before recreating an mTLS access', async () => {
+      await initSolace(NOT_FOUND_MTLS());
+      const content = await (await openDialog('Recreate in Solace', 'confirmRecreateSubscriptionDialog')).getContentText();
+      expect(content).toContain('Client username (certificate CN): <b>client</b>');
+      expect(content).toContain('Message VPNs: vpn-1, Message VPN of service-2 (could not be loaded)');
+      expect(content).toContain('An existing broker client username with this CN is taken over');
+      expect(content).toContain('sent later, to the Message VPNs the product has at that time');
+      expect(content).toContain('Closing the subscription stops it');
+      expect(content).toContain('"Close in Gravitee only"');
+    });
+
+    it.each<[string, Partial<Subscription>]>([
+      ['are absent', { approvalBrokers: undefined, unavailableFacts: ['APPROVAL_BROKERS'] }],
+      ['are empty', { approvalBrokers: [] }],
+    ])('should say that the Message VPNs could not be loaded when they %s', async (_, missing) => {
+      await initSolace({ ...NOT_FOUND_MTLS(), ...missing });
+      const content = await (await openDialog('Recreate in Solace', 'confirmRecreateSubscriptionDialog')).getContentText();
+      expect(content).toContain('Message VPNs: could not be loaded');
+    });
+
+    it('should say that the client username could not be loaded before recreating', async () => {
+      await initSolace({ ...NOT_FOUND_MTLS(), federatedMtlsCommonName: undefined });
+      const content = await (await openDialog('Recreate in Solace', 'confirmRecreateSubscriptionDialog')).getContentText();
+      expect(content).toContain('Client username (certificate CN): could not be loaded');
+    });
+
+    it('should not speak of a client username before recreating another access', async () => {
+      await initSolace({ ...NOT_FOUND_MTLS(), plan: { id: 'plan', name: 'Plan', security: { type: 'OAUTH2' } } });
+      const content = await (await openDialog('Recreate in Solace', 'confirmRecreateSubscriptionDialog')).getContentText();
+      expect(content).toContain('sends the access request of this subscription to Solace again');
+      expect(content).not.toContain('username');
+      expect(content).not.toContain('Message VPN');
+    });
+
+    it('should send nothing when the recreation is cancelled', async () => {
+      await initSolace(NOT_FOUND_MTLS());
+      const dialog = await openDialog('Recreate in Solace', 'confirmRecreateSubscriptionDialog');
+      await (await dialog.getHarness(MatButtonHarness.with({ text: 'Cancel' }))).click();
+      httpTestingController.expectNone(req => req.method === 'POST');
+      expect(await (await buttons('Recreate in Solace'))[0].isDisabled()).toEqual(false);
+    });
+
+    it('should recreate the access and read the subscription again', async () => {
+      await initSolace(NOT_FOUND_MTLS());
+      await recreate();
+      const req = expectAction('_recreate');
+      expect(await (await buttons('Recreate in Solace'))[0].isDisabled()).toEqual(true);
+      expect(await (await buttons('Close subscription'))[0].isDisabled()).toEqual(true);
+
+      req.flush(NOT_FOUND_MTLS());
+      expect(fakeSnackBarService.success).toHaveBeenCalledWith('Access recreated in Solace');
+      expectReload({ ...NOT_FOUND_MTLS(), providerAccess: { status: 'UNKNOWN' } });
+      expect(await buttons('Recreate in Solace')).toHaveLength(0);
+      expect(await (await buttons('Close subscription'))[0].isDisabled()).toEqual(false);
+    });
+
+    it('should say that the recreation is on hold, why and since when', async () => {
+      const held: Subscription = {
+        ...NOT_FOUND_MTLS(),
+        approvalHold: { reason: 'Basic authentication is enabled', since: new Date('2026-12-02T10:00:00Z') },
+      };
+      await initSolace(NOT_FOUND_MTLS());
+      await recreate();
+      expectAction('_recreate').flush(held, { status: 202, statusText: 'Accepted' });
+      expect(fakeSnackBarService.success).toHaveBeenCalledWith('Recreation on hold: the subscription stays accepted');
+      expectReload(held);
+      expect(text('approval-check-hold')).toContain('Basic authentication is enabled');
+      expect(text('approval-check-hold')).toContain('Dec 2, 2026');
+    });
+
+    it('should show why a recreation is refused and offer it again', async () => {
+      await initSolace(NOT_FOUND_MTLS());
+      await recreate();
+      expectAction('_recreate').flush({ message: 'Already being recreated' }, { status: 400, statusText: 'Bad Request' });
+      expect(fakeSnackBarService.error).toHaveBeenCalledWith('Already being recreated');
+      expect(text('solace-result-unknown')).toBeUndefined();
+      expect(await (await buttons('Recreate in Solace'))[0].isDisabled()).toEqual(false);
+    });
+
+    it.each<[string, Partial<Subscription>]>([
+      ['found in Solace', { providerAccess: { status: 'GRANTED' } }],
+      ['paused', { status: 'PAUSED' }],
+      ['with an identity not confirmed', { metadata: { registrationId: 'registration' } }],
+      ['with no registration', { metadata: { identityConfirmed: 'true', registrationId: ' ' } }],
+      ['with no metadata', { metadata: undefined }],
+      ['of the Kubernetes operator', { origin: 'KUBERNETES' }],
+    ])('should not offer to recreate the access of a subscription %s', async (_, subscription) => {
+      await initSolace({ ...NOT_FOUND_MTLS(), ...subscription });
+      expect(await buttons('Recreate in Solace')).toHaveLength(0);
+    });
+
+    it('should offer no Solace action on a federated API of another provider', async () => {
+      const api = fakeApiFederated({
+        id: API_ID,
+        originContext: { origin: 'INTEGRATION', integrationId: 'integration', integrationName: 'AWS', provider: 'aws-api-gateway' },
+      });
+      await initSolace(NOT_FOUND_MTLS(), api);
+      expect(await buttons('Recreate in Solace')).toHaveLength(0);
+    });
+
+    it('should offer no Release on a federated API of another provider', async () => {
+      await initSolace(CLOSED_BY_SOLACE(), fakeApiV4({ id: API_ID }));
+      expect(await buttons('Release')).toHaveLength(0);
+    });
+
+    it('should release the access of a subscription closed by Solace and keep the warning until dismissed', async () => {
+      await initSolace(CLOSED_BY_SOLACE());
+      await release();
+      expectAction('_release').flush({
+        ...CLOSED_BY_SOLACE(),
+        deletionWarning: { messageVpns: ['vpn-1', 'vpn-2'], computed: true, message: 'The username may be deleted' },
+      });
+      expect(fakeSnackBarService.success).toHaveBeenCalledWith('Access released');
+      expectReload({ ...CLOSED_BY_SOLACE(), providerAccess: { closedBySolace: 'REVOKED', releasedAt: new Date() } });
+
+      expect(await buttons('Release')).toHaveLength(0);
+      expect(text('solace-deletion-warning')).toContain('The username may be deleted');
+      expect(text('solace-deletion-warning')).toContain('Message VPNs: vpn-1, vpn-2');
+
+      await (await buttons('Dismiss warning'))[0].click();
+      expect(text('solace-deletion-warning')).toBeUndefined();
+    });
+
+    it.each<[string, Partial<Subscription>]>([
+      ['not closed by Solace', { providerAccess: { status: 'GRANTED' } }],
+      ['already released', { providerAccess: { closedBySolace: 'REVOKED', releasedAt: new Date() } }],
+      ['whose access is deleted', { providerAccess: { closedBySolace: 'REVOKED', deletionState: 'DONE' } }],
+      ['of the Kubernetes operator', { origin: 'KUBERNETES' }],
+      ['still accepted', { status: 'ACCEPTED' }],
+    ])('should not offer to release a subscription %s', async (_, subscription) => {
+      await initSolace({ ...CLOSED_BY_SOLACE(), ...subscription });
+      expect(await buttons('Release')).toHaveLength(0);
+    });
+
+    it('should offer no action to a user who cannot update subscriptions', async () => {
+      await initSolace(CLOSED_BY_SOLACE(), SOLACE_API, ['api-subscription-r']);
+      expect(await buttons('Release')).toHaveLength(0);
+    });
+
+    it.each<[string, string, string, () => Subscription]>([
+      ['closing', 'Close subscription', 'confirmCloseSubscriptionDialog', NOT_FOUND_MTLS],
+      ['releasing', 'Release', 'confirmReleaseSubscriptionDialog', CLOSED_BY_SOLACE],
+    ])('should say what happens to the broker client username before %s an mTLS subscription', async (_, button, id, subscription) => {
+      await initSolace(subscription());
+      const content = await (await openDialog(button, id)).getContentText();
+      expect(content).toContain('The broker client username <b>client</b> may be deleted');
+      expect(content).toContain('Anything else using it on the same Message VPN loses access');
+      expect(content).toContain('Check the broker first');
+      expect(content).not.toContain('vpn-1');
+    });
+
+    it.each<[string, string, string, () => Subscription]>([
+      ['closing', 'Close subscription', 'confirmCloseSubscriptionDialog', NOT_FOUND_MTLS],
+      ['releasing', 'Release', 'confirmReleaseSubscriptionDialog', CLOSED_BY_SOLACE],
+    ])('should not speak of a client username before %s another subscription', async (_, button, id, subscription) => {
+      await initSolace({ ...subscription(), plan: { id: 'plan', name: 'Plan', security: { type: 'OAUTH2' } } });
+      expect(await (await openDialog(button, id)).getContentText()).not.toContain('username');
+    });
+
+    it('should say that the Message VPNs of a deletion warning could not be computed', async () => {
+      await initSolace(NOT_FOUND_MTLS());
+      await close();
+      expectAction('_close').flush({
+        ...NOT_FOUND_MTLS(),
+        deletionWarning: { messageVpns: [], computed: false, message: 'The username may be deleted' },
+      });
+      expectReload({ ...NOT_FOUND_MTLS(), status: 'CLOSED' });
+      expect(text('solace-deletion-warning')).toContain('Message VPNs: could not be computed');
+    });
+
+    it.each<[string, () => Promise<void>, string, string, () => Subscription]>([
+      ['a recreation', recreate, '_recreate', 'Recreate in Solace', NOT_FOUND_MTLS],
+      ['a release', release, '_release', 'Release', CLOSED_BY_SOLACE],
+      ['a close', close, '_close', 'Close subscription', NOT_FOUND_MTLS],
+    ])('should read the state again when the reply to %s is lost', async (_, act, action, button, subscription) => {
+      await initSolace(subscription());
+      await act();
+      expectAction(action).error(new ProgressEvent('error'));
+      fixture.detectChanges();
+      expect(text('solace-result-unknown')).toContain('The result is not known');
+      expect(text('solace-result-unknown')).toContain('Reading the state again');
+      expect(await (await buttons(button))[0].isDisabled()).toEqual(true);
+
+      expectReload(subscription());
+      expect(text('solace-result-unknown')).toContain('The state shown was read after the action was sent');
+      expect(await (await buttons(button))[0].isDisabled()).toEqual(false);
+      expect(fakeSnackBarService.error).not.toHaveBeenCalled();
+    });
+
+    it.each([502, 503, 504])('should take a %s with no message for a lost reply, and forget it at the next action', async status => {
+      await initSolace(NOT_FOUND_MTLS());
+      await recreate();
+      expectAction('_recreate').flush('<html></html>', { status, statusText: 'Gateway' });
+      expectReload(NOT_FOUND_MTLS());
+      expect(text('solace-result-unknown')).toBeDefined();
+
+      await recreate();
+      expectAction('_recreate').flush({ message: 'Agent not connected' }, { status, statusText: 'Gateway' });
+      fixture.detectChanges();
+      expect(fakeSnackBarService.error).toHaveBeenCalledWith('Agent not connected');
+      expect(text('solace-result-unknown')).toBeUndefined();
+    });
+
+    it('should close and show the error of a lost reply as before on another API', async () => {
+      await initSolace({ ...NOT_FOUND_MTLS(), providerAccess: undefined }, fakeApiV4({ id: API_ID }));
+      const dialog = await openDialog('Close subscription', 'confirmCloseSubscriptionDialog');
+      expect(await dialog.getContentText()).not.toContain('username');
+      await (await dialog.getHarness(MatButtonHarness.with({ text: 'Close' }))).click();
+      const req = expectAction('_close');
+      expect(await (await buttons('Close subscription'))[0].isDisabled()).toEqual(false);
+      req.error(new ProgressEvent('error'));
+      expect(fakeSnackBarService.error).toHaveBeenCalledTimes(1);
+      expect(text('solace-result-unknown')).toBeUndefined();
+    });
+  });
+
   describe('validate subscription', () => {
     let pendingSubscription: Subscription;
 

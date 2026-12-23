@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { escape } from 'lodash';
 import moment from 'moment';
 
 import { Api, IntegrationContext, Subscription, SubscriptionProviderAccessStatus } from '../../../../../entities/management-api-v2';
@@ -49,6 +50,47 @@ export const providerAccessLabel = ({ providerAccess, unavailableFacts }: Subscr
     return COULD_NOT_BE_LOADED;
   }
   return providerAccess?.status ? providerAccessStatusLabel(providerAccess.status) : 'Not read yet';
+};
+
+/** The access of an accepted subscription that Solace no longer shows, once Solace confirmed where its access request lived. */
+export const canRecreateInSolace = ({ status, providerAccess, metadata }: Subscription): boolean =>
+  status === 'ACCEPTED' &&
+  providerAccess?.status === 'NOT_FOUND' &&
+  metadata?.identityConfirmed === 'true' &&
+  !!metadata.registrationId?.trim();
+
+/** The access of a subscription closed by Solace, until it is released or deleted. */
+export const canReleaseInSolace = ({ status, origin, providerAccess }: Subscription): boolean =>
+  status === 'CLOSED' &&
+  origin !== 'KUBERNETES' &&
+  !!providerAccess?.closedBySolace &&
+  !providerAccess.releasedAt &&
+  providerAccess.deletionState !== 'DONE';
+
+/** HTML for a confirmation dialog. */
+export const clientUsernameDeletionNotice = (commonName?: string): string =>
+  `The broker client username ${commonName ? `<code>${escape(commonName)}</code> ` : ''}may be deleted. ` +
+  'Anything else using it on the same Message VPN loses access. Check the broker first.';
+
+/** HTML for a confirmation dialog. */
+export const recreateConfirmation = ({ plan, federatedMtlsCommonName, approvalBrokers }: Subscription): string => {
+  const intro = 'Gravitee sends the access request of this subscription to Solace again.';
+  if (plan?.security?.type !== 'MTLS') {
+    return intro;
+  }
+  const messageVpns = approvalBrokers?.map(({ msgVpnName, messagingServiceId }) =>
+    escape(msgVpnName ?? `Message VPN of ${messagingServiceId ?? 'a broker'} (could not be loaded)`),
+  );
+  return [
+    intro,
+    `Client username (certificate CN): ${federatedMtlsCommonName ? `<code>${escape(federatedMtlsCommonName)}</code>` : 'could not be loaded'}`,
+    messageVpns?.length
+      ? `Message VPNs: ${messageVpns.join(', ')}. Brokers that Gravitee cannot find in Solace Cloud are not named.`
+      : 'Message VPNs: could not be loaded',
+    'An existing broker client username with this CN is taken over.',
+    'A recreation put on hold is sent later, to the Message VPNs the product has at that time. ' +
+      'Closing the subscription stops it ("Close in Gravitee only" while it is not found in Solace).',
+  ].join('<br/><br/>');
 };
 
 export const federatedAccessFlags = (subscription: Subscription): FederatedAccessFlag[] => {

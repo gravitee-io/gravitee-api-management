@@ -132,6 +132,24 @@ describe('FederatedApprovalCheckComponent', () => {
     expect(hold).toContain('Message VPN of service-2: could not be loaded. Not read');
   });
 
+  it('should show a held recreation on an accepted subscription, without the approval reminder', () => {
+    init({ status: 'ACCEPTED', approvalHold: { reason: 'Basic authentication is enabled', since: new Date('2026-12-02T10:00:00Z') } });
+    expect(text('approval-check-hold')).toContain('Recreation on hold');
+    expect(text('approval-check-hold')).toContain('Basic authentication is enabled');
+    expect(text('approval-check-reminder')).toBeUndefined();
+    expect(text('approval-check-brokers')).toBeUndefined();
+  });
+
+  it('should say that the hold of a recreation could not be loaded', () => {
+    init({ status: 'ACCEPTED', unavailableFacts: ['APPROVAL_HOLD'] });
+    expect(text('approval-check-hold')).toEqual('Whether the recreation is on hold could not be loaded');
+  });
+
+  it('should show no hold on a closed subscription', () => {
+    init({ status: 'CLOSED', approvalHold: { reason: 'Basic authentication is enabled' } });
+    expect(text('approval-check-hold')).toBeUndefined();
+  });
+
   it('should show no hold on a subscription that is not held', () => {
     init({});
     expect(text('approval-check-hold')).toBeUndefined();

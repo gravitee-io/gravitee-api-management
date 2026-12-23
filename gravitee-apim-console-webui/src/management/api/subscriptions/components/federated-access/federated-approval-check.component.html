@@ -15,10 +15,10 @@
     limitations under the License.
 
 -->
-@if (isPendingMtls()) {
+@if (heldAction(); as action) {
   @if (subscription().approvalHold; as hold) {
     <gio-banner-warning data-testid="approval-check-hold">
-      Approval on hold
+      {{ action === 'approval' ? 'Approval' : 'Recreation' }} on hold
       <span gioBannerBody>
         <div>{{ hold.reason ?? 'The reason could not be loaded' }}</div>
         <div>Since: {{ (hold.since | date: 'medium') ?? 'could not be loaded' }}</div>
@@ -34,9 +34,10 @@
       </span>
     </gio-banner-warning>
   } @else if (holdUnavailable()) {
-    <gio-banner-warning data-testid="approval-check-hold">Whether the approval is on hold could not be loaded</gio-banner-warning>
+    <gio-banner-warning data-testid="approval-check-hold">Whether the {{ action }} is on hold could not be loaded</gio-banner-warning>
   }
-
+}
+@if (isPendingMtls()) {
   <gio-banner-info data-testid="approval-check-reminder">
     Before you approve
     <span gioBannerBody>

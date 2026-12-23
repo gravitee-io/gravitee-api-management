@@ -35,6 +35,16 @@ export interface SubscriptionProviderAccess {
   approvalOverdue?: boolean;
   closedBySolace?: 'REJECTED' | 'REVOKED';
   liveAccessOnClosedSince?: Date;
+  releasedAt?: Date;
+  deletionState?: 'PENDING' | 'LISTED' | 'DONE';
+}
+
+/** On the answer of an action after which Solace may delete the broker client username of the application. */
+export interface DeletionWarning {
+  messageVpns?: string[];
+  /** False when the Message VPNs could not be computed: the action was still done. */
+  computed?: boolean;
+  message?: string;
 }
 
 export interface SubscriptionCertificateFlag {

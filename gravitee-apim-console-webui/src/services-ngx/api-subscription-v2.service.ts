@@ -116,6 +116,14 @@ export class ApiSubscriptionV2Service {
     return this.http.post<Subscription>(`${this.constants.env.v2BaseURL}/apis/${apiId}/subscriptions/${subscriptionId}/_close`, {});
   }
 
+  recreate(subscriptionId: string, apiId: string): Observable<Subscription> {
+    return this.http.post<Subscription>(`${this.constants.env.v2BaseURL}/apis/${apiId}/subscriptions/${subscriptionId}/_recreate`, {});
+  }
+
+  release(subscriptionId: string, apiId: string): Observable<Subscription> {
+    return this.http.post<Subscription>(`${this.constants.env.v2BaseURL}/apis/${apiId}/subscriptions/${subscriptionId}/_release`, {});
+  }
+
   verify(apiId: string, verifySubscription: VerifySubscription): Observable<VerifySubscriptionResponse> {
     return this.http.post(`${this.constants.env.v2BaseURL}/apis/${apiId}/subscriptions/_verify`, verifySubscription);
   }

@@ -47,6 +47,7 @@ import {
   fakeProxyApiV4,
   Plan,
   PLAN_STATUS,
+  PlanSecurityType,
 } from '../../../../entities/management-api-v2';
 import { GioTestingPermissionProvider } from '../../../../shared/components/gio-permission/gio-permission.service';
 import { Constants } from '../../../../entities/Constants';
@@ -934,6 +935,31 @@ describe('ApiPlanListComponent', () => {
 
   describe('With a Federated API', () => {
     const federatedApi = fakeApiFederated({ id: API_ID });
+
+    it.each<[string, PlanSecurityType, number, boolean]>([
+      ['an mTLS plan with subscriptions', 'MTLS', 1, true],
+      ['an mTLS plan with no subscription', 'MTLS', 0, false],
+      ['an OAuth2 plan with subscriptions', 'OAUTH2', 1, false],
+    ])('should say what closing %s does to the broker client usernames', async (_, type, subscriptionCount, warned) => {
+      const plan = fakePlanFederated({ apiId: API_ID, status: 'PUBLISHED', security: { type } });
+      await initComponent([plan], federatedApi);
+      await planListHarness.clickClosePlanButton();
+      expectGetApiPlanSubscriptionsRequest(plan.id, Array(subscriptionCount).fill({ id: 'subscription' }));
+
+      const content = await (await rootLoader.getHarness(MatDialogHarness.with({ selector: '#closePlanDialog' }))).getContentText();
+      expect(content.includes('The broker client username may be deleted')).toEqual(warned);
+      expect(content.includes('Check the broker first')).toEqual(warned);
+    });
+
+    it('should not speak of a broker when closing an mTLS plan of another API', async () => {
+      const plan = fakePlanV4({ apiId: API_ID, status: 'PUBLISHED', security: { type: 'MTLS' } });
+      await initComponent([plan]);
+      await planListHarness.clickClosePlanButton();
+      expectGetApiPlanSubscriptionsRequest(plan.id, Array(1).fill({ id: 'subscription' }));
+
+      const content = await (await rootLoader.getHarness(MatDialogHarness.with({ selector: '#closePlanDialog' }))).getContentText();
+      expect(content).not.toContain('broker');
+    });
 
     describe('plansTable tests', () => {
       it('should display an empty table', fakeAsync(async () => {

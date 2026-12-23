@@ -35,6 +35,7 @@ import { ConstantsService, PlanMenuItemVM } from '../../../../services-ngx/const
 import { ApiV2Service } from '../../../../services-ngx/api-v2.service';
 import { Api, ApiV4, Plan, PLAN_STATUS, PlanStatus, UpdateApiV4 } from '../../../../entities/management-api-v2';
 import { ApiPlanV2Service } from '../../../../services-ngx/api-plan-v2.service';
+import { clientUsernameDeletionNotice } from '../../subscriptions/components/federated-access/federated-access';
 import { PlanActionEvent, PlanDS } from '../../component/plan/plan-list/plan-list.component';
 
 @Component({
@@ -236,6 +237,9 @@ export class ApiPlanListComponent implements OnInit, OnDestroy {
               content = 'No subscription is associated to this plan. You can delete it safely.';
             } else if (subscriptions.page.size > 0) {
               content = `There are <code>subscriptions</code> subscription(s) associated to this plan.<br/> By closing this plan, all relative active subscriptions will also be closed.`;
+              if (this.api.definitionVersion === 'FEDERATED' && plan.security?.type === 'MTLS') {
+                content += `<br/><br/>${clientUsernameDeletionNotice()}`;
+              }
             }
           }
           return this.matDialog
