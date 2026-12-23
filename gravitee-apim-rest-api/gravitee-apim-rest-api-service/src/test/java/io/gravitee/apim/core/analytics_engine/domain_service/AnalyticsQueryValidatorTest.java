@@ -500,6 +500,23 @@ class AnalyticsQueryValidatorTest {
             assertThat(accepts(FilterSpec.Name.EDGE_VERSION)).isTrue();
         }
 
+        @ParameterizedTest
+        @EnumSource(value = FilterOperator.class, names = { "STARTS_WITH", "EXISTS", "NOT_EXISTS" })
+        void should_keep_accepting_a_gated_operator_when_the_catalog_omits_the_name(FilterOperator operator) {
+            // Pins the .orElse(true) branch: a built-in known to the engines but absent from the catalog
+            // still accepts STARTS_WITH / EXISTS / NOT_EXISTS. HTTP_METHOD is always described in the real
+            // catalog, so the lookup is stubbed empty for this case only.
+            when(definitionQueryService.findFilter(FilterSpec.Name.HTTP_METHOD)).thenReturn(Optional.empty());
+            Object value = operator == FilterOperator.STARTS_WITH ? "GET" : null;
+            var request = new MeasuresRequest(
+                VALID_TIME_RANGE,
+                List.of(new Filter(FilterSpec.Name.HTTP_METHOD, operator, value)),
+                List.of(new MetricMeasuresRequest(MetricSpec.Name.HTTP_REQUESTS, List.of(MetricSpec.Measure.COUNT)))
+            );
+
+            assertThatCode(() -> validator.validateMeasuresRequest(request)).doesNotThrowAnyException();
+        }
+
         private boolean accepts(FilterSpec.Name name) {
             var request = new MeasuresRequest(
                 VALID_TIME_RANGE,
@@ -510,7 +527,8 @@ class AnalyticsQueryValidatorTest {
                 validator.validateMeasuresRequest(request);
                 return true;
             } catch (InvalidQueryException e) {
-                return !e.getMessage().contains("not supported for analytics queries");
+                // An operator the catalog does not list is a different refusal from a logs-only filter name.
+                return !e.getMessage().equals("Filter '" + name.name() + "' is not supported for analytics queries");
             }
         }
     }
@@ -530,10 +548,48 @@ class AnalyticsQueryValidatorTest {
         @ParameterizedTest
         @EnumSource(FilterOperator.class)
         void should_accept_exactly_the_operators_the_engine_translates(FilterOperator operator) {
-            Object value = operator == FilterOperator.IN ? List.of("GET") : "GET";
-            var request = measuresRequestWith(new Filter(FilterSpec.Name.HTTP_METHOD, operator, value));
+            Object value = switch (operator) {
+                case IN -> List.of("GET");
+                case EXISTS, NOT_EXISTS -> null;
+                default -> "GET";
+            };
+            var catalogGates =
+                operator == FilterOperator.STARTS_WITH || operator == FilterOperator.EXISTS || operator == FilterOperator.NOT_EXISTS;
+            // Built-ins keep EQ/IN/LTE/GTE even when a catalog entry omits them (ranked facets emit IN).
+            var onMethod = measuresRequestWith(new Filter(FilterSpec.Name.HTTP_METHOD, operator, value));
+            assertThat(accepts(onMethod)).isEqualTo(translates(operator) && !catalogGates);
 
-            assertThat(accepts(request)).isEqualTo(translates(operator));
+            var onEndpoint = measuresRequestWith(new Filter(FilterSpec.Name.ENDPOINT, operator, value));
+            // ENDPOINT lists the three gated operators, so every operator the engine translates is accepted.
+            assertThat(accepts(onEndpoint)).isEqualTo(translates(operator));
+        }
+
+        @Test
+        void should_accept_in_on_a_status_code_filter_that_ranked_facets_emit() {
+            var request = measuresRequestWith(new Filter(FilterSpec.Name.HTTP_STATUS, FilterOperator.IN, List.of(200, 404)));
+
+            assertThatCode(() -> validator.validateMeasuresRequest(request)).doesNotThrowAnyException();
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = FilterOperator.class, names = { "EXISTS", "NOT_EXISTS" })
+        void should_reject_a_value_on_a_value_less_operator(FilterOperator operator) {
+            var request = measuresRequestWith(new Filter(FilterSpec.Name.ENDPOINT, operator, "https://backend.example.com"));
+
+            assertThatThrownBy(() -> validator.validateMeasuresRequest(request))
+                .isInstanceOf(InvalidQueryException.class)
+                .hasMessage("Operator '" + operator.name() + "' on filter 'ENDPOINT' takes no value")
+                .extracting("technicalCode")
+                .isEqualTo("analytics.filter.invalid_arity");
+        }
+
+        @Test
+        void should_reject_a_blank_endpoint_prefix() {
+            var request = measuresRequestWith(new Filter(FilterSpec.Name.ENDPOINT, FilterOperator.STARTS_WITH, "   "));
+
+            assertThatThrownBy(() -> validator.validateMeasuresRequest(request))
+                .isInstanceOf(InvalidQueryException.class)
+                .hasMessage("Filter 'ENDPOINT' requires a non-null value");
         }
 
         private boolean accepts(MeasuresRequest request) {

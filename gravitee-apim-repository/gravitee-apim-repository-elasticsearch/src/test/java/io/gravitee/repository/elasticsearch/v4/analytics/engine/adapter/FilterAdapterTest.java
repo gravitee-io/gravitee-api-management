@@ -224,6 +224,99 @@ class FilterAdapterTest {
         }
 
         @Test
+        void should_generate_an_exists_query_when_the_field_must_be_present() throws JsonProcessingException {
+            var query = new MeasuresQuery(
+                buildTimeRange(),
+                List.of(new Filter(Filter.Name.ENDPOINT, Filter.Operator.EXISTS, null)),
+                List.of(new MetricMeasuresQuery(Metric.HTTP_REQUESTS, Set.of(Measure.COUNT)))
+            );
+
+            var filter = JSON.readTree(measuresAdapter.adapt(query)).at("/query/bool/filter");
+
+            assertThat(filter.at("/1/exists/field").asText()).isEqualTo("endpoint");
+        }
+
+        @Test
+        void should_generate_a_missing_field_query_when_the_field_must_be_absent() throws JsonProcessingException {
+            var query = new MeasuresQuery(
+                buildTimeRange(),
+                List.of(new Filter(Filter.Name.ENDPOINT, Filter.Operator.NOT_EXISTS, null)),
+                List.of(new MetricMeasuresQuery(Metric.HTTP_REQUESTS, Set.of(Measure.COUNT)))
+            );
+
+            var filter = JSON.readTree(measuresAdapter.adapt(query)).at("/query/bool/filter/1");
+
+            assertThat(filter.at("/bool/must_not/0/exists/field").asText()).isEqualTo("endpoint");
+        }
+
+        @Test
+        void should_generate_a_prefix_query_for_starts_with() throws JsonProcessingException {
+            var query = new MeasuresQuery(
+                buildTimeRange(),
+                List.of(new Filter(Filter.Name.ENDPOINT, Filter.Operator.STARTS_WITH, "https://backend.example.com")),
+                List.of(new MetricMeasuresQuery(Metric.HTTP_REQUESTS, Set.of(Measure.COUNT)))
+            );
+
+            var filter = JSON.readTree(measuresAdapter.adapt(query)).at("/query/bool/filter");
+
+            assertThat(filter.at("/1/prefix/endpoint").asText()).isEqualTo("https://backend.example.com");
+        }
+
+        @Test
+        void should_refuse_a_blank_prefix() {
+            var query = new MeasuresQuery(
+                buildTimeRange(),
+                List.of(new Filter(Filter.Name.ENDPOINT, Filter.Operator.STARTS_WITH, "   ")),
+                List.of(new MetricMeasuresQuery(Metric.HTTP_REQUESTS, Set.of(Measure.COUNT)))
+            );
+
+            assertThatThrownBy(() -> measuresAdapter.adapt(query)).isInstanceOf(IllegalArgumentException.class);
+        }
+
+        @Test
+        void should_refuse_a_prefix_without_a_value() {
+            var query = new MeasuresQuery(
+                buildTimeRange(),
+                List.of(new Filter(Filter.Name.ENDPOINT, Filter.Operator.STARTS_WITH, null)),
+                List.of(new MetricMeasuresQuery(Metric.HTTP_REQUESTS, Set.of(Measure.COUNT)))
+            );
+
+            assertThatThrownBy(() -> measuresAdapter.adapt(query)).isInstanceOf(IllegalArgumentException.class);
+        }
+
+        @Test
+        void should_keep_a_prefix_literal_on_a_field_other_than_endpoint() throws JsonProcessingException {
+            var query = new MeasuresQuery(
+                buildTimeRange(),
+                List.of(new Filter(Filter.Name.LLM_PROXY_MODEL, Filter.Operator.STARTS_WITH, "gpt")),
+                List.of(new MetricMeasuresQuery(Metric.HTTP_REQUESTS, Set.of(Measure.COUNT)))
+            );
+
+            var filter = JSON.readTree(measuresAdapter.adapt(query)).at("/query/bool/filter/1");
+
+            assertThat(filter.at("/prefix/additional-metrics.keyword_llm-proxy_model").asText()).isEqualTo("gpt");
+        }
+
+        @Test
+        void should_match_the_bare_host_when_the_prefix_is_only_the_default_port() throws JsonProcessingException {
+            var query = new MeasuresQuery(
+                buildTimeRange(),
+                List.of(new Filter(Filter.Name.ENDPOINT, Filter.Operator.STARTS_WITH, "https://host:443")),
+                List.of(new MetricMeasuresQuery(Metric.HTTP_REQUESTS, Set.of(Measure.COUNT)))
+            );
+
+            var filter = JSON.readTree(measuresAdapter.adapt(query)).at("/query/bool/filter/1/bool/should");
+
+            assertThat(
+                filter
+                    .findValues("endpoint")
+                    .stream()
+                    .map(node -> node.asText())
+                    .toList()
+            ).contains("https://host:443", "https://host/", "https://host?", "https://host");
+        }
+
+        @Test
         void should_generate_terms_query_for_in_filter() throws JsonProcessingException {
             var apiIds = List.of("api-1", "api-2", "api-3");
             var filters = List.of(new Filter(Filter.Name.API, Filter.Operator.IN, apiIds));

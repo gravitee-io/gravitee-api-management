@@ -86,6 +86,13 @@ public class InvalidQueryException extends ValidationDomainException {
         return new InvalidQueryException("Filter '" + filterName + "' requires a non-null value");
     }
 
+    public static InvalidQueryException forUnexpectedFilterValue(String filterName, String operator) {
+        return new InvalidQueryException(
+            "Operator '" + operator + "' on filter '" + filterName + "' takes no value",
+            "analytics.filter.invalid_arity"
+        );
+    }
+
     public static InvalidQueryException forUnsupportedAnalyticsFilter(String filterName) {
         return new InvalidQueryException(
             "Filter '" + filterName + "' is not supported for analytics queries",

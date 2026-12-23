@@ -74,15 +74,15 @@ class StaticFiltersContractTest {
     }
 
     @Test
-    void endpoint_should_be_a_logs_prefix_without_values() {
+    void endpoint_should_be_a_prefix_or_a_presence_check_on_logs_and_analytics() {
         var spec = StaticFilters.ENDPOINT.toSpec();
 
         assertThat(spec.label()).isEqualTo("Endpoint");
         assertThat(spec.type()).isEqualTo(FilterType.STRING);
-        assertThat(spec.operators()).containsExactly(FilterOperator.STARTS_WITH);
-        assertThat(spec.signals()).containsExactly(Signal.LOGS);
+        assertThat(spec.operators()).containsExactly(FilterOperator.STARTS_WITH, FilterOperator.EXISTS, FilterOperator.NOT_EXISTS);
+        assertThat(spec.signals()).containsExactlyInAnyOrder(Signal.LOGS, Signal.ANALYTICS);
         assertThat(spec.enumValues()).isNull();
-        assertThat(spec.apiTypes()).containsExactly(ApiType.HTTP_PROXY);
+        assertThat(spec.apiTypes()).containsExactlyInAnyOrder(ApiType.HTTP_PROXY, ApiType.LLM, ApiType.MCP, ApiType.A2A);
     }
 
     /**

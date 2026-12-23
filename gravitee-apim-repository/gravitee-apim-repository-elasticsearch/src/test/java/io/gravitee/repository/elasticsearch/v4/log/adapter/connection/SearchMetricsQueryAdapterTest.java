@@ -93,6 +93,108 @@ class SearchMetricsQueryAdapterTest {
     }
 
     @Test
+    void should_keep_requests_that_reached_a_backend() {
+        var result = SearchMetricsQueryAdapter.adapt(
+            MetricsQuery.builder()
+                .page(1)
+                .size(20)
+                .filter(MetricsQuery.Filter.builder().endpointPresence(MetricsQuery.Filter.EndpointPresence.EXISTS).build())
+                .build()
+        );
+
+        assertThatJson(result)
+            .when(IGNORING_ARRAY_ORDER)
+            .isEqualTo(
+                """
+                {
+                  "from": 0,
+                  "size": 20,
+                  "sort": [
+                    { "@timestamp": { "order": "desc" } }
+                  ],
+                  "query": {
+                    "bool": {
+                      "must": [
+                        { "exists": { "field": "endpoint" } }
+                      ]
+                    }
+                  }
+                }
+                """
+            );
+    }
+
+    @Test
+    void should_drop_requests_that_reached_a_backend() {
+        var result = SearchMetricsQueryAdapter.adapt(
+            MetricsQuery.builder()
+                .page(1)
+                .size(20)
+                .filter(MetricsQuery.Filter.builder().endpointPresence(MetricsQuery.Filter.EndpointPresence.NOT_EXISTS).build())
+                .build()
+        );
+
+        assertThatJson(result)
+            .when(IGNORING_ARRAY_ORDER)
+            .isEqualTo(
+                """
+                {
+                  "from": 0,
+                  "size": 20,
+                  "sort": [
+                    { "@timestamp": { "order": "desc" } }
+                  ],
+                  "query": {
+                    "bool": {
+                      "must": [
+                        { "bool": { "must_not": [ { "exists": { "field": "endpoint" } } ] } }
+                      ]
+                    }
+                  }
+                }
+                """
+            );
+    }
+
+    @Test
+    void should_keep_the_prefix_when_the_caller_also_asks_whether_a_backend_was_reached() {
+        var result = SearchMetricsQueryAdapter.adapt(
+            MetricsQuery.builder()
+                .page(1)
+                .size(20)
+                .filter(
+                    MetricsQuery.Filter.builder()
+                        .endpoint("https://backend.example.com")
+                        .endpointPresence(MetricsQuery.Filter.EndpointPresence.EXISTS)
+                        .build()
+                )
+                .build()
+        );
+
+        assertThatJson(result)
+            .when(IGNORING_ARRAY_ORDER)
+            .isEqualTo(
+                """
+                {
+                  "from": 0,
+                  "size": 20,
+                  "sort": [
+                    { "@timestamp": { "order": "desc" } }
+                  ],
+                  "query": {
+                    "bool": {
+                      "must": [
+                        { "exists": { "field": "endpoint" } },
+                        { "prefix": { "endpoint": "https://backend.example.com" } }
+                      ]
+                    }
+                  }
+                }
+                """
+            );
+    }
+
+    @Test
     void should_not_rewrite_an_endpoint_prefix_the_way_a_request_uri_is_rewritten() {
         var result = SearchMetricsQueryAdapter.adapt(
             MetricsQuery.builder().page(1).size(20).filter(MetricsQuery.Filter.builder().endpoint("backend*").build()).build()

@@ -62,6 +62,7 @@ class IdentifyingFieldsCatalogTest {
         ZONE,
         HOST,
         ENTRYPOINT,
+        ENDPOINT,
         HTTP_METHOD,
         HTTP_STATUS_CODE_GROUP,
         HTTP_STATUS,

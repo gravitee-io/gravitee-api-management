@@ -18,6 +18,7 @@ package inmemory;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.gravitee.definition.model.DefinitionVersion;
+import io.gravitee.repository.log.v4.model.connection.MetricsQuery;
 import io.gravitee.rest.api.model.analytics.SearchLogsFilters;
 import io.gravitee.rest.api.model.common.PageableImpl;
 import io.gravitee.rest.api.model.v4.log.connection.BaseConnectionLog;
@@ -115,7 +116,72 @@ class ConnectionLogsCrudServiceInMemoryTest {
         var storage = new ConnectionLogsCrudServiceInMemory();
         storage.initWithConnectionLogs(List.of(log("one", null), log("two", "https://backend.example.com")));
 
-        assertThat(requestIds(storage, null)).containsExactlyInAnyOrder("one", "two");
+        assertThat(requestIds(storage, (String) null)).containsExactlyInAnyOrder("one", "two");
+    }
+
+    @Test
+    void should_match_an_endpoint_prefix_for_every_api_in_the_search() {
+        var storage = new ConnectionLogsCrudServiceInMemory();
+        storage.initWithConnectionLogs(
+            List.of(
+                log("proxy", "api-proxy", "https://host/v1"),
+                log("llm", "api-llm", "https://host:443/v1"),
+                log("mcp", "api-mcp", "https://other.example/v1"),
+                log("a2a", "api-a2a", "https://host")
+            )
+        );
+        var prefix = "https://host/v1";
+        var match = MetricsQuery.Filter.builder().endpoint(prefix).build().endpointMatch();
+
+        var kept = storage
+            .searchApiConnectionLogs(
+                new ExecutionContext("org", "env"),
+                Set.of("api-proxy", "api-llm", "api-mcp", "api-a2a"),
+                SearchLogsFilters.builder().endpoint(prefix).build(),
+                new PageableImpl(1, 10),
+                List.of(DefinitionVersion.V4)
+            )
+            .logs();
+
+        assertThat(kept)
+            .extracting(BaseConnectionLog::getRequestId)
+            .containsExactlyInAnyOrderElementsOf(
+                List.of(
+                    log("proxy", "api-proxy", "https://host/v1"),
+                    log("llm", "api-llm", "https://host:443/v1"),
+                    log("mcp", "api-mcp", "https://other.example/v1"),
+                    log("a2a", "api-a2a", "https://host")
+                )
+                    .stream()
+                    .filter(row -> matches(row.getEndpoint(), match))
+                    .map(BaseConnectionLog::getRequestId)
+                    .toList()
+            );
+        assertThat(kept).extracting(BaseConnectionLog::getRequestId).contains("proxy", "llm").doesNotContain("mcp", "a2a");
+    }
+
+    @Test
+    void should_keep_only_calls_that_recorded_a_backend() {
+        var storage = new ConnectionLogsCrudServiceInMemory();
+        storage.initWithConnectionLogs(List.of(log("present", "https://backend.example.com"), log("missing", null)));
+
+        assertThat(requestIds(storage, SearchLogsFilters.EndpointPresence.EXISTS)).containsExactly("present");
+        assertThat(requestIds(storage, SearchLogsFilters.EndpointPresence.NOT_EXISTS)).containsExactly("missing");
+    }
+
+    private static List<String> requestIds(ConnectionLogsCrudServiceInMemory storage, SearchLogsFilters.EndpointPresence presence) {
+        return storage
+            .searchApiConnectionLogs(
+                new ExecutionContext("org", "env"),
+                Set.of("api-1"),
+                SearchLogsFilters.builder().endpointPresence(presence).build(),
+                new PageableImpl(1, 10),
+                List.of(DefinitionVersion.V4)
+            )
+            .logs()
+            .stream()
+            .map(BaseConnectionLog::getRequestId)
+            .toList();
     }
 
     private static List<String> requestIds(ConnectionLogsCrudServiceInMemory storage, String endpoint) {
@@ -133,9 +199,17 @@ class ConnectionLogsCrudServiceInMemoryTest {
             .toList();
     }
 
+    private static boolean matches(String stored, MetricsQuery.Filter.EndpointMatch match) {
+        return stored != null && (match.prefixes().stream().anyMatch(stored::startsWith) || match.exact().contains(stored));
+    }
+
     private static BaseConnectionLog log(String requestId, String endpoint) {
+        return log(requestId, "api-1", endpoint);
+    }
+
+    private static BaseConnectionLog log(String requestId, String apiId, String endpoint) {
         return BaseConnectionLog.builder()
-            .apiId("api-1")
+            .apiId(apiId)
             .requestId(requestId)
             .timestamp("2024-01-02T00:00:00.000Z")
             .endpoint(endpoint)

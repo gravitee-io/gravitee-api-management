@@ -17,9 +17,11 @@ package io.gravitee.gamma.rest.core.observability.filter.model;
 
 import static io.gravitee.gamma.rest.core.observability.filter.model.FilterOperator.CONTAINS;
 import static io.gravitee.gamma.rest.core.observability.filter.model.FilterOperator.EQ;
+import static io.gravitee.gamma.rest.core.observability.filter.model.FilterOperator.EXISTS;
 import static io.gravitee.gamma.rest.core.observability.filter.model.FilterOperator.GTE;
 import static io.gravitee.gamma.rest.core.observability.filter.model.FilterOperator.IN;
 import static io.gravitee.gamma.rest.core.observability.filter.model.FilterOperator.LTE;
+import static io.gravitee.gamma.rest.core.observability.filter.model.FilterOperator.NOT_EXISTS;
 import static io.gravitee.gamma.rest.core.observability.filter.model.FilterOperator.STARTS_WITH;
 
 import io.gravitee.gamma.rest.core.observability.filter.model.FilterSpec.EnumValue;
@@ -47,7 +49,7 @@ import java.util.Set;
  * next one. {@link #ENDPOINT} is also a prefix, but a literal one: {@code *}, {@code ?} and {@code \} are ordinary
  * characters. A path or a query matches both the form without a port and the default-port form
  * dynamic routing stores, and a fragment is ignored. A host copied with only the default port also
- * matches the bare host exactly. It is offered for HTTP proxy only.
+ * matches the bare host exactly.
  * {@link #HTTP_PATH_MAPPING} is ANALYTICS and reads {@code mapped-path}, the path-mapping template the
  * gateway writes for a request that matched a mapping and passed security: a request that matched none, or was
  * rejected by security (401, 403), has no value.
@@ -59,8 +61,9 @@ import java.util.Set;
  * ones, {@code STARTS_WITH} for {@link #URI} (a wildcard prefix) and {@link #ENDPOINT} (a literal prefix of the
  * backend URI), {@code CONTAINS} where a
  * fragment is the only usable input ({@link #PAYLOAD}, {@link #AUTHZ_REASON}) and
- * {@code EQ, GTE, LTE} for measured NUMBER filters. {@code NOT_IN} is intentionally absent until a translator
- * supports it.
+ * {@code EQ, GTE, LTE} for measured NUMBER filters. {@link #ENDPOINT} also offers {@code EXISTS} and
+ * {@code NOT_EXISTS}, which take no value, and its prefix is the same clause on logs and on analytics.
+ * {@code NOT_IN} is intentionally absent until a translator supports it.
  *
  * <p>{@code signals} reflect what is served today (logs + analytics); traces join in a later lot.
  * The trace explorer keeps its own separate registry, so the signal sets here are unaffected by it.
@@ -117,8 +120,8 @@ public enum StaticFilters {
     // AuthZ APIs write mapped-path too, but the engine ignores it on the AuthZ decision metrics and empties the operation/search ones.
     HTTP_PATH_MAPPING("Path mapping", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
     URI("Request URI", FilterType.STRING, Defs.STARTS_WITH_ONLY, null, null, Defs.LOGS, Defs.HTTP_CONNECTION_KINDS),
-    // Absolute backend URI. HTTP proxy only until the other connectors are confirmed to record it.
-    ENDPOINT("Endpoint", FilterType.STRING, Defs.STARTS_WITH_ONLY, null, null, Defs.LOGS, Defs.HTTP_PROXY),
+    // Absolute backend URI, matched as typed, plus the default-port form. MESSAGE is absent: that connection document does not carry it.
+    ENDPOINT("Endpoint", FilterType.STRING, Defs.ENDPOINT_OPS, null, null, Defs.LOGS_ANALYTICS, Defs.HTTP_LLM_MCP_A2A),
     HOST("Host", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
     HTTP_GATEWAY_RESPONSE_TIME(
         "Gateway Response Time",
@@ -434,6 +437,7 @@ public enum StaticFilters {
         private static final List<FilterOperator> EQ_ONLY = List.of(EQ);
         private static final List<FilterOperator> CONTAINS_ONLY = List.of(CONTAINS);
         private static final List<FilterOperator> STARTS_WITH_ONLY = List.of(STARTS_WITH);
+        private static final List<FilterOperator> ENDPOINT_OPS = List.of(STARTS_WITH, EXISTS, NOT_EXISTS);
         private static final List<FilterOperator> NUMBER_OPS = List.of(EQ, GTE, LTE);
 
         private static final Set<Signal> LOGS = Set.of(Signal.LOGS);

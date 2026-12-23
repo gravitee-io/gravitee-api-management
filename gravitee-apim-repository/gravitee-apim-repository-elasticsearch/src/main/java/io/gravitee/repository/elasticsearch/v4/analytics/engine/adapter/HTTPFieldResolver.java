@@ -90,6 +90,7 @@ public class HTTPFieldResolver implements FieldResolver {
             case Filter.Name.HTTP_REQUEST_CONTENT_LENGTH -> "request-content-length";
             case Filter.Name.HTTP_RESPONSE_CONTENT_LENGTH -> "response-content-length";
             case Filter.Name.URI -> "uri";
+            case Filter.Name.ENDPOINT -> "endpoint";
             case Filter.Name.ENTRYPOINT -> "entrypoint-id";
             default -> throw new UnsupportedOperationException("not an HTTP filter");
         };

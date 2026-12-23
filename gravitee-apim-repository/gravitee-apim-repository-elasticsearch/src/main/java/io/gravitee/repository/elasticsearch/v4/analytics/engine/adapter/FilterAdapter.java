@@ -28,7 +28,9 @@ import io.gravitee.repository.analytics.engine.api.query.TrafficScope;
 import io.gravitee.repository.elasticsearch.v4.analytics.engine.adapter.api.FieldResolver;
 import io.gravitee.repository.elasticsearch.v4.shared.AuthzEntityRefClauses;
 import io.gravitee.repository.elasticsearch.v4.shared.EntrypointScopeClause;
+import io.gravitee.repository.elasticsearch.v4.shared.FieldClauses;
 import io.gravitee.repository.elasticsearch.v4.shared.StatusCodeGroups;
+import io.gravitee.repository.log.v4.model.connection.MetricsQuery;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import java.util.*;
@@ -77,6 +79,7 @@ public class FilterAdapter {
         Filter.Name.MCP_PROXY_RESOURCE,
         Filter.Name.MCP_PROXY_PROMPT,
         Filter.Name.URI,
+        Filter.Name.ENDPOINT,
         Filter.Name.ENTRYPOINT,
         Filter.Name.TRAFFIC_SCOPE
     );
@@ -524,6 +527,13 @@ public class FilterAdapter {
         if (filter.name() == Filter.Name.TRAFFIC_SCOPE) {
             return EntrypointScopeClause.trafficScopeApis(trafficScopeOf(filter), apiTerms(filter));
         }
+        if (
+            filter.operator() == Filter.Operator.EXISTS ||
+            filter.operator() == Filter.Operator.NOT_EXISTS ||
+            filter.operator() == Filter.Operator.STARTS_WITH
+        ) {
+            return presenceOrPrefix(filter);
+        }
         if (filter.name() == Filter.Name.HTTP_STATUS_CODE_GROUP) {
             return statusCodeGroupFilter(filter);
         }
@@ -596,6 +606,30 @@ public class FilterAdapter {
         return List.of(String.valueOf(value));
     }
 
+    private JsonObject presenceOrPrefix(Filter filter) {
+        var field = fieldResolver.fromFilter(filter);
+        return switch (filter.operator()) {
+            case EXISTS -> FieldClauses.exists(field);
+            case NOT_EXISTS -> FieldClauses.missing(field);
+            case STARTS_WITH -> {
+                if (filter.value() == null || String.valueOf(filter.value()).isBlank()) {
+                    throw new IllegalArgumentException("STARTS_WITH requires a value");
+                }
+                var value = String.valueOf(filter.value());
+                if (filter.name() == Filter.Name.ENDPOINT) {
+                    yield endpointClause(field, value);
+                }
+                yield FieldClauses.prefix(field, value);
+            }
+            default -> throw new IllegalStateException("Not a presence or prefix operator: " + filter.operator());
+        };
+    }
+
+    private static JsonObject endpointClause(String field, String value) {
+        var match = MetricsQuery.Filter.builder().endpoint(value).build().endpointMatch();
+        return FieldClauses.endpointMatch(field, match.prefixes(), match.exact());
+    }
+
     private JsonObject rangeFilter(Filter filter) {
         var field = fieldResolver.fromFilter(filter);
         var bound = filter.operator() == Filter.Operator.GTE ? "gte" : "lte";
@@ -649,6 +683,9 @@ public class FilterAdapter {
             case EQ -> "term";
             case Filter.Operator.IN -> "terms";
             case Filter.Operator.GTE, Filter.Operator.LTE -> throw new IllegalStateException("GTE/LTE should be handled by rangeFilter()");
+            case Filter.Operator.STARTS_WITH, Filter.Operator.EXISTS, Filter.Operator.NOT_EXISTS -> throw new IllegalStateException(
+                filter.operator() + " should be handled by presenceOrPrefix()"
+            );
         };
     }
 
@@ -657,6 +694,9 @@ public class FilterAdapter {
             case EQ -> JsonObject.of(fieldResolver.fromFilter(filter), filter.value());
             case Filter.Operator.IN -> JsonObject.of(fieldResolver.fromFilter(filter), listValue(filter.value()));
             case Filter.Operator.GTE, Filter.Operator.LTE -> throw new IllegalStateException("GTE/LTE should be handled by rangeFilter()");
+            case Filter.Operator.STARTS_WITH, Filter.Operator.EXISTS, Filter.Operator.NOT_EXISTS -> throw new IllegalStateException(
+                filter.operator() + " should be handled by presenceOrPrefix()"
+            );
         };
     }
 

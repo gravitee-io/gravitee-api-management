@@ -163,6 +163,7 @@ public interface DashboardMapper {
             case EQ, CONTAINS, STARTS_WITH -> new StringFilter().name(filterName).operator(operator).value((String) value);
             case LTE, GTE -> new NumberFilter().name(filterName).operator(operator).value(((Number) value).intValue());
             case IN -> new ArrayFilter().name(filterName).operator(operator).value((List<String>) value);
+            case EXISTS, NOT_EXISTS -> new StringFilter().name(filterName).operator(operator).value(null);
         };
     }
 

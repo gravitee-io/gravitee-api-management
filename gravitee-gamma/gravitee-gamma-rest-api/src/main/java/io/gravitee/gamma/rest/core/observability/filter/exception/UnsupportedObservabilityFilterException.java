@@ -105,6 +105,13 @@ public class UnsupportedObservabilityFilterException extends ValidationDomainExc
         );
     }
 
+    public static UnsupportedObservabilityFilterException unexpectedValue(String filterName, String operator) {
+        return new UnsupportedObservabilityFilterException(
+            "Operator '" + operator + "' on filter '" + filterName + "' takes no value",
+            "observability.filter.invalid_arity"
+        );
+    }
+
     /** @param expected what the filter takes: {@code "a whole number"}, or {@code "a number"} on a decimal one */
     public static UnsupportedObservabilityFilterException invalidNumber(String filterName, String value, String expected) {
         return new UnsupportedObservabilityFilterException(

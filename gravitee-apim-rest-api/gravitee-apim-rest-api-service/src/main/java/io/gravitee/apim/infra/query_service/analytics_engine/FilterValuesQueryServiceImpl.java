@@ -224,6 +224,9 @@ public class FilterValuesQueryServiceImpl implements FilterValuesQueryService {
             case TRANSACTION_ID -> "transaction-id";
             case API_PRODUCT -> "api-product-id";
             case URI -> "uri";
+            // Not a facet and GetFilterValuesUseCase refuses STRING filters, but AnalyticsFilterElasticsearchCoverageTest
+            // requires every ANALYTICS catalog name to resolve to an ES field on at least one search path.
+            case ENDPOINT -> "endpoint";
             default -> throw new UnsupportedOperationException("No ES field mapping for filter: " + filterName);
         };
     }

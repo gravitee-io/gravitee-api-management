@@ -207,19 +207,37 @@ public class AnalyticsQueryValidator {
             if (filter.operator() != null && !supportsAnalytics(filter.name(), filter.operator())) {
                 throw InvalidQueryException.forUnsupportedAnalyticsOperator(filter.operator().name(), filter.name().name());
             }
-            if (filter.value() == null) {
+            if (VALUE_LESS_OPERATORS.contains(filter.operator()) && filter.value() != null) {
+                throw InvalidQueryException.forUnexpectedFilterValue(filter.name().name(), filter.operator().name());
+            }
+            if (filter.value() == null && !VALUE_LESS_OPERATORS.contains(filter.operator())) {
+                throw InvalidQueryException.forNullFilterValue(filter.name().name());
+            }
+            if (filter.operator() == FilterOperator.STARTS_WITH && String.valueOf(filter.value()).isBlank()) {
                 throw InvalidQueryException.forNullFilterValue(filter.name().name());
             }
         }
     }
 
+    /** Operators that take no value; also catalog-gated (see {@link #CATALOG_GATED_OPERATORS}). */
+    private static final Set<FilterOperator> VALUE_LESS_OPERATORS = EnumSet.of(FilterOperator.EXISTS, FilterOperator.NOT_EXISTS);
+
+    /**
+     * Operators that need a catalog entry listing them. Built-ins keep accepting EQ, IN, LTE and GTE even when a
+     * catalog entry omits them (ranked facets emit {@code IN} on HTTP_STATUS / HTTP_PATH).
+     * Includes every value-less operator plus {@code STARTS_WITH}.
+     */
+    private static final Set<FilterOperator> CATALOG_GATED_OPERATORS;
+
     /** The operators {@code AnalyticsMeasuresAdapter.toFilterOperator} translates; pinned by AnalyticsQueryValidatorTest. */
-    private static final Set<FilterOperator> ANALYTICS_OPERATORS = EnumSet.of(
-        FilterOperator.EQ,
-        FilterOperator.IN,
-        FilterOperator.LTE,
-        FilterOperator.GTE
-    );
+    private static final Set<FilterOperator> ANALYTICS_OPERATORS;
+
+    static {
+        CATALOG_GATED_OPERATORS = EnumSet.of(FilterOperator.STARTS_WITH);
+        CATALOG_GATED_OPERATORS.addAll(VALUE_LESS_OPERATORS);
+        ANALYTICS_OPERATORS = EnumSet.of(FilterOperator.EQ, FilterOperator.IN, FilterOperator.LTE, FilterOperator.GTE);
+        ANALYTICS_OPERATORS.addAll(CATALOG_GATED_OPERATORS);
+    }
 
     /**
      * Whether the analytics engine can evaluate this filter, read from the catalog's signal axis rather than
@@ -239,13 +257,25 @@ public class AnalyticsQueryValidator {
         };
     }
 
-    /** An additional metric field takes the operators of its value type: none for a detail-only one. */
-    private static boolean supportsAnalytics(FilterName name, FilterOperator operator) {
+    /**
+     * Built-ins keep the operators the engine already translated (EQ, IN, LTE, GTE). {@code STARTS_WITH},
+     * {@code EXISTS} and {@code NOT_EXISTS} need a catalog entry that lists them. An additional metric field takes the
+     * operators of its value type: none for a detail-only one.
+     */
+    private boolean supportsAnalytics(FilterName name, FilterOperator operator) {
         if (!ANALYTICS_OPERATORS.contains(operator)) {
             return false;
         }
         return switch (name) {
-            case FilterSpec.Name _ -> true;
+            case FilterSpec.Name builtIn -> {
+                if (!CATALOG_GATED_OPERATORS.contains(operator)) {
+                    yield true;
+                }
+                yield definition
+                    .findFilter(builtIn)
+                    .map(spec -> spec.operators().contains(operator))
+                    .orElse(true);
+            }
             case AdditionalMetricName additionalMetric -> additionalMetric.field().valueType().operators().contains(operator);
         };
     }

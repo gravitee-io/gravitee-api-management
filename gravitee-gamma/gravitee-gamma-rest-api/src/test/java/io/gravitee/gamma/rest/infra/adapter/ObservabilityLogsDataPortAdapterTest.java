@@ -709,6 +709,27 @@ class ObservabilityLogsDataPortAdapterTest {
         }
 
         @Test
+        void should_translate_an_endpoint_prefix_for_proxy_and_agent_kinds() {
+            for (var apiType : List.of("HTTP_PROXY", "LLM", "MCP", "A2A")) {
+                clearInvocations(connectionLogsCrudService);
+                stubEmptySearchResult();
+                var query = LogsSearchQuery.builder()
+                    .apiIds(Set.of("api-1"))
+                    .apisById(Map.of("api-1", new ApiReference("API 1", apiType)))
+                    .conditions(
+                        List.of(new FilterCondition("ENDPOINT", FilterOperator.STARTS_WITH, List.of("https://backend.example.com")))
+                    )
+                    .page(1)
+                    .perPage(20)
+                    .build();
+
+                adapter.searchLogs(ORG, ENV, query);
+
+                assertThat(captureSearchFilters().endpoint()).as(apiType).isEqualTo("https://backend.example.com");
+            }
+        }
+
+        @Test
         void should_reject_a_blank_endpoint_the_way_payload_does() {
             var query = queryWith(new FilterCondition("ENDPOINT", FilterOperator.STARTS_WITH, List.of("   ")));
 
@@ -726,6 +747,28 @@ class ObservabilityLogsDataPortAdapterTest {
             adapter.searchLogs(ORG, ENV, query);
 
             assertThat(captureSearchFilters().endpoint()).isEqualTo("https://backend.example.com");
+        }
+
+        @Test
+        void should_translate_endpoint_exists_without_a_value() {
+            stubEmptySearchResult();
+            var query = queryWith(new FilterCondition("ENDPOINT", FilterOperator.EXISTS, List.of()));
+
+            adapter.searchLogs(ORG, ENV, query);
+
+            assertThat(captureSearchFilters().endpoint()).isNull();
+            assertThat(captureSearchFilters().endpointPresence()).isEqualTo(SearchLogsFilters.EndpointPresence.EXISTS);
+        }
+
+        @Test
+        void should_translate_endpoint_not_exists_without_a_value() {
+            stubEmptySearchResult();
+            var query = queryWith(new FilterCondition("ENDPOINT", FilterOperator.NOT_EXISTS, null));
+
+            adapter.searchLogs(ORG, ENV, query);
+
+            assertThat(captureSearchFilters().endpoint()).isNull();
+            assertThat(captureSearchFilters().endpointPresence()).isEqualTo(SearchLogsFilters.EndpointPresence.NOT_EXISTS);
         }
     }
 
@@ -1285,7 +1328,7 @@ class ObservabilityLogsDataPortAdapterTest {
             return true;
         }
         var types = filter.toSpec().apiTypes();
-        return (types != null && !types.isEmpty() && types.stream().allMatch(type -> type == AUTHZ_DECISION || type == GUARDRAIL_DECISION));
+        return types != null && !types.isEmpty() && types.stream().allMatch(type -> type == AUTHZ_DECISION || type == GUARDRAIL_DECISION);
     }
 
     private static String sampleValue(StaticFilters filter) {

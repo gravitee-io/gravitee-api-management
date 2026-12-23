@@ -27,6 +27,7 @@ import io.gravitee.repository.elasticsearch.v4.analytics.engine.adapter.HTTPFiel
 import io.gravitee.repository.elasticsearch.v4.analytics.engine.adapter.api.FieldResolver;
 import io.gravitee.repository.elasticsearch.v4.shared.ConnectionEndFirst;
 import io.gravitee.repository.elasticsearch.v4.shared.EntrypointScopeClause;
+import io.gravitee.repository.elasticsearch.v4.shared.FieldClauses;
 import io.gravitee.repository.elasticsearch.v4.shared.StatusCodeGroups;
 import io.gravitee.repository.log.v4.model.connection.MetricsQuery;
 import io.gravitee.repository.log.v4.model.connection.NativeApiMetricKeys;
@@ -247,27 +248,17 @@ public class SearchMetricsQueryAdapter {
     // Literal prefix of the absolute backend URI. No leading slash and no trailing wildcard.
     // A bare host is a term, because a prefix of it would also match a longer host name.
     private static void addEndpointFilter(MetricsQuery.Filter filter, List<JsonObject> mustFilterList) {
-        MetricsQuery.Filter.EndpointMatch match = filter.endpointMatch();
-        if (!match.applies()) {
-            return;
-        }
         String field = RequestV2MetricsV4Fields.ENDPOINT.v4Metrics();
-        if (match.prefixes().size() == 1 && match.exact().isEmpty()) {
-            mustFilterList.add(endpointPrefix(field, match.prefixes().getFirst()));
-            return;
+        if (filter.getEndpointPresence() == MetricsQuery.Filter.EndpointPresence.EXISTS) {
+            mustFilterList.add(FieldClauses.exists(field));
         }
-        JsonArray should = new JsonArray();
-        for (String prefix : match.prefixes()) {
-            should.add(endpointPrefix(field, prefix));
+        if (filter.getEndpointPresence() == MetricsQuery.Filter.EndpointPresence.NOT_EXISTS) {
+            mustFilterList.add(FieldClauses.missing(field));
         }
-        for (String exact : match.exact()) {
-            should.add(JsonObject.of(Query.TERM, JsonObject.of(field, exact)));
+        MetricsQuery.Filter.EndpointMatch match = filter.endpointMatch();
+        if (match.applies()) {
+            mustFilterList.add(FieldClauses.endpointMatch(field, match.prefixes(), match.exact()));
         }
-        mustFilterList.add(JsonObject.of(Keys.BOOL, JsonObject.of(Query.SHOULD, should, Query.MINIMUM_SHOULD_MATCH, 1)));
-    }
-
-    private static JsonObject endpointPrefix(String field, String value) {
-        return JsonObject.of(Query.PREFIX, JsonObject.of(field, value));
     }
 
     private static void addErrorKeysFilter(MetricsQuery.Filter filter, List<JsonObject> mustFilterList) {

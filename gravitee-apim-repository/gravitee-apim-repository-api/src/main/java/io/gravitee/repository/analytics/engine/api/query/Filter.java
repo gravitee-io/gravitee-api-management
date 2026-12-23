@@ -74,6 +74,7 @@ public record Filter(FilterName name, Operator operator, Object value) {
         NATIVE_TOPIC,
         NATIVE_OPERATION,
         URI,
+        ENDPOINT,
         ENTRYPOINT,
         AUTHZ_DECISION,
         AUTHZ_OPERATION,
@@ -94,5 +95,8 @@ public record Filter(FilterName name, Operator operator, Object value) {
         IN,
         LTE,
         GTE,
+        STARTS_WITH,
+        EXISTS,
+        NOT_EXISTS,
     }
 }

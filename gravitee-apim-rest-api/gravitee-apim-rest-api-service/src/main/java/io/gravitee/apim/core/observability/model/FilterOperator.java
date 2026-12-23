@@ -25,4 +25,6 @@ public enum FilterOperator {
     IN,
     CONTAINS,
     STARTS_WITH,
+    EXISTS,
+    NOT_EXISTS,
 }

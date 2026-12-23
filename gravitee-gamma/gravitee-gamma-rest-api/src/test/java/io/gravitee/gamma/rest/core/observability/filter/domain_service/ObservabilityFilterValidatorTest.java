@@ -38,6 +38,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -84,6 +85,16 @@ class ObservabilityFilterValidatorTest {
                     null,
                     null,
                     Set.of(Signal.LOGS),
+                    Set.of(ApiType.HTTP_PROXY)
+                ),
+                new FilterSpec(
+                    "ENDPOINT",
+                    "Endpoint",
+                    FilterType.STRING,
+                    List.of(FilterOperator.STARTS_WITH, FilterOperator.EXISTS, FilterOperator.NOT_EXISTS),
+                    null,
+                    null,
+                    Set.of(Signal.LOGS, Signal.ANALYTICS),
                     Set.of(ApiType.HTTP_PROXY)
                 ),
                 new FilterSpec(
@@ -161,6 +172,36 @@ class ObservabilityFilterValidatorTest {
         assertThatThrownBy(() -> validator.validate(conditions, Signal.LOGS))
             .isInstanceOf(UnsupportedObservabilityFilterException.class)
             .hasMessageContaining("none");
+    }
+
+    @Test
+    void should_accept_endpoint_exists_with_no_value() {
+        assertThatCode(() ->
+            validator.validate(List.of(new FilterCondition("ENDPOINT", FilterOperator.EXISTS, List.of())), Signal.LOGS)
+        ).doesNotThrowAnyException();
+        assertThatCode(() ->
+            validator.validate(List.of(new FilterCondition("ENDPOINT", FilterOperator.NOT_EXISTS, null)), Signal.ANALYTICS)
+        ).doesNotThrowAnyException();
+    }
+
+    @Test
+    void should_reject_a_value_on_endpoint_exists() {
+        var conditions = List.of(new FilterCondition("ENDPOINT", FilterOperator.EXISTS, List.of("https://backend.example.com")));
+
+        assertThatThrownBy(() -> validator.validate(conditions, Signal.LOGS))
+            .isInstanceOf(UnsupportedObservabilityFilterException.class)
+            .hasMessage("Operator 'EXISTS' on filter 'ENDPOINT' takes no value")
+            .extracting("technicalCode")
+            .isEqualTo("observability.filter.invalid_arity");
+    }
+
+    @Test
+    void should_reject_a_blank_endpoint_prefix() {
+        var conditions = List.of(new FilterCondition("ENDPOINT", FilterOperator.STARTS_WITH, List.of("  ")));
+
+        assertThatThrownBy(() -> validator.validate(conditions, Signal.ANALYTICS))
+            .isInstanceOf(UnsupportedObservabilityFilterException.class)
+            .hasMessageContaining("non-blank");
     }
 
     @Test
@@ -344,6 +385,21 @@ class ObservabilityFilterValidatorTest {
                 .isEqualTo("observability.filter.repeated");
         }
 
+        @Test
+        void should_reject_exists_and_not_exists_together_on_logs() {
+            var conditions = List.of(
+                new FilterCondition("ENDPOINT", FilterOperator.EXISTS, List.of()),
+                new FilterCondition("ENDPOINT", FilterOperator.NOT_EXISTS, List.of())
+            );
+
+            assertThatThrownBy(() -> validator.validate(conditions, Signal.LOGS))
+                .isInstanceOf(UnsupportedObservabilityFilterException.class)
+                .hasMessageContaining("EXISTS")
+                .hasMessageContaining("NOT_EXISTS")
+                .extracting("technicalCode")
+                .isEqualTo("observability.filter.repeated");
+        }
+
         @ParameterizedTest
         @CsvSource({ "GTE, GTE", "LTE, LTE", "EQ, GTE", "EQ, LTE" })
         void should_reject_a_logs_number_filter_repeated_other_than_as_one_closed_range(FilterOperator first, FilterOperator second) {
@@ -447,6 +503,26 @@ class ObservabilityFilterValidatorTest {
                 .isInstanceOf(UnsupportedObservabilityFilterException.class)
                 .extracting("technicalCode")
                 .isEqualTo("observability.filter.value_out_of_range");
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = FilterOperator.class, names = { "EXISTS", "NOT_EXISTS" })
+        void should_refuse_a_value_on_a_value_less_operator(FilterOperator operator) {
+            var conditions = List.of(new FilterCondition("ENDPOINT", operator, List.of("https://backend.example.com")));
+
+            assertThatThrownBy(() -> validator.validateDashboardFilters(conditions))
+                .isInstanceOf(UnsupportedObservabilityFilterException.class)
+                .hasMessage("Operator '" + operator.name() + "' on filter 'ENDPOINT' takes no value")
+                .extracting("technicalCode")
+                .isEqualTo("observability.filter.invalid_arity");
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = FilterOperator.class, names = { "EXISTS", "NOT_EXISTS" })
+        void should_accept_a_value_less_operator_as_an_empty_slot(FilterOperator operator) {
+            var conditions = List.of(new FilterCondition("ENDPOINT", operator, List.of()));
+
+            assertThatCode(() -> validator.validateDashboardFilters(conditions)).doesNotThrowAnyException();
         }
 
         // Unlike a search, a dashboard holds one filter per field: the library keys its chips by field.
