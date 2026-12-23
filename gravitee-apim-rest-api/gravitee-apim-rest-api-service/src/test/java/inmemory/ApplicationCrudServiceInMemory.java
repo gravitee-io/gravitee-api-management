@@ -30,11 +30,7 @@ public class ApplicationCrudServiceInMemory implements ApplicationCrudService, I
 
     @Override
     public BaseApplicationEntity findById(ExecutionContext executionContext, String applicationId) {
-        return storage
-            .stream()
-            .filter(application -> applicationId.equals(application.getId()))
-            .findFirst()
-            .orElseThrow(() -> new ApplicationNotFoundException(applicationId));
+        return findById(applicationId, executionContext.getEnvironmentId());
     }
 
     @Override
@@ -42,8 +38,14 @@ public class ApplicationCrudServiceInMemory implements ApplicationCrudService, I
         return storage
             .stream()
             .filter(application -> applicationId.equals(application.getId()))
+            .filter(application -> isIn(application, environmentId))
             .findFirst()
             .orElseThrow(() -> new ApplicationNotFoundException(applicationId));
+    }
+
+    /** As the real store does, except that an application stored without an environment is found in any: many fixtures set none. */
+    private static boolean isIn(BaseApplicationEntity application, String environmentId) {
+        return environmentId == null || application.getEnvironmentId() == null || environmentId.equals(application.getEnvironmentId());
     }
 
     @Override
@@ -51,7 +53,7 @@ public class ApplicationCrudServiceInMemory implements ApplicationCrudService, I
         return storage
             .stream()
             .filter(app -> appIds.contains(app.getId()))
-            .filter(app -> app.getEnvironmentId().equals(environmentId))
+            .filter(app -> isIn(app, environmentId))
             .collect(Collectors.toList());
     }
 
