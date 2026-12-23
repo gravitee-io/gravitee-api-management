@@ -401,7 +401,7 @@ public class ApiSubscriptionsResource extends AbstractResource {
         }
 
         final Subscription subscription = subscriptionMapper.map(subscriptionEntity);
-        subscription.setCertificateFlag(certificateFlag(subscriptionEntity));
+        subscription.setCertificateFlag(certificateFlag(subscription, subscriptionEntity));
         showFederatedAccess(List.of(subscription), List.of(subscriptionEntity));
         showApprovalHold(subscription);
         expandData(subscription, expands);
@@ -409,7 +409,7 @@ public class ApiSubscriptionsResource extends AbstractResource {
         return Response.ok(subscription).build();
     }
 
-    /** A read that fails shows the subscriptions without their federated access, as for the certificate flag. */
+    /** A read that fails shows the subscriptions without their federated access, and says so. */
     private void showFederatedAccess(List<Subscription> subscriptions, Collection<SubscriptionEntity> subscriptionEntities) {
         showFederatedAccess(
             subscriptions,
@@ -441,6 +441,7 @@ public class ApiSubscriptionsResource extends AbstractResource {
             output = getFederatedSubscriptionAccessUseCase.execute(new GetFederatedSubscriptionAccessUseCase.Input(read));
         } catch (RuntimeException e) {
             log.warn("Federated access of the subscriptions of API {} not shown: {}", apiId, e.getMessage());
+            subscriptions.forEach(FederatedSubscriptionAccessMapper::unavailable);
             return;
         }
         subscriptions.forEach(subscription -> FederatedSubscriptionAccessMapper.fill(subscription, output));
@@ -464,7 +465,7 @@ public class ApiSubscriptionsResource extends AbstractResource {
         return subscription;
     }
 
-    /** A read that fails shows the subscription without its approval hold, as for its federated access. */
+    /** A read that fails shows the subscription without its approval hold, and says so. */
     private void showApprovalHold(Subscription subscription) {
         var metadata = subscription.getMetadata();
         var pendingOrAccepted =
@@ -490,16 +491,18 @@ public class ApiSubscriptionsResource extends AbstractResource {
             );
         } catch (RuntimeException e) {
             log.warn("Approval hold of subscription {} of API {} not shown: {}", subscription.getId(), apiId, e.getMessage());
+            subscription.addUnavailableFactsItem(SubscriptionUnavailableFact.APPROVAL_HOLD);
         }
     }
 
-    private SubscriptionCertificateFlag certificateFlag(SubscriptionEntity subscriptionEntity) {
+    private SubscriptionCertificateFlag certificateFlag(Subscription subscription, SubscriptionEntity subscriptionEntity) {
         return federatedMtlsCertificateRulesDomainService
             .subscriptionCertificateFlag(
                 subscriptionEntity.getId(),
                 String.valueOf(subscriptionEntity.getStatus()),
                 subscriptionEntity.getPlan(),
-                subscriptionEntity.getApplication()
+                subscriptionEntity.getApplication(),
+                () -> subscription.addUnavailableFactsItem(SubscriptionUnavailableFact.CERTIFICATE_FLAG)
             )
             .map(flag ->
                 new SubscriptionCertificateFlag()

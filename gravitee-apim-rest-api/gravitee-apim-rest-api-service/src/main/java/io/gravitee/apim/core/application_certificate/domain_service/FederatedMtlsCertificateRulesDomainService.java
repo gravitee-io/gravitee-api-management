@@ -54,11 +54,26 @@ public interface FederatedMtlsCertificateRulesDomainService {
      *
      * @param status the subscription status name
      */
-    Optional<FederatedMtlsCertificateFlag> subscriptionCertificateFlag(
+    default Optional<FederatedMtlsCertificateFlag> subscriptionCertificateFlag(
         String subscriptionId,
         String status,
         String planId,
         String applicationId
+    ) {
+        return subscriptionCertificateFlag(subscriptionId, status, planId, applicationId, () -> {});
+    }
+
+    /**
+     * Same, for a caller that says when the flag is unknown.
+     *
+     * @param onUnavailable run when computing the flag failed: the empty result then does not mean there is no flag
+     */
+    Optional<FederatedMtlsCertificateFlag> subscriptionCertificateFlag(
+        String subscriptionId,
+        String status,
+        String planId,
+        String applicationId,
+        Runnable onUnavailable
     );
 
     /**

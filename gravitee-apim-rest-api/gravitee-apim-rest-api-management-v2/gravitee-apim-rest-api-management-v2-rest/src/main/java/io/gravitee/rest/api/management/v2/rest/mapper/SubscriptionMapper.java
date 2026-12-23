@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.management.v2.rest.mapper;
 
+import io.gravitee.apim.core.integration.model.IntegrationSubscription;
 import io.gravitee.apim.core.subscription.use_case.AcceptSubscriptionUseCase;
 import io.gravitee.rest.api.management.v2.rest.model.*;
 import io.gravitee.rest.api.model.*;
@@ -22,6 +23,7 @@ import io.gravitee.rest.api.model.SubscriptionStatus;
 import io.gravitee.rest.api.model.context.OriginContext;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -48,6 +50,10 @@ public interface SubscriptionMapper {
         target = "brokerAccessStillLive",
         expression = "java(brokerAccessStillLive(subscriptionEntity.getStatus() == io.gravitee.rest.api.model.SubscriptionStatus.PAUSED, subscriptionEntity.getFederatedMtlsCommonName()))"
     )
+    @Mapping(
+        target = "federatedMtlsCommonNameConfirmed",
+        expression = "java(commonNameConfirmed(subscriptionEntity.getFederatedMtlsCommonName(), subscriptionEntity.getMetadata()))"
+    )
     Subscription map(SubscriptionEntity subscriptionEntity);
 
     @Mapping(target = "api.id", source = "apiId")
@@ -62,11 +68,22 @@ public interface SubscriptionMapper {
         target = "brokerAccessStillLive",
         expression = "java(brokerAccessStillLive(subscriptionEntity.getStatus() == io.gravitee.apim.core.subscription.model.SubscriptionEntity.Status.PAUSED, subscriptionEntity.getFederatedMtlsCommonName()))"
     )
+    @Mapping(
+        target = "federatedMtlsCommonNameConfirmed",
+        expression = "java(commonNameConfirmed(subscriptionEntity.getFederatedMtlsCommonName(), subscriptionEntity.getMetadata()))"
+    )
     Subscription map(io.gravitee.apim.core.subscription.model.SubscriptionEntity subscriptionEntity);
 
     /** Pausing changes nothing in the provider: a paused federated mTLS subscription keeps its broker access. */
     default Boolean brokerAccessStillLive(boolean paused, String federatedMtlsCommonName) {
         return paused && federatedMtlsCommonName != null ? Boolean.TRUE : null;
+    }
+
+    /** The access is created with the CN as client username, so the identity the agent confirmed is that username. */
+    default Boolean commonNameConfirmed(String federatedMtlsCommonName, Map<String, String> metadata) {
+        return federatedMtlsCommonName == null
+            ? null
+            : metadata != null && "true".equals(metadata.get(IntegrationSubscription.METADATA_IDENTITY_CONFIRMED));
     }
 
     @Mapping(target = "integrationError", ignore = true)

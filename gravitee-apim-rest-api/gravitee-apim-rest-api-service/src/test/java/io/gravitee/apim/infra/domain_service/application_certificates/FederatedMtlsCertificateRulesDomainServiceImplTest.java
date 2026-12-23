@@ -623,6 +623,30 @@ class FederatedMtlsCertificateRulesDomainServiceImplTest {
 
             assertThat(failingService.subscriptionCertificateFlag("sub", "ACCEPTED", FEDERATED_MTLS_PLAN, APPLICATION_ID)).isEmpty();
         }
+
+        @Test
+        void should_tell_the_caller_when_the_flag_cannot_be_computed() {
+            var failingService = org.mockito.Mockito.spy(service);
+            org.mockito.Mockito.doThrow(new IllegalStateException("certificates unavailable"))
+                .when(failingService)
+                .certificateFlag(FEDERATED_MTLS_PLAN, APPLICATION_ID);
+            var unavailable = new java.util.concurrent.atomic.AtomicBoolean();
+
+            failingService.subscriptionCertificateFlag("sub", "ACCEPTED", FEDERATED_MTLS_PLAN, APPLICATION_ID, () -> unavailable.set(true));
+
+            assertThat(unavailable).isTrue();
+        }
+
+        @Test
+        void should_not_say_the_flag_is_unavailable_when_there_is_none() {
+            var unavailable = new java.util.concurrent.atomic.AtomicBoolean();
+
+            assertThat(
+                service.subscriptionCertificateFlag("sub", "ACCEPTED", GATEWAY_MTLS_PLAN, APPLICATION_ID, () -> unavailable.set(true))
+            ).isEmpty();
+
+            assertThat(unavailable).isFalse();
+        }
     }
 
     private static ClientCertificate x509(ClientCertificate c, Date certificateExpiration) {

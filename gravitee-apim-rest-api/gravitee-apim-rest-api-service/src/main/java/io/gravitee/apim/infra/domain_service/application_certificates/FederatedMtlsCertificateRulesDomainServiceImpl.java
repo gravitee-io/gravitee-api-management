@@ -131,7 +131,8 @@ public class FederatedMtlsCertificateRulesDomainServiceImpl implements Federated
         String subscriptionId,
         String status,
         String planId,
-        String applicationId
+        String applicationId,
+        Runnable onUnavailable
     ) {
         if (status == null || !FLAGGED_STATUSES.contains(status)) {
             return Optional.empty();
@@ -140,6 +141,7 @@ public class FederatedMtlsCertificateRulesDomainServiceImpl implements Federated
             return certificateFlag(planId, applicationId);
         } catch (RuntimeException e) {
             log.warn("Unable to compute the certificate flag of subscription {}: {}", subscriptionId, e.getClass().getSimpleName());
+            onUnavailable.run();
             return Optional.empty();
         }
     }

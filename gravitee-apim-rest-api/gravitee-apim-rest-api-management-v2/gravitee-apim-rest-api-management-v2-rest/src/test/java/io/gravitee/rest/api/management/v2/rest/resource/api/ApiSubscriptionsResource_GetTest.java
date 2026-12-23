@@ -54,6 +54,7 @@ import io.gravitee.rest.api.management.v2.rest.model.FederatedAccessStatus;
 import io.gravitee.rest.api.management.v2.rest.model.PlanSecurityType;
 import io.gravitee.rest.api.management.v2.rest.model.Subscription;
 import io.gravitee.rest.api.management.v2.rest.model.SubscriptionCertificateFlag;
+import io.gravitee.rest.api.management.v2.rest.model.SubscriptionUnavailableFact;
 import io.gravitee.rest.api.model.SubscriptionEntity;
 import io.gravitee.rest.api.model.SubscriptionStatus;
 import io.gravitee.rest.api.model.application.ApplicationSettings;
@@ -308,6 +309,7 @@ public class ApiSubscriptionsResource_GetTest extends AbstractApiSubscriptionsRe
         assertNotNull(subscription.getProviderAccess());
         assertEquals(FederatedAccessStatus.PENDING_APPROVAL, subscription.getProviderAccess().getStatus());
         assertEquals(readAt.toInstant(), subscription.getProviderAccess().getLastReadAt().toInstant());
+        assertThat(subscription.getUnavailableFacts()).isNullOrEmpty();
         assertEquals("CN=Example CA", subscription.getFederatedCertificates().getFirst().getIssuer());
         assertEquals(readAt.toInstant(), subscription.getFederatedCertificates().getFirst().getNotAfter().toInstant());
     }
@@ -357,6 +359,53 @@ public class ApiSubscriptionsResource_GetTest extends AbstractApiSubscriptionsRe
         var subscription = response.readEntity(Subscription.class);
         assertEquals(SUBSCRIPTION, subscription.getId());
         assertNull(subscription.getProviderAccess());
+        assertThat(subscription.getUnavailableFacts()).containsExactly(
+            SubscriptionUnavailableFact.PROVIDER_ACCESS,
+            SubscriptionUnavailableFact.FEDERATED_CERTIFICATES
+        );
+    }
+
+    @Test
+    public void should_say_whether_solace_confirmed_the_client_username() {
+        var pending = SubscriptionFixtures.aSubscriptionEntity()
+            .toBuilder()
+            .id(SUBSCRIPTION)
+            .api(API)
+            .plan(PLAN)
+            .application(APPLICATION)
+            .status(SubscriptionStatus.PENDING)
+            .federatedMtlsCommonName("consumer_alpha")
+            .metadata(Map.of())
+            .build();
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(
+            pending,
+            pending.toBuilder().status(SubscriptionStatus.ACCEPTED).metadata(Map.of("identityConfirmed", "true")).build(),
+            pending.toBuilder().federatedMtlsCommonName(null).metadata(Map.of("identityConfirmed", "true")).build()
+        );
+
+        assertEquals(false, rootTarget().request().get().readEntity(Subscription.class).getFederatedMtlsCommonNameConfirmed());
+        assertEquals(true, rootTarget().request().get().readEntity(Subscription.class).getFederatedMtlsCommonNameConfirmed());
+        assertNull(rootTarget().request().get().readEntity(Subscription.class).getFederatedMtlsCommonNameConfirmed());
+    }
+
+    @Test
+    public void should_say_that_the_approval_hold_cannot_be_read() {
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(
+            SubscriptionFixtures.aSubscriptionEntity()
+                .toBuilder()
+                .id(SUBSCRIPTION)
+                .api(API)
+                .plan(PLAN)
+                .application(APPLICATION)
+                .status(SubscriptionStatus.PENDING)
+                .metadata(Map.of("heldReason", "certificate-only access is not confirmed", "heldSince", "not a time"))
+                .build()
+        );
+
+        var subscription = rootTarget().request().get().readEntity(Subscription.class);
+
+        assertNull(subscription.getApprovalHold());
+        assertThat(subscription.getUnavailableFacts()).containsExactly(SubscriptionUnavailableFact.APPROVAL_HOLD);
     }
 
     @Test
@@ -392,6 +441,7 @@ public class ApiSubscriptionsResource_GetTest extends AbstractApiSubscriptionsRe
         assertEquals(SUBSCRIPTION, subscription.getId());
         assertEquals(FederatedAccessStatus.GRANTED, subscription.getProviderAccess().getStatus());
         assertThat(subscription.getFederatedCertificates()).isNullOrEmpty();
+        assertThat(subscription.getUnavailableFacts()).containsExactly(SubscriptionUnavailableFact.FEDERATED_CERTIFICATES);
     }
 
     @Test
@@ -408,7 +458,13 @@ public class ApiSubscriptionsResource_GetTest extends AbstractApiSubscriptionsRe
                 .build()
         );
         when(
-            federatedMtlsCertificateRulesDomainService.subscriptionCertificateFlag(SUBSCRIPTION, "ACCEPTED", PLAN, APPLICATION)
+            federatedMtlsCertificateRulesDomainService.subscriptionCertificateFlag(
+                eq(SUBSCRIPTION),
+                eq("ACCEPTED"),
+                eq(PLAN),
+                eq(APPLICATION),
+                any()
+            )
         ).thenReturn(
             Optional.of(
                 new FederatedMtlsCertificateFlag(
@@ -439,7 +495,13 @@ public class ApiSubscriptionsResource_GetTest extends AbstractApiSubscriptionsRe
                 .build()
         );
         when(
-            federatedMtlsCertificateRulesDomainService.subscriptionCertificateFlag(SUBSCRIPTION, "ACCEPTED", PLAN, APPLICATION)
+            federatedMtlsCertificateRulesDomainService.subscriptionCertificateFlag(
+                eq(SUBSCRIPTION),
+                eq("ACCEPTED"),
+                eq(PLAN),
+                eq(APPLICATION),
+                any()
+            )
         ).thenReturn(Optional.of(new FederatedMtlsCertificateFlag(FederatedMtlsCertificateFlag.Type.NO_VALID_CERTIFICATE, null)));
 
         final Response response = rootTarget().request().get();
@@ -448,6 +510,39 @@ public class ApiSubscriptionsResource_GetTest extends AbstractApiSubscriptionsRe
         var flag = response.readEntity(Subscription.class).getCertificateFlag();
         assertEquals(SubscriptionCertificateFlag.TypeEnum.NO_VALID_CERTIFICATE, flag.getType());
         assertNull(flag.getBrokerAcceptsUntil());
+    }
+
+    @Test
+    public void should_say_that_the_certificate_flag_cannot_be_read() {
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(
+            SubscriptionFixtures.aSubscriptionEntity()
+                .toBuilder()
+                .id(SUBSCRIPTION)
+                .api(API)
+                .plan(PLAN)
+                .application(APPLICATION)
+                .status(SubscriptionStatus.ACCEPTED)
+                .build()
+        );
+        when(
+            federatedMtlsCertificateRulesDomainService.subscriptionCertificateFlag(
+                eq(SUBSCRIPTION),
+                eq("ACCEPTED"),
+                eq(PLAN),
+                eq(APPLICATION),
+                any()
+            )
+        ).thenAnswer(invocation -> {
+            invocation.<Runnable>getArgument(4).run();
+            return Optional.empty();
+        });
+
+        final Response response = rootTarget().request().get();
+        assertEquals(OK_200, response.getStatus());
+
+        var subscription = response.readEntity(Subscription.class);
+        assertNull(subscription.getCertificateFlag());
+        assertThat(subscription.getUnavailableFacts()).containsExactly(SubscriptionUnavailableFact.CERTIFICATE_FLAG);
     }
 
     @Test
