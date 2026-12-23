@@ -6631,6 +6631,40 @@ components:
                     description: The brokers of the product that are not confirmed
                     items:
                         $ref: "#/components/schemas/IntegrationBrokerCertificateOnlyIssue"
+                brokerReads:
+                    type: array
+                    description: The last read of basic authentication on each broker of the product that resolves in Solace Cloud
+                    items:
+                        $ref: "#/components/schemas/BrokerBasicAuthenticationRead"
+        BrokerBasicAuthenticationRead:
+            type: object
+            description: The last read of the basic authentication setting of a broker's Message VPN. Read-only.
+            properties:
+                messagingServiceId:
+                    type: string
+                msgVpnName:
+                    type: string
+                    description: The broker's Message VPN, absent when no read of the broker returned it
+                basicAuthentication:
+                    type: string
+                    description: Absent when the last read failed
+                    enum:
+                        - ENABLED
+                        - DISABLED
+                source:
+                    type: string
+                    description: Where the agent read the value, absent when the read failed or the agent does not report it
+                    enum:
+                        - BROKER
+                        - MISSION_CONTROL
+                message:
+                    type: string
+                    description: Set on a value read from Mission Control
+                    example: Mission Control value, can be several hours behind the broker
+                readAt:
+                    type: string
+                    format: date-time
+                    description: When the agent read the value, absent when the read failed or the agent does not report it
         SelfHostedBrokerDeclaration:
             type: object
             properties:
@@ -7745,16 +7779,26 @@ components:
                               $ref: "#/components/schemas/SubscriptionFederatedCertificate"
                       approvalHold:
                           $ref: "#/components/schemas/SubscriptionApprovalHold"
+                      approvalBrokers:
+                          type: array
+                          description: |-
+                              On a pending federated mTLS subscription read alone, held or not: the brokers where its approval
+                              provisions the client username, with the last read of their basic authentication. Brokers that do
+                              not resolve in Solace Cloud are not named. Read-only.
+                          items:
+                              $ref: "#/components/schemas/BrokerBasicAuthenticationRead"
         SubscriptionUnavailableFact:
             type: string
             description: |-
                 PROVIDER_ACCESS for providerAccess, FEDERATED_CERTIFICATES for federatedCertificates, APPROVAL_HOLD for
-                approvalHold, CERTIFICATE_FLAG for certificateFlag.
+                approvalHold, CERTIFICATE_FLAG for certificateFlag, APPROVAL_BROKERS for approvalBrokers,
+                also when no broker of the plan's product resolves in Solace Cloud.
             enum:
                 - PROVIDER_ACCESS
                 - FEDERATED_CERTIFICATES
                 - APPROVAL_HOLD
                 - CERTIFICATE_FLAG
+                - APPROVAL_BROKERS
         SubscriptionApprovalHold:
             type: object
             description: |-

@@ -66,6 +66,7 @@ import io.gravitee.node.api.license.LicenseManager;
 import io.gravitee.repository.exceptions.TechnicalException;
 import io.gravitee.rest.api.management.v2.rest.model.ApisIngest;
 import io.gravitee.rest.api.management.v2.rest.model.AsyncJobStatus;
+import io.gravitee.rest.api.management.v2.rest.model.BrokerBasicAuthenticationRead;
 import io.gravitee.rest.api.management.v2.rest.model.CnReservationRelease;
 import io.gravitee.rest.api.management.v2.rest.model.CnReservationReleaseResponse;
 import io.gravitee.rest.api.management.v2.rest.model.CnReservationReleaseResponseHolder;
@@ -543,6 +544,17 @@ public class IntegrationResourceTest extends AbstractResourceTest {
                                         .message("Certificate-only not enforced: basic authentication enabled on Message VPN vpn-1")
                                         .since(sinceUtc)
                                 )
+                            )
+                            .brokerReads(
+                                List.of(
+                                    new BrokerBasicAuthenticationRead()
+                                        .messagingServiceId("ms-1")
+                                        .msgVpnName("vpn-1")
+                                        .basicAuthentication(BrokerBasicAuthenticationRead.BasicAuthenticationEnum.ENABLED),
+                                    new BrokerBasicAuthenticationRead()
+                                        .messagingServiceId("ms-3")
+                                        .basicAuthentication(BrokerBasicAuthenticationRead.BasicAuthenticationEnum.DISABLED)
+                                )
                             ),
                         new IntegrationProductCertificateOnlyAccess()
                             .productId("product-2")
@@ -557,7 +569,17 @@ public class IntegrationResourceTest extends AbstractResourceTest {
                                         .since(sinceUtc)
                                 )
                             ),
-                        new IntegrationProductCertificateOnlyAccess().productId("product-3").confirmed(true).brokers(List.of()),
+                        new IntegrationProductCertificateOnlyAccess()
+                            .productId("product-3")
+                            .confirmed(true)
+                            .brokers(List.of())
+                            .brokerReads(
+                                List.of(
+                                    new BrokerBasicAuthenticationRead()
+                                        .messagingServiceId("ms-4")
+                                        .basicAuthentication(BrokerBasicAuthenticationRead.BasicAuthenticationEnum.DISABLED)
+                                )
+                            ),
                         // A product the last report did not name is kept without broker, and listed as unresolved
                         new IntegrationProductCertificateOnlyAccess()
                             .productId("product-4")
@@ -1699,6 +1721,48 @@ public class IntegrationResourceTest extends AbstractResourceTest {
         void tearDown() {
             auditCrudServiceInMemory.reset();
             reset(membershipService);
+        }
+
+        @Test
+        void should_show_the_basic_authentication_read_of_each_broker_that_resolves() {
+            var stored = integrationCrudServiceInMemory.findApiIntegrationById(INTEGRATION_ID).orElseThrow();
+            var readAt = Instant.parse("2026-12-23T10:00:00Z");
+            var brokers = new java.util.ArrayList<>(stored.agentState().brokersOf("product-1"));
+            brokers.add(
+                new io.gravitee.apim.core.integration.model.IntegrationAgentState.Broker(
+                    "ms-late",
+                    "cloud-2",
+                    "EXISTS",
+                    "DISABLED",
+                    null,
+                    null,
+                    "vpn-3",
+                    "MISSION_CONTROL",
+                    readAt
+                )
+            );
+            integrationCrudServiceInMemory.initWith(
+                List.of(stored.withAgentState(stored.agentState().withBrokers(Map.of("product-1", brokers))))
+            );
+
+            var product = target.request().get().readEntity(Integration.class).getAgentState().getCertificateOnlyAccess().getFirst();
+
+            assertThat(product.getBrokerReads())
+                .extracting(
+                    BrokerBasicAuthenticationRead::getMessagingServiceId,
+                    BrokerBasicAuthenticationRead::getSource,
+                    BrokerBasicAuthenticationRead::getMessage,
+                    BrokerBasicAuthenticationRead::getReadAt
+                )
+                .containsExactly(
+                    tuple("ms-cloud", null, null, null),
+                    tuple(
+                        "ms-late",
+                        BrokerBasicAuthenticationRead.SourceEnum.MISSION_CONTROL,
+                        "Mission Control value, can be several hours behind the broker",
+                        readAt.atOffset(java.time.ZoneOffset.UTC)
+                    )
+                );
         }
 
         @Test

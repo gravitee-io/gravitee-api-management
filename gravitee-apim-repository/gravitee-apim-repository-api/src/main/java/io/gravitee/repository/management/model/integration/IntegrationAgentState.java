@@ -74,6 +74,8 @@ public class IntegrationAgentState {
         private String managementPort;
         private Date issueSince;
         private String msgVpnName;
+        private String basicAuthSource;
+        private Date basicAuthReadAt;
     }
 
     @NoArgsConstructor

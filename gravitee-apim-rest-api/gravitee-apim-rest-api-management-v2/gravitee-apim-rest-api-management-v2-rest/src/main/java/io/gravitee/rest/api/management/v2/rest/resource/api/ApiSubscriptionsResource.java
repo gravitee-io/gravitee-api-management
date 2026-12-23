@@ -404,6 +404,7 @@ public class ApiSubscriptionsResource extends AbstractResource {
         subscription.setCertificateFlag(certificateFlag(subscription, subscriptionEntity));
         showFederatedAccess(List.of(subscription), List.of(subscriptionEntity));
         showApprovalHold(subscription);
+        showApprovalBrokers(subscription);
         expandData(subscription, expands);
 
         return Response.ok(subscription).build();
@@ -492,6 +493,27 @@ public class ApiSubscriptionsResource extends AbstractResource {
         } catch (RuntimeException e) {
             log.warn("Approval hold of subscription {} of API {} not shown: {}", subscription.getId(), apiId, e.getMessage());
             subscription.addUnavailableFactsItem(SubscriptionUnavailableFact.APPROVAL_HOLD);
+        }
+    }
+
+    /** The brokers to check before approving; none known, or a read that fails, shows none and says so. */
+    private void showApprovalBrokers(Subscription subscription) {
+        if (subscription.getStatus() != SubscriptionStatus.PENDING) {
+            return;
+        }
+        try {
+            certificateOnlyAccessDomainService
+                .resolvedBrokers(subscription.getPlan().getId())
+                .ifPresent(brokers -> {
+                    if (brokers.isEmpty()) {
+                        subscription.addUnavailableFactsItem(SubscriptionUnavailableFact.APPROVAL_BROKERS);
+                    } else {
+                        subscription.setApprovalBrokers(IntegrationMapper.mapBrokerReads(brokers));
+                    }
+                });
+        } catch (RuntimeException e) {
+            log.warn("Brokers of pending subscription {} of API {} not shown: {}", subscription.getId(), apiId, e.getMessage());
+            subscription.addUnavailableFactsItem(SubscriptionUnavailableFact.APPROVAL_BROKERS);
         }
     }
 

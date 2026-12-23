@@ -233,7 +233,9 @@ public class HandleStatusReportUseCase {
             broker.basicAuth(),
             broker.managementPort(),
             broker.issueSince(),
-            ""
+            "",
+            broker.basicAuthSource(),
+            broker.basicAuthReadAt()
         );
     }
 

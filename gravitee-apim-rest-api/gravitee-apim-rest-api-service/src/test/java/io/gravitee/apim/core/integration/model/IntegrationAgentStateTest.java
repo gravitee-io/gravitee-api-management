@@ -447,6 +447,24 @@ class IntegrationAgentStateTest {
         }
 
         @Test
+        void should_store_where_and_when_the_basic_authentication_of_each_broker_was_read() {
+            var readAt = Instant.parse("2026-12-23T10:00:00Z");
+            var state = IntegrationAgentState.initial().withBrokers(
+                Map.of(
+                    "product-1",
+                    List.of(
+                        new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", null, null, "vpn-a", "BROKER", readAt),
+                        new IntegrationAgentState.Broker(null, "cs-2", "EXISTS", "ENABLED", null, null, null, "MISSION_CONTROL", readAt)
+                    )
+                )
+            );
+
+            assertThat(state.brokersOf("product-1"))
+                .extracting(IntegrationAgentState.Broker::basicAuthSource, IntegrationAgentState.Broker::basicAuthReadAt)
+                .containsExactly(tuple("BROKER", readAt), tuple("MISSION_CONTROL", readAt));
+        }
+
+        @Test
         void should_keep_the_last_message_vpn_name_of_a_broker_reported_without_one() {
             var read = IntegrationAgentState.initial().withBrokers(
                 Map.of(

@@ -2415,6 +2415,21 @@ class HandleStatusReportUseCaseTest {
         }
 
         @Test
+        void should_keep_the_basic_authentication_read_of_a_broker_whose_message_vpn_name_is_rejected() {
+            var readAt = Instant.parse("2026-12-23T10:00:00Z");
+            var tooLong = "v".repeat(129);
+            var broker = new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", null, null, tooLong, "BROKER", readAt);
+
+            useCase.execute(
+                new Input(INTEGRATION_ID, ORGANIZATION_1, List.of(), Map.of("product-1", List.of(broker)), null, null, 0, AGENT_USER)
+            );
+
+            assertThat(agentState().brokersOf("product-1"))
+                .extracting(IntegrationAgentState.Broker::basicAuthSource, IntegrationAgentState.Broker::basicAuthReadAt)
+                .containsExactly(tuple("BROKER", readAt));
+        }
+
+        @Test
         void should_store_a_valid_message_vpn_name() {
             var longest = "v".repeat(128);
 

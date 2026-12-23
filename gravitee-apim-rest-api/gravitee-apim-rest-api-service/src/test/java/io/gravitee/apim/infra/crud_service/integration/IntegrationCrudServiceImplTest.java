@@ -343,13 +343,17 @@ class IntegrationCrudServiceImplTest {
                                 "ENABLED",
                                 "REACHABLE",
                                 ISSUE_SINCE,
-                                "vpn-1"
+                                "vpn-1",
+                                null,
+                                null
                             ),
                             new io.gravitee.repository.management.model.integration.IntegrationAgentState.Broker(
                                 "ms-2",
                                 "cs-2",
                                 "EXISTS",
                                 "DISABLED",
+                                null,
+                                null,
                                 null,
                                 null,
                                 null
@@ -418,7 +422,9 @@ class IntegrationCrudServiceImplTest {
                             "ENABLED",
                             "REACHABLE",
                             ISSUE_SINCE,
-                            "vpn-1"
+                            "vpn-1",
+                            null,
+                            null
                         )
                     )
                 )

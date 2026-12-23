@@ -177,12 +177,14 @@ public class IntegrationRepositoryTest extends AbstractManagementRepositoryTest 
                                     "ENABLED",
                                     "REACHABLE",
                                     new Date(1700000000000L),
-                                    "vpn-1"
+                                    "vpn-1",
+                                    "MISSION_CONTROL",
+                                    new Date(1700000030000L)
                                 ),
-                                new IntegrationAgentState.Broker("ms-2", null, null, null, null, new Date(1700000060000L), null)
+                                new IntegrationAgentState.Broker("ms-2", null, null, null, null, new Date(1700000060000L), null, null, null)
                             ),
                             "evtapiprod-9mwk4",
-                            List.of(new IntegrationAgentState.Broker("ms-3", "cs-3", "EXISTS", "DISABLED", null, null, null)),
+                            List.of(new IntegrationAgentState.Broker("ms-3", "cs-3", "EXISTS", "DISABLED", null, null, null, null, null)),
                             "evtapiprod-held",
                             List.of()
                         )

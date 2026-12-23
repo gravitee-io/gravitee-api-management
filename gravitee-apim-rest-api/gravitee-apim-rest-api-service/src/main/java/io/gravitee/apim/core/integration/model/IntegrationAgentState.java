@@ -108,6 +108,8 @@ public record IntegrationAgentState(
      * read so that a value added by a newer agent is not lost; both are null when the service has no cloud service id.
      * {@code issueSince} is when the broker entered its certificate-only issue, null while it has none. {@code msgVpnName}
      * is the Message VPN of the service from the agent's last read that returned it, null until one did.
+     * {@code basicAuthSource} is where the agent read {@code basicAuth} and {@code basicAuthReadAt} when, by the agent's
+     * clock; both are null when nothing was read or the agent does not report them.
      */
     public record Broker(
         String messagingServiceId,
@@ -116,8 +118,22 @@ public record IntegrationAgentState(
         String basicAuth,
         String managementPort,
         Instant issueSince,
-        String msgVpnName
+        String msgVpnName,
+        String basicAuthSource,
+        Instant basicAuthReadAt
     ) {
+        public Broker(
+            String messagingServiceId,
+            String cloudServiceId,
+            String serviceState,
+            String basicAuth,
+            String managementPort,
+            Instant issueSince,
+            String msgVpnName
+        ) {
+            this(messagingServiceId, cloudServiceId, serviceState, basicAuth, managementPort, issueSince, msgVpnName, null, null);
+        }
+
         /** A successful Solace Cloud read found the service. */
         public boolean resolves() {
             return cloudServiceId != null && !cloudServiceId.isBlank() && "EXISTS".equals(serviceState);
@@ -283,7 +299,9 @@ public record IntegrationAgentState(
             broker.basicAuth(),
             broker.managementPort(),
             issueSince,
-            msgVpnName
+            msgVpnName,
+            broker.basicAuthSource(),
+            broker.basicAuthReadAt()
         );
     }
 
@@ -388,6 +406,14 @@ public record IntegrationAgentState(
         }
         var productBrokers = brokers.get(productId);
         return productBrokers != null ? productBrokers : List.of();
+    }
+
+    /** The brokers of a product that resolve in Solace Cloud, whether or not their basic authentication could be read. */
+    public List<Broker> resolvedBrokersOf(String productId) {
+        return brokersOf(productId)
+            .stream()
+            .filter(broker -> CertificateOnlyAccess.issueOf(broker) != CertificateOnlyAccess.Issue.NOT_RESOLVED)
+            .toList();
     }
 
     /** The stored broker of a messaging service, under any product, empty when no read named it. */

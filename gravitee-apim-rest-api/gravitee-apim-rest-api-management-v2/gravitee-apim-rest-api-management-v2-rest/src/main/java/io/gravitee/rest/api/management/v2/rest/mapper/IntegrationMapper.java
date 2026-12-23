@@ -28,6 +28,7 @@ import io.gravitee.apim.core.integration.use_case.DiscoveryUseCase;
 import io.gravitee.apim.core.integration.use_case.UpdateIntegrationUseCase;
 import io.gravitee.node.logging.NodeLoggerFactory;
 import io.gravitee.rest.api.management.v2.rest.model.AsyncJobStatus;
+import io.gravitee.rest.api.management.v2.rest.model.BrokerBasicAuthenticationRead;
 import io.gravitee.rest.api.management.v2.rest.model.CreateIntegration;
 import io.gravitee.rest.api.management.v2.rest.model.IngestionJob;
 import io.gravitee.rest.api.management.v2.rest.model.IngestionPreviewResponse;
@@ -194,7 +195,8 @@ public interface IntegrationMapper {
                     .productId(productId)
                     .confirmed(access.confirmed())
                     .notCheckedOnAllBrokers(notCheckedOnAllBrokers)
-                    .brokers(mapBrokerIssues(access));
+                    .brokers(mapBrokerIssues(access))
+                    .brokerReads(mapBrokerReads(state.resolvedBrokersOf(productId)));
             })
             .toList();
     }
@@ -212,6 +214,37 @@ public interface IntegrationMapper {
                     .message(access.message(issue))
                     .since(issue.since() != null ? issue.since().atOffset(ZoneOffset.UTC) : null)
             )
+            .toList();
+    }
+
+    /** The last basic authentication read of each broker; a value this version does not know is left out. */
+    static List<BrokerBasicAuthenticationRead> mapBrokerReads(
+        List<io.gravitee.apim.core.integration.model.IntegrationAgentState.Broker> brokers
+    ) {
+        return brokers
+            .stream()
+            .map(broker -> {
+                var fromMissionControl = "MISSION_CONTROL".equals(broker.basicAuthSource());
+                return new BrokerBasicAuthenticationRead()
+                    .messagingServiceId(broker.messagingServiceId())
+                    .msgVpnName(broker.msgVpnName() == null || broker.msgVpnName().isBlank() ? null : broker.msgVpnName())
+                    .basicAuthentication(
+                        switch (broker.basicAuth()) {
+                            case "ENABLED" -> BrokerBasicAuthenticationRead.BasicAuthenticationEnum.ENABLED;
+                            case "DISABLED" -> BrokerBasicAuthenticationRead.BasicAuthenticationEnum.DISABLED;
+                            case null, default -> null;
+                        }
+                    )
+                    .source(
+                        switch (broker.basicAuthSource()) {
+                            case "BROKER" -> BrokerBasicAuthenticationRead.SourceEnum.BROKER;
+                            case "MISSION_CONTROL" -> BrokerBasicAuthenticationRead.SourceEnum.MISSION_CONTROL;
+                            case null, default -> null;
+                        }
+                    )
+                    .message(fromMissionControl ? "Mission Control value, can be several hours behind the broker" : null)
+                    .readAt(broker.basicAuthReadAt() != null ? broker.basicAuthReadAt().atOffset(ZoneOffset.UTC) : null);
+            })
             .toList();
     }
 

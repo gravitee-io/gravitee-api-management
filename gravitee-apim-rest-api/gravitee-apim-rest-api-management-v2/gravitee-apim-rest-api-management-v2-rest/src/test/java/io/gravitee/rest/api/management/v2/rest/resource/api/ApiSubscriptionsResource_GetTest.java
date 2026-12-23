@@ -49,6 +49,7 @@ import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.federation.FederatedPlan;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.repository.management.model.ApplicationType;
+import io.gravitee.rest.api.management.v2.rest.model.BrokerBasicAuthenticationRead;
 import io.gravitee.rest.api.management.v2.rest.model.Error;
 import io.gravitee.rest.api.management.v2.rest.model.FederatedAccessStatus;
 import io.gravitee.rest.api.management.v2.rest.model.PlanSecurityType;
@@ -220,6 +221,135 @@ public class ApiSubscriptionsResource_GetTest extends AbstractApiSubscriptionsRe
         var brokers = new ObjectMapper().readTree(response.readEntity(String.class)).at("/approvalHold/brokers");
         assertTrue(brokers.isArray());
         assertTrue(brokers.isEmpty());
+    }
+
+    @Test
+    public void should_show_the_brokers_to_check_before_approving_a_pending_mtls_subscription() {
+        givenHeldProduct();
+        var integration = integrationCrudService.findApiIntegrationById("integration-id").orElseThrow();
+        var readAt = Instant.parse("2026-12-23T10:00:00Z");
+        integrationCrudService.initWith(
+            List.of(
+                integration.withAgentState(
+                    IntegrationAgentState.initial().withBrokers(
+                        Map.of(
+                            "product-1",
+                            List.of(
+                                new IntegrationAgentState.Broker(
+                                    "ms-1",
+                                    "cs-1",
+                                    "EXISTS",
+                                    "DISABLED",
+                                    null,
+                                    null,
+                                    "vpn-1",
+                                    "BROKER",
+                                    readAt
+                                ),
+                                new IntegrationAgentState.Broker(
+                                    "ms-2",
+                                    "cs-2",
+                                    "EXISTS",
+                                    "ENABLED",
+                                    null,
+                                    null,
+                                    "vpn-2",
+                                    "MISSION_CONTROL",
+                                    readAt
+                                ),
+                                new IntegrationAgentState.Broker("ms-3", "cs-3", "READ_FAILED", null, null, null, "", "UNKNOWN", null),
+                                new IntegrationAgentState.Broker("ms-onprem", null, null, null, null, null, null)
+                            )
+                        )
+                    )
+                )
+            )
+        );
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(pendingSubscription());
+
+        var subscription = rootTarget().request().get().readEntity(Subscription.class);
+
+        assertThat(subscription.getUnavailableFacts()).isEmpty();
+        assertThat(subscription.getApprovalBrokers()).containsExactly(
+            new BrokerBasicAuthenticationRead()
+                .messagingServiceId("ms-1")
+                .msgVpnName("vpn-1")
+                .basicAuthentication(BrokerBasicAuthenticationRead.BasicAuthenticationEnum.DISABLED)
+                .source(BrokerBasicAuthenticationRead.SourceEnum.BROKER)
+                .readAt(readAt.atOffset(ZoneOffset.UTC)),
+            new BrokerBasicAuthenticationRead()
+                .messagingServiceId("ms-2")
+                .msgVpnName("vpn-2")
+                .basicAuthentication(BrokerBasicAuthenticationRead.BasicAuthenticationEnum.ENABLED)
+                .source(BrokerBasicAuthenticationRead.SourceEnum.MISSION_CONTROL)
+                .message("Mission Control value, can be several hours behind the broker")
+                .readAt(readAt.atOffset(ZoneOffset.UTC)),
+            new BrokerBasicAuthenticationRead().messagingServiceId("ms-3")
+        );
+    }
+
+    @Test
+    public void should_show_the_brokers_of_a_held_subscription_only_while_it_is_pending() {
+        givenHeldProduct();
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(
+            heldSubscription(SubscriptionStatus.PENDING),
+            heldSubscription(SubscriptionStatus.ACCEPTED)
+        );
+
+        assertThat(rootTarget().request().get().readEntity(Subscription.class).getApprovalBrokers())
+            .extracting(BrokerBasicAuthenticationRead::getMessagingServiceId)
+            .containsExactly("ms-1");
+        assertThat(rootTarget().request().get().readEntity(Subscription.class).getApprovalBrokers()).isEmpty();
+    }
+
+    @Test
+    public void should_say_that_the_brokers_of_a_pending_mtls_subscription_are_not_known() {
+        givenHeldProduct();
+        var integration = integrationCrudService.findApiIntegrationById("integration-id").orElseThrow();
+        integrationCrudService.initWith(List.of(integration.withAgentState(IntegrationAgentState.initial())));
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(pendingSubscription());
+
+        var subscription = rootTarget().request().get().readEntity(Subscription.class);
+
+        assertThat(subscription.getApprovalBrokers()).isEmpty();
+        assertThat(subscription.getUnavailableFacts()).containsExactly(SubscriptionUnavailableFact.APPROVAL_BROKERS);
+    }
+
+    @Test
+    public void should_still_return_a_pending_subscription_when_reading_its_brokers_fails() {
+        givenHeldProduct();
+        // A stored integration that cannot be read makes the lookup throw
+        integrationCrudService.initWith(java.util.Collections.singletonList(null));
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(pendingSubscription());
+
+        var response = rootTarget().request().get();
+
+        assertEquals(200, response.getStatus());
+        var subscription = response.readEntity(Subscription.class);
+        assertThat(subscription.getApprovalBrokers()).isEmpty();
+        assertThat(subscription.getUnavailableFacts()).containsExactly(SubscriptionUnavailableFact.APPROVAL_BROKERS);
+    }
+
+    @Test
+    public void should_say_nothing_of_brokers_on_a_pending_subscription_of_another_type() {
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(pendingSubscription());
+
+        var subscription = rootTarget().request().get().readEntity(Subscription.class);
+
+        assertThat(subscription.getApprovalBrokers()).isEmpty();
+        assertThat(subscription.getUnavailableFacts()).isEmpty();
+    }
+
+    private static SubscriptionEntity pendingSubscription() {
+        return SubscriptionFixtures.aSubscriptionEntity()
+            .toBuilder()
+            .id(SUBSCRIPTION)
+            .api(API)
+            .plan(PLAN)
+            .application(APPLICATION)
+            .status(SubscriptionStatus.PENDING)
+            .metadata(Map.of())
+            .build();
     }
 
     private SubscriptionEntity heldSubscription(SubscriptionStatus status) {
