@@ -467,3 +467,28 @@ export function shouldTestRedisMatrix(changedFiles: string[], changedVersionProp
   // The Redis client is vertx-redis-client, versioned with Vert.x.
   return touchesRepositoryMatrix(changedFiles, [`${REPOSITORY_MODULES}redis/`]) || bumpsAnyOf(changedVersionProperties, ['vertx.version']);
 }
+
+const FORMAT_SETTINGS = /(^|\/)(\.prettierrc|\.prettierignore|\.editorconfig)$/;
+
+// What runs the check itself: a change there has to be exercised on the whole code base.
+const FORMAT_CHECK_PATHS = ['.circleci/scripts/check-changed-files-format.sh', '.circleci/ci/src/jobs/backend/job-validate.ts'];
+
+type PomChanges = Pick<CircleCIEnvironment, 'changedVersionProperties' | 'changesOnlyVersionProperties' | 'bumpedDistributionVersions'>;
+
+/**
+ * Whether the formatting of every Java file has to be checked, rather than of the changed ones.
+ *
+ * Off a pull request nothing is compared, so the list is empty and everything is checked. The two
+ * poms that configure prettier count too, unless all they change is the version of something else.
+ */
+export function shouldCheckAllFormatting(changedFiles: string[], poms: PomChanges = {}): boolean {
+  const { changedVersionProperties = [], changesOnlyVersionProperties = false, bumpedDistributionVersions = [] } = poms;
+  return (
+    changedFiles.length === 0 ||
+    changedFiles.some((file) => FORMAT_SETTINGS.test(file)) ||
+    touchesAnyOf(changedFiles, FORMAT_CHECK_PATHS) ||
+    (changedFiles.includes('pom.xml') && !changesOnlyVersionProperties) ||
+    (changedFiles.includes('gravitee-apim-distribution/pom.xml') && bumpedDistributionVersions.length === 0) ||
+    [...changedVersionProperties, ...bumpedDistributionVersions].some((property) => property.startsWith('prettier'))
+  );
+}

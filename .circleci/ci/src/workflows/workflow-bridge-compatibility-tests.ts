@@ -26,7 +26,7 @@ export class BridgeCompatibilityTestsWorkflow {
     const setupJob = SetupJob.create(dynamicConfig);
     dynamicConfig.addJob(setupJob);
 
-    const validateJob = ValidateJob.create(dynamicConfig, environment);
+    const validateJob = ValidateJob.create(dynamicConfig, environment, true);
     dynamicConfig.addJob(validateJob);
 
     const buildBackendJob = BuildBackendJob.create(dynamicConfig, environment);
