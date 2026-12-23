@@ -44,6 +44,7 @@ import io.gravitee.apim.core.cn_reservation.domain_service.CnReservationDomainSe
 import io.gravitee.apim.core.cn_reservation.query_service.CnApprovalInFlightQueryService;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.federated_subscription_status.domain_service.HeldApprovalNoticeDomainService;
+import io.gravitee.apim.core.federated_subscription_status.exception.FederatedAccessRecreationInFlightException;
 import io.gravitee.apim.core.membership.domain_service.ApiPrimaryOwnerDomainService;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.membership.exception.ApiPrimaryOwnerNotFoundException;
@@ -219,6 +220,17 @@ class RetryHeldApprovalsUseCaseTest {
 
         assertThat(subscriptionCrudService.get("held").getMetadata()).doesNotContainKeys("heldReason", "heldSince", "heldBy");
         verify(federatedMtlsWithdrawalDomainService).endHold(argThat(subscription -> "held".equals(subscription.getId())));
+    }
+
+    @Test
+    void should_keep_the_hold_while_the_access_is_being_recreated() {
+        var held = held("held", SubscriptionEntity.Status.ACCEPTED, API_ID, NOW);
+        subscriptionCrudService.initWith(List.of(held));
+        when(recreateFederatedAccessUseCase.execute(any())).thenThrow(new FederatedAccessRecreationInFlightException("held"));
+
+        execute();
+
+        assertThat(subscriptionCrudService.get("held")).isEqualTo(held);
     }
 
     @Test

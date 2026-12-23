@@ -498,7 +498,12 @@ public class ApiSubscriptionsResource extends AbstractResource {
 
     /** The brokers to check before approving; none known, or a read that fails, shows none and says so. */
     private void showApprovalBrokers(Subscription subscription) {
-        if (subscription.getStatus() != SubscriptionStatus.PENDING) {
+        // An access not found can be recreated: Solace then creates the client username on these brokers
+        var notFound =
+            subscription.getStatus() == SubscriptionStatus.ACCEPTED &&
+            subscription.getProviderAccess() != null &&
+            subscription.getProviderAccess().getStatus() == FederatedAccessStatus.NOT_FOUND;
+        if (subscription.getStatus() != SubscriptionStatus.PENDING && !notFound) {
             return;
         }
         try {
@@ -512,7 +517,7 @@ public class ApiSubscriptionsResource extends AbstractResource {
                     }
                 });
         } catch (RuntimeException e) {
-            log.warn("Brokers of pending subscription {} of API {} not shown: {}", subscription.getId(), apiId, e.getMessage());
+            log.warn("Brokers of subscription {} of API {} not shown: {}", subscription.getId(), apiId, e.getMessage());
             subscription.addUnavailableFactsItem(SubscriptionUnavailableFact.APPROVAL_BROKERS);
         }
     }

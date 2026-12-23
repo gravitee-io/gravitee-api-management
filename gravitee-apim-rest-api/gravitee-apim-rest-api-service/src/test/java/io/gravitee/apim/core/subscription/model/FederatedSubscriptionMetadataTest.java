@@ -80,6 +80,13 @@ class FederatedSubscriptionMetadataTest {
     }
 
     @Test
+    void should_not_let_a_caller_block_a_recreation() {
+        var metadata = FederatedSubscriptionMetadata.withStoredApimOnlyKeys(Map.of("recreateRequestedAt", "1", "own", "value"), Map.of());
+
+        assertThat(metadata).hasValueSatisfying(value -> assertThat(value).containsOnly(Map.entry("own", "value")));
+    }
+
+    @Test
     void should_keep_when_it_was_first_held_and_the_notice_sent_when_held_again() {
         var subscription = SubscriptionEntity.builder().metadata(Map.of("heldSince", "1", "heldNoticeSentAt", "2", "own", "v")).build();
 

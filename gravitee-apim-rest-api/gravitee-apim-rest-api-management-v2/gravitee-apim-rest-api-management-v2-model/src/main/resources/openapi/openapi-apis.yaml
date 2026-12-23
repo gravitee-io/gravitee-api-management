@@ -2598,8 +2598,8 @@ paths:
                 access request is recorded on the subscription, and its status is shown at the next status sync.
 
                 Refused with a 400, before anything is sent, for any other subscription, while the integration is held or
-                the agent is downgraded or not connected. When Solace fails, the subscription is unchanged and the 400
-                carries Solace's error.
+                the agent is downgraded or not connected, and while a recreation already sent waits for the agent's answer.
+                When Solace fails, the subscription is unchanged and the 400 carries Solace's error.
 
                 User must have the API_SUBSCRIPTION[UPDATE] permission.
             operationId: recreateApiSubscriptionAccess
@@ -7782,9 +7782,9 @@ components:
                       approvalBrokers:
                           type: array
                           description: |-
-                              On a pending federated mTLS subscription read alone, held or not: the brokers where its approval
-                              provisions the client username, with the last read of their basic authentication. Brokers that do
-                              not resolve in Solace Cloud are not named. Read-only.
+                              On a federated mTLS subscription read alone, pending or accepted with its access NOT_FOUND: the
+                              brokers where its approval or recreation provisions the client username, with the last read of
+                              their basic authentication. Brokers that do not resolve in Solace Cloud are not named. Read-only.
                           items:
                               $ref: "#/components/schemas/BrokerBasicAuthenticationRead"
         SubscriptionUnavailableFact:

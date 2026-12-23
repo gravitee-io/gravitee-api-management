@@ -36,6 +36,8 @@ public final class FederatedSubscriptionMetadata {
     public static final String SUBSCRIBE_COMMAND_SENT_AT = "subscribeCommandSentAt";
     /** The provider organization the subscribe command was sent to. */
     public static final String SUBSCRIBE_COMMAND_ORGANIZATION_ID = "subscribeCommandOrganizationId";
+    /** When a recreation of the access was sent to the agent and its answer is not known yet. */
+    public static final String RECREATE_REQUESTED_AT = "recreateRequestedAt";
     /** The close was made in Gravitee only: what the subscription created in the provider may remain. */
     public static final String CLOSED_IN_GRAVITEE_ONLY = "closedInGraviteeOnly";
     /** The close went to an agent that predates recorded identities. */
@@ -57,6 +59,7 @@ public final class FederatedSubscriptionMetadata {
         CLOSE_REQUESTED_AT,
         SUBSCRIBE_COMMAND_SENT_AT,
         SUBSCRIBE_COMMAND_ORGANIZATION_ID,
+        RECREATE_REQUESTED_AT,
         CLOSED_IN_GRAVITEE_ONLY,
         CLOSED_WITH_OLD_AGENT,
         CLOSED_WITH_OLD_AGENT_CLIENT_ID,

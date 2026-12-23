@@ -29,6 +29,7 @@ import io.gravitee.apim.core.cn_reservation.domain_service.CnReservationDomainSe
 import io.gravitee.apim.core.cn_reservation.query_service.CnApprovalInFlightQueryService;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.federated_subscription_status.domain_service.HeldApprovalNoticeDomainService;
+import io.gravitee.apim.core.federated_subscription_status.exception.FederatedAccessRecreationInFlightException;
 import io.gravitee.apim.core.permission.domain_service.PermissionDomainService;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.plan.model.Plan;
@@ -189,6 +190,9 @@ public class RetryHeldApprovalsUseCase {
             }
         } catch (PlanAlreadyClosedException closed) {
             endHoldWithoutSend(held);
+            return;
+        } catch (FederatedAccessRecreationInFlightException inFlight) {
+            // Someone recreates it right now: the hold ends with that recreation, or is retried at the next sync
             return;
         } catch (FederatedMtlsApprovalHeldException stillHeld) {
             // recorded as held again, with its current reason

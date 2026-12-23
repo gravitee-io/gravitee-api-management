@@ -289,6 +289,41 @@ public class ApiSubscriptionsResource_GetTest extends AbstractApiSubscriptionsRe
     }
 
     @Test
+    public void should_show_the_brokers_of_an_accepted_mtls_subscription_not_found_in_solace() {
+        givenHeldProduct();
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(heldSubscription(SubscriptionStatus.ACCEPTED));
+        givenProviderStatus(FederatedSubscriptionStatus.Status.NOT_FOUND);
+
+        assertThat(rootTarget().request().get().readEntity(Subscription.class).getApprovalBrokers())
+            .extracting(BrokerBasicAuthenticationRead::getMessagingServiceId)
+            .containsExactly("ms-1");
+    }
+
+    @Test
+    public void should_show_no_broker_of_a_closed_mtls_subscription_not_found_in_solace() {
+        givenHeldProduct();
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(heldSubscription(SubscriptionStatus.CLOSED));
+        givenProviderStatus(FederatedSubscriptionStatus.Status.NOT_FOUND);
+
+        var subscription = rootTarget().request().get().readEntity(Subscription.class);
+
+        assertEquals(FederatedAccessStatus.NOT_FOUND, subscription.getProviderAccess().getStatus());
+        assertThat(subscription.getApprovalBrokers()).isEmpty();
+    }
+
+    @Test
+    public void should_show_no_broker_of_an_accepted_mtls_subscription_found_in_solace() {
+        givenHeldProduct();
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(heldSubscription(SubscriptionStatus.ACCEPTED));
+        givenProviderStatus(FederatedSubscriptionStatus.Status.GRANTED);
+
+        var subscription = rootTarget().request().get().readEntity(Subscription.class);
+
+        assertThat(subscription.getApprovalBrokers()).isEmpty();
+        assertThat(subscription.getUnavailableFacts()).doesNotContain(SubscriptionUnavailableFact.APPROVAL_BROKERS);
+    }
+
+    @Test
     public void should_show_the_brokers_of_a_held_subscription_only_while_it_is_pending() {
         givenHeldProduct();
         when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(
@@ -362,6 +397,12 @@ public class ApiSubscriptionsResource_GetTest extends AbstractApiSubscriptionsRe
             .status(status)
             .metadata(Map.of("heldReason", "certificate-only access is not confirmed", "heldSince", "1000", "heldBy", "approver"))
             .build();
+    }
+
+    private void givenProviderStatus(FederatedSubscriptionStatus.Status status) {
+        federatedSubscriptionStatusCrudService.initWith(
+            List.of(FederatedSubscriptionStatus.builder().subscriptionId(SUBSCRIPTION).status(status).lastReadAt(new Date(1_000)).build())
+        );
     }
 
     private void givenHeldProduct() {
