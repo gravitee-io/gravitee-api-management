@@ -71,6 +71,7 @@ import {
   canReleaseInSolace,
   clientUsernameDeletionNotice,
   isSolaceApi,
+  isAnswerLost,
   recreateConfirmation,
 } from '../components/federated-access/federated-access';
 
@@ -575,8 +576,7 @@ export class ApiSubscriptionEditComponent implements OnInit {
   }
 
   private onSendError(err: HttpErrorResponse) {
-    // No answer, or the one of a proxy: Gravitee answers with a message.
-    if (this.isSolaceApi && [0, 502, 503, 504].includes(err.status) && !err.error?.message) {
+    if (this.isSolaceApi && isAnswerLost(err)) {
       this.solaceResultUnknown = true;
       this.changeDetectorRef.markForCheck();
       this.ngOnInit();

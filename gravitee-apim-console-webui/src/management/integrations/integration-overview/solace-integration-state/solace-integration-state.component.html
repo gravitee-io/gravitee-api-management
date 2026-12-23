@@ -177,6 +177,21 @@
       </div>
 
       <h4>Certificate CNs reserved in the organization</h4>
+      @if (releaseResultUnknown()) {
+        <gio-banner-warning role="alert" data-testid="solace-release-unknown">
+          The result is not known
+          <span gioBannerBody>
+            The answer to the last release was lost.
+            @if (releasing()) {
+              Reading the state again. If this message stays, reload the page.
+            } @else if (healthGap()) {
+              The state could not be read again. Reload the page.
+            } @else {
+              The list was read after the release was sent: check it before you try again.
+            }
+          </span>
+        </gio-banner-warning>
+      }
       <div data-testid="solace-reserved-cns">
         @if (healthGap(); as gap) {
           {{ gap }}
@@ -191,6 +206,18 @@
                   <a [routerLink]="['../../applications', cn.applicationId]">{{ cn.applicationName ?? cn.applicationId }}</a>
                 } @else {
                   an application you cannot see
+                }
+                @if (canReleaseCn) {
+                  <button
+                    mat-button
+                    type="button"
+                    [attr.aria-label]="'Release CN ' + cn.commonName"
+                    [disabled]="releasing()"
+                    disabledInteractive
+                    (click)="releaseCn(cn.commonName)"
+                  >
+                    Release CN
+                  </button>
                 }
               </li>
             } @empty {

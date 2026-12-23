@@ -13,8 +13,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { HttpTestingController } from '@angular/common/http/testing';
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
+import { HttpTestingController, TestRequest } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MatButtonHarness } from '@angular/material/button/testing';
+import { MatDialogHarness } from '@angular/material/dialog/testing';
+import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { ActivatedRoute, Router } from '@angular/router';
 import moment from 'moment';
 
@@ -22,6 +26,9 @@ import { SolaceIntegrationStateComponent } from './solace-integration-state.comp
 
 import { ApiIntegration, AsyncJobStatus, IntegrationAgentState, IntegrationHealth } from '../../integrations.model';
 import { fakeIntegration } from '../../../../entities/integrations/integration.fixture';
+import { SnackBarService } from '../../../../services-ngx/snack-bar.service';
+import { GioPermissionService } from '../../../../shared/components/gio-permission/gio-permission.service';
+import { GioRoleService } from '../../../../shared/components/gio-role/gio-role.service';
 import { CONSTANTS_TESTING, GioTestingModule } from '../../../../shared/testing';
 
 const hoursAgo = (hours: number): string => moment().subtract(hours, 'hours').toISOString();
@@ -66,7 +73,7 @@ describe('SolaceIntegrationStateComponent', () => {
 
   beforeEach(async () => {
     TestBed.configureTestingModule({
-      imports: [SolaceIntegrationStateComponent, GioTestingModule],
+      imports: [SolaceIntegrationStateComponent, NoopAnimationsModule, GioTestingModule],
       providers: [
         {
           provide: ActivatedRoute,
@@ -347,6 +354,228 @@ describe('SolaceIntegrationStateComponent', () => {
     expect(text('solace-reserved-cns')).toBe('cn-1, held by App 1 cn-2, held by an application you cannot see');
     expect(links('solace-reserved-cns')).toEqual(['/env/applications/app-1']);
     expect(text('solace-reserved-elsewhere')).toBe('3');
+  });
+
+  describe('release of a reserved CN', () => {
+    const CNS = [{ commonName: 'cn-1', applicationId: 'app-1', applicationName: 'App 1' }, { commonName: 'cn-2' }];
+    const PREVIEW = {
+      released: false,
+      commonName: 'cn-1',
+      holder: { id: 'app-1', name: 'App 1' },
+      latestCertificateExpiry: '2027-03-04T10:00:00Z',
+      warning: 'A certificate with this CN is still valid.',
+    };
+    const snackBar = { success: jest.fn(), error: jest.fn() };
+
+    const open = (
+      permissions = ['environment-integration-u'],
+      roles = [{ scope: 'ENVIRONMENT', name: 'ADMIN' }],
+      health = fakeHealth({ reservedCns: CNS }),
+    ) => {
+      TestBed.inject(GioPermissionService)._setPermissions(permissions);
+      TestBed.inject(GioRoleService)._setRoles(roles);
+      init(solace(), health);
+    };
+    const buttons = () => TestbedHarnessEnvironment.loader(fixture).getAllHarnesses(MatButtonHarness.with({ text: 'Release CN' }));
+    const dialogs = () => TestbedHarnessEnvironment.documentRootLoader(fixture).getAllHarnesses(MatDialogHarness);
+    const disabled = async () => Promise.all((await buttons()).map(button => button.isDisabled()));
+    const expectRelease = (body: object): TestRequest => {
+      const req = http.expectOne({ method: 'POST', url: `${CONSTANTS_TESTING.env.v2BaseURL}/integrations/int/cn-reservations/_release` });
+      expect(req.request.body).toEqual(body);
+      return req;
+    };
+    const ask = async (preview: object = PREVIEW) => {
+      await (await buttons())[0].click();
+      expectRelease({ commonName: 'cn-1', acknowledged: false }).flush(preview);
+      fixture.detectChanges();
+      return (await dialogs())[0];
+    };
+    const answer = async (dialog: MatDialogHarness, text: string) => (await dialog.getHarness(MatButtonHarness.with({ text }))).click();
+    const confirm = async () => {
+      await answer(await ask(), 'Release CN');
+      return expectRelease({ commonName: 'cn-1', acknowledged: true });
+    };
+    const readAgain = (reservedCns: IntegrationHealth['reservedCns']) => {
+      healthRequest().flush(fakeHealth({ reservedCns }));
+      fixture.detectChanges();
+    };
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      Object.assign(TestBed.inject(SnackBarService), snackBar);
+    });
+
+    it.each([
+      ['an environment admin', 'ENVIRONMENT'],
+      ['an organization admin', 'ORGANIZATION'],
+    ])('should be offered on each CN to %s', async (_, scope) => {
+      open(undefined, [{ scope, name: 'ADMIN' }]);
+
+      const names = (await buttons()).map(async button => (await button.host()).getAttribute('aria-label'));
+      expect(await Promise.all(names)).toEqual(['Release CN cn-1', 'Release CN cn-2']);
+      expect(await disabled()).toEqual([false, false]);
+    });
+
+    it.each<[string, string[], { scope: string; name: string }[]]>([
+      ['who cannot update integrations', ['environment-integration-r'], [{ scope: 'ENVIRONMENT', name: 'ADMIN' }]],
+      ['who is not an admin', ['environment-integration-u'], [{ scope: 'ENVIRONMENT', name: 'API_PUBLISHER' }]],
+      ['who is only an API admin', ['environment-integration-u'], [{ scope: 'API', name: 'ADMIN' }]],
+    ])('should not be offered to a user %s', async (_, permissions, roles) => {
+      open(permissions, roles);
+
+      expect(await buttons()).toHaveLength(0);
+      expect(text('solace-reserved-cns')).toContain('cn-1, held by App 1');
+    });
+
+    it('should show the CN, its holder and the warning before it releases', async () => {
+      open();
+      const dialog = await ask();
+
+      const content = await dialog.getContentText();
+      expect(content).toContain('cn-1');
+      expect(content).toContain('Held by: App 1');
+      expect(content).toContain('Mar 4, 2027');
+      expect(content).toContain('A certificate with this CN is still valid.');
+      expect(await disabled()).toEqual([true, true]);
+
+      await answer(dialog, 'Release CN');
+      const release = expectRelease({ commonName: 'cn-1', acknowledged: true });
+      expect(await disabled()).toEqual([true, true]);
+      release.flush({ ...PREVIEW, released: true });
+      fixture.detectChanges();
+      expect(snackBar.success).toHaveBeenCalledWith('CN cn-1 released');
+      expect(await disabled()).toEqual([true, true]);
+
+      readAgain([{ commonName: 'cn-2' }]);
+      expect(text('solace-reserved-cns')).toContain('cn-2');
+      expect(text('solace-reserved-cns')).not.toContain('cn-1');
+      expect(text('solace-release-unknown')).toBeUndefined();
+      expect(await disabled()).toEqual([false]);
+    });
+
+    it.each([
+      [{ id: 'app-1' }, 'Held by: app-1'],
+      [undefined, 'Held by: could not be loaded'],
+    ])('should confirm with what is known of the holder %j', async (holder, expected) => {
+      open();
+      const content = await (await ask({ ...PREVIEW, holder, latestCertificateExpiry: undefined })).getContentText();
+
+      expect(content).toContain(expected);
+      expect(content).toContain('Latest certificate expiry: not known');
+    });
+
+    it('should show names and the warning as text, not as HTML', async () => {
+      open();
+      const dialog = await ask({ ...PREVIEW, commonName: '<i>cn</i>', holder: { name: '<i>App</i>' }, warning: '<i>Warning</i>' });
+
+      const content = await dialog.getContentText();
+      expect(content).toContain('<i>cn</i>');
+      expect(content).toContain('<i>App</i>');
+      expect(content).toContain('<i>Warning</i>');
+    });
+
+    it('should keep the keyboard focus on the button while the CN is checked', async () => {
+      open();
+      const [button] = await buttons();
+      await button.focus();
+      await button.click();
+
+      expect(await button.isDisabled()).toBe(true);
+      expect(await (await button.host()).getAttribute('disabled')).toBeNull();
+      expectRelease({ commonName: 'cn-1', acknowledged: false }).flush({ message: 'no' }, { status: 400, statusText: 'Bad Request' });
+    });
+
+    it('should show an error with no message as it is, not as a lost reply', async () => {
+      open();
+      (await confirm()).flush(null, { status: 500, statusText: 'Server Error' });
+      fixture.detectChanges();
+
+      expect(snackBar.error).toHaveBeenCalledWith(expect.stringContaining('500 Server Error'));
+      expect(text('solace-release-unknown')).toBeUndefined();
+    });
+
+    it('should change nothing when the user cancels', async () => {
+      open();
+      await answer(await ask(), 'Cancel');
+
+      expect(await disabled()).toEqual([false, false]);
+      expect(text('solace-reserved-cns')).toContain('cn-1');
+    });
+
+    it('should send one request when clicked twice', async () => {
+      open();
+      const [button] = await buttons();
+      await button.click();
+      // A disabled button that keeps the focus still gets clicks
+      await button.click();
+
+      expectRelease({ commonName: 'cn-1', acknowledged: false }).flush({ message: 'no' }, { status: 400, statusText: 'Bad Request' });
+    });
+
+    it('should show why the API refuses before the confirmation', async () => {
+      open();
+      await (await buttons())[0].click();
+      expectRelease({ commonName: 'cn-1', acknowledged: false }).flush(
+        { message: 'Close the subscription first' },
+        { status: 400, statusText: 'Bad Request' },
+      );
+      fixture.detectChanges();
+
+      expect(snackBar.error).toHaveBeenCalledWith('Close the subscription first');
+      expect(await dialogs()).toHaveLength(0);
+      expect(text('solace-reserved-cns')).toContain('cn-1');
+      expect(await disabled()).toEqual([false, false]);
+    });
+
+    it('should say that nothing changed when the reply before the confirmation is lost', async () => {
+      open();
+      await (await buttons())[0].click();
+      expectRelease({ commonName: 'cn-1', acknowledged: false }).error(new ProgressEvent('error'));
+      fixture.detectChanges();
+
+      expect(snackBar.error).toHaveBeenCalledWith('The CN could not be checked. Nothing was released.');
+      expect(text('solace-release-unknown')).toBeUndefined();
+      expect(await disabled()).toEqual([false, false]);
+    });
+
+    it('should show why the API refuses after the confirmation', async () => {
+      open();
+      (await confirm()).flush({ message: 'The reservation changed' }, { status: 503, statusText: 'Unavailable' });
+      fixture.detectChanges();
+
+      expect(snackBar.error).toHaveBeenCalledWith('The reservation changed');
+      expect(text('solace-release-unknown')).toBeUndefined();
+      expect(text('solace-reserved-cns')).toContain('cn-1');
+      expect(await disabled()).toEqual([false, false]);
+    });
+
+    it('should read the state again when the reply to the release is lost, and forget it at the next release', async () => {
+      open();
+      (await confirm()).error(new ProgressEvent('error'));
+      fixture.detectChanges();
+      expect(text('solace-release-unknown')).toContain('The result is not known');
+      expect(text('solace-release-unknown')).toContain('Reading the state again');
+      expect(await disabled()).toEqual([true, true]);
+      expect(snackBar.error).not.toHaveBeenCalled();
+
+      readAgain(CNS);
+      expect(text('solace-release-unknown')).toContain('The list was read after the release was sent');
+      expect(await disabled()).toEqual([false, false]);
+
+      await answer(await ask(), 'Cancel');
+      expect(text('solace-release-unknown')).toBeUndefined();
+    });
+
+    it('should not offer the release again when the state cannot be read after a lost reply', async () => {
+      open();
+      (await confirm()).error(new ProgressEvent('error'));
+      healthRequest().flush({ message: 'boom' }, { status: 500, statusText: 'Server Error' });
+      fixture.detectChanges();
+
+      expect(text('solace-release-unknown')).toContain('The state could not be read again. Reload the page.');
+      expect(text('solace-reserved-cns')).toContain('Could not be loaded');
+      expect(await buttons()).toHaveLength(0);
+    });
   });
 
   describe('reserved prefix client ids', () => {

@@ -66,6 +66,20 @@ describe('IntegrationsService', () => {
     });
   });
 
+  describe('release a reserved CN', () => {
+    it.each([true, false])('should call API with acknowledged %s', (acknowledged, done: jest.DoneCallback) => {
+      const response = { released: acknowledged, commonName: 'cn' };
+      service.releaseCnReservation('int', 'cn', acknowledged).subscribe(res => {
+        expect(res).toEqual(response);
+        done();
+      });
+
+      const req = httpTestingController.expectOne({ method: 'POST', url: url + '/int/cn-reservations/_release' });
+      expect(req.request.body).toEqual({ commonName: 'cn', acknowledged });
+      req.flush(response);
+    });
+  });
+
   describe('create', () => {
     it('should call API', done => {
       const fakeData: CreateIntegrationPayload = {

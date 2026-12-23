@@ -132,6 +132,15 @@ export interface IntegrationHealth {
   unavailableFacts: IntegrationHealthFact[];
 }
 
+export interface CnReservationRelease {
+  /** False for a call without the acknowledgement: nothing changed. */
+  released: boolean;
+  commonName: string;
+  holder?: { id?: string; name?: string };
+  latestCertificateExpiry?: string;
+  warning?: string;
+}
+
 export interface A2aIntegration extends IntegrationBase {
   provider: 'A2A';
   wellKnownUrls: { url: string }[];

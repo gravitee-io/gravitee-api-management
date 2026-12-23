@@ -27,6 +27,7 @@ import {
   FederatedAPIsResponse,
   AsyncJobStatus,
   Integration,
+  CnReservationRelease,
   IntegrationHealth,
   IntegrationIngestionResponse,
   IntegrationPreview,
@@ -83,6 +84,11 @@ export class IntegrationsService {
 
   public getIntegrationHealth(id: string): Observable<IntegrationHealth> {
     return this.httpClient.get<IntegrationHealth>(`${this.url}/${id}/health`);
+  }
+
+  /** Without the acknowledgement nothing changes: the answer is what to confirm. */
+  public releaseCnReservation(id: string, commonName: string, acknowledged: boolean): Observable<CnReservationRelease> {
+    return this.httpClient.post<CnReservationRelease>(`${this.url}/${id}/cn-reservations/_release`, { commonName, acknowledged });
   }
 
   public createIntegration(payload: CreateIntegrationPayload): Observable<Integration> {

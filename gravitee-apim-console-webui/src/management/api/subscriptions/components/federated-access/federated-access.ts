@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { HttpErrorResponse } from '@angular/common/http';
 import { escape } from 'lodash';
 import moment from 'moment';
 
@@ -66,6 +67,9 @@ export const canReleaseInSolace = ({ status, origin, providerAccess }: Subscript
   !!providerAccess?.closedBySolace &&
   !providerAccess.releasedAt &&
   providerAccess.deletionState !== 'DONE';
+
+/** No answer, or the one of a proxy: Gravitee answers with a message. */
+export const isAnswerLost = (err: HttpErrorResponse): boolean => [0, 502, 503, 504].includes(err.status) && !err.error?.message;
 
 /** HTML for a confirmation dialog. */
 export const clientUsernameDeletionNotice = (commonName?: string): string =>

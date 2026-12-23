@@ -13,21 +13,30 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { DatePipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
-import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { DatePipe, formatDate } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, LOCALE_ID, signal } from '@angular/core';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
+import { MatDialog } from '@angular/material/dialog';
 import { RouterLink } from '@angular/router';
+import { GioBannerModule, GioConfirmDialogComponent, GioConfirmDialogData } from '@gravitee/ui-particles-angular';
+import { escape } from 'lodash';
 import moment from 'moment';
-import { of } from 'rxjs';
-import { catchError, filter, map, switchMap } from 'rxjs/operators';
+import { EMPTY, merge, of, Subject } from 'rxjs';
+import { catchError, filter, finalize, map, switchMap, tap } from 'rxjs/operators';
 
 import { PlanSecurityType } from '../../../../entities/management-api-v2';
 import { IntegrationsService } from '../../../../services-ngx/integrations.service';
-import { COULD_NOT_BE_LOADED } from '../../../api/subscriptions/components/federated-access/federated-access';
+import { SnackBarService } from '../../../../services-ngx/snack-bar.service';
+import { GioPermissionService } from '../../../../shared/components/gio-permission/gio-permission.service';
+import { GioRoleService } from '../../../../shared/components/gio-role/gio-role.service';
+import { COULD_NOT_BE_LOADED, isAnswerLost } from '../../../api/subscriptions/components/federated-access/federated-access';
 import {
   ApiIntegration,
   BrokerRead,
+  CnReservationRelease,
   IntegrationAgentState,
   IntegrationHealth,
   IntegrationHealthFact,
@@ -54,11 +63,17 @@ const age = (date: string): string => moment.duration(moment().diff(date)).human
   selector: 'solace-integration-state',
   templateUrl: './solace-integration-state.component.html',
   styleUrls: ['./solace-integration-state.component.scss'],
-  imports: [DatePipe, MatCardModule, RouterLink],
+  imports: [DatePipe, GioBannerModule, MatButtonModule, MatCardModule, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SolaceIntegrationStateComponent {
   private readonly integrationsService = inject(IntegrationsService);
+  private readonly matDialog = inject(MatDialog);
+  private readonly snackBarService = inject(SnackBarService);
+  private readonly permissionService = inject(GioPermissionService);
+  private readonly roleService = inject(GioRoleService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly locale = inject(LOCALE_ID);
 
   integrationId = input.required<string>();
   /** Absent when it could not be read. */
@@ -67,17 +82,32 @@ export class SolaceIntegrationStateComponent {
   protected readonly couldNotBeLoaded = COULD_NOT_BE_LOADED;
   protected readonly age = age;
 
+  // ponytail: the current user's roles do not say of which environment they are, so an admin of another one who can update
+  // these integrations sees the action too. The API refuses it; filter by environment once /user returns it.
+  protected readonly canReleaseCn =
+    this.permissionService.hasAnyMatching(['environment-integration-u']) &&
+    this.roleService.hasAnyMatching([
+      { scope: 'ENVIRONMENT', name: 'ADMIN' },
+      { scope: 'ORGANIZATION', name: 'ADMIN' },
+    ]);
+  private readonly releaseSent = signal(false);
+  private readonly readingAgain = signal(false);
+  private readonly readAgain$ = new Subject<void>();
+  /** No other release is offered until this one is refused, cancelled, or the state is read again. */
+  protected readonly releasing = computed(() => this.releaseSent() || this.readingAgain());
+  protected readonly releaseResultUnknown = signal(false);
+
   private readonly ingesting = computed(() => !!this.integration()?.pendingJob);
   // The integration is read every second during an ingestion: the health is read at first, then when the ingestion ends
   private readonly healthRead = toSignal<{ health?: IntegrationHealth; failed?: boolean }>(
-    toObservable(this.ingesting).pipe(
-      filter((ingesting, index) => index === 0 || !ingesting),
+    merge(toObservable(this.ingesting).pipe(filter((ingesting, index) => index === 0 || !ingesting)), this.readAgain$).pipe(
       switchMap(() =>
         this.integrationsService.getIntegrationHealth(this.integrationId()).pipe(
           map(health => ({ health })),
           catchError(() => of({ failed: true })),
         ),
       ),
+      tap(() => this.readingAgain.set(false)),
     ),
   );
   protected readonly health = computed(() => this.healthRead()?.health);
@@ -171,6 +201,66 @@ export class SolaceIntegrationStateComponent {
   protected readonly reservedPrefixUnavailable = computed(
     () => !this.integration() || this.integration().unavailableFacts?.includes('RESERVED_PREFIX_CLIENT_IDS'),
   );
+
+  protected releaseCn(commonName: string): void {
+    // A disabled button that keeps the focus still gets clicks
+    if (this.releasing()) {
+      return;
+    }
+    this.releaseSent.set(true);
+    this.releaseResultUnknown.set(false);
+    this.integrationsService
+      .releaseCnReservation(this.integrationId(), commonName, false)
+      .pipe(
+        catchError((err: HttpErrorResponse) => {
+          this.snackBarService.error(err.error?.message ?? 'The CN could not be checked. Nothing was released.');
+          return EMPTY;
+        }),
+        switchMap(preview => this.confirmRelease(preview)),
+        switchMap(confirmed => (confirmed ? this.integrationsService.releaseCnReservation(this.integrationId(), commonName, true) : EMPTY)),
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.releaseSent.set(false)),
+      )
+      .subscribe({
+        next: () => {
+          this.snackBarService.success(`CN ${commonName} released`);
+          this.readAgain();
+        },
+        error: (err: HttpErrorResponse) => {
+          if (isAnswerLost(err)) {
+            this.releaseResultUnknown.set(true);
+            this.readAgain();
+            return;
+          }
+          this.snackBarService.error(err.error?.message ?? err.message);
+        },
+      });
+  }
+
+  private confirmRelease({ commonName, holder, latestCertificateExpiry, warning }: CnReservationRelease) {
+    const expiry = latestCertificateExpiry ? formatDate(latestCertificateExpiry, 'medium', this.locale) : 'not known';
+    return this.matDialog
+      .open<GioConfirmDialogComponent, GioConfirmDialogData, boolean>(GioConfirmDialogComponent, {
+        data: {
+          title: 'Release the CN',
+          content: [
+            `CN: <code>${escape(commonName)}</code>`,
+            `Held by: ${escape(holder?.name ?? holder?.id ?? 'could not be loaded')}`,
+            `Latest certificate expiry: ${expiry}`,
+            escape(warning),
+          ].join('<br/><br/>'),
+          confirmButton: 'Release CN',
+        },
+        role: 'alertdialog',
+        id: 'confirmReleaseCnDialog',
+      })
+      .afterClosed();
+  }
+
+  private readAgain(): void {
+    this.readingAgain.set(true);
+    this.readAgain$.next();
+  }
 
   protected unavailable(fact: IntegrationHealthFact): boolean {
     return !!this.health()?.unavailableFacts?.includes(fact);
