@@ -58,7 +58,7 @@ export class TestRepositoryJob extends AbstractTestJob {
           command: `mvn --fail-fast -s ${config.maven.settingsFile} verify --no-transfer-progress -Drepository-modules -Dskip.validation=true -Dgravitee.archrules.skip=true -T 2C dependency:list -DoutputFile=${RESOLVED_DEPENDENCIES}`,
         }),
         checkVersionsWithoutTests(),
-        ...coverageReport('gravitee-apim-repository', coverageReportPath('gravitee-apim-repository')),
+        ...coverageReport('gravitee-apim-repository'),
       ],
       UbuntuExecutor.create('large'),
       [coverageReportPath('gravitee-apim-repository')],

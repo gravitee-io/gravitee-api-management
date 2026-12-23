@@ -33,7 +33,7 @@ export class TestGatewayJob extends AbstractTestJob {
           name: `Run gateway tests`,
           command: `mvn --fail-fast -s ${config.maven.settingsFile} test --no-transfer-progress -Dgateway-modules -pl '!${GATEWAY_INTEGRATION_TESTS_MODULE}' -Dskip.validation=true -Dgravitee.archrules.skip=true ${mavenParallelism('large')}`,
         }),
-        ...coverageReport('gravitee-apim-gateway', coverageReportPath('gravitee-apim-gateway')),
+        ...coverageReport('gravitee-apim-gateway'),
       ],
       OpenJdkExecutor.create('large'),
       [coverageReportPath('gravitee-apim-gateway')],
