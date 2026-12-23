@@ -41,6 +41,9 @@ import java.util.List;
  * @param accessesLeftToRemove the accesses and registrations whose deletion in Event Portal is not done, by subscription id
  * @param reservedCns the CNs reserved in the integration's recorded organization from this environment, by CN
  * @param reservedElsewhere how many CNs of that organization are reserved from other environments
+ * @param unreadAccessRequests watched access requests whose last read failed, whatever the time since, none while the
+ *     integration is held, as nothing is read then
+ * @param unavailableFacts the facts that could not be read, each left null
  */
 public record IntegrationHealth(
     int federatedMtlsSubscriptions,
@@ -56,8 +59,17 @@ public record IntegrationHealth(
     List<PlanNotFound> plansNotFound,
     List<AccessLeftToRemove> accessesLeftToRemove,
     List<ReservedCn> reservedCns,
-    int reservedElsewhere
+    Integer reservedElsewhere,
+    Stuck unreadAccessRequests,
+    List<UnavailableFact> unavailableFacts
 ) {
+    public enum UnavailableFact {
+        PLANS_NOT_FOUND,
+        ACCESSES_LEFT_TO_REMOVE,
+        RESERVED_CNS,
+        UNREAD_ACCESS_REQUESTS,
+    }
+
     /**
      * @param count how many subscriptions are stuck
      * @param oldestSince when the oldest one entered the state, absent when none is stuck

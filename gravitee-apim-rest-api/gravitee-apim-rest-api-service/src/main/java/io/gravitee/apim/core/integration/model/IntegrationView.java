@@ -52,6 +52,14 @@ public class IntegrationView {
     /** Whether one watched access of the integration failed its last reads in a row, on a single read. */
     Boolean statusSyncError;
 
+    /** The facts of a single read that could not be read, each left null. Null when all were read. */
+    List<UnavailableFact> unavailableFacts;
+
+    public enum UnavailableFact {
+        STATUS_SYNC_ERROR,
+        RESERVED_PREFIX_CLIENT_IDS,
+    }
+
     public enum AgentStatus {
         CONNECTED,
         DISCONNECTED,

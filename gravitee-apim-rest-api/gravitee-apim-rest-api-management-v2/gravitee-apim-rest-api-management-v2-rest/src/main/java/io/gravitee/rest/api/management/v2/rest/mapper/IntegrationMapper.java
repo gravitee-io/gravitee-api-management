@@ -24,6 +24,7 @@ import io.gravitee.apim.core.integration.model.CertificateOnlyAccess;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationHealth;
 import io.gravitee.apim.core.integration.model.IntegrationView;
+import io.gravitee.apim.core.integration.model.ProductPlanSetting.Source;
 import io.gravitee.apim.core.integration.use_case.DiscoveryUseCase;
 import io.gravitee.apim.core.integration.use_case.UpdateIntegrationUseCase;
 import io.gravitee.node.logging.NodeLoggerFactory;
@@ -38,6 +39,7 @@ import io.gravitee.rest.api.management.v2.rest.model.IntegrationAgentState;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationBrokerCertificateOnlyIssue;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationProductCertificateOnlyAccess;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationSelfHostedDeclaration;
+import io.gravitee.rest.api.management.v2.rest.model.PlanSecurityType;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
@@ -135,6 +137,7 @@ public interface IntegrationMapper {
             .agentUpgradeRequired(apiIntegration.agentUpgradeRequired())
             .agentDowngraded(state.downgraded())
             .statusSyncFailure(state.statusSyncFailure())
+            .defaultPlanTypes(defaultPlanTypes(state))
             .certificateOnlyAccess(mapCertificateOnlyAccess(state))
             .selfHostedDeclarations(
                 state.selfHostedDeclarations() != null ? state.selfHostedDeclarations().stream().map(this::map).toList() : null
@@ -152,6 +155,25 @@ public interface IntegrationMapper {
             .declaredAt(declaration.declaredAt() != null ? declaration.declaredAt().atOffset(ZoneOffset.UTC) : null)
             .acceptance(declaration.acceptance())
             .droppedAt(declaration.droppedAt() != null ? declaration.droppedAt().atOffset(ZoneOffset.UTC) : null);
+    }
+
+    /** Null when no product uses the default: the agent reports it only through the products that do. */
+    private static List<PlanSecurityType> defaultPlanTypes(io.gravitee.apim.core.integration.model.IntegrationAgentState state) {
+        if (state.productPlanSettings() == null) {
+            return null;
+        }
+        var planTypes = state
+            .productPlanSettings()
+            .values()
+            .stream()
+            .filter(setting -> setting.source() == Source.INTEGRATION_DEFAULT || setting.source() == Source.BUILT_IN)
+            .filter(setting -> setting.planTypes() != null)
+            .flatMap(setting -> setting.planTypes().stream())
+            .map(planType -> PlanSecurityType.valueOf(planType.name()))
+            .distinct()
+            .sorted()
+            .toList();
+        return planTypes.isEmpty() ? null : planTypes;
     }
 
     private static Integer selfHostedDroppedCount(io.gravitee.apim.core.integration.model.IntegrationAgentState state) {

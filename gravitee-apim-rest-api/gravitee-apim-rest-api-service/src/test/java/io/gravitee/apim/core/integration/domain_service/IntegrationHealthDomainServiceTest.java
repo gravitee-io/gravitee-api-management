@@ -18,10 +18,13 @@ package io.gravitee.apim.core.integration.domain_service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import fixtures.core.model.ApiFixtures;
 import fixtures.core.model.IntegrationFixture;
@@ -51,6 +54,7 @@ import io.gravitee.apim.core.integration.model.IntegrationHealth.AccessLeftToRem
 import io.gravitee.apim.core.integration.model.IntegrationHealth.PlanNotFound;
 import io.gravitee.apim.core.integration.model.IntegrationHealth.ReservedCn;
 import io.gravitee.apim.core.integration.model.IntegrationHealth.Stuck;
+import io.gravitee.apim.core.integration.model.IntegrationHealth.UnavailableFact;
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
 import io.gravitee.apim.core.integration.model.MtlsRegistrationPrefix;
 import io.gravitee.apim.core.plan.model.Plan;
@@ -102,7 +106,9 @@ class IntegrationHealthDomainServiceTest {
         List.of(),
         List.of(),
         List.of(),
-        0
+        0,
+        Stuck.NONE,
+        List.of()
     );
 
     private final ApiQueryServiceInMemory apiQueryService = new ApiQueryServiceInMemory();
@@ -202,7 +208,9 @@ class IntegrationHealthDomainServiceTest {
                 List.of(),
                 List.of(),
                 List.of(),
-                0
+                0,
+                Stuck.NONE,
+                List.of()
             )
         );
     }
@@ -274,7 +282,9 @@ class IntegrationHealthDomainServiceTest {
                 List.of(),
                 List.of(),
                 List.of(),
-                0
+                0,
+                Stuck.NONE,
+                List.of()
             )
         );
     }
@@ -528,6 +538,94 @@ class IntegrationHealthDomainServiceTest {
         verify(cnReservationCrudService, never()).findByOrganizationId(any());
     }
 
+    @Test
+    void should_count_the_watched_access_requests_whose_last_read_failed() {
+        givenWatched("unread", SubscriptionEntity.Status.ACCEPTED, unreadSince(ago("PT5M")));
+        givenWatched("unread-oauth", SubscriptionEntity.Status.PAUSED, unreadSince(ago("PT10M")));
+        withoutCn("unread-oauth");
+        givenWatched("unread-recent", SubscriptionEntity.Status.ACCEPTED, unreadSince(ago("PT1M")));
+        givenWatched("read", SubscriptionEntity.Status.ACCEPTED, readAt(ago("PT5M")));
+        givenStatus("not-watched", SubscriptionEntity.Status.ACCEPTED, unreadSince(ago("PT3H")));
+        givenSubscriptionsStored();
+
+        var health = healthOf(withAgentState(running()));
+
+        assertThat(health.unreadAccessRequests()).isEqualTo(new Stuck(3, ago("PT10M")));
+    }
+
+    @Test
+    void should_count_the_unread_access_request_of_a_subscription_the_provider_closed() {
+        subscriptions.add(subscription("closed", SubscriptionEntity.Status.CLOSED, confirmedOn("app-closed")));
+        statuses.add(liveOnClosed("closed", ago("PT2H")).toBuilder().unreadableSince(Date.from(ago("PT20M"))).build());
+        givenSubscriptionsStored();
+        subscriptionCrudService.initWith(subscriptions);
+
+        var health = healthOf(withAgentState(running()));
+
+        assertThat(health.unreadAccessRequests()).isEqualTo(new Stuck(1, ago("PT20M")));
+    }
+
+    @Test
+    void should_count_no_unread_access_request_while_the_integration_is_held() {
+        givenWatched("unread", SubscriptionEntity.Status.ACCEPTED, unreadSince(ago("PT5M")));
+        givenSubscriptionsStored();
+
+        var health = healthOf(withAgentState(running().organizationRead(null)));
+
+        assertThat(health.unreadAccessRequests()).isEqualTo(Stuck.NONE);
+    }
+
+    @Test
+    void should_say_which_facts_could_not_be_read_and_give_the_others() {
+        givenRead("error", SubscriptionEntity.Status.ACCEPTED, Status.ERROR, ago("PT2H"));
+        givenSubscriptionsStored();
+        doThrow(new IllegalStateException("no database")).when(cnReservationCrudService).findByOrganizationId(any());
+        var plans = spy(planCrudService);
+        doThrow(new IllegalStateException("no database")).when(plans).findByIds(anyList());
+        var watched = spy(watchedAccessDomainService);
+        doThrow(new IllegalStateException("no database")).when(watched).watchedList(any());
+        var leftover = mock(LeftoverAccessDomainService.class);
+        when(leftover.deletionsLeft(any())).thenThrow(new IllegalStateException("no database"));
+        var failing = new IntegrationHealthDomainService(
+            watched,
+            subscriptionQueryService,
+            statusCrudService,
+            properties,
+            plans,
+            cnReservationCrudService,
+            applicationCrudService,
+            leftover
+        );
+
+        var health = failing.healthOf(withAgentState(running()), id -> true);
+
+        assertThat(health.unavailableFacts()).containsExactlyInAnyOrder(UnavailableFact.values());
+        assertThat(health.plansNotFound()).isNull();
+        assertThat(health.accessesLeftToRemove()).isNull();
+        assertThat(health.reservedCns()).isNull();
+        assertThat(health.reservedElsewhere()).isNull();
+        assertThat(health.unreadAccessRequests()).isNull();
+        assertThat(health.error()).isEqualTo(new Stuck(1, ago("PT2H")));
+    }
+
+    @Test
+    void should_leave_out_the_reserved_cns_when_their_holders_cannot_be_read() {
+        cnReservationCrudService.initWith(
+            List.of(
+                reservation("cn-a", "org-1", "app-a"),
+                reservation("cn-x", "org-1", "app-x").toBuilder().environmentId("other-env").build()
+            )
+        );
+
+        var health = service.healthOf(withAgentState(running()), id -> {
+            throw new IllegalStateException("no database");
+        });
+
+        assertThat(health.unavailableFacts()).containsExactly(UnavailableFact.RESERVED_CNS);
+        assertThat(health.reservedCns()).isNull();
+        assertThat(health.reservedElsewhere()).isNull();
+    }
+
     private IntegrationHealth healthOf(Integration.ApiIntegration integration) {
         return service.healthOf(integration, id -> false);
     }
@@ -640,6 +738,16 @@ class IntegrationHealthDomainServiceTest {
     private void givenStatus(String id, SubscriptionEntity.Status subscriptionStatus, FederatedSubscriptionStatus status) {
         givenSubscription(id, subscriptionStatus, Map.of());
         statuses.add(status.toBuilder().subscriptionId(id).build());
+    }
+
+    /** Its access was confirmed by the provider, so the agent reads it. */
+    private void givenWatched(String id, SubscriptionEntity.Status subscriptionStatus, FederatedSubscriptionStatus status) {
+        givenSubscription(id, subscriptionStatus, confirmedOn("app-" + id));
+        statuses.add(status.toBuilder().subscriptionId(id).build());
+    }
+
+    private static FederatedSubscriptionStatus unreadSince(Instant since) {
+        return readAt(ago("PT6H")).toBuilder().unreadableSince(Date.from(since)).build();
     }
 
     private void givenSubscription(String id, SubscriptionEntity.Status status, Map<String, String> metadata) {

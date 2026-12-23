@@ -6421,6 +6421,21 @@ components:
                     type: integer
                     format: int32
                     description: How many applications have an OAuth2 client id starting with the prefix reserved for the mTLS app registrations (Solace only), counting the ones the caller cannot read too.
+                unavailableFacts:
+                    type: array
+                    description: |-
+                        The facts of the integration that could not be read for this answer, which leaves them out
+                        (single integration read only). Absent when all were read. Read-only.
+                    items:
+                        $ref: "#/components/schemas/IntegrationUnavailableFact"
+        IntegrationUnavailableFact:
+            type: string
+            description: |-
+                STATUS_SYNC_ERROR for agentState.statusSyncError, RESERVED_PREFIX_CLIENT_IDS for reservedPrefixClientIds and
+                reservedPrefixClientIdCount.
+            enum:
+                - STATUS_SYNC_ERROR
+                - RESERVED_PREFIX_CLIENT_IDS
 
         IntegrationHealth:
             type: object
@@ -6478,6 +6493,28 @@ components:
                 reservedElsewhere:
                     type: integer
                     description: How many certificate CNs of the integration's organization are reserved from other environments.
+                unreadAccessRequests:
+                    description: |-
+                        The watched access requests whose last status read failed, whatever the time since. Counts none while
+                        the integration is held, as nothing is read then.
+                    allOf:
+                        - $ref: "#/components/schemas/IntegrationStuckSubscriptions"
+                unavailableFacts:
+                    type: array
+                    description: |-
+                        The facts that could not be read for this answer, which leaves them out. Empty when all were read.
+                    items:
+                        $ref: "#/components/schemas/IntegrationHealthUnavailableFact"
+        IntegrationHealthUnavailableFact:
+            type: string
+            description: |-
+                PLANS_NOT_FOUND for plansNotFound, ACCESSES_LEFT_TO_REMOVE for accessesLeftToRemove, RESERVED_CNS for
+                reservedCns and reservedElsewhere, UNREAD_ACCESS_REQUESTS for unreadAccessRequests.
+            enum:
+                - PLANS_NOT_FOUND
+                - ACCESSES_LEFT_TO_REMOVE
+                - RESERVED_CNS
+                - UNREAD_ACCESS_REQUESTS
         IntegrationPlanNotFound:
             type: object
             description: A federated plan the provider no longer finds. Read-only.
@@ -6597,6 +6634,13 @@ components:
                 statusSyncFailure:
                     type: string
                     description: Why the status sync of the current agent connection could not start, absent when it started
+                defaultPlanTypes:
+                    type: array
+                    description: |-
+                        The plan types the agent publishes for a product without its own setting, as last reported. Absent
+                        when the agent reported no such product.
+                    items:
+                        $ref: "#/components/schemas/PlanSecurityType"
                 certificateOnlyAccess:
                     type: array
                     description: Per provider product the agent read brokers for, whether only certificates let clients in

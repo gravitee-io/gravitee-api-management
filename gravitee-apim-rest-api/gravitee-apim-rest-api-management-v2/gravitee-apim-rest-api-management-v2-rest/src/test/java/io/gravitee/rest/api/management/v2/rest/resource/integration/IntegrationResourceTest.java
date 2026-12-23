@@ -743,6 +743,8 @@ public class IntegrationResourceTest extends AbstractResourceTest {
                     )
                     .reservedCns(List.of())
                     .reservedElsewhere(0)
+                    .unreadAccessRequests(none)
+                    .unavailableFacts(List.of())
             );
         }
 

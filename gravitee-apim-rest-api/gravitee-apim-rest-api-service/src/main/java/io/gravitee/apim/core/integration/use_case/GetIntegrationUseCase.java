@@ -30,16 +30,19 @@ import io.gravitee.apim.core.integration.model.MtlsRegistrationPrefix;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.license.domain_service.LicenseDomainService;
 import io.gravitee.apim.core.membership.domain_service.IntegrationPrimaryOwnerDomainService;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
 import lombok.Builder;
+import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
 
 /**
  * @author Remi Baptiste (remi.baptiste at graviteesource.com)
  * @author GraviteeSource Team
  */
+@CustomLog
 @UseCase
 @RequiredArgsConstructor
 public class GetIntegrationUseCase {
@@ -78,14 +81,28 @@ public class GetIntegrationUseCase {
                 var pendingJob = asyncJobQueryService.findPendingJobFor(integrationId);
 
                 var view = new IntegrationView(apiIntegration, agentStatus, pendingJob.orElse(null), primaryOwner);
-                view.setStatusSyncError(federatedSubscriptionStatusCrudService.hasStatusSyncError(integrationId));
+                var unavailable = new ArrayList<IntegrationView.UnavailableFact>();
+                try {
+                    view.setStatusSyncError(federatedSubscriptionStatusCrudService.hasStatusSyncError(integrationId));
+                } catch (RuntimeException e) {
+                    log.warn("Unable to read the status sync error of integration {}", integrationId, e);
+                    unavailable.add(IntegrationView.UnavailableFact.STATUS_SYNC_ERROR);
+                }
                 if (input.withReservedPrefixClientIds() && apiIntegration.hasMtlsRegistrations()) {
-                    var reserved = applicationQueryService.findByClientIdPrefix(
-                        input.environmentId(),
-                        MtlsRegistrationPrefix.RESERVED_PREFIX
-                    );
-                    view.setReservedPrefixClientIdCount(reserved.size());
-                    view.setReservedPrefixClientIds(input.applicationVisibility().readableAmong(reserved));
+                    try {
+                        var reserved = applicationQueryService.findByClientIdPrefix(
+                            input.environmentId(),
+                            MtlsRegistrationPrefix.RESERVED_PREFIX
+                        );
+                        view.setReservedPrefixClientIds(input.applicationVisibility().readableAmong(reserved));
+                        view.setReservedPrefixClientIdCount(reserved.size());
+                    } catch (RuntimeException e) {
+                        log.warn("Unable to read the reserved prefix client ids for integration {}", integrationId, e);
+                        unavailable.add(IntegrationView.UnavailableFact.RESERVED_PREFIX_CLIENT_IDS);
+                    }
+                }
+                if (!unavailable.isEmpty()) {
+                    view.setUnavailableFacts(unavailable);
                 }
                 yield new Output(view);
             }

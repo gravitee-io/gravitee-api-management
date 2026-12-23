@@ -32,6 +32,8 @@ import io.gravitee.apim.core.integration.model.IntegrationHealth.AccessLeftToRem
 import io.gravitee.apim.core.integration.model.IntegrationHealth.PlanNotFound;
 import io.gravitee.apim.core.integration.model.IntegrationHealth.ReservedCn;
 import io.gravitee.apim.core.integration.model.IntegrationHealth.Stuck;
+import io.gravitee.apim.core.integration.model.IntegrationHealth.UnavailableFact;
+import io.gravitee.apim.core.integration.model.WatchedEntry;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
 import io.gravitee.apim.core.plan.model.Plan;
 import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
@@ -50,14 +52,17 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
 
 /**
  * Counts what is stuck on the federated mTLS subscriptions of an integration, from what the status sync stored, and lists
  * what is left to follow up.
  */
+@CustomLog
 @DomainService
 @RequiredArgsConstructor
 public class IntegrationHealthDomainService {
@@ -128,15 +133,17 @@ public class IntegrationHealthDomainService {
 
         var now = TimeProvider.instantNow();
         var state = integration.agentStateOrInitial();
-        // Before an organization is recorded, no reservation belongs to this integration
-        var reservations = state.recordedOrganizationId() == null
-            ? List.<CnReservation>of()
-            : cnReservationCrudService.findByOrganizationId(state.recordedOrganizationId());
-        // Reservations of other environments are only counted
-        var here = reservations
-            .stream()
-            .filter(reservation -> integration.environmentId().equals(reservation.environmentId()))
-            .toList();
+        var unavailable = new ArrayList<UnavailableFact>();
+        var plansNotFound = orUnavailable(UnavailableFact.PLANS_NOT_FOUND, unavailable, integration, () -> plansNotFound(active));
+        var accessesLeftToRemove = orUnavailable(UnavailableFact.ACCESSES_LEFT_TO_REMOVE, unavailable, integration, () ->
+            accessesLeftToRemove(leftoverAccessDomainService.deletionsLeft(integration))
+        );
+        var reservations = orUnavailable(UnavailableFact.RESERVED_CNS, unavailable, integration, () ->
+            reservations(integration, canReadApplication)
+        );
+        var unreadAccessRequests = orUnavailable(UnavailableFact.UNREAD_ACCESS_REQUESTS, unavailable, integration, () ->
+            unreadAccessRequests(integration)
+        );
         return new IntegrationHealth(
             subscriptions.size(),
             stuck(error, STUCK_AFTER, now),
@@ -148,11 +155,55 @@ public class IntegrationHealthDomainService {
             oldestSuccessfulRead(state, active, statuses),
             state.heldSince(),
             oldest(Stream.concat(Stream.of(state.couldNotSyncSince()), statusSyncErrorSince(statuses.values()))),
-            plansNotFound(active),
-            accessesLeftToRemove(leftoverAccessDomainService.deletionsLeft(integration)),
-            reservedCns(here, integration.environmentId(), canReadApplication),
-            reservations.size() - here.size()
+            plansNotFound,
+            accessesLeftToRemove,
+            reservations != null ? reservations.here() : null,
+            reservations != null ? reservations.elsewhere() : null,
+            unreadAccessRequests,
+            unavailable
         );
+    }
+
+    /** One fact that cannot be read is named and left out, so the others are still given. */
+    private static <T> T orUnavailable(
+        UnavailableFact fact,
+        List<UnavailableFact> unavailable,
+        Integration.ApiIntegration integration,
+        Supplier<T> read
+    ) {
+        try {
+            return read.get();
+        } catch (RuntimeException e) {
+            log.warn("Unable to read {} for the health of integration {}", fact, integration.id(), e);
+            unavailable.add(fact);
+            return null;
+        }
+    }
+
+    /** Whatever the time since the last read failed, as the next sync may already read it. */
+    private Stuck unreadAccessRequests(Integration.ApiIntegration integration) {
+        var watched = watchedAccessDomainService.watchedList(integration).stream().map(WatchedEntry::subscriptionId).toList();
+        var unread = statusCrudService
+            .findBySubscriptionIds(watched)
+            .stream()
+            .map(status -> instant(status.unreadableSince()))
+            .filter(Objects::nonNull)
+            .toList();
+        return unread.isEmpty() ? Stuck.NONE : new Stuck(unread.size(), oldest(unread.stream()));
+    }
+
+    private record Reservations(List<ReservedCn> here, int elsewhere) {}
+
+    private Reservations reservations(Integration.ApiIntegration integration, Predicate<String> canReadApplication) {
+        var organizationId = integration.agentStateOrInitial().recordedOrganizationId();
+        // Before an organization is recorded, no reservation belongs to this integration
+        var all = organizationId == null ? List.<CnReservation>of() : cnReservationCrudService.findByOrganizationId(organizationId);
+        // Reservations of other environments are only counted
+        var here = all
+            .stream()
+            .filter(reservation -> integration.environmentId().equals(reservation.environmentId()))
+            .toList();
+        return new Reservations(reservedCns(here, integration.environmentId(), canReadApplication), all.size() - here.size());
     }
 
     private static Instant oldestSuccessfulRead(
