@@ -41,6 +41,7 @@ import {
   COULD_NOT_BE_LOADED,
   deletionErrorMessage,
   isAnswerLost,
+  providerAccessStatusLabel,
 } from '../../../api/subscriptions/components/federated-access/federated-access';
 import {
   ApiIntegration,
@@ -197,15 +198,21 @@ export class SolaceIntegrationStateComponent {
       },
     ];
   });
-  protected readonly leftToRemove = computed(() =>
-    (this.health()?.accessesLeftToRemove ?? []).map(access => {
+  protected readonly leftToRemove = computed(() => [
+    ...(this.health()?.accessesLeftToRemove ?? []).map(access => {
       const kind = access.kind === 'REGISTRATION' ? 'App registration' : 'Access request';
       const asked = access.listedAt ? `removal asked ${age(access.listedAt)} ago` : 'removal asked';
       const state =
         access.state === 'PENDING' ? 'removal not asked yet' : `${asked}, ${access.lastOutcome?.toLowerCase() ?? 'no answer yet'}`;
       return `${kind} of subscription ${access.subscriptionId}: ${state}`;
     }),
-  );
+    ...(this.health()?.accessesToRemoveByHand ?? []).map(access => {
+      const state = access.lastKnownStatus
+        ? `${providerAccessStatusLabel(access.lastKnownStatus)}, read ${age(access.lastReadAt)} ago`
+        : 'Not read yet';
+      return `Access request ${access.accessRequestId} of closed subscription ${access.subscriptionId}: ${state}. Remove it in Event Portal.`;
+    }),
+  ]);
 
   protected readonly products = computed(() =>
     [...(this.state().certificateOnlyAccess ?? [])].sort((a, b) => Number(!!a.confirmed) - Number(!!b.confirmed)),

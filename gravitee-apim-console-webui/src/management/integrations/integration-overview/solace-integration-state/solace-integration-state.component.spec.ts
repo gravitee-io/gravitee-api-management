@@ -271,6 +271,27 @@ describe('SolaceIntegrationStateComponent', () => {
     );
   });
 
+  it('should list the access requests only a person can remove, after the ones Gravitee asks the agent to remove', () => {
+    init(
+      solace(),
+      fakeHealth({
+        accessesLeftToRemove: [{ subscriptionId: 'sub-1', kind: 'ACCESS_REQUEST', state: 'PENDING' }],
+        accessesToRemoveByHand: [
+          { subscriptionId: 'sub-2', accessRequestId: 'request-2', lastKnownStatus: 'GRANTED', lastReadAt: hoursAgo(2) },
+          { subscriptionId: 'sub-3', accessRequestId: 'request-3' },
+          { subscriptionId: 'sub-4', accessRequestId: 'request-4', lastKnownStatus: 'NOT_FOUND', lastReadAt: hoursAgo(3) },
+        ],
+      }),
+    );
+
+    expect(text('solace-left-to-remove')).toBe(
+      'Access request of subscription sub-1: removal not asked yet ' +
+        'Access request request-2 of closed subscription sub-2: Granted, read 2 hours ago. Remove it in Event Portal. ' +
+        'Access request request-3 of closed subscription sub-3: Not read yet. Remove it in Event Portal. ' +
+        'Access request request-4 of closed subscription sub-4: Not found in Solace, read 3 hours ago. Remove it in Event Portal.',
+    );
+  });
+
   describe('certificate-only access', () => {
     it('should show the unconfirmed products first, with the time spent', () => {
       init(

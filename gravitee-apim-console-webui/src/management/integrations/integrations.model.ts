@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { DeletionOutcome, Pagination, PlanSecurityType } from '../../entities/management-api-v2';
+import { DeletionOutcome, Pagination, PlanSecurityType, SubscriptionProviderAccessStatus } from '../../entities/management-api-v2';
 
 export const A2A_PROVIDER = 'A2A';
 export const SOLACE_PROVIDER = 'solace';
@@ -141,6 +141,14 @@ export interface IntegrationHealth {
     state: 'PENDING' | 'LISTED';
     lastOutcome?: 'DELETED' | 'SKIPPED' | 'FAILED';
     listedAt?: string;
+  }[];
+  /** Of subscriptions closed without Solace confirming it: only a person can remove them. */
+  accessesToRemoveByHand?: {
+    subscriptionId: string;
+    accessRequestId: string;
+    /** Absent before any read. */
+    lastKnownStatus?: SubscriptionProviderAccessStatus;
+    lastReadAt?: string;
   }[];
   reservedCns?: { commonName: string; applicationId?: string; applicationName?: string }[];
   reservedElsewhere?: number;
