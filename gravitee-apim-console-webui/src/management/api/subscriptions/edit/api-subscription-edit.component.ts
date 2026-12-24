@@ -32,6 +32,7 @@ import {
   SubscriptionStatus,
 } from '../../../../entities/management-api-v2';
 import { ApiSubscriptionV2Service } from '../../../../services-ngx/api-subscription-v2.service';
+import { DismissUpgradeFlagDialogComponent } from '../components/dialogs/dismiss-upgrade-flag/dismiss-upgrade-flag-dialog.component';
 import {
   ApiPortalSubscriptionTransferDialogComponent,
   ApiPortalSubscriptionTransferDialogData,
@@ -510,6 +511,32 @@ export class ApiSubscriptionEditComponent implements OnInit {
 
   get canRelease(): boolean {
     return this.isSolaceApi && canReleaseInSolace(this.apiSubscription);
+  }
+
+  get canDismissUpgradeFlag(): boolean {
+    return this.isSolaceApi && !!this.apiSubscription.endedBeforeUpgrade;
+  }
+
+  dismissUpgradeFlag() {
+    this.matDialog
+      .open<DismissUpgradeFlagDialogComponent, void, string>(DismissUpgradeFlagDialogComponent, {
+        id: 'dismissUpgradeFlagDialog',
+        width: GIO_DIALOG_WIDTH.MEDIUM,
+      })
+      .afterClosed()
+      .pipe(
+        switchMap(reason =>
+          reason ? this.send(this.apiSubscriptionService.dismissUpgradeFlag(this.subscription.id, this.apiId, reason)) : EMPTY,
+        ),
+        takeUntil(this.unsubscribe$),
+      )
+      .subscribe(
+        () => {
+          this.snackBarService.success('Flag dismissed');
+          this.ngOnInit();
+        },
+        err => this.onSendError(err),
+      );
   }
 
   recreateAccess() {

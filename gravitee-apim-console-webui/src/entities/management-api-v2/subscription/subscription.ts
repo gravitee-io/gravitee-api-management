@@ -109,6 +109,8 @@ export interface Subscription {
   federatedMtlsCommonNameConfirmed?: boolean;
   /** A paused federated mTLS subscription keeps its access on the broker. */
   brokerAccessStillLive?: boolean;
+  /** Solace had already ended the access when it was first read after the upgrade, until the flag is dismissed. */
+  endedBeforeUpgrade?: boolean;
   /** Federated mTLS subscriptions only, on single reads, while an approval or a recreation is on hold. */
   approvalHold?: SubscriptionApprovalHold;
   /**

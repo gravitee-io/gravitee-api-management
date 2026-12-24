@@ -123,6 +123,7 @@ describe('FederatedAccessComponent', () => {
     ['Closed with an old agent', { status: 'CLOSED', metadata: { closedWithOldAgent: 'true' } }],
     ['Closed in Gravitee only', { status: 'CLOSED', metadata: { closedInGraviteeOnly: 'true' } }],
     ['Paused: broker access still live', { status: 'PAUSED', brokerAccessStillLive: true }],
+    ['Rejected or revoked in Solace before upgrade', { endedBeforeUpgrade: true }],
   ])('should flag "%s"', (label, subscription) => {
     init(subscription);
     expect(text('federated-access-flags')).toContain(label);

@@ -171,6 +171,7 @@ describe('SolaceIntegrationStateComponent', () => {
       [{ held: true, holdReason: 'ORGANIZATION_UNREADABLE' }, 'Organization unreadable'],
       [{ agentUpgradeRequired: true }, 'Agent upgrade required: this agent does not report which Solace access belongs to a subscription'],
       [{ agentDowngraded: true }, 'Agent downgraded: upgrade the agent'],
+      [{ tokenRefused: true }, 'Token refused: Solace does not accept the token of the agent. Give the agent a valid token'],
       [{ statusSyncFailure: 'Status sync not started: reconnect the agent' }, 'Status sync not started: reconnect the agent'],
       [{ statusSyncError: true }, 'Status sync error: the last three status reads of a subscription failed'],
     ])('should show the problem of %j', (agentState, expected) => {
@@ -293,6 +294,138 @@ describe('SolaceIntegrationStateComponent', () => {
         'Access request request-3 of closed subscription sub-3: Not read yet. Remove it in Event Portal. ' +
         'Access request request-4 of closed subscription sub-4: Not found in Solace, read 3 hours ago. Remove it in Event Portal.',
     );
+  });
+
+  describe('dismissal of a watched access', () => {
+    const WATCHED: IntegrationHealth['accessesToRemoveByHand'] = [
+      { subscriptionId: 'sub-1', accessRequestId: 'request-1', identityConfirmed: false },
+      { subscriptionId: 'sub-2', accessRequestId: 'request-2', identityConfirmed: true },
+    ];
+    const snackBar = { success: jest.fn(), error: jest.fn() };
+
+    const open = (permissions = ['environment-integration-u'], roles = [{ scope: 'ENVIRONMENT', name: 'ADMIN' }], watched = WATCHED) => {
+      TestBed.inject(GioPermissionService)._setPermissions(permissions);
+      TestBed.inject(GioRoleService)._setRoles(roles);
+      init(solace(), fakeHealth({ accessesToRemoveByHand: watched, reservedCns: [{ commonName: 'cn-1' }] }));
+    };
+    const buttons = (label = 'Dismiss') =>
+      TestbedHarnessEnvironment.loader(fixture).getAllHarnesses(MatButtonHarness.with({ text: label }));
+    const dialogs = () => TestbedHarnessEnvironment.documentRootLoader(fixture).getAllHarnesses(MatDialogHarness);
+    const answer = async (label: string) => (await (await dialogs())[0].getHarness(MatButtonHarness.with({ text: label }))).click();
+    const confirm = async () => {
+      await (await buttons())[0].click();
+      await answer('Dismiss');
+      return http.expectOne({ method: 'POST', url: `${CONSTANTS_TESTING.env.v2BaseURL}/integrations/int/watched-accesses/sub-1/_dismiss` });
+    };
+    const readAgain = (accessesToRemoveByHand: IntegrationHealth['accessesToRemoveByHand']) => {
+      healthRequest().flush(fakeHealth({ accessesToRemoveByHand }));
+      fixture.detectChanges();
+    };
+    beforeEach(() => {
+      jest.clearAllMocks();
+      Object.assign(TestBed.inject(SnackBarService), snackBar);
+    });
+
+    it.each(['ENVIRONMENT', 'ORGANIZATION'])('should be offered to an admin (%s) where the identity is not confirmed', async scope => {
+      open(undefined, [{ scope, name: 'ADMIN' }]);
+
+      const names = (await buttons()).map(async button => (await button.host()).getAttribute('aria-label'));
+      expect(await Promise.all(names)).toEqual(['Dismiss access request request-1']);
+      expect(text('solace-left-to-remove')).not.toContain('None');
+    });
+
+    it.each<[string, string[], { scope: string; name: string }[]]>([
+      ['who cannot update integrations', ['environment-integration-r'], [{ scope: 'ENVIRONMENT', name: 'ADMIN' }]],
+      ['who is not an admin', ['environment-integration-u'], [{ scope: 'ENVIRONMENT', name: 'API_PUBLISHER' }]],
+    ])('should not be offered to a user %s', async (_, permissions, roles) => {
+      open(permissions, roles);
+
+      expect(await buttons()).toHaveLength(0);
+      expect(text('solace-left-to-remove')).toContain('request-1');
+    });
+
+    it('should not be offered when the API does not say if the identity is confirmed', async () => {
+      open(undefined, undefined, [{ subscriptionId: 'sub-1', accessRequestId: 'request-1' }]);
+
+      expect(await buttons()).toHaveLength(0);
+    });
+
+    it('should say what it does, then dismiss and read the state again', async () => {
+      open();
+      await (await buttons())[0].click();
+      const content = await (await dialogs())[0].getContentText();
+      expect(content).toContain('Gravitee stops watching access request request-1 of closed subscription sub-1');
+      expect(content).toContain('Nothing is removed in Solace');
+      await answer('Cancel');
+      http.expectNone(req => req.method === 'POST');
+
+      const req = await confirm();
+      expect(await (await buttons())[0].isDisabled()).toBe(true);
+      expect(await (await buttons('Release CN'))[0].isDisabled()).toBe(true);
+      req.flush(null, { status: 204, statusText: 'No Content' });
+      fixture.detectChanges();
+      expect(snackBar.success).toHaveBeenCalledWith('Access request request-1 dismissed');
+      expect(await (await buttons())[0].isDisabled()).toBe(true);
+
+      readAgain([]);
+      expect(text('solace-left-to-remove')).toBe('None');
+    });
+
+    it('should show the access request as text, not as HTML', async () => {
+      open(undefined, undefined, [{ subscriptionId: '<i>sub</i>', accessRequestId: '<i>request</i>', identityConfirmed: false }]);
+      await (await buttons())[0].click();
+
+      const content = await (await dialogs())[0].getContentText();
+      expect(content).toContain('<i>request</i>');
+      expect(content).toContain('<i>sub</i>');
+    });
+
+    it('should open one dialog when clicked twice', async () => {
+      open();
+      const [button] = await buttons();
+      await button.click();
+      // A disabled button that keeps the focus still gets clicks
+      await button.click();
+
+      expect(await dialogs()).toHaveLength(1);
+    });
+
+    it('should be offered again after a cancel', async () => {
+      open();
+      await (await buttons())[0].click();
+      await answer('Cancel');
+
+      expect(await (await buttons())[0].isDisabled()).toBe(false);
+    });
+
+    it('should show why the API refuses', async () => {
+      open();
+      (await confirm()).flush({ message: 'Not watched' }, { status: 400, statusText: 'Bad Request' });
+      fixture.detectChanges();
+
+      expect(snackBar.error).toHaveBeenCalledWith('Not watched');
+      expect(text('solace-result-unknown')).toBeUndefined();
+      expect(await (await buttons())[0].isDisabled()).toBe(false);
+    });
+
+    it('should read the state again when the reply is lost, and forget it at the next dismissal', async () => {
+      open();
+      (await confirm()).error(new ProgressEvent('error'));
+      fixture.detectChanges();
+      expect(text('solace-result-unknown')).toContain('The answer to the last dismissal was lost');
+      expect(fixture.nativeElement.querySelectorAll('[data-testid="solace-result-unknown"]')).toHaveLength(1);
+      expect(text('solace-result-unknown')).toContain('Reading the state again');
+      expect(fixture.nativeElement.querySelector('[data-testid="solace-result-unknown"] + *').dataset.testid).toBe('solace-left-to-remove');
+      expect(await (await buttons())[0].isDisabled()).toBe(true);
+      expect(snackBar.error).not.toHaveBeenCalled();
+
+      readAgain(WATCHED);
+      expect(text('solace-result-unknown')).toContain('The list was read after the dismissal was sent');
+      expect(await (await buttons())[0].isDisabled()).toBe(false);
+
+      await (await buttons())[0].click();
+      expect(text('solace-result-unknown')).toBeUndefined();
+    });
   });
 
   describe('certificate-only access', () => {
@@ -640,7 +773,7 @@ describe('SolaceIntegrationStateComponent', () => {
       readAgain([{ commonName: 'cn-2' }]);
       expect(text('solace-reserved-cns')).toContain('cn-2');
       expect(text('solace-reserved-cns')).not.toContain('cn-1');
-      expect(text('solace-release-unknown')).toBeUndefined();
+      expect(text('solace-result-unknown')).toBeUndefined();
       expect(await disabled()).toEqual([false]);
     });
 
@@ -682,7 +815,7 @@ describe('SolaceIntegrationStateComponent', () => {
       fixture.detectChanges();
 
       expect(snackBar.error).toHaveBeenCalledWith(expect.stringContaining('500 Server Error'));
-      expect(text('solace-release-unknown')).toBeUndefined();
+      expect(text('solace-result-unknown')).toBeUndefined();
     });
 
     it('should change nothing when the user cancels', async () => {
@@ -725,7 +858,7 @@ describe('SolaceIntegrationStateComponent', () => {
       fixture.detectChanges();
 
       expect(snackBar.error).toHaveBeenCalledWith('The CN could not be checked. Nothing was released.');
-      expect(text('solace-release-unknown')).toBeUndefined();
+      expect(text('solace-result-unknown')).toBeUndefined();
       expect(await disabled()).toEqual([false, false]);
     });
 
@@ -735,7 +868,7 @@ describe('SolaceIntegrationStateComponent', () => {
       fixture.detectChanges();
 
       expect(snackBar.error).toHaveBeenCalledWith('The reservation changed');
-      expect(text('solace-release-unknown')).toBeUndefined();
+      expect(text('solace-result-unknown')).toBeUndefined();
       expect(text('solace-reserved-cns')).toContain('cn-1');
       expect(await disabled()).toEqual([false, false]);
     });
@@ -744,17 +877,19 @@ describe('SolaceIntegrationStateComponent', () => {
       open();
       (await confirm()).error(new ProgressEvent('error'));
       fixture.detectChanges();
-      expect(text('solace-release-unknown')).toContain('The result is not known');
-      expect(text('solace-release-unknown')).toContain('Reading the state again');
+      expect(text('solace-result-unknown')).toContain('The result is not known');
+      expect(text('solace-result-unknown')).toContain('Reading the state again');
+      expect(text('solace-result-unknown')).toContain('The answer to the last release was lost');
+      expect(fixture.nativeElement.querySelector('[data-testid="solace-result-unknown"] + *').dataset.testid).toBe('solace-reserved-cns');
       expect(await disabled()).toEqual([true, true]);
       expect(snackBar.error).not.toHaveBeenCalled();
 
       readAgain(CNS);
-      expect(text('solace-release-unknown')).toContain('The list was read after the release was sent');
+      expect(text('solace-result-unknown')).toContain('The list was read after the release was sent');
       expect(await disabled()).toEqual([false, false]);
 
       await answer(await ask(), 'Cancel');
-      expect(text('solace-release-unknown')).toBeUndefined();
+      expect(text('solace-result-unknown')).toBeUndefined();
     });
 
     it('should not offer the release again when the state cannot be read after a lost reply', async () => {
@@ -763,7 +898,7 @@ describe('SolaceIntegrationStateComponent', () => {
       healthRequest().flush({ message: 'boom' }, { status: 500, statusText: 'Server Error' });
       fixture.detectChanges();
 
-      expect(text('solace-release-unknown')).toContain('The state could not be read again. Reload the page.');
+      expect(text('solace-result-unknown')).toContain('The state could not be read again. Reload the page.');
       expect(text('solace-reserved-cns')).toContain('Could not be loaded');
       expect(await buttons()).toHaveLength(0);
     });

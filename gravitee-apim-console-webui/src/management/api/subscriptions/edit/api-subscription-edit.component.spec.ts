@@ -818,6 +818,21 @@ describe('ApiSubscriptionEditComponent', () => {
     const recreate = () => confirm('Recreate in Solace', 'confirmRecreateSubscriptionDialog', 'Recreate');
     const release = () => confirm('Release', 'confirmReleaseSubscriptionDialog', 'Release');
     const close = () => confirm('Close subscription', 'confirmCloseSubscriptionDialog', 'Close');
+    const FLAGGED = (): Subscription => ({
+      ...BASIC_SUBSCRIPTION(),
+      providerAccess: { status: 'REVOKED' },
+      endedBeforeUpgrade: true,
+    });
+    const dismissDialog = async () => {
+      await (await buttons('Dismiss flag'))[0].click();
+      return rootLoader.getHarness(MatDialogHarness.with({ selector: '#dismissUpgradeFlagDialog' }));
+    };
+    const dismissButton = (dialog: MatDialogHarness) => dialog.getHarness(MatButtonHarness.with({ text: 'Dismiss flag' }));
+    const dismiss = async () => {
+      const dialog = await dismissDialog();
+      await (await dialog.getHarness(MatInputHarness)).setValue('Checked with the owner');
+      await (await dismissButton(dialog)).click();
+    };
     const expectAction = (action: string) =>
       httpTestingController.expectOne({
         url: `${CONSTANTS_TESTING.env.v2BaseURL}/apis/${API_ID}/subscriptions/${SUBSCRIPTION_ID}/${action}`,
@@ -966,6 +981,68 @@ describe('ApiSubscriptionEditComponent', () => {
       expect(await buttons('Release')).toHaveLength(0);
     });
 
+    it('should dismiss the upgrade flag with a reason and read the subscription again', async () => {
+      await initSolace(FLAGGED());
+      await dismiss();
+      const req = expectAction('_dismiss-upgrade-flag');
+      expect(req.request.body).toEqual({ reason: 'Checked with the owner' });
+      expect(await (await buttons('Dismiss flag'))[0].isDisabled()).toEqual(true);
+
+      req.flush({ ...FLAGGED(), endedBeforeUpgrade: undefined });
+      expect(fakeSnackBarService.success).toHaveBeenCalledWith('Flag dismissed');
+      expectReload({ ...FLAGGED(), endedBeforeUpgrade: undefined });
+      expect(await buttons('Dismiss flag')).toHaveLength(0);
+    });
+
+    it.each([
+      ['', true],
+      ['  ', true],
+      ['a'.repeat(1001), true],
+      ['a'.repeat(1000), false],
+    ])('should ask for a reason of 1 to 1000 characters to dismiss the flag (case %#)', async (reason, refused) => {
+      await initSolace(FLAGGED());
+      const dialog = await dismissDialog();
+      await (await dialog.getHarness(MatInputHarness)).setValue(reason);
+      expect(await (await dismissButton(dialog)).isDisabled()).toEqual(refused);
+    });
+
+    it('should send nothing when the dismissal of the flag is cancelled', async () => {
+      await initSolace(FLAGGED());
+      const dialog = await dismissDialog();
+      await (await dialog.getHarness(MatInputHarness)).setValue('Checked with the owner');
+      await (await dialog.getHarness(MatButtonHarness.with({ text: 'Cancel' }))).click();
+      httpTestingController.expectNone(req => req.method === 'POST');
+      expect(await (await buttons('Dismiss flag'))[0].isDisabled()).toEqual(false);
+    });
+
+    it('should show why the dismissal of the flag is refused', async () => {
+      await initSolace(FLAGGED());
+      await dismiss();
+      expectAction('_dismiss-upgrade-flag').flush({ message: 'No flag to dismiss' }, { status: 400, statusText: 'Bad Request' });
+      expect(fakeSnackBarService.error).toHaveBeenCalledWith('No flag to dismiss');
+      expect(await (await buttons('Dismiss flag'))[0].isDisabled()).toEqual(false);
+    });
+
+    it('should offer to dismiss the flag of a subscription of the Kubernetes operator', async () => {
+      await initSolace({ ...FLAGGED(), origin: 'KUBERNETES' });
+      expect(await buttons('Dismiss flag')).toHaveLength(1);
+    });
+
+    it('should not offer to dismiss a flag that is absent', async () => {
+      await initSolace({ ...FLAGGED(), endedBeforeUpgrade: undefined });
+      expect(await buttons('Dismiss flag')).toHaveLength(0);
+    });
+
+    it('should not offer to dismiss the flag to a user who cannot update subscriptions', async () => {
+      await initSolace(FLAGGED(), SOLACE_API, ['api-subscription-r']);
+      expect(await buttons('Dismiss flag')).toHaveLength(0);
+    });
+
+    it('should not offer to dismiss a flag on a federated API of another provider', async () => {
+      await initSolace(FLAGGED(), fakeApiV4({ id: API_ID }));
+      expect(await buttons('Dismiss flag')).toHaveLength(0);
+    });
+
     it('should offer no action to a user who cannot update subscriptions', async () => {
       await initSolace(CLOSED_BY_SOLACE(), SOLACE_API, ['api-subscription-r']);
       expect(await buttons('Release')).toHaveLength(0);
@@ -1006,6 +1083,7 @@ describe('ApiSubscriptionEditComponent', () => {
       ['a recreation', recreate, '_recreate', 'Recreate in Solace', NOT_FOUND_MTLS],
       ['a release', release, '_release', 'Release', CLOSED_BY_SOLACE],
       ['a close', close, '_close', 'Close subscription', NOT_FOUND_MTLS],
+      ['a dismissal', dismiss, '_dismiss-upgrade-flag', 'Dismiss flag', FLAGGED],
     ])('should read the state again when the reply to %s is lost', async (_, act, action, button, subscription) => {
       await initSolace(subscription());
       await act();

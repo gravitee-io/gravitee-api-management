@@ -95,6 +95,14 @@ describe('IntegrationsService', () => {
     });
   });
 
+  it('should dismiss a watched access', done => {
+    service.dismissWatchedAccess('int', 'sub').subscribe(() => done());
+
+    const req = httpTestingController.expectOne({ method: 'POST', url: url + '/int/watched-accesses/sub/_dismiss' });
+    expect(req.request.body).toBeNull();
+    req.flush(null);
+  });
+
   describe('self-hosted brokers', () => {
     it('should declare a broker', done => {
       const response = { messagingServiceId: 'ms/1', acceptance: 'ok' };

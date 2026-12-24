@@ -164,6 +164,13 @@ export const federatedAccessFlags = (subscription: Subscription): FederatedAcces
       explanation: 'Access in Solace may remain: remove it there.',
     });
   }
+  if (subscription.endedBeforeUpgrade) {
+    flags.push({
+      label: 'Rejected or revoked in Solace before upgrade',
+      explanation:
+        'Solace had already ended this access when Gravitee first read it after the upgrade. Gravitee does not close the subscription by itself.',
+    });
+  }
   if (subscription.brokerAccessStillLive) {
     flags.push({
       label: 'Paused: broker access still live',

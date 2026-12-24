@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { DatePipe, formatDate } from '@angular/common';
+import { DatePipe, formatDate, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, LOCALE_ID, output, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
@@ -73,7 +73,7 @@ const age = (date: string): string => moment.duration(moment().diff(date)).human
   selector: 'solace-integration-state',
   templateUrl: './solace-integration-state.component.html',
   styleUrls: ['./solace-integration-state.component.scss'],
-  imports: [DatePipe, GioBannerModule, MatButtonModule, MatCardModule, RouterLink],
+  imports: [DatePipe, GioBannerModule, MatButtonModule, MatCardModule, NgTemplateOutlet, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SolaceIntegrationStateComponent {
@@ -102,12 +102,13 @@ export class SolaceIntegrationStateComponent {
       { scope: 'ENVIRONMENT', name: 'ADMIN' },
       { scope: 'ORGANIZATION', name: 'ADMIN' },
     ]);
-  private readonly releaseSent = signal(false);
+  private readonly actionSent = signal(false);
   private readonly readingAgain = signal(false);
   private readonly readAgain$ = new Subject<void>();
-  /** No other release is offered until this one is refused, cancelled, or the state is read again. */
-  protected readonly releasing = computed(() => this.releaseSent() || this.readingAgain());
-  protected readonly releaseResultUnknown = signal(false);
+  /** No other release or dismissal is offered until this one is refused, cancelled, or the state is read again. */
+  protected readonly acting = computed(() => this.actionSent() || this.readingAgain());
+  /** The last action, when its answer was lost. */
+  protected readonly resultUnknown = signal<'release' | 'dismissal'>(undefined);
 
   protected readonly savingDeclaration = signal(false);
 
@@ -152,6 +153,7 @@ export class SolaceIntegrationStateComponent {
       state.holdMessage ?? HOLD_LABELS[state.holdReason],
       state.agentUpgradeRequired && 'Agent upgrade required: this agent does not report which Solace access belongs to a subscription',
       state.agentDowngraded && 'Agent downgraded: upgrade the agent',
+      state.tokenRefused && 'Token refused: Solace does not accept the token of the agent. Give the agent a valid token',
       state.statusSyncFailure,
       state.statusSyncError && 'Status sync error: the last three status reads of a subscription failed',
       this.integration()?.unavailableFacts?.includes('STATUS_SYNC_ERROR') && 'Status sync error: could not be loaded',
@@ -211,13 +213,18 @@ export class SolaceIntegrationStateComponent {
         access.state === 'PENDING' ? 'removal not asked yet' : `${asked}, ${access.lastOutcome?.toLowerCase() ?? 'no answer yet'}`;
       return `${kind} of subscription ${access.subscriptionId}: ${state}`;
     }),
-    ...(this.health()?.accessesToRemoveByHand ?? []).map(access => {
+  ]);
+  protected readonly toRemoveByHand = computed(() =>
+    (this.health()?.accessesToRemoveByHand ?? []).map(access => {
       const state = access.lastKnownStatus
         ? `${providerAccessStatusLabel(access.lastKnownStatus)}, read ${age(access.lastReadAt)} ago`
         : 'Not read yet';
-      return `Access request ${access.accessRequestId} of closed subscription ${access.subscriptionId}: ${state}. Remove it in Event Portal.`;
+      return {
+        ...access,
+        text: `Access request ${access.accessRequestId} of closed subscription ${access.subscriptionId}: ${state}. Remove it in Event Portal.`,
+      };
     }),
-  ]);
+  );
 
   protected readonly products = computed(() =>
     [...(this.state().certificateOnlyAccess ?? [])].sort((a, b) => Number(!!a.confirmed) - Number(!!b.confirmed)),
@@ -229,11 +236,11 @@ export class SolaceIntegrationStateComponent {
 
   protected releaseCn(commonName: string): void {
     // A disabled button that keeps the focus still gets clicks
-    if (this.releasing()) {
+    if (this.acting()) {
       return;
     }
-    this.releaseSent.set(true);
-    this.releaseResultUnknown.set(false);
+    this.actionSent.set(true);
+    this.resultUnknown.set(undefined);
     this.integrationsService
       .releaseCnReservation(this.integrationId(), commonName, false)
       .pipe(
@@ -244,22 +251,59 @@ export class SolaceIntegrationStateComponent {
         switchMap(preview => this.confirmRelease(preview)),
         switchMap(confirmed => (confirmed ? this.integrationsService.releaseCnReservation(this.integrationId(), commonName, true) : EMPTY)),
         takeUntilDestroyed(this.destroyRef),
-        finalize(() => this.releaseSent.set(false)),
+        finalize(() => this.actionSent.set(false)),
       )
       .subscribe({
         next: () => {
           this.snackBarService.success(`CN ${commonName} released`);
           this.readAgain();
         },
-        error: (err: HttpErrorResponse) => {
-          if (isAnswerLost(err)) {
-            this.releaseResultUnknown.set(true);
-            this.readAgain();
-            return;
-          }
-          this.snackBarService.error(err.error?.message ?? err.message);
-        },
+        error: (err: HttpErrorResponse) => this.onActionError(err, 'release'),
       });
+  }
+
+  protected dismissWatched(subscriptionId: string, accessRequestId: string): void {
+    // A disabled button that keeps the focus still gets clicks
+    if (this.acting()) {
+      return;
+    }
+    this.actionSent.set(true);
+    this.resultUnknown.set(undefined);
+    this.matDialog
+      .open<GioConfirmDialogComponent, GioConfirmDialogData, boolean>(GioConfirmDialogComponent, {
+        data: {
+          title: 'Dismiss the access request',
+          content:
+            `Gravitee stops watching access request <code>${escape(accessRequestId)}</code> of closed subscription <code>${escape(subscriptionId)}</code>.<br/><br/>` +
+            'Nothing is removed in Solace: if the access is still there, remove it in Event Portal.',
+          confirmButton: 'Dismiss',
+        },
+        role: 'alertdialog',
+        id: 'confirmDismissWatchedDialog',
+      })
+      .afterClosed()
+      .pipe(
+        filter(confirmed => confirmed),
+        switchMap(() => this.integrationsService.dismissWatchedAccess(this.integrationId(), subscriptionId)),
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.actionSent.set(false)),
+      )
+      .subscribe({
+        next: () => {
+          this.snackBarService.success(`Access request ${accessRequestId} dismissed`);
+          this.readAgain();
+        },
+        error: (err: HttpErrorResponse) => this.onActionError(err, 'dismissal'),
+      });
+  }
+
+  private onActionError(err: HttpErrorResponse, action: 'release' | 'dismissal'): void {
+    if (isAnswerLost(err)) {
+      this.resultUnknown.set(action);
+      this.readAgain();
+      return;
+    }
+    this.snackBarService.error(err.error?.message ?? err.message);
   }
 
   private confirmRelease({ commonName, holder, latestCertificateExpiry, warning }: CnReservationRelease) {

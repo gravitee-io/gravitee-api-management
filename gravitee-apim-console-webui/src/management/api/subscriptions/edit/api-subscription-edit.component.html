@@ -208,6 +208,11 @@
             </ng-template>
           </div>
         </ng-container>
+        @if (canDismissUpgradeFlag) {
+          <div class="subscription__footer" *gioPermission="{ anyOf: ['api-subscription-u'] }">
+            <button mat-stroked-button (click)="dismissUpgradeFlag()" [disabled]="solaceActionPending">Dismiss flag</button>
+          </div>
+        }
         @if (canRelease) {
           <div class="subscription__footer" *gioPermission="{ anyOf: ['api-subscription-u'] }">
             <button mat-stroked-button (click)="releaseAccess()" [disabled]="solaceActionPending">Release</button>

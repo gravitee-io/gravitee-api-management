@@ -124,6 +124,13 @@ export class ApiSubscriptionV2Service {
     return this.http.post<Subscription>(`${this.constants.env.v2BaseURL}/apis/${apiId}/subscriptions/${subscriptionId}/_release`, {});
   }
 
+  dismissUpgradeFlag(subscriptionId: string, apiId: string, reason: string): Observable<Subscription> {
+    return this.http.post<Subscription>(
+      `${this.constants.env.v2BaseURL}/apis/${apiId}/subscriptions/${subscriptionId}/_dismiss-upgrade-flag`,
+      { reason },
+    );
+  }
+
   verify(apiId: string, verifySubscription: VerifySubscription): Observable<VerifySubscriptionResponse> {
     return this.http.post(`${this.constants.env.v2BaseURL}/apis/${apiId}/subscriptions/_verify`, verifySubscription);
   }

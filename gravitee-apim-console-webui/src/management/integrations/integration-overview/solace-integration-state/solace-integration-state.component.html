@@ -108,6 +108,9 @@
       </div>
 
       <h4>Solace access left to remove</h4>
+      @if (resultUnknown() === 'dismissal') {
+        <ng-container [ngTemplateOutlet]="answerLost" />
+      }
       <div data-testid="solace-left-to-remove">
         @if (healthGap(); as gap) {
           {{ gap }}
@@ -117,7 +120,25 @@
           <ul>
             @for (access of leftToRemove(); track $index) {
               <li>{{ access }}</li>
-            } @empty {
+            }
+            @for (access of toRemoveByHand(); track access.subscriptionId) {
+              <li>
+                {{ access.text }}
+                @if (canAdminister && access.identityConfirmed === false) {
+                  <button
+                    mat-button
+                    type="button"
+                    [attr.aria-label]="'Dismiss access request ' + access.accessRequestId"
+                    [disabled]="acting()"
+                    disabledInteractive
+                    (click)="dismissWatched(access.subscriptionId, access.accessRequestId)"
+                  >
+                    Dismiss
+                  </button>
+                }
+              </li>
+            }
+            @if (!leftToRemove().length && !toRemoveByHand().length) {
               <li>None</li>
             }
           </ul>
@@ -223,20 +244,8 @@
       }
 
       <h4>Certificate CNs reserved in the organization</h4>
-      @if (releaseResultUnknown()) {
-        <gio-banner-warning role="alert" data-testid="solace-release-unknown">
-          The result is not known
-          <span gioBannerBody>
-            The answer to the last release was lost.
-            @if (releasing()) {
-              Reading the state again. If this message stays, reload the page.
-            } @else if (healthGap()) {
-              The state could not be read again. Reload the page.
-            } @else {
-              The list was read after the release was sent: check it before you try again.
-            }
-          </span>
-        </gio-banner-warning>
+      @if (resultUnknown() === 'release') {
+        <ng-container [ngTemplateOutlet]="answerLost" />
       }
       <div data-testid="solace-reserved-cns">
         @if (healthGap(); as gap) {
@@ -258,7 +267,7 @@
                     mat-button
                     type="button"
                     [attr.aria-label]="'Release CN ' + cn.commonName"
-                    [disabled]="releasing()"
+                    [disabled]="acting()"
                     disabledInteractive
                     (click)="releaseCn(cn.commonName)"
                   >
@@ -303,3 +312,19 @@
     </mat-card-content>
   </mat-card>
 }
+
+<ng-template #answerLost>
+  <gio-banner-warning role="alert" data-testid="solace-result-unknown">
+    The result is not known
+    <span gioBannerBody>
+      The answer to the last {{ resultUnknown() }} was lost.
+      @if (acting()) {
+        Reading the state again. If this message stays, reload the page.
+      } @else if (healthGap()) {
+        The state could not be read again. Reload the page.
+      } @else {
+        The list was read after the {{ resultUnknown() }} was sent: check it before you try again.
+      }
+    </span>
+  </gio-banner-warning>
+</ng-template>

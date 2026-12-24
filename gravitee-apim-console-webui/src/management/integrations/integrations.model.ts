@@ -68,6 +68,8 @@ export interface IntegrationAgentState {
   held?: boolean;
   holdReason?: 'ORGANIZATION_UNREADABLE' | 'ORGANIZATION_MISMATCH';
   holdMessage?: string;
+  /** Until Solace accepts a call of the agent again. */
+  tokenRefused?: boolean;
   agentUpgradeRequired?: boolean;
   agentDowngraded?: boolean;
   statusSyncError?: boolean;
@@ -147,6 +149,8 @@ export interface IntegrationHealth {
   accessesToRemoveByHand?: {
     subscriptionId: string;
     accessRequestId: string;
+    /** An access whose identity is not confirmed can be dismissed. */
+    identityConfirmed?: boolean;
     /** Absent before any read. */
     lastKnownStatus?: SubscriptionProviderAccessStatus;
     lastReadAt?: string;

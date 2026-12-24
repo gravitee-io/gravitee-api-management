@@ -92,6 +92,10 @@ export class IntegrationsService {
     return this.httpClient.post<CnReservationRelease>(`${this.url}/${id}/cn-reservations/_release`, { commonName, acknowledged });
   }
 
+  public dismissWatchedAccess(id: string, subscriptionId: string): Observable<void> {
+    return this.httpClient.post<void>(`${this.url}/${id}/watched-accesses/${subscriptionId}/_dismiss`, null);
+  }
+
   public declareSelfHostedBroker(id: string, messagingServiceId: string, acceptance: string): Observable<SelfHostedDeclaration> {
     return this.httpClient.put<SelfHostedDeclaration>(this.selfHostedBrokerUrl(id, messagingServiceId), { acceptance });
   }
