@@ -88,6 +88,9 @@ public class HandleStatusReportUseCase {
         null,
         null
     );
+    /** The failure the agent reports when Solace refuses its token (401 or 403). */
+    static final String TOKEN_REFUSED = "token-refused";
+
     static final String TOO_LARGE_MESSAGE = "Status report too large";
     static final String NO_INTEGRATION_MESSAGE = "Status report refused: the agent is not connected to an API integration";
     static final String STOPPED_MESSAGE = "Status sync stopped: %s";
@@ -178,13 +181,20 @@ public class HandleStatusReportUseCase {
     private static IntegrationAgentState applyToState(IntegrationAgentState stored, Input input, Instant reportedAt) {
         var state = stored;
         if (stored.reportsIdentity() && input.organization() != null) {
-            state = stored.organizationRead(input.organization().failure() == null ? input.organization().id() : null);
+            state = organizationRead(stored, input.organization());
         }
         if (stoppedReason(state) != null) {
             return state;
         }
         var reported = state.withBrokers(validBrokers(input.brokers())).withProductPlanSettings(validSettings(input.productPlanSettings()));
         return reported.withSelfHostedDeclarationsDropped(reported.resolvedSelfHostedDeclarations(), reportedAt);
+    }
+
+    private static IntegrationAgentState organizationRead(IntegrationAgentState stored, Organization organization) {
+        if (TOKEN_REFUSED.equals(organization.failure())) {
+            return stored.tokenRefusedOnOrganizationRead();
+        }
+        return stored.organizationRead(organization.failure() == null ? organization.id() : null);
     }
 
     /**

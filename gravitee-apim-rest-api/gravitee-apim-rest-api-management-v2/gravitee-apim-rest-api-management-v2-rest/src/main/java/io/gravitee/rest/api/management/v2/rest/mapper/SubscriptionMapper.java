@@ -16,6 +16,7 @@
 package io.gravitee.rest.api.management.v2.rest.mapper;
 
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.use_case.AcceptSubscriptionUseCase;
 import io.gravitee.rest.api.management.v2.rest.model.*;
 import io.gravitee.rest.api.model.*;
@@ -54,6 +55,10 @@ public interface SubscriptionMapper {
         target = "federatedMtlsCommonNameConfirmed",
         expression = "java(commonNameConfirmed(subscriptionEntity.getFederatedMtlsCommonName(), subscriptionEntity.getMetadata()))"
     )
+    @Mapping(
+        target = "endedBeforeUpgrade",
+        expression = "java(endedBeforeUpgrade(subscriptionEntity.getStatus() == io.gravitee.rest.api.model.SubscriptionStatus.CLOSED, subscriptionEntity.getMetadata()))"
+    )
     Subscription map(SubscriptionEntity subscriptionEntity);
 
     @Mapping(target = "api.id", source = "apiId")
@@ -72,6 +77,10 @@ public interface SubscriptionMapper {
         target = "federatedMtlsCommonNameConfirmed",
         expression = "java(commonNameConfirmed(subscriptionEntity.getFederatedMtlsCommonName(), subscriptionEntity.getMetadata()))"
     )
+    @Mapping(
+        target = "endedBeforeUpgrade",
+        expression = "java(endedBeforeUpgrade(subscriptionEntity.getStatus() == io.gravitee.apim.core.subscription.model.SubscriptionEntity.Status.CLOSED, subscriptionEntity.getMetadata()))"
+    )
     Subscription map(io.gravitee.apim.core.subscription.model.SubscriptionEntity subscriptionEntity);
 
     /** Pausing changes nothing in the provider: a paused federated mTLS subscription keeps its broker access. */
@@ -84,6 +93,16 @@ public interface SubscriptionMapper {
         return federatedMtlsCommonName == null
             ? null
             : metadata != null && "true".equals(metadata.get(IntegrationSubscription.METADATA_IDENTITY_CONFIRMED));
+    }
+
+    /** True until the flag is dismissed or the subscription closed, null otherwise. */
+    default Boolean endedBeforeUpgrade(boolean closed, Map<String, String> metadata) {
+        return !closed &&
+            metadata != null &&
+            metadata.containsKey(FederatedSubscriptionMetadata.ENDED_BEFORE_UPGRADE) &&
+            !metadata.containsKey(FederatedSubscriptionMetadata.ENDED_BEFORE_UPGRADE_DISMISSED)
+            ? Boolean.TRUE
+            : null;
     }
 
     @Mapping(target = "integrationError", ignore = true)

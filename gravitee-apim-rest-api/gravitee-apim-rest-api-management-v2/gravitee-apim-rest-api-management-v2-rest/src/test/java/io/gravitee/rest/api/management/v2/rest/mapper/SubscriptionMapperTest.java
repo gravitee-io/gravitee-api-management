@@ -222,4 +222,36 @@ public class SubscriptionMapperTest extends AbstractMapperTest {
         assertEquals(apiKeyEntity.getExpireAt().getTime(), apiKey.getExpireAt().toInstant().toEpochMilli());
         assertEquals(apiKeyEntity.getRevokedAt().getTime(), apiKey.getRevokedAt().toInstant().toEpochMilli());
     }
+
+    @Test
+    void should_flag_a_subscription_ended_before_the_upgrade_until_the_flag_is_dismissed() {
+        var flagged = Map.of("endedBeforeUpgrade", "true");
+        var dismissed = Map.of("endedBeforeUpgrade", "true", "endedBeforeUpgradeDismissed", "true");
+        for (var status : List.of(SubscriptionStatus.ACCEPTED, SubscriptionStatus.PAUSED)) {
+            var subscription = SubscriptionFixtures.aSubscriptionEntity().toBuilder().status(status);
+            assertEquals(Boolean.TRUE, subscriptionMapper.map(subscription.metadata(flagged).build()).getEndedBeforeUpgrade());
+            assertNull(subscriptionMapper.map(subscription.metadata(dismissed).build()).getEndedBeforeUpgrade());
+            assertNull(subscriptionMapper.map(subscription.metadata(Map.of()).build()).getEndedBeforeUpgrade());
+            assertNull(subscriptionMapper.map(subscription.metadata(null).build()).getEndedBeforeUpgrade());
+        }
+        var closed = SubscriptionFixtures.aSubscriptionEntity().toBuilder().status(SubscriptionStatus.CLOSED).metadata(flagged).build();
+        assertNull(subscriptionMapper.map(closed).getEndedBeforeUpgrade());
+    }
+
+    @Test
+    void should_flag_a_core_subscription_ended_before_the_upgrade_until_the_flag_is_dismissed() {
+        var flagged = Map.of("endedBeforeUpgrade", "true");
+        var dismissed = Map.of("endedBeforeUpgrade", "true", "endedBeforeUpgradeDismissed", "true");
+        var subscription = io.gravitee.apim.core.subscription.model.SubscriptionEntity.builder().id("subscription");
+        for (var status : List.of(
+            io.gravitee.apim.core.subscription.model.SubscriptionEntity.Status.ACCEPTED,
+            io.gravitee.apim.core.subscription.model.SubscriptionEntity.Status.PAUSED
+        )) {
+            subscription.status(status);
+            assertEquals(Boolean.TRUE, subscriptionMapper.map(subscription.metadata(flagged).build()).getEndedBeforeUpgrade());
+            assertNull(subscriptionMapper.map(subscription.metadata(dismissed).build()).getEndedBeforeUpgrade());
+        }
+        subscription.status(io.gravitee.apim.core.subscription.model.SubscriptionEntity.Status.CLOSED).metadata(flagged);
+        assertNull(subscriptionMapper.map(subscription.build()).getEndedBeforeUpgrade());
+    }
 }

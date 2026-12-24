@@ -191,6 +191,7 @@ public class IntegrationRepositoryTest extends AbstractManagementRepositoryTest 
                     )
                     .statusSyncFailure("Status sync not started: not supported by this agent")
                     .couldNotSyncSince(new Date(1700000120000L))
+                    .tokenRefused(true)
                     .selfHostedDeclarations(
                         List.of(
                             new IntegrationAgentState.SelfHostedDeclaration(

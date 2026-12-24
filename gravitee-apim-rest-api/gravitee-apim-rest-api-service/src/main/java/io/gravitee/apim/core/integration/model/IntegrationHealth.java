@@ -96,12 +96,16 @@ public record IntegrationHealth(
         Instant listedAt
     ) {}
 
-    /** @param lastKnownStatus the last state read, kept when a later read fails, absent before any read */
+    /**
+     * @param lastKnownStatus the last state read, kept when a later read fails, absent before any read
+     * @param identityConfirmed whether the provider confirmed where the access lives: while it did not, the watch can be dismissed
+     */
     public record AccessToRemoveByHand(
         String subscriptionId,
         String accessRequestId,
         FederatedSubscriptionStatus.Status lastKnownStatus,
-        Instant lastReadAt
+        Instant lastReadAt,
+        boolean identityConfirmed
     ) {}
 
     /** The holding application, absent for a caller who cannot read it. */

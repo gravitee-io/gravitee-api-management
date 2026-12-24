@@ -55,6 +55,12 @@ public final class FederatedSubscriptionMetadata {
     /** The provider had already ended the access when it was first read after the upgrade: APIM never closes the subscription itself. */
     public static final String ENDED_BEFORE_UPGRADE = "endedBeforeUpgrade";
 
+    /** The API owner dismissed the flag; the subscription is still never closed by APIM itself. */
+    public static final String ENDED_BEFORE_UPGRADE_DISMISSED = "endedBeforeUpgradeDismissed";
+
+    /** An environment administrator ended the watch on the access of a closed subscription; what it left in the provider remains. */
+    public static final String WATCH_DISMISSED = "watchDismissed";
+
     /** The provider confirmed that nothing remains of an access closed in Gravitee only or with an old agent. */
     public static final String ACCESS_CONFIRMED_GONE = "accessConfirmedGone";
 
@@ -80,6 +86,8 @@ public final class FederatedSubscriptionMetadata {
         HELD_BY,
         HELD_NOTICE_SENT_AT,
         ENDED_BEFORE_UPGRADE,
+        ENDED_BEFORE_UPGRADE_DISMISSED,
+        WATCH_DISMISSED,
         ACCESS_CONFIRMED_GONE,
         EXPIRED_CLOSE_REFUSED_SINCE,
         EXPIRED_CLOSE_REFUSAL
@@ -106,6 +114,11 @@ public final class FederatedSubscriptionMetadata {
             (has(subscription, CLOSED_IN_GRAVITEE_ONLY) || has(subscription, CLOSED_WITH_OLD_AGENT)) &&
             !has(subscription, ACCESS_CONFIRMED_GONE)
         );
+    }
+
+    /** Whether that access is still watched: nobody dismissed it. */
+    public static boolean closedAndWatched(SubscriptionEntity subscription) {
+        return closedWithAccessLeft(subscription) && !has(subscription, WATCH_DISMISSED);
     }
 
     /** When the mark says something happened, null without the mark; an unreadable value counts as long ago. */

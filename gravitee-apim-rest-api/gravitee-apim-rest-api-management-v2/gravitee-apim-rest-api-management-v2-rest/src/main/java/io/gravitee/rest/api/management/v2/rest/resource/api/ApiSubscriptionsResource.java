@@ -21,6 +21,7 @@ import io.gravitee.apim.core.api_key.use_case.RevokeApiSubscriptionApiKeyUseCase
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.federated_subscription_status.use_case.DismissUpgradeFlagUseCase;
 import io.gravitee.apim.core.federated_subscription_status.use_case.GetFederatedSubscriptionAccessUseCase;
 import io.gravitee.apim.core.federated_subscription_status.use_case.RecreateFederatedAccessUseCase;
 import io.gravitee.apim.core.federated_subscription_status.use_case.ReleaseFederatedAccessUseCase;
@@ -43,6 +44,7 @@ import io.gravitee.rest.api.management.v2.rest.mapper.*;
 import io.gravitee.rest.api.management.v2.rest.mapper.DeletionWarningMapper;
 import io.gravitee.rest.api.management.v2.rest.mapper.FederatedSubscriptionAccessMapper;
 import io.gravitee.rest.api.management.v2.rest.model.*;
+import io.gravitee.rest.api.management.v2.rest.model.DismissUpgradeFlag;
 import io.gravitee.rest.api.management.v2.rest.model.Error;
 import io.gravitee.rest.api.management.v2.rest.pagination.PaginationInfo;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResource;
@@ -129,6 +131,9 @@ public class ApiSubscriptionsResource extends AbstractResource {
 
     @Inject
     private CloseInGraviteeOnlyUseCase closeInGraviteeOnlyUseCase;
+
+    @Inject
+    private DismissUpgradeFlagUseCase dismissUpgradeFlagUseCase;
 
     @Inject
     private ReleaseFederatedAccessUseCase releaseFederatedAccessUseCase;
@@ -707,6 +712,26 @@ public class ApiSubscriptionsResource extends AbstractResource {
             subscriptionMapper.map(released).deletionWarning(DeletionWarningMapper.map(result.deletionWarning())),
             released.getApplicationId(),
             released.getFederatedMtlsCommonName()
+        );
+    }
+
+    @POST
+    @Path("/{subscriptionId}/_dismiss-upgrade-flag")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    @Permissions({ @Permission(value = RolePermission.API_SUBSCRIPTION, acls = { RolePermissionAction.UPDATE }) })
+    public Response dismissApiSubscriptionUpgradeFlag(
+        @PathParam("subscriptionId") String subscriptionId,
+        @Valid @NotNull DismissUpgradeFlag dismissUpgradeFlag
+    ) {
+        requireCanManageApi(apiId);
+        var subscription = dismissUpgradeFlagUseCase
+            .execute(new DismissUpgradeFlagUseCase.Input(apiId, subscriptionId, dismissUpgradeFlag.getReason(), getAuditInfo()))
+            .subscription();
+        return withFederatedAccess(
+            subscriptionMapper.map(subscription),
+            subscription.getApplicationId(),
+            subscription.getFederatedMtlsCommonName()
         );
     }
 

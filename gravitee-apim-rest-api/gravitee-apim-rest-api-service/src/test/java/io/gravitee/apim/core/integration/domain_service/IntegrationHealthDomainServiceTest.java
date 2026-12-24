@@ -796,10 +796,22 @@ class IntegrationHealthDomainServiceTest {
         var health = healthOf(IntegrationFixture.anApiIntegration());
 
         assertThat(health.accessesToRemoveByHand()).containsExactly(
-            new AccessToRemoveByHand("gravitee-only", "request", Status.GRANTED, NOW),
-            new AccessToRemoveByHand("never-read", "never-read", null, null),
-            new AccessToRemoveByHand("old-agent", "old-agent", Status.GRANTED, NOW)
+            new AccessToRemoveByHand("gravitee-only", "request", Status.GRANTED, NOW, true),
+            new AccessToRemoveByHand("never-read", "never-read", null, null, false),
+            new AccessToRemoveByHand("old-agent", "old-agent", Status.GRANTED, NOW, false)
         );
+    }
+
+    @Test
+    void should_neither_list_nor_count_an_access_whose_watch_was_dismissed() {
+        givenLeft("dismissed", Map.of("closedInGraviteeOnly", "true", "watchDismissed", "true"));
+        givenLeft("watched", Map.of("closedInGraviteeOnly", "true"));
+        givenSubscriptionsStored();
+
+        var health = healthOf(IntegrationFixture.anApiIntegration());
+
+        assertThat(health.accessesToRemoveByHand()).extracting(AccessToRemoveByHand::subscriptionId).containsExactly("watched");
+        assertThat(health.liveAccessOnClosed()).isEqualTo(new Stuck(1, ago("PT2H")));
     }
 
     private void withMetadata(String id, Map<String, String> metadata) {

@@ -588,6 +588,23 @@ class HandleStatusReportUseCaseTest {
         }
 
         @Test
+        void should_still_never_close_it_once_its_upgrade_flag_is_dismissed() {
+            givenUnconfirmedIdentity(Map.of());
+            useCase.execute(report(item(SUBSCRIPTION_ID, ProviderState.REVOKED, null)));
+            subscriptionCrudService.update(
+                FederatedSubscriptionMetadata.with(
+                    subscriptionCrudService.get(SUBSCRIPTION_ID),
+                    Map.of("endedBeforeUpgradeDismissed", "true")
+                )
+            );
+
+            useCase.execute(report(item(SUBSCRIPTION_ID, ProviderState.REVOKED, null)));
+
+            assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getStatus()).isEqualTo(SubscriptionEntity.Status.ACCEPTED);
+            assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getMetadata()).containsEntry("endedBeforeUpgradeDismissed", "true");
+        }
+
+        @Test
         void should_close_an_access_revoked_after_it_was_found_live() {
             givenUnconfirmedIdentity(Map.of());
             useCase.execute(report(item(SUBSCRIPTION_ID, ProviderState.LIVE, null)));
@@ -767,6 +784,29 @@ class HandleStatusReportUseCaseTest {
 
             assertThat(output.refusal()).startsWith("Status sync stopped: Organization unreadable");
             assertThat(agentState().lastOrganizationId()).isNull();
+        }
+
+        @Test
+        void should_report_a_refused_token_until_a_read_is_accepted() {
+            var refused = useCase.execute(
+                new Input(INTEGRATION_ID, new Organization(null, "token-refused"), List.of(), null, null, null, 0, AGENT_USER)
+            );
+
+            assertThat(refused.refusal()).startsWith("Status sync stopped: Organization unreadable");
+            assertThat(agentState().lastOrganizationId()).isNull();
+            assertThat(agentState().tokenRefused()).isTrue();
+
+            useCase.execute(report(item(SUBSCRIPTION_ID, ProviderState.LIVE, null)));
+
+            assertThat(agentState().tokenRefused()).isFalse();
+        }
+
+        @Test
+        void should_not_report_a_refused_token_on_another_read_failure() {
+            useCase.execute(new Input(INTEGRATION_ID, new Organization(null, "read failed"), List.of(), null, null, null, 0, AGENT_USER));
+
+            assertThat(agentState().lastOrganizationId()).isNull();
+            assertThat(agentState().tokenRefused()).isFalse();
         }
 
         @Test
@@ -1256,6 +1296,18 @@ class HandleStatusReportUseCaseTest {
             useCase.execute(report(item(SUBSCRIPTION_ID, ProviderState.LIVE, null)));
 
             assertThat(statusCrudService.storage()).isEmpty();
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "closedInGraviteeOnly", "closedWithOldAgent" })
+        void should_ignore_a_late_read_once_the_watch_was_dismissed(String mark) {
+            givenClosed(Map.of(mark, "true", "watchDismissed", "true"));
+
+            useCase.execute(report(found(ProviderState.LIVE)));
+
+            assertThat(statusCrudService.storage()).isEmpty();
+            assertThat(accessIssues()).isEmpty();
+            assertThat(auditCrudService.storage()).isEmpty();
         }
 
         private Item found(ProviderState state) {

@@ -41,6 +41,7 @@ import java.util.stream.Collectors;
  * @param heldSince when the integration became {@link #held()}, null while it is not
  * @param couldNotSyncSince when the agent became {@link #downgraded()} or its status sync could not start, null while neither
  * @param selfHostedDeclarations the messaging services an environment admin declared self-hosted, null when none was
+ * @param tokenRefused whether Solace refused the agent's token on its last organization read, until a read is accepted
  */
 public record IntegrationAgentState(
     Set<String> capabilities,
@@ -52,7 +53,8 @@ public record IntegrationAgentState(
     String statusSyncFailure,
     Instant heldSince,
     Instant couldNotSyncSince,
-    List<SelfHostedDeclaration> selfHostedDeclarations
+    List<SelfHostedDeclaration> selfHostedDeclarations,
+    boolean tokenRefused
 ) {
     public static final String MTLS = "mtls";
     public static final String IDENTITY = "identity";
@@ -95,7 +97,8 @@ public record IntegrationAgentState(
             statusSyncFailure,
             null,
             null,
-            null
+            null,
+            false
         );
     }
 
@@ -178,7 +181,8 @@ public record IntegrationAgentState(
                 null,
                 heldSince,
                 couldNotSyncSince,
-                selfHostedDeclarations
+                selfHostedDeclarations,
+                tokenRefused
             );
         }
         return organizationRead(organizationId).withCapabilities(newCapabilities);
@@ -186,9 +190,13 @@ public record IntegrationAgentState(
 
     /**
      * An {@link #IDENTITY} agent read the organization (null or blank when the read failed): the same rule as {@link #connected},
-     * the capabilities unchanged.
+     * the capabilities unchanged. A refused token stays reported until a read succeeds.
      */
     public IntegrationAgentState organizationRead(String organizationId) {
+        return organizationRead(organizationId, tokenRefused);
+    }
+
+    private IntegrationAgentState organizationRead(String organizationId, boolean refusedWhenUnread) {
         var read = organizationId == null || organizationId.isBlank() ? null : organizationId;
         return new IntegrationAgentState(
             capabilities,
@@ -200,8 +208,14 @@ public record IntegrationAgentState(
             statusSyncFailure,
             heldSince,
             couldNotSyncSince,
-            selfHostedDeclarations
+            selfHostedDeclarations,
+            read == null && refusedWhenUnread
         );
+    }
+
+    /** An {@link #IDENTITY} agent read no organization because Solace refused its token. */
+    public IntegrationAgentState tokenRefusedOnOrganizationRead() {
+        return organizationRead(null, true);
     }
 
     private IntegrationAgentState withCapabilities(Set<String> newCapabilities) {
@@ -215,7 +229,8 @@ public record IntegrationAgentState(
             null,
             heldSince,
             couldNotSyncSince,
-            selfHostedDeclarations
+            selfHostedDeclarations,
+            tokenRefused
         );
     }
 
@@ -270,7 +285,8 @@ public record IntegrationAgentState(
             statusSyncFailure,
             heldSince,
             couldNotSyncSince,
-            selfHostedDeclarations
+            selfHostedDeclarations,
+            tokenRefused
         );
     }
 
@@ -325,7 +341,8 @@ public record IntegrationAgentState(
             failure,
             heldSince,
             couldNotSyncSince,
-            selfHostedDeclarations
+            selfHostedDeclarations,
+            tokenRefused
         );
     }
 
@@ -356,7 +373,8 @@ public record IntegrationAgentState(
             statusSyncFailure,
             heldSince,
             couldNotSyncSince,
-            selfHostedDeclarations
+            selfHostedDeclarations,
+            tokenRefused
         );
     }
 
@@ -375,7 +393,8 @@ public record IntegrationAgentState(
             statusSyncFailure,
             streakSince(held(), previous.heldSince(), now),
             streakSince(couldNotSync(), previous.couldNotSyncSince(), now),
-            selfHostedDeclarations
+            selfHostedDeclarations,
+            tokenRefused
         );
     }
 
@@ -469,7 +488,8 @@ public record IntegrationAgentState(
             statusSyncFailure,
             heldSince,
             couldNotSyncSince,
-            List.copyOf(declarations)
+            List.copyOf(declarations),
+            tokenRefused
         );
     }
 

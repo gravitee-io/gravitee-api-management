@@ -92,6 +92,16 @@ class FederatedSubscriptionMetadataTest {
     }
 
     @Test
+    void should_not_let_a_caller_dismiss_a_flag_or_a_watch() {
+        var metadata = FederatedSubscriptionMetadata.withStoredApimOnlyKeys(
+            Map.of("endedBeforeUpgradeDismissed", "true", "watchDismissed", "true", "own", "value"),
+            Map.of()
+        );
+
+        assertThat(metadata).hasValueSatisfying(value -> assertThat(value).containsOnly(Map.entry("own", "value")));
+    }
+
+    @Test
     void should_not_let_a_caller_block_a_recreation() {
         var metadata = FederatedSubscriptionMetadata.withStoredApimOnlyKeys(Map.of("recreateRequestedAt", "1", "own", "value"), Map.of());
 

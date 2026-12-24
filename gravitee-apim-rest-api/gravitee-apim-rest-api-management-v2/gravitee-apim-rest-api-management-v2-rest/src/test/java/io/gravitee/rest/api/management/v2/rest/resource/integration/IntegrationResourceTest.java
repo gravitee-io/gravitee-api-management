@@ -359,6 +359,7 @@ public class IntegrationResourceTest extends AbstractResourceTest {
                         .holdMessage("Organization mismatch: reconnect the agent to org-1")
                         .agentUpgradeRequired(false)
                         .agentDowngraded(false)
+                        .tokenRefused(false)
                         .statusSyncError(false)
                 );
         }
@@ -376,6 +377,24 @@ public class IntegrationResourceTest extends AbstractResourceTest {
                 .asEntity(Integration.class)
                 .extracting(Integration::getAgentState)
                 .extracting(IntegrationAgentState::getHeld, IntegrationAgentState::getHoldReason)
+                .containsExactly(true, IntegrationAgentState.HoldReasonEnum.ORGANIZATION_UNREADABLE);
+        }
+
+        @Test
+        void should_get_an_integration_whose_agent_token_is_refused() {
+            givenASolaceIntegrationWithAgentState(
+                io.gravitee.apim.core.integration.model.IntegrationAgentState.initial()
+                    .connected(Set.of("mtls", "identity"), "org-1")
+                    .tokenRefusedOnOrganizationRead()
+            );
+
+            Response response = target.request().get();
+
+            assertThat(response)
+                .hasStatus(HttpStatusCode.OK_200)
+                .asEntity(Integration.class)
+                .extracting(Integration::getAgentState)
+                .extracting(IntegrationAgentState::getTokenRefused, IntegrationAgentState::getHoldReason)
                 .containsExactly(true, IntegrationAgentState.HoldReasonEnum.ORGANIZATION_UNREADABLE);
         }
 
@@ -631,6 +650,7 @@ public class IntegrationResourceTest extends AbstractResourceTest {
                         .held(false)
                         .agentUpgradeRequired(true)
                         .agentDowngraded(false)
+                        .tokenRefused(false)
                         .statusSyncError(false)
                 );
         }
@@ -765,6 +785,7 @@ public class IntegrationResourceTest extends AbstractResourceTest {
                                 .accessRequestId("subscription-left")
                                 .lastKnownStatus(FederatedAccessStatus.GRANTED)
                                 .lastReadAt(readAt.atOffset(ZoneOffset.UTC))
+                                .identityConfirmed(false)
                         )
                     )
                     .reservedCns(List.of())
@@ -1123,6 +1144,7 @@ public class IntegrationResourceTest extends AbstractResourceTest {
                         .held(false)
                         .agentUpgradeRequired(false)
                         .agentDowngraded(false)
+                        .tokenRefused(false)
                 );
         }
 
@@ -1784,6 +1806,80 @@ public class IntegrationResourceTest extends AbstractResourceTest {
 
             assertThat(response).hasStatus(FORBIDDEN_403);
             assertThat(cnReservationCrudServiceInMemory.storage()).hasSize(1);
+        }
+    }
+
+    @Nested
+    class DismissWatchedAccess {
+
+        private static final String PATH = "/watched-accesses/subscription-left/_dismiss";
+
+        @BeforeEach
+        void setUp() {
+            integrationCrudServiceInMemory.initWith(List.of(IntegrationFixture.anApiIntegration().withId(INTEGRATION_ID)));
+            var api = ApiFixtures.aFederatedApi().toBuilder().environmentId(ENVIRONMENT).build();
+            apiCrudServiceInMemory.initWith(List.of(api));
+            subscriptionCrudServiceInMemory.initWith(
+                List.of(
+                    SubscriptionFixtures.aSubscription()
+                        .toBuilder()
+                        .id("subscription-left")
+                        .apiId(api.getId())
+                        .referenceId(api.getId())
+                        .status(SubscriptionEntity.Status.CLOSED)
+                        .metadata(Map.of("closedInGraviteeOnly", "true"))
+                        .build()
+                )
+            );
+            when(
+                membershipService.getRoles(MembershipReferenceType.ENVIRONMENT, ENVIRONMENT, MembershipMemberType.USER, USER_NAME)
+            ).thenReturn(Set.of(RoleEntity.builder().scope(RoleScope.ENVIRONMENT).name(SystemRole.ADMIN.name()).build()));
+        }
+
+        @AfterEach
+        void tearDown() {
+            subscriptionCrudServiceInMemory.reset();
+            apiCrudServiceInMemory.reset();
+            auditCrudServiceInMemory.reset();
+            reset(membershipService);
+        }
+
+        @Test
+        void should_dismiss_it_for_an_environment_administrator() {
+            var response = target.path(PATH).request().post(null);
+
+            assertThat(response).hasStatus(HttpStatusCode.NO_CONTENT_204);
+            assertThat(subscriptionCrudServiceInMemory.get("subscription-left").getMetadata()).containsEntry("watchDismissed", "true");
+            assertThat(auditCrudServiceInMemory.storage())
+                .extracting(audit -> audit.getEvent())
+                .containsExactly("SUBSCRIPTION_WATCH_DISMISSED");
+        }
+
+        @Test
+        void should_refuse_it_to_a_caller_who_is_not_an_environment_administrator() {
+            reset(membershipService);
+
+            assertRefused(target.path(PATH).request().post(null));
+        }
+
+        @Test
+        void should_refuse_it_without_the_integration_update_permission() {
+            when(
+                permissionService.hasPermission(
+                    GraviteeContext.getExecutionContext(),
+                    RolePermission.ENVIRONMENT_INTEGRATION,
+                    ENVIRONMENT,
+                    RolePermissionAction.UPDATE
+                )
+            ).thenReturn(false);
+
+            assertRefused(target.path(PATH).request().post(null));
+        }
+
+        private void assertRefused(Response response) {
+            assertThat(response).hasStatus(FORBIDDEN_403);
+            assertThat(subscriptionCrudServiceInMemory.get("subscription-left").getMetadata()).doesNotContainKey("watchDismissed");
+            assertThat(auditCrudServiceInMemory.storage()).isEmpty();
         }
     }
 

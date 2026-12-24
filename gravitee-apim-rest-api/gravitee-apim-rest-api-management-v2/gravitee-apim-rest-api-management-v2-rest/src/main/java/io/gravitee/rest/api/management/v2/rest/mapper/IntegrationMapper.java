@@ -136,6 +136,7 @@ public interface IntegrationMapper {
             .holdMessage(state.holdMessage())
             .agentUpgradeRequired(apiIntegration.agentUpgradeRequired())
             .agentDowngraded(state.downgraded())
+            .tokenRefused(state.tokenRefused())
             .statusSyncFailure(state.statusSyncFailure())
             .defaultPlanTypes(defaultPlanTypes(state))
             .certificateOnlyAccess(mapCertificateOnlyAccess(state))

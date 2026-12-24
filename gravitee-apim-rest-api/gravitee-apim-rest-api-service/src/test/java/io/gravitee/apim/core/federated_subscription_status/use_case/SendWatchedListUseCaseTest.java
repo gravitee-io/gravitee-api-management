@@ -380,6 +380,18 @@ class SendWatchedListUseCaseTest {
         assertThat(integrationAgent.watchedLists(INTEGRATION_ID).getFirst()).isEmpty();
     }
 
+    @Test
+    void should_not_watch_a_close_whose_watch_was_dismissed() {
+        givenAcceptedBeforeUpgrade(
+            closed("in-gravitee-only", Map.of("closedInGraviteeOnly", "true", "watchDismissed", "true")),
+            closed("old-agent", Map.of("closedWithOldAgent", "true", "watchDismissed", "true"))
+        );
+
+        useCase.execute(new Input(INTEGRATION_ID, null, false)).blockingGet();
+
+        assertThat(integrationAgent.watchedLists(INTEGRATION_ID).getFirst()).isEmpty();
+    }
+
     private static SubscriptionEntity closed(String id, Map<String, String> metadata) {
         return beforeUpgrade(id).toBuilder().status(SubscriptionEntity.Status.CLOSED).metadata(metadata).build();
     }

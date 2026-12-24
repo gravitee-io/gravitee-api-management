@@ -165,12 +165,12 @@ public class WatchedAccessDomainService {
 
     /**
      * The entry of an accepted or paused subscription with a recorded identity, or of one closed without the provider confirming
-     * it, until its access is confirmed gone. The access request defaults to the subscription id, the id the provider gives an
+     * it, until its access is confirmed gone or its watch is dismissed. The access request defaults to the subscription id, the id the provider gives an
      * access request created without one.
      */
     public static Optional<WatchedEntry> watchedEntryOf(SubscriptionEntity subscription) {
         if (!(subscription.isAccepted() || subscription.isPaused())) {
-            return FederatedSubscriptionMetadata.closedWithAccessLeft(subscription)
+            return FederatedSubscriptionMetadata.closedAndWatched(subscription)
                 ? Optional.of(closedEntryOf(subscription))
                 : Optional.empty();
         }

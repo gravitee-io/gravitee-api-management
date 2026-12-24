@@ -78,6 +78,7 @@ public class IntegrationMongo extends DeprecatedAuditable {
         private Date heldSince;
         private Date couldNotSyncSince;
         private List<SelfHostedDeclaration> selfHostedDeclarations;
+        private boolean tokenRefused;
         private long revision;
     }
 

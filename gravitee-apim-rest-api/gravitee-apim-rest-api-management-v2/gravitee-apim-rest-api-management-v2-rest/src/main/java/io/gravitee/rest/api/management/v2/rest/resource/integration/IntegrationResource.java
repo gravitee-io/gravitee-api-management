@@ -21,6 +21,7 @@ import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE
 
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.cn_reservation.use_case.ReleaseCnReservationUseCase;
+import io.gravitee.apim.core.federated_subscription_status.use_case.DismissWatchedAccessUseCase;
 import io.gravitee.apim.core.integration.use_case.DeclareSelfHostedBrokerUseCase;
 import io.gravitee.apim.core.integration.use_case.DeleteIngestedApisUseCase;
 import io.gravitee.apim.core.integration.use_case.DeleteIntegrationUseCase;
@@ -120,6 +121,9 @@ public class IntegrationResource extends AbstractResource {
 
     @Inject
     private ReleaseCnReservationUseCase releaseCnReservationUseCase;
+
+    @Inject
+    private DismissWatchedAccessUseCase dismissWatchedAccessUseCase;
 
     @Inject
     private GetIntegrationHealthUseCase getIntegrationHealthUseCase;
@@ -261,6 +265,17 @@ public class IntegrationResource extends AbstractResource {
             .holder(new CnReservationReleaseResponseHolder().id(output.holderId()).name(output.holderName()))
             .latestCertificateExpiry(DateMapper.INSTANCE.map(output.latestCertificateExpiry()))
             .warning(output.warning());
+    }
+
+    @POST
+    @Path("/watched-accesses/{subscriptionId}/_dismiss")
+    @Permissions(@Permission(value = RolePermission.ENVIRONMENT_INTEGRATION, acls = { RolePermissionAction.UPDATE }))
+    public Response dismissWatchedAccess(
+        @PathParam("integrationId") String integrationId,
+        @PathParam("subscriptionId") String subscriptionId
+    ) {
+        dismissWatchedAccessUseCase.execute(new DismissWatchedAccessUseCase.Input(integrationId, subscriptionId, getAuditInfo()));
+        return Response.noContent().build();
     }
 
     @PUT

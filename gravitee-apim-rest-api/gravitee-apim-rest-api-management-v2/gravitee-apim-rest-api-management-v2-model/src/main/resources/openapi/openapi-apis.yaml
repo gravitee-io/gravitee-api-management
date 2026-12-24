@@ -1951,6 +1951,28 @@ paths:
                                 $ref: "#/components/schemas/IntegrationIngestionResponse"
                 default:
                     $ref: "#/components/responses/Error"
+    /environments/{envId}/integrations/{integrationId}/watched-accesses/{subscriptionId}/_dismiss:
+        parameters:
+            - $ref: "#/components/parameters/envIdParam"
+            - $ref: "#/components/parameters/integrationIdParam"
+            - $ref: "#/components/parameters/subscriptionIdParam"
+        post:
+            tags:
+                - Integrations
+            summary: Stop watching an access that may remain at the provider
+            description: |-
+                Ends the watch of the access of a subscription closed without the provider confirming it, while the provider
+                has not confirmed where the access lives. The access is no longer read nor listed in
+                `accessesToRemoveByHand`. Nothing is deleted at the provider.
+
+                Only an administrator of the environment can dismiss it. Refused with a 400 for any other subscription, or
+                one already dismissed.
+            operationId: dismissIntegrationWatchedAccess
+            responses:
+                "204":
+                    description: Watch dismissed
+                default:
+                    $ref: "#/components/responses/Error"
     /environments/{envId}/integrations/{integrationId}/cn-reservations/_release:
         parameters:
             - $ref: "#/components/parameters/envIdParam"
@@ -2582,6 +2604,37 @@ paths:
             responses:
                 "200":
                     description: Access released
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Subscription"
+                default:
+                    $ref: "#/components/responses/Error"
+    /environments/{envId}/apis/{apiId}/subscriptions/{subscriptionId}/_dismiss-upgrade-flag:
+        parameters:
+            - $ref: "#/components/parameters/envIdParam"
+            - $ref: "#/components/parameters/apiIdParam"
+            - $ref: "#/components/parameters/subscriptionIdParam"
+        post:
+            tags:
+                - API Subscriptions
+            summary: Dismiss the flag of a federated API subscription ended by the provider before the upgrade
+            description: |-
+                Dismiss `endedBeforeUpgrade` on an accepted or paused subscription. The subscription keeps its status, still
+                shows the provider's one, and is still never closed automatically. The reason is kept in the audit log.
+                Refused with a 400 without a reason, or for a subscription without the flag.
+
+                User must have the API_SUBSCRIPTION[UPDATE] permission.
+            operationId: dismissApiSubscriptionUpgradeFlag
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/DismissUpgradeFlag"
+            responses:
+                "200":
+                    description: Flag dismissed
                     content:
                         application/json:
                             schema:
@@ -6585,6 +6638,11 @@ components:
                     type: string
                     format: date-time
                     description: When the provider was last read, absent before any read
+                identityConfirmed:
+                    type: boolean
+                    description: |-
+                        Whether the provider confirmed where the access lives. While it did not, an administrator of the
+                        environment can dismiss the watch of the access.
         IntegrationReservedCn:
             type: object
             description: A certificate CN reserved in the integration's organization. Read-only.
@@ -6659,6 +6717,9 @@ components:
                 agentDowngraded:
                     type: boolean
                     description: Whether an agent that once reported recorded identities connected without them
+                tokenRefused:
+                    type: boolean
+                    description: Whether Solace refused the agent's token on a read of the organization, until such a read is accepted
                 statusSyncError:
                     type: boolean
                     description: Whether a watched federated subscription failed its last three status reads in a row (single integration read only)
@@ -7861,6 +7922,12 @@ components:
                               Empty when all were read: a fact left out then has no value. Read-only.
                           items:
                               $ref: "#/components/schemas/SubscriptionUnavailableFact"
+                      endedBeforeUpgrade:
+                          type: boolean
+                          description: |-
+                              True on an accepted or paused subscription whose access the provider had already rejected or revoked
+                              when it was first read after the upgrade, until the flag is dismissed. Absent otherwise. Such a
+                              subscription is never closed automatically. Read-only.
                       providerAccess:
                           $ref: "#/components/schemas/SubscriptionFederatedAccess"
                       federatedCertificates:
@@ -7880,6 +7947,15 @@ components:
                               their basic authentication. Brokers that do not resolve in Solace Cloud are not named. Read-only.
                           items:
                               $ref: "#/components/schemas/BrokerBasicAuthenticationRead"
+        DismissUpgradeFlag:
+            type: object
+            properties:
+                reason:
+                    type: string
+                    maxLength: 1000
+                    description: Why the flag is dismissed, kept in the audit log
+            required:
+                - reason
         SubscriptionUnavailableFact:
             type: string
             description: |-

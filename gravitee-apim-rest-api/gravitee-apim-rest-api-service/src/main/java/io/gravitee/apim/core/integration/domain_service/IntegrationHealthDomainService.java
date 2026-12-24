@@ -138,7 +138,7 @@ public class IntegrationHealthDomainService {
         var closedWithAccessLeft = watchedAccessDomainService
             .subscriptionsOf(integration)
             .stream()
-            .filter(FederatedSubscriptionMetadata::closedWithAccessLeft)
+            .filter(FederatedSubscriptionMetadata::closedAndWatched)
             .toList();
         var closedStatuses = statusCrudService.findBySubscriptionIds(closedWithAccessLeft.stream().map(SubscriptionEntity::getId).toList());
         var liveOnClosed = Stream.concat(closedByProvider, closedStatuses.stream())
@@ -314,7 +314,8 @@ public class IntegrationHealthDomainService {
                     entry.subscriptionId(),
                     entry.accessRequestId(),
                     status != null ? status.status() : null,
-                    status != null ? instant(status.lastReadAt()) : null
+                    status != null ? instant(status.lastReadAt()) : null,
+                    entry.identityConfirmed()
                 );
             })
             .filter(access -> access.lastKnownStatus() != Status.REJECTED && access.lastKnownStatus() != Status.REVOKED)
