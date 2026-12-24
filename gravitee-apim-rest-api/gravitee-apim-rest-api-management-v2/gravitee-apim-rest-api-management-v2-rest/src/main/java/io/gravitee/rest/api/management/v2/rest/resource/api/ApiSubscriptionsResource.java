@@ -764,19 +764,7 @@ public class ApiSubscriptionsResource extends AbstractResource {
             new SubscriptionClosedInGraviteeOnly()
                 .closed(result.closed())
                 .warning(result.warning())
-                .accessRequests(
-                    result
-                        .accessRequests()
-                        .stream()
-                        .map(accessRequest ->
-                            new FederatedAccessRequest()
-                                .subscriptionId(accessRequest.subscriptionId())
-                                .registrationId(accessRequest.registrationId())
-                                .accessRequestId(accessRequest.accessRequestId())
-                                .identityConfirmed(accessRequest.identityConfirmed())
-                        )
-                        .toList()
-                )
+                .accessRequests(DeletionWarningMapper.mapAccessRequests(result.accessRequests()))
                 .subscription(subscriptionMapper.map(result.subscription()))
         ).build();
     }

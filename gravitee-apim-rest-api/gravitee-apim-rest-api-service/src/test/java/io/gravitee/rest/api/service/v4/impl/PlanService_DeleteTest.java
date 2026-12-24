@@ -114,7 +114,7 @@ public class PlanService_DeleteTest {
         var leftovers = List.of(io.gravitee.apim.core.subscription.model.SubscriptionEntity.builder().id("closed").build());
         when(federatedSubscriptionsClosureDomainService.leftovers(List.of("closed", "rejected"))).thenReturn(leftovers);
 
-        assertThat(planService.delete(GraviteeContext.getExecutionContext(), PLAN_ID, true)).isEqualTo(DeletionWarning.NONE);
+        assertThat(planService.delete(GraviteeContext.getExecutionContext(), PLAN_ID, true)).isEqualTo(DeletionWarning.toRemove(leftovers));
 
         var inOrder = inOrder(federatedSubscriptionsClosureDomainService, subscriptionService, planRepository);
         inOrder.verify(federatedSubscriptionsClosureDomainService).checkLeftoversAcknowledged(List.of("closed", "rejected"), true);

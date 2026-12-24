@@ -443,6 +443,12 @@ paths:
                 User must have API_DEFINITION[DELETE] permission.
             operationId: deleteApi
             responses:
+                "200":
+                    description: API successfully deleted, with what Solace may delete or what remains to remove in the provider
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/DeletionWarningResponse"
                 "204":
                     description: API successfully deleted
                 default:
@@ -7680,8 +7686,8 @@ components:
         DeletionWarning:
             type: object
             description: |-
-                Set on the answer of a close or a release of a federated mTLS subscription, of an application archive or of a
-                plan delete, when Solace may delete the broker username equal to the application's certificate CN. A warning
+                Set on the answer of a close or a release of a federated mTLS subscription, of an application archive, or of the
+                delete of a plan, an API or the APIs of an integration, when Solace may delete the broker username equal to the application's certificate CN. A warning
                 computed from what Gravitee knows, not a promise: brokers Gravitee does not resolve are not named.
             properties:
                 messageVpns:
@@ -7699,6 +7705,21 @@ components:
             properties:
                 deletionWarning:
                     $ref: "#/components/schemas/DeletionWarning"
+                accessRequestsToRemove:
+                    type: array
+                    description: |-
+                        The access requests that may remain in the provider, as computed when the action ran: to remove there.
+                    items:
+                        $ref: "#/components/schemas/FederatedAccessRequest"
+        IngestedApiNotDeleted:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                reason:
+                    type: string
         Subscription:
             allOf:
                 - $ref: "#/components/schemas/BaseSubscription"
@@ -11767,6 +11788,22 @@ components:
                             errors:
                                 description: "Number of errors encountered during deletion process"
                                 type: number
+                            skippedApis:
+                                type: array
+                                items:
+                                    $ref: "#/components/schemas/IngestedApiNotDeleted"
+                            failedApis:
+                                type: array
+                                items:
+                                    $ref: "#/components/schemas/IngestedApiNotDeleted"
+                            deletionWarning:
+                                $ref: "#/components/schemas/DeletionWarning"
+                            accessRequestsToRemove:
+                                type: array
+                                description: |-
+                                    The access requests that may remain in the provider, as computed when the action ran: to remove there.
+                                items:
+                                    $ref: "#/components/schemas/FederatedAccessRequest"
 
         GroupsResponse:
             description: Page of Groups

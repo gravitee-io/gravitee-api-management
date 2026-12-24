@@ -76,6 +76,8 @@ import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.flow.crud_service.FlowCrudService;
 import io.gravitee.apim.core.portal_page.domain_service.ApiDocumentationCleanupDomainService;
 import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
+import io.gravitee.apim.core.subscription.model.FederatedAccessRequest;
 import io.gravitee.apim.core.subscription_form.domain_service.RemoveApiFromSubscriptionFormDomainService;
 import io.gravitee.common.event.EventManager;
 import io.gravitee.common.http.HttpMethod;
@@ -808,8 +810,13 @@ public class ApiServiceImplTest {
         when(subscriptionService.findByApi(GraviteeContext.getExecutionContext(), API_ID)).thenReturn(Collections.singleton(subscription));
         var leftovers = List.of(io.gravitee.apim.core.subscription.model.SubscriptionEntity.builder().id(SUBSCRIPTION_ID).build());
         when(closure.leftovers(List.of(SUBSCRIPTION_ID))).thenReturn(leftovers);
+        when(closure.closeAll(eq(List.of(SUBSCRIPTION_ID)), any())).thenReturn(new DeletionWarning(List.of("vpn-a"), true));
 
-        apiService.delete(GraviteeContext.getExecutionContext(), API_ID, true, true);
+        var warning = apiService.delete(GraviteeContext.getExecutionContext(), API_ID, true, true);
+
+        assertThat(warning).isEqualTo(
+            new DeletionWarning(List.of("vpn-a"), true, List.of(new FederatedAccessRequest(SUBSCRIPTION_ID, null, null, false)))
+        );
 
         InOrder inOrder = inOrder(closure, planService, subscriptionService, apiRepository);
         inOrder.verify(closure).checkLeftoversAcknowledged(List.of(SUBSCRIPTION_ID), true);

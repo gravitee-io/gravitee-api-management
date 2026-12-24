@@ -63,6 +63,7 @@ import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.subscription.exception.FederatedCloseRefusedException;
 import io.gravitee.apim.core.subscription.model.DeletionWarning;
+import io.gravitee.apim.core.subscription.model.FederatedAccessRequest;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.apim.core.subscription.service_provider.FederatedSubscribeLeftoverWatch;
@@ -276,7 +277,9 @@ class FederatedSubscriptionsClosureDomainServiceTest {
             .hasMessage(
                 "The provider could not remove the access: the subscription is still active. Reason: the agent is not connected. " +
                     "Nothing was closed; subscriptions involved: [federated]"
-            );
+            )
+            .extracting("technicalCode")
+            .isEqualTo("subscription.closeRefusedByProvider");
         assertThat(subscriptionCrudService.storage()).extracting(SubscriptionEntity::getStatus).containsOnly(ACCEPTED);
     }
 
@@ -547,7 +550,9 @@ class FederatedSubscriptionsClosureDomainServiceTest {
             .isInstanceOf(ValidationDomainException.class)
             .hasMessage(
                 "Access at the provider may remain: remove it there. Access requests: federated (search the provider for this subscription id)"
-            );
+            )
+            .extracting("technicalCode")
+            .isEqualTo("subscription.acknowledgementRequired");
         assertThat(subscriptionCrudService.storage()).extracting(SubscriptionEntity::getStatus).containsOnly(ACCEPTED);
     }
 
@@ -559,8 +564,9 @@ class FederatedSubscriptionsClosureDomainServiceTest {
         );
         integrationAgent.configureAgentFor(INTEGRATION_ID, IntegrationAgent.Status.DISCONNECTED);
 
-        service.closeAllOrInGraviteeOnly(List.of("proxy-subscription", "federated"), true, AUDIT_INFO);
+        var warning = service.closeAllOrInGraviteeOnly(List.of("proxy-subscription", "federated"), true, AUDIT_INFO);
 
+        assertThat(warning.accessRequestsToRemove()).extracting(FederatedAccessRequest::subscriptionId).containsExactly("federated");
         assertThat(subscriptionCrudService.storage()).extracting(SubscriptionEntity::getStatus).containsOnly(CLOSED);
         assertThat(subscriptionCrudService.get("federated").getMetadata()).containsEntry("closedInGraviteeOnly", "true");
         assertThat(subscriptionCrudService.get("proxy-subscription").getMetadata()).doesNotContainKey("closedInGraviteeOnly");
@@ -621,7 +627,9 @@ class FederatedSubscriptionsClosureDomainServiceTest {
                     ". Access requests: closed-in-gravitee (registration registration-1, access request access-request-1), " +
                     "rejected-after-subscribe (search the provider for this subscription id), " +
                     "pending-after-subscribe (search the provider for this subscription id)"
-            );
+            )
+            .extracting("technicalCode")
+            .isEqualTo("subscription.acknowledgementRequired");
         assertThatCode(() -> service.checkLeftoversAcknowledged(all, true)).doesNotThrowAnyException();
         assertThatCode(() ->
             service.checkLeftoversAcknowledged(List.of("closed", "rejected", "pending", "accepted-after-subscribe"), false)

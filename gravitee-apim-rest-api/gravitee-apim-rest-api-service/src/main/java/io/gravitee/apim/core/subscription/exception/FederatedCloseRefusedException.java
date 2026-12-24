@@ -26,12 +26,15 @@ public class FederatedCloseRefusedException extends ValidationDomainException {
 
     public static final String MESSAGE = "The provider could not remove the access: the subscription is still active";
 
+    /** Tells the callers that closing in Gravitee only is the way out, apart from the other refusals. */
+    public static final String TECHNICAL_CODE = "subscription.closeRefusedByProvider";
+
     public FederatedCloseRefusedException(String subscriptionId, String reason) {
-        super(MESSAGE + ". Reason: " + reason, Map.of("subscriptionId", subscriptionId));
+        super(MESSAGE + ". Reason: " + reason, Map.of("subscriptionId", subscriptionId), TECHNICAL_CODE);
     }
 
     /** A refusal of a close of several subscriptions: the message says which ones are not closed. */
     public FederatedCloseRefusedException(String message, Map<String, String> parameters) {
-        super(message, parameters);
+        super(message, parameters, TECHNICAL_CODE);
     }
 }

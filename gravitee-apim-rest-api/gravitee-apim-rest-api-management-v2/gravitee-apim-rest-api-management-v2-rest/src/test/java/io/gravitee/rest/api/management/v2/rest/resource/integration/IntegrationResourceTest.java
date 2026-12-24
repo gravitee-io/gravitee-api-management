@@ -71,7 +71,9 @@ import io.gravitee.rest.api.management.v2.rest.model.CnReservationRelease;
 import io.gravitee.rest.api.management.v2.rest.model.CnReservationReleaseResponse;
 import io.gravitee.rest.api.management.v2.rest.model.CnReservationReleaseResponseHolder;
 import io.gravitee.rest.api.management.v2.rest.model.DeletedIngestedApisResponse;
+import io.gravitee.rest.api.management.v2.rest.model.FederatedAccessRequest;
 import io.gravitee.rest.api.management.v2.rest.model.IngestedApi;
+import io.gravitee.rest.api.management.v2.rest.model.IngestedApiNotDeleted;
 import io.gravitee.rest.api.management.v2.rest.model.IngestedApisResponse;
 import io.gravitee.rest.api.management.v2.rest.model.IngestionPreviewResponse;
 import io.gravitee.rest.api.management.v2.rest.model.IngestionPreviewResponseApisInner;
@@ -1335,6 +1337,16 @@ public class IntegrationResourceTest extends AbstractResourceTest {
     @Nested
     class DeleteIngestedApis {
 
+        private static DeletedIngestedApisResponse answer(int deleted, int skipped, int errors) {
+            return new DeletedIngestedApisResponse()
+                .deleted(deleted)
+                .skipped(skipped)
+                .errors(errors)
+                .skippedApis(List.of())
+                .failedApis(List.of())
+                .accessRequestsToRemove(List.of());
+        }
+
         @ParameterizedTest
         @EnumSource(value = Api.ApiLifecycleState.class, mode = EnumSource.Mode.EXCLUDE, names = { "PUBLISHED" })
         public void should_return_deleted_apis(Api.ApiLifecycleState apiLifecycleState) {
@@ -1342,10 +1354,7 @@ public class IntegrationResourceTest extends AbstractResourceTest {
 
             Response response = target.path("/apis").request().delete();
 
-            assertThat(response)
-                .hasStatus(OK_200)
-                .asEntity(DeletedIngestedApisResponse.class)
-                .isEqualTo(new DeletedIngestedApisResponse().deleted(1).skipped(0).errors(0));
+            assertThat(response).hasStatus(OK_200).asEntity(DeletedIngestedApisResponse.class).isEqualTo(answer(1, 0, 0));
         }
 
         @Test
@@ -1373,7 +1382,15 @@ public class IntegrationResourceTest extends AbstractResourceTest {
             assertThat(deleted)
                 .hasStatus(OK_200)
                 .asEntity(DeletedIngestedApisResponse.class)
-                .isEqualTo(new DeletedIngestedApisResponse().deleted(1).skipped(0).errors(0));
+                .isEqualTo(
+                    answer(1, 0, 0).accessRequestsToRemove(
+                        List.of(
+                            new FederatedAccessRequest()
+                                .subscriptionId(SubscriptionFixtures.aSubscription().getId())
+                                .identityConfirmed(false)
+                        )
+                    )
+                );
             assertThat(subscriptionCrudServiceInMemory.storage()).isEmpty();
         }
 
@@ -1408,7 +1425,70 @@ public class IntegrationResourceTest extends AbstractResourceTest {
             assertThat(deleted)
                 .hasStatus(OK_200)
                 .asEntity(DeletedIngestedApisResponse.class)
-                .isEqualTo(new DeletedIngestedApisResponse().deleted(1).skipped(0).errors(0));
+                .isEqualTo(
+                    answer(1, 0, 0).accessRequestsToRemove(
+                        List.of(
+                            new FederatedAccessRequest()
+                                .subscriptionId(SubscriptionFixtures.aSubscription().getId())
+                                .identityConfirmed(false)
+                        )
+                    )
+                );
+        }
+
+        @Test
+        void should_return_the_warning_on_the_broker_username_of_the_subscriptions_closed() {
+            var api = ApiFixtures.aFederatedApi().toBuilder().apiLifecycleState(Api.ApiLifecycleState.UNPUBLISHED).build();
+            var plan = PlanFixtures.aFederatedPlan();
+            plan.setFederatedPlanDefinition(plan.getFederatedPlanDefinition().toBuilder().stableId("product-1").build());
+            apiCrudServiceInMemory.initWith(List.of(api));
+            planCrudServiceInMemory.initWith(List.of(plan));
+            subscriptionCrudServiceInMemory.initWith(
+                List.of(
+                    SubscriptionFixtures.aSubscription()
+                        .toBuilder()
+                        .apiId(api.getId())
+                        .referenceId(api.getId())
+                        .planId(plan.getId())
+                        .federatedMtlsCommonName("client.example.com")
+                        .status(SubscriptionEntity.Status.ACCEPTED)
+                        .build()
+                )
+            );
+            applicationCrudServiceInMemory.initWith(List.of(BaseApplicationEntity.builder().id("application-id").build()));
+            integrationAgentInMemory.configureAgentFor(INTEGRATION_ID, IntegrationAgent.Status.CONNECTED);
+            integrationCrudServiceInMemory.initWith(
+                List.of(
+                    IntegrationFixture.anApiIntegration()
+                        .withId(INTEGRATION_ID)
+                        .withAgentState(
+                            io.gravitee.apim.core.integration.model.IntegrationAgentState.initial()
+                                .connected(Set.of("identity", "mtls"), "org-1")
+                                .withBrokers(
+                                    Map.of(
+                                        "product-1",
+                                        List.of(
+                                            new io.gravitee.apim.core.integration.model.IntegrationAgentState.Broker(
+                                                "ms-1",
+                                                "cloud-1",
+                                                "EXISTS",
+                                                "DISABLED",
+                                                "REACHABLE",
+                                                null,
+                                                "vpn-1"
+                                            )
+                                        )
+                                    )
+                                )
+                        )
+                )
+            );
+
+            Response response = target.path("/apis").request().delete();
+
+            var answer = assertThat(response).hasStatus(OK_200).asEntity(DeletedIngestedApisResponse.class).actual();
+            assertThat(answer.getDeleted()).isEqualTo(1);
+            assertThat(answer.getDeletionWarning().getMessageVpns()).containsExactly("vpn-1");
         }
 
         @Test
@@ -1422,7 +1502,16 @@ public class IntegrationResourceTest extends AbstractResourceTest {
             assertThat(response)
                 .hasStatus(OK_200)
                 .asEntity(DeletedIngestedApisResponse.class)
-                .isEqualTo(new DeletedIngestedApisResponse().deleted(0).skipped(1).errors(0));
+                .isEqualTo(
+                    answer(0, 1, 0).skippedApis(
+                        List.of(
+                            new IngestedApiNotDeleted()
+                                .id(ApiFixtures.aFederatedApi().getId())
+                                .name(ApiFixtures.aFederatedApi().getName())
+                                .reason("The API is published")
+                        )
+                    )
+                );
         }
 
         @Test
@@ -1434,7 +1523,12 @@ public class IntegrationResourceTest extends AbstractResourceTest {
             assertThat(response)
                 .hasStatus(OK_200)
                 .asEntity(DeletedIngestedApisResponse.class)
-                .isEqualTo(new DeletedIngestedApisResponse().deleted(0).skipped(0).errors(1));
+                .satisfies(answer -> {
+                    assertThat(answer.getErrors()).isEqualTo(1);
+                    assertThat(answer.getFailedApis())
+                        .extracting(IngestedApiNotDeleted::getId)
+                        .containsExactly(ApiFixtures.aFederatedApi().getId());
+                });
         }
 
         @ParameterizedTest(name = "[{index}] {arguments}")

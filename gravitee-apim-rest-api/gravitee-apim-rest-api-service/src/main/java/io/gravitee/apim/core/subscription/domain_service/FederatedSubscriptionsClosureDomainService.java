@@ -60,6 +60,9 @@ public class FederatedSubscriptionsClosureDomainService {
     private static final String SUBSCRIPTIONS_PARAMETER = "subscriptions";
     private static final String PENDING_REFUSED = "A pending subscription cannot be rejected";
 
+    /** Tells the callers that the same call with the acknowledgement goes through. */
+    public static final String ACKNOWLEDGEMENT_REQUIRED = "subscription.acknowledgementRequired";
+
     static final String LEFTOVERS_WARNING =
         "Access at the provider may remain for subscriptions closed in Gravitee only, closed by the provider and not released, " +
         "whose deletion in the provider is not done yet, " +
@@ -187,7 +190,8 @@ public class FederatedSubscriptionsClosureDomainService {
                 CloseSubscriptionDomainService.CLOSED_IN_GRAVITEE_ONLY_WARNING +
                     ". Access requests: " +
                     describe(unconfirmable.stream().map(FederatedAccessRequest::of).toList()),
-                Map.of(SUBSCRIPTIONS_PARAMETER, unconfirmable.stream().map(SubscriptionEntity::getId).collect(Collectors.joining(",")))
+                Map.of(SUBSCRIPTIONS_PARAMETER, unconfirmable.stream().map(SubscriptionEntity::getId).collect(Collectors.joining(","))),
+                ACKNOWLEDGEMENT_REQUIRED
             );
         }
         unconfirmable.forEach(subscription -> {
@@ -198,7 +202,7 @@ public class FederatedSubscriptionsClosureDomainService {
             );
             federatedSubscribeLeftoverWatch.watchClosedInGraviteeOnly(closed);
         });
-        return closeAll(subscriptionIds, auditInfo, reads);
+        return closeAll(subscriptionIds, auditInfo, reads).and(DeletionWarning.toRemove(unconfirmable));
     }
 
     /**
@@ -214,7 +218,8 @@ public class FederatedSubscriptionsClosureDomainService {
         if (!leftovers.isEmpty()) {
             throw new ValidationDomainException(
                 LEFTOVERS_WARNING + ". Access requests: " + describe(leftovers.stream().map(FederatedAccessRequest::of).toList()),
-                Map.of(SUBSCRIPTIONS_PARAMETER, leftovers.stream().map(SubscriptionEntity::getId).collect(Collectors.joining(",")))
+                Map.of(SUBSCRIPTIONS_PARAMETER, leftovers.stream().map(SubscriptionEntity::getId).collect(Collectors.joining(","))),
+                ACKNOWLEDGEMENT_REQUIRED
             );
         }
     }

@@ -34,6 +34,7 @@ import io.gravitee.apim.core.integration.use_case.WithdrawSelfHostedBrokerUseCas
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.management.v2.rest.mapper.ApiMapper;
 import io.gravitee.rest.api.management.v2.rest.mapper.DateMapper;
+import io.gravitee.rest.api.management.v2.rest.mapper.DeletionWarningMapper;
 import io.gravitee.rest.api.management.v2.rest.mapper.IntegrationMapper;
 import io.gravitee.rest.api.management.v2.rest.model.ApisIngest;
 import io.gravitee.rest.api.management.v2.rest.model.AsyncJobStatus;
@@ -41,6 +42,7 @@ import io.gravitee.rest.api.management.v2.rest.model.CnReservationRelease;
 import io.gravitee.rest.api.management.v2.rest.model.CnReservationReleaseResponse;
 import io.gravitee.rest.api.management.v2.rest.model.CnReservationReleaseResponseHolder;
 import io.gravitee.rest.api.management.v2.rest.model.DeletedIngestedApisResponse;
+import io.gravitee.rest.api.management.v2.rest.model.IngestedApiNotDeleted;
 import io.gravitee.rest.api.management.v2.rest.model.IngestedApisResponse;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationIngestionResponse;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationSelfHostedDeclaration;
@@ -83,6 +85,7 @@ import jakarta.ws.rs.container.Suspended;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.Response;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import lombok.CustomLog;
@@ -355,7 +358,21 @@ public class IntegrationResource extends AbstractResource {
             .build();
         var output = deleteIngestedApisUseCase.execute(input);
 
-        return new DeletedIngestedApisResponse().deleted(output.deleted()).skipped(output.skipped()).errors(output.errors());
+        return new DeletedIngestedApisResponse()
+            .deleted(output.deleted())
+            .skipped(output.skipped().size())
+            .errors(output.failed().size())
+            .skippedApis(mapNotDeleted(output.skipped()))
+            .failedApis(mapNotDeleted(output.failed()))
+            .deletionWarning(DeletionWarningMapper.map(output.deletionWarning()))
+            .accessRequestsToRemove(DeletionWarningMapper.mapAccessRequests(output.deletionWarning().accessRequestsToRemove()));
+    }
+
+    private static List<IngestedApiNotDeleted> mapNotDeleted(List<DeleteIngestedApisUseCase.NotDeleted> apis) {
+        return apis
+            .stream()
+            .map(api -> new IngestedApiNotDeleted().id(api.id()).name(api.name()).reason(api.reason()))
+            .toList();
     }
 
     @GET

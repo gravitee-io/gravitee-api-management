@@ -31,6 +31,7 @@ import static org.mockito.Mockito.when;
 
 import inmemory.ApplicationCrudServiceInMemory;
 import io.gravitee.apim.core.subscription.model.DeletionWarning;
+import io.gravitee.apim.core.subscription.model.FederatedAccessRequest;
 import io.gravitee.rest.api.management.v2.rest.model.DeletionWarningResponse;
 import io.gravitee.rest.api.management.v2.rest.resource.api.AbstractNonAdminApiResourceTest;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
@@ -102,6 +103,22 @@ class ApplicationsResource_ArchiveTest extends AbstractNonAdminApiResourceTest {
         assertThat(warning.getMessageVpns()).containsExactly("vpn-a");
         assertThat(warning.getComputed()).isTrue();
         assertThat(warning.getMessage()).contains("Message VPN vpn-a");
+    }
+
+    @Test
+    void should_answer_the_accesses_to_remove_without_a_deletion_warning() {
+        when(applicationService.archive(any(), eq(APPLICATION), eq(false), eq(false))).thenReturn(
+            new DeletionWarning(List.of(), true, List.of(new FederatedAccessRequest("subscription-1", null, null, false)))
+        );
+
+        var response = rootTarget().request().post(Entity.json(null));
+
+        assertThat(response).hasStatus(OK_200);
+        var answer = response.readEntity(DeletionWarningResponse.class);
+        assertThat(answer.getDeletionWarning()).isNull();
+        assertThat(answer.getAccessRequestsToRemove())
+            .extracting(io.gravitee.rest.api.management.v2.rest.model.FederatedAccessRequest::getSubscriptionId)
+            .containsExactly("subscription-1");
     }
 
     @Test
