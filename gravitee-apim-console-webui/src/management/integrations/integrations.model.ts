@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { Pagination, PlanSecurityType } from '../../entities/management-api-v2';
+import { DeletionOutcome, Pagination, PlanSecurityType } from '../../entities/management-api-v2';
 
 export const A2A_PROVIDER = 'A2A';
 export const SOLACE_PROVIDER = 'solace';
@@ -203,7 +203,7 @@ export interface FederatedAPIsResponse {
   pagination: Pagination;
 }
 
-export interface DeletedFederatedAPIsResponse {
+export interface DeletedFederatedAPIsResponse extends DeletionOutcome {
   deleted: number;
   skipped: number;
   errors: number;

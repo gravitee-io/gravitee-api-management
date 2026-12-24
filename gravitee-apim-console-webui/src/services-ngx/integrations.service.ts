@@ -111,8 +111,10 @@ export class IntegrationsService {
     return this.httpClient.get<FederatedAPIsResponse>(`${this.url}/${id}/apis?page=${page}&perPage=${size}`);
   }
 
-  public deleteFederatedAPIs(id: string): Observable<DeletedFederatedAPIsResponse> {
-    return this.httpClient.delete<DeletedFederatedAPIsResponse>(`${this.url}/${id}/apis`);
+  public deleteFederatedAPIs(id: string, acknowledged = false): Observable<DeletedFederatedAPIsResponse> {
+    return this.httpClient.delete<DeletedFederatedAPIsResponse>(`${this.url}/${id}/apis`, {
+      params: acknowledged ? { acknowledged } : {},
+    });
   }
 
   public getPermissions(id: string): Observable<Record<string, string>> {

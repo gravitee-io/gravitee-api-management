@@ -47,7 +47,10 @@ export class HttpErrorInterceptor implements HttpInterceptor {
         if (error) {
           switch (error.status) {
             case 400:
-              this.snackBarService.error(error?.error?.message ?? 'Bad request!');
+              // the deletion that gets this answer shows its message in a dialog
+              if (error.error?.technicalCode !== 'subscription.acknowledgementRequired') {
+                this.snackBarService.error(error?.error?.message ?? 'Bad request!');
+              }
               break;
             case 401:
               this.snackBarService.error(error?.error?.message ?? 'Unauthorized, please login again!');

@@ -14,18 +14,25 @@
  * limitations under the License.
  */
 
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef } from '@angular/core';
 import { FormArray, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { MatDialog } from '@angular/material/dialog';
 import { ActivatedRoute, Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { catchError, filter, map, switchMap, tap } from 'rxjs/operators';
+import { catchError, filter, finalize, map, switchMap, tap } from 'rxjs/operators';
 import { EMPTY } from 'rxjs';
 import { GIO_DIALOG_WIDTH, GioConfirmDialogComponent, GioConfirmDialogData } from '@gravitee/ui-particles-angular';
 
-import { A2A_PROVIDER, FederatedAPIsResponse, Integration } from '../../integrations.model';
+import { A2A_PROVIDER, FederatedAPIsResponse, Integration, SOLACE_PROVIDER } from '../../integrations.model';
 import { IntegrationsService } from '../../../../services-ngx/integrations.service';
 import { SnackBarService } from '../../../../services-ngx/snack-bar.service';
+import { withAcknowledgement } from '../../../api/subscriptions/components/federated-access/acknowledged-deletion';
+import {
+  bulkClientUsernameDeletionNotice,
+  deletionErrorMessage,
+  isAnswerLost,
+} from '../../../api/subscriptions/components/federated-access/federated-access';
 
 @Component({
   selector: 'app-integration-general-configuration',
@@ -150,7 +157,7 @@ export class IntegrationGeneralConfigurationComponent {
         width: GIO_DIALOG_WIDTH.SMALL,
         data: {
           title: 'Delete APIs',
-          content: "Published APIs won't be deleted. Deleted APIs cannot be restored.",
+          content: `Published APIs won't be deleted. Deleted APIs cannot be restored.${this.integration.provider === SOLACE_PROVIDER ? `<br /><br />${bulkClientUsernameDeletionNotice}` : ''}`,
           confirmButton: 'Delete APIs',
         },
         role: 'alertdialog',
@@ -162,10 +169,11 @@ export class IntegrationGeneralConfigurationComponent {
         switchMap(() => {
           this.isLoading = true;
           this.snackBarService.success('We’re deleting Federated APIs from this integration...');
-          return this.integrationsService.deleteFederatedAPIs(this.integration.id);
+          return withAcknowledgement(this.matDialog, acknowledged =>
+            this.integrationsService.deleteFederatedAPIs(this.integration.id, acknowledged),
+          ).pipe(finalize(() => (this.isLoading = false)));
         }),
         tap(deletedApisResponse => {
-          this.isLoading = false;
           this.snackBarService.success(
             `Federated APIs have been deleted.\n` +
               `  \u2022 Deleted: ${deletedApisResponse.deleted}\n` +
@@ -174,9 +182,11 @@ export class IntegrationGeneralConfigurationComponent {
           );
           this.checkIfHasFederatedAPIs();
         }),
-        catchError(({ error }) => {
-          this.isLoading = false;
-          this.snackBarService.error(`Something went wrong! ${error.message}`);
+        catchError((err: HttpErrorResponse) => {
+          this.snackBarService.error(`Something went wrong! ${deletionErrorMessage(err)}`);
+          if (isAnswerLost(err)) {
+            this.checkIfHasFederatedAPIs();
+          }
           return EMPTY;
         }),
         takeUntilDestroyed(this.destroyRef),

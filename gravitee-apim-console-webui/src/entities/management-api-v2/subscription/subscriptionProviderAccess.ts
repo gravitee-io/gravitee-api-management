@@ -47,6 +47,23 @@ export interface DeletionWarning {
   message?: string;
 }
 
+/** An access request that may still have to be removed in the provider. */
+export interface FederatedAccessRequest {
+  subscriptionId?: string;
+  registrationId?: string;
+  accessRequestId?: string;
+  /** False when the ids may belong to another access: search the provider for the subscription id instead. */
+  identityConfirmed?: boolean;
+}
+
+/** What the deletion of an application, an API, a plan or the APIs of an integration leaves behind. */
+export interface DeletionOutcome {
+  deletionWarning?: DeletionWarning;
+  accessRequestsToRemove?: FederatedAccessRequest[];
+  skippedApis?: { id?: string; name?: string }[];
+  failedApis?: { id?: string; name?: string; reason?: string }[];
+}
+
 export interface SubscriptionCertificateFlag {
   type?: 'NO_VALID_CERTIFICATE' | 'NO_ACTIVE_CERTIFICATE_IN_GRAVITEE';
   brokerAcceptsUntil?: Date;

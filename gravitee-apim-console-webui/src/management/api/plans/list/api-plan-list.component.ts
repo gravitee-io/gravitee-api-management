@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
 import { catchError, filter, map, switchMap, takeUntil, tap } from 'rxjs/operators';
 import { EMPTY, forkJoin, Observable, of, Subject } from 'rxjs';
@@ -35,7 +36,12 @@ import { ConstantsService, PlanMenuItemVM } from '../../../../services-ngx/const
 import { ApiV2Service } from '../../../../services-ngx/api-v2.service';
 import { Api, ApiV4, Plan, PLAN_STATUS, PlanStatus, UpdateApiV4 } from '../../../../entities/management-api-v2';
 import { ApiPlanV2Service } from '../../../../services-ngx/api-plan-v2.service';
-import { clientUsernameDeletionNotice } from '../../subscriptions/components/federated-access/federated-access';
+import { withAcknowledgement } from '../../subscriptions/components/federated-access/acknowledged-deletion';
+import {
+  clientUsernameDeletionNotice,
+  deletionErrorMessage,
+  isAnswerLost,
+} from '../../subscriptions/components/federated-access/federated-access';
 import { PlanActionEvent, PlanDS } from '../../component/plan/plan-list/plan-list.component';
 
 @Component({
@@ -54,6 +60,7 @@ export class ApiPlanListComponent implements OnInit, OnDestroy {
   public isReadOnly = false;
   /** The Policy Studio requires the definition read, and shows the plan flows only with the plan gateway read */
   public canDesignPlans = false;
+  public canDeletePlans = false;
   public isV2Api: boolean;
   public planMenuItems: PlanMenuItemVM[];
 
@@ -79,6 +86,7 @@ export class ApiPlanListComponent implements OnInit, OnDestroy {
         tap(api => {
           this.api = api;
           this.isV2Api = api && api.definitionVersion === 'V2';
+          this.canDeletePlans = this.permissionService.hasAnyMatching(['api-plan-d']);
           this.canDesignPlans =
             this.permissionService.hasAnyMatching(['api-definition-r']) &&
             this.permissionService.hasAllMatching(PLAN_GATEWAY_DETAILS_READ_PERMISSIONS);
@@ -169,6 +177,9 @@ export class ApiPlanListComponent implements OnInit, OnDestroy {
         break;
       case 'DESIGN':
         this.designPlan(event.plan.id);
+        break;
+      case 'DELETE':
+        this.deletePlan(event.plan);
         break;
     }
   }
@@ -267,6 +278,41 @@ export class ApiPlanListComponent implements OnInit, OnDestroy {
         map(plan => {
           this.snackBarService.success(`The plan ${plan.name} has been closed with success.`);
           this.ngOnInit();
+        }),
+        takeUntil(this.unsubscribe$),
+      )
+      .subscribe();
+  }
+
+  private deletePlan(plan: Plan): void {
+    this.matDialog
+      .open<GioConfirmAndValidateDialogComponent, GioConfirmAndValidateDialogData>(GioConfirmAndValidateDialogComponent, {
+        width: '500px',
+        data: {
+          title: `Delete plan`,
+          warning: `This operation is irreversible.`,
+          validationMessage: `Please, type in the name of the plan <code>${plan.name}</code> to confirm.`,
+          validationValue: plan.name,
+          content: `A plan can be deleted once all its subscriptions have ended. They are deleted with it.`,
+          confirmButton: 'Yes, delete this plan.',
+        },
+        role: 'alertdialog',
+        id: 'deletePlanDialog',
+      })
+      .afterClosed()
+      .pipe(
+        filter(confirm => confirm === true),
+        switchMap(() => withAcknowledgement(this.matDialog, acknowledged => this.plansService.delete(this.api.id, plan.id, acknowledged))),
+        map(() => {
+          this.snackBarService.success(`The plan ${plan.name} has been deleted.`);
+          this.ngOnInit();
+        }),
+        catchError((err: HttpErrorResponse) => {
+          this.snackBarService.error(deletionErrorMessage(err));
+          if (isAnswerLost(err)) {
+            this.ngOnInit();
+          }
+          return EMPTY;
         }),
         takeUntil(this.unsubscribe$),
       )

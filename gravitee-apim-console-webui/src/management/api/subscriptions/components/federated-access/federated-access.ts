@@ -160,3 +160,9 @@ export const federatedAccessFlags = (subscription: Subscription): FederatedAcces
   }
   return flags;
 };
+
+/** HTML for the confirmation of a deletion that closes the subscriptions of several APIs or plans. */
+export const bulkClientUsernameDeletionNotice = `Any mTLS subscription to a Solace API is closed too. ${clientUsernameDeletionNotice()}`;
+
+export const deletionErrorMessage = (err: HttpErrorResponse): string =>
+  isAnswerLost(err) ? 'The result is not known: no answer from Gravitee. The page shows the state read again.' : err.error.message;

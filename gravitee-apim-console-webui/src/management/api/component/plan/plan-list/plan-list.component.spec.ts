@@ -264,4 +264,19 @@ describe('PlanListComponent', () => {
       expect(await harness.isDesignPlanButtonVisible()).toBe(false);
     });
   });
+
+  describe('delete action', () => {
+    const plan = (notFoundInProviderSince?: Date) =>
+      ({ ...fakePlanFederated({ notFoundInProviderSince }), securityTypeLabel: 'mTLS' }) as PlanDS;
+
+    it.each([
+      ['offered on a plan no longer found in the provider', { canDeletePlans: true }, new Date('2026-12-01'), true],
+      ['hidden on a plan found in the provider', { canDeletePlans: true }, undefined, false],
+      ['hidden without the right to delete', { canDeletePlans: false }, new Date('2026-12-01'), false],
+      ['hidden when the page does not support it', {}, new Date('2026-12-01'), false],
+    ])('should be %s', async (_, context, since, visible) => {
+      await create({ plans: [plan(since)], context });
+      expect(await harness.isDeletePlanButtonVisible()).toBe(visible);
+    });
+  });
 });

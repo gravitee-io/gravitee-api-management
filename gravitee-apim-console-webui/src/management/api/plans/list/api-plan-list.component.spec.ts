@@ -961,6 +961,87 @@ describe('ApiPlanListComponent', () => {
       expect(content).not.toContain('broker');
     });
 
+    describe('delete a plan no longer found in Solace', () => {
+      const DELETE_URL = `${CONSTANTS_TESTING.env.v2BaseURL}/apis/${API_ID}/plans/plan-1`;
+      const deletedPlan = () =>
+        fakePlanFederated({
+          id: 'plan-1',
+          name: 'Gone',
+          apiId: API_ID,
+          status: 'PUBLISHED',
+          security: { type: 'MTLS' },
+          notFoundInProviderSince: new Date('2026-12-01'),
+        });
+      let snackBarError: jest.SpyInstance;
+      let snackBarSuccess: jest.SpyInstance;
+
+      const openDialog = async () => {
+        await initComponent([deletedPlan()], federatedApi);
+        snackBarError = jest.spyOn(TestBed.inject(SnackBarService), 'error');
+        snackBarSuccess = jest.spyOn(TestBed.inject(SnackBarService), 'success');
+        await planListHarness.clickDeletePlanButton();
+      };
+      const confirm = async () => (await rootLoader.getHarness(GioConfirmAndValidateDialogHarness)).confirm();
+      const expectReload = () => {
+        expectApiGetRequest(federatedApi);
+        expectApiPlansListRequest([], [...PLAN_STATUS]);
+      };
+
+      it('should say that the ended subscriptions are deleted too', async () => {
+        await openDialog();
+
+        const text = await (await rootLoader.getHarness(MatDialogHarness)).getContentText();
+        expect(text).toContain('A plan can be deleted once all its subscriptions have ended. They are deleted with it.');
+      });
+
+      it('should not delete when the confirmation is closed', async () => {
+        await openDialog();
+        await (await rootLoader.getHarness(MatDialogHarness)).close();
+
+        httpTestingController.expectNone(DELETE_URL);
+      });
+
+      it('should delete with the acknowledgement the API asks for', async () => {
+        await openDialog();
+        await confirm();
+        httpTestingController
+          .expectOne({ method: 'DELETE', url: DELETE_URL })
+          .flush(
+            { message: 'Access may remain', technicalCode: 'subscription.acknowledgementRequired' },
+            { status: 400, statusText: 'Bad Request' },
+          );
+        await (await rootLoader.getHarness(GioConfirmDialogHarness)).confirm();
+
+        httpTestingController.expectOne({ method: 'DELETE', url: `${DELETE_URL}?acknowledged=true` }).flush(null);
+        expect(snackBarSuccess).toHaveBeenCalledWith('The plan Gone has been deleted.');
+        expectReload();
+      });
+
+      it('should show the message of a refusal', async () => {
+        await openDialog();
+        await confirm();
+        httpTestingController.expectOne(DELETE_URL).flush({ message: 'Refused' }, { status: 400, statusText: 'Bad Request' });
+
+        expect(snackBarError).toHaveBeenCalledWith('Refused');
+      });
+
+      it('should read the plans again when the answer is lost', async () => {
+        await openDialog();
+        await confirm();
+        httpTestingController.expectOne(DELETE_URL).flush(null, { status: 504, statusText: 'Gateway Timeout' });
+
+        expect(snackBarError).toHaveBeenCalledWith(expect.stringContaining('The result is not known'));
+        expectReload();
+      });
+    });
+
+    it('should not offer to delete a plan without the permission', async () => {
+      TestBed.overrideProvider(GioTestingPermissionProvider, { useValue: ['api-plan-u', 'api-plan-r'] });
+      await initComponent([fakePlanFederated({ apiId: API_ID, notFoundInProviderSince: new Date('2026-12-01') })], federatedApi);
+
+      expect(await planListHarness.isDeletePlanButtonVisible()).toBe(false);
+    });
+
     describe('plansTable tests', () => {
       it('should display an empty table', fakeAsync(async () => {
         await initComponent([], federatedApi);

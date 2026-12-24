@@ -21,7 +21,7 @@ import { InteractivityChecker } from '@angular/cdk/a11y';
 import { MatButtonHarness } from '@angular/material/button/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { MatDialogHarness } from '@angular/material/dialog/testing';
-import { GioConfirmAndValidateDialogHarness, LICENSE_CONFIGURATION_TESTING } from '@gravitee/ui-particles-angular';
+import { GioConfirmAndValidateDialogHarness, GioConfirmDialogHarness, LICENSE_CONFIGURATION_TESTING } from '@gravitee/ui-particles-angular';
 import { HarnessLoader } from '@angular/cdk/testing';
 import { SimpleChange } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -29,11 +29,12 @@ import { of } from 'rxjs';
 
 import { ApiGeneralInfoDangerZoneComponent } from './api-general-info-danger-zone.component';
 
+import { SnackBarService } from '../../../../services-ngx/snack-bar.service';
 import { EnvironmentSettingsService } from '../../../../services-ngx/environment-settings.service';
 import { ClassicPortalOnlyBannerHarness } from '../../../../shared/components/classic-portal-only-banner/classic-portal-only-banner.component.harness';
 import { ApiGeneralInfoModule } from '../api-general-info.module';
 import { CONSTANTS_TESTING, GioTestingModule } from '../../../../shared/testing';
-import { Api, fakeApiV2, fakeApiV4 } from '../../../../entities/management-api-v2';
+import { Api, fakeApiFederated, fakeApiV2, fakeApiV4 } from '../../../../entities/management-api-v2';
 import { GioTestingPermissionProvider } from '../../../../shared/components/gio-permission/gio-permission.service';
 import { Constants } from '../../../../entities/Constants';
 
@@ -281,6 +282,75 @@ describe('ApiGeneralInfoDangerZoneComponent', () => {
     expect(routerNavigateSpy).toHaveBeenCalledWith(['..'], expect.anything());
 
     expect(component.reloadDetails.emit).not.toHaveBeenCalled();
+  });
+
+  describe('delete an API that may leave access in Solace', () => {
+    const DELETE_URL = `${CONSTANTS_TESTING.env.v2BaseURL}/apis/${API_ID}`;
+    const NOTICE = 'Any mTLS subscription to a Solace API is closed too.';
+    const federatedApi = (provider: string) =>
+      fakeApiFederated({ id: API_ID, originContext: { origin: 'INTEGRATION', integrationId: 'int', integrationName: 'int', provider } });
+    let snackBarError: jest.SpyInstance;
+
+    const openDialog = async (provider = 'solace') => {
+      createComponent(federatedApi(provider));
+      snackBarError = jest.spyOn(TestBed.inject(SnackBarService), 'error');
+      await (await loader.getHarness(MatButtonHarness.with({ text: 'Delete' }))).click();
+    };
+    const confirm = async () => (await rootLoader.getHarness(GioConfirmAndValidateDialogHarness)).confirm();
+
+    it.each([
+      ['solace', true],
+      ['aws', false],
+    ])('should say what happens to the broker client usernames of a %s API: %s', async (provider, warned) => {
+      await openDialog(provider);
+
+      const text = await (await rootLoader.getHarness(MatDialogHarness)).getContentText();
+      expect(text.includes(NOTICE)).toEqual(warned);
+      expect(text.includes('The broker client username may be deleted')).toEqual(warned);
+    });
+
+    it('should delete with the acknowledgement the API asks for', async () => {
+      await openDialog();
+      await confirm();
+      httpTestingController
+        .expectOne({ method: 'DELETE', url: DELETE_URL })
+        .flush(
+          { message: 'Access may remain', technicalCode: 'subscription.acknowledgementRequired' },
+          { status: 400, statusText: 'Bad Request' },
+        );
+      expect(routerNavigateSpy).not.toHaveBeenCalled();
+
+      await (await rootLoader.getHarness(GioConfirmDialogHarness)).confirm();
+      httpTestingController.expectOne({ method: 'DELETE', url: `${DELETE_URL}?acknowledged=true` }).flush(null);
+      expect(routerNavigateSpy).toHaveBeenCalledWith(['..'], expect.anything());
+    });
+
+    it('should close the plans of a federated agent when deleting it', async () => {
+      createComponent({ ...federatedApi('A2A'), definitionVersion: 'FEDERATED_AGENT' } as unknown as Api);
+      await (await loader.getHarness(MatButtonHarness.with({ text: 'Delete' }))).click();
+      await confirm();
+
+      httpTestingController.expectOne({ method: 'DELETE', url: `${DELETE_URL}?closePlans=true` }).flush(null);
+    });
+
+    it('should show the message of a refusal', async () => {
+      await openDialog();
+      await confirm();
+      httpTestingController.expectOne(DELETE_URL).flush({ message: 'Refused' }, { status: 400, statusText: 'Bad Request' });
+
+      expect(snackBarError).toHaveBeenCalledWith('Refused');
+      expect(component.reloadDetails.emit).not.toHaveBeenCalled();
+    });
+
+    it('should read the API again when the answer is lost', async () => {
+      await openDialog();
+      await confirm();
+      httpTestingController.expectOne(DELETE_URL).flush(null, { status: 504, statusText: 'Gateway Timeout' });
+
+      expect(snackBarError).toHaveBeenCalledWith(expect.stringContaining('The result is not known'));
+      expect(component.reloadDetails.emit).toHaveBeenCalledTimes(1);
+      expect(routerNavigateSpy).not.toHaveBeenCalled();
+    });
   });
 
   it('should detach the api', async () => {

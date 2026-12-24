@@ -18,7 +18,7 @@ import { Inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 
 import { Constants } from '../entities/Constants';
-import { ApiPlansResponse, CreatePlan, Plan, PlanMode, PlanStatus, UpdatePlan } from '../entities/management-api-v2';
+import { ApiPlansResponse, CreatePlan, DeletionOutcome, Plan, PlanMode, PlanStatus, UpdatePlan } from '../entities/management-api-v2';
 
 @Injectable({
   providedIn: 'root',
@@ -71,6 +71,12 @@ export class ApiPlanV2Service {
 
   public close(apiId: string, planId: string): Observable<Plan> {
     return this.http.post<Plan>(`${this.constants.env.v2BaseURL}/apis/${apiId}/plans/${planId}/_close`, {});
+  }
+
+  public delete(apiId: string, planId: string, acknowledged = false): Observable<DeletionOutcome | null> {
+    return this.http.delete<DeletionOutcome | null>(`${this.constants.env.v2BaseURL}/apis/${apiId}/plans/${planId}`, {
+      params: acknowledged ? { acknowledged } : {},
+    });
   }
 
   public listSubscribablePlans(apiId: string, applicationId: string): Observable<ApiPlansResponse> {

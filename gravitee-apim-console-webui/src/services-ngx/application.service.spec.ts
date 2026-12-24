@@ -566,6 +566,22 @@ describe('ApplicationService', () => {
     });
   });
 
+  describe('archive', () => {
+    it.each<any | jest.DoneCallback>([
+      [false, ''],
+      [true, '?acknowledged=true'],
+    ])('should call the API with acknowledged %s', (acknowledged, query, done: jest.DoneCallback) => {
+      applicationService.archive('my-app-id', acknowledged).subscribe(outcome => {
+        expect(outcome).toEqual({ accessRequestsToRemove: [{ subscriptionId: 'sub' }] });
+        done();
+      });
+
+      httpTestingController
+        .expectOne({ method: 'POST', url: `${CONSTANTS_TESTING.env.v2BaseURL}/applications/my-app-id/_archive${query}` })
+        .flush({ accessRequestsToRemove: [{ subscriptionId: 'sub' }] });
+    });
+  });
+
   describe('deleteCertificate', () => {
     it('should_call_the_API', done => {
       const appId = 'my-app-id';

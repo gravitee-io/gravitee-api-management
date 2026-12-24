@@ -20,11 +20,12 @@ import { HarnessLoader } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { MatIconTestingModule } from '@angular/material/icon/testing';
 import { InteractivityChecker } from '@angular/cdk/a11y';
-import { GioConfirmDialogHarness, GioSaveBarHarness } from '@gravitee/ui-particles-angular';
+import { GioConfirmAndValidateDialogHarness, GioConfirmDialogHarness, GioSaveBarHarness } from '@gravitee/ui-particles-angular';
 import { MatInputHarness } from '@angular/material/input/testing';
 import { MatButtonHarness } from '@angular/material/button/testing';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { MatDialog } from '@angular/material/dialog';
+import { MatDialogHarness } from '@angular/material/dialog/testing';
 import { EMPTY, of } from 'rxjs';
 
 import { ApplicationGeneralComponent } from './application-general.component';
@@ -37,6 +38,7 @@ import { fakeApplication, fakeApplicationType } from '../../../../entities/appli
 import { Application, ApplicationType } from '../../../../entities/application/Application';
 import { GioTestingPermissionProvider } from '../../../../shared/components/gio-permission/gio-permission.service';
 import { ClientCertificate, ClientCertificateStatus } from '../../../../entities/application/ClientCertificate';
+import { SnackBarService } from '../../../../services-ngx/snack-bar.service';
 
 describe('ApplicationGeneralInfoComponent', () => {
   const APPLICATION_ID = 'id_test';
@@ -553,6 +555,110 @@ describe('ApplicationGeneralInfoComponent', () => {
           }),
         }),
       );
+    });
+  });
+
+  describe('Delete the application', () => {
+    const ARCHIVE_URL = `${CONSTANTS_TESTING.env.v2BaseURL}/applications/${APPLICATION_ID}/_archive`;
+    const NOTICE = 'Any mTLS subscription to a Solace API is closed too.';
+    let navigate: jest.SpyInstance;
+    let snackBarError: jest.SpyInstance;
+
+    beforeEach(async () => {
+      navigate = jest.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      snackBarError = jest.spyOn(TestBed.inject(SnackBarService), 'error');
+      expectListApplicationRequest(fakeApplication());
+      expectApplicationTypeRequest(fakeApplicationType());
+      expectListCertificatesRequest([]);
+      fixture.detectChanges();
+      await waitImageCheck();
+      await (await loader.getHarness(MatButtonHarness.with({ text: 'Delete' }))).click();
+    });
+
+    const expectSubscriptionsRequest = () =>
+      httpTestingController.expectOne(
+        `${CONSTANTS_TESTING.env.baseURL}/applications/${APPLICATION_ID}/subscriptions?page=1&size=200&status=ACCEPTED,PAUSED,PENDING&security_types=MTLS`,
+      );
+    const subscriptions = (definitionVersion: string, total_elements = 1) => ({
+      data: [{ id: 'sub', api: 'api' }],
+      metadata: { api: { name: 'API', definitionVersion } },
+      page: { current: 1, per_page: 200, size: 1, total_elements, total_pages: 1 },
+    });
+    const confirm = async () => (await rootLoader.getHarness(GioConfirmAndValidateDialogHarness)).confirm();
+
+    it.each([
+      ['an mTLS subscription to a federated API', subscriptions('FEDERATED'), true],
+      ['an mTLS subscription to another API', subscriptions('V4'), false],
+      ['more mTLS subscriptions than were read', subscriptions('V4', 201), true],
+    ])('should say what happens to the broker client usernames with %s', async (_, page, warned) => {
+      expectSubscriptionsRequest().flush(page);
+
+      const text = await (await rootLoader.getHarness(MatDialogHarness)).getContentText();
+      expect(text.includes(NOTICE)).toEqual(warned);
+      expect(text.includes('The broker client username may be deleted')).toEqual(warned);
+    });
+
+    it('should warn when the subscriptions cannot be read', async () => {
+      expectSubscriptionsRequest().flush({ message: 'No' }, { status: 403, statusText: 'Forbidden' });
+
+      expect(await (await rootLoader.getHarness(MatDialogHarness)).getContentText()).toContain(NOTICE);
+    });
+
+    it('should archive once confirmed, and leave the page', async () => {
+      expectSubscriptionsRequest().flush(subscriptions('V4'));
+      await confirm();
+
+      const req = httpTestingController.expectOne(ARCHIVE_URL);
+      expect(req.request.method).toEqual('POST');
+      req.flush(null);
+      expect(navigate).toHaveBeenCalledTimes(1);
+      expect(await rootLoader.getAllHarnesses(MatDialogHarness)).toHaveLength(0);
+    });
+
+    it('should not archive when the confirmation is closed', async () => {
+      expectSubscriptionsRequest().flush(subscriptions('V4'));
+      await (await rootLoader.getHarness(MatDialogHarness)).close();
+
+      httpTestingController.expectNone(ARCHIVE_URL);
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('should archive with the acknowledgement the API asks for', async () => {
+      expectSubscriptionsRequest().flush(subscriptions('FEDERATED'));
+      await confirm();
+      httpTestingController
+        .expectOne(ARCHIVE_URL)
+        .flush(
+          { message: 'Access may remain', technicalCode: 'subscription.acknowledgementRequired' },
+          { status: 400, statusText: 'Bad Request' },
+        );
+      expect(navigate).not.toHaveBeenCalled();
+
+      await (await rootLoader.getHarness(GioConfirmDialogHarness)).confirm();
+      httpTestingController.expectOne(`${ARCHIVE_URL}?acknowledged=true`).flush(null);
+      expect(navigate).toHaveBeenCalledTimes(1);
+      expect(snackBarError).not.toHaveBeenCalled();
+    });
+
+    it('should show the message of a refusal', async () => {
+      expectSubscriptionsRequest().flush(subscriptions('V4'));
+      await confirm();
+      httpTestingController.expectOne(ARCHIVE_URL).flush({ message: 'Refused' }, { status: 400, statusText: 'Bad Request' });
+
+      expect(snackBarError).toHaveBeenCalledWith('Refused');
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('should read the application again when the answer is lost', async () => {
+      expectSubscriptionsRequest().flush(subscriptions('V4'));
+      await confirm();
+      httpTestingController.expectOne(ARCHIVE_URL).flush(null, { status: 504, statusText: 'Gateway Timeout' });
+
+      expect(snackBarError).toHaveBeenCalledWith(expect.stringContaining('The result is not known'));
+      expect(navigate).not.toHaveBeenCalled();
+      expectListApplicationRequest(fakeApplication({ status: 'ARCHIVED' }));
+      expectListCertificatesRequest([]);
+      expect(fixture.componentInstance.isReadOnly).toBe(true);
     });
   });
 

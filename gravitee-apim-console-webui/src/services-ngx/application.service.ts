@@ -20,6 +20,7 @@ import { BehaviorSubject, Observable, Subject } from 'rxjs';
 import { filter, shareReplay, startWith, switchMap, tap } from 'rxjs/operators';
 
 import { Constants } from '../entities/Constants';
+import { DeletionOutcome } from '../entities/management-api-v2';
 import { PagedResult } from '../entities/pagedResult';
 import { Application, ApplicationType } from '../entities/application/Application';
 import { SubscribedApi } from '../entities/application/SubscribedApi';
@@ -203,8 +204,11 @@ export class ApplicationService {
     return this.http.get<ApplicationLog>(`${this.constants.env.baseURL}/applications/${applicationId}/logs/${logId}${timestampInUrl}`);
   }
 
-  delete(applicationId: string): Observable<Application> {
-    return this.http.delete<Application>(`${this.constants.env.baseURL}/applications/${applicationId}/`);
+  archive(applicationId: string, acknowledged = false): Observable<DeletionOutcome | null> {
+    return this.http.post<DeletionOutcome | null>(
+      `${this.constants.env.v2BaseURL}/applications/${applicationId}/_archive${acknowledged ? '?acknowledged=true' : ''}`,
+      {},
+    );
   }
 
   create(application: CreateApplication): Observable<Application> {

@@ -197,6 +197,17 @@
               <mat-icon svgIcon="gio:cancel"></mat-icon>
             </button>
           }
+          @if (effectiveContext().canDeletePlans && element.notFoundInProviderSince) {
+            <button
+              mat-icon-button
+              aria-label="Delete the plan"
+              matTooltip="Delete the plan"
+              data-testid="plans_delete_plan_button"
+              (click)="actionSelected.emit({ action: 'DELETE', plan: element })"
+            >
+              <mat-icon svgIcon="gio:trash"></mat-icon>
+            </button>
+          }
         } @else {
           @if (element.status !== 'CLOSED') {
             <button

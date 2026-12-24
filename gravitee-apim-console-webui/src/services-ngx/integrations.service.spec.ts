@@ -66,6 +66,21 @@ describe('IntegrationsService', () => {
     });
   });
 
+  describe('delete federated APIs', () => {
+    it.each<any | jest.DoneCallback>([
+      [false, ''],
+      [true, '?acknowledged=true'],
+    ])('should call API with acknowledged %s', (acknowledged, query, done: jest.DoneCallback) => {
+      const response = { deleted: 1, skipped: 0, errors: 0 };
+      service.deleteFederatedAPIs('int', acknowledged).subscribe(res => {
+        expect(res).toEqual(response);
+        done();
+      });
+
+      httpTestingController.expectOne({ method: 'DELETE', url: `${url}/int/apis${query}` }).flush(response);
+    });
+  });
+
   describe('release a reserved CN', () => {
     it.each([true, false])('should call API with acknowledged %s', (acknowledged, done: jest.DoneCallback) => {
       const response = { released: acknowledged, commonName: 'cn' };

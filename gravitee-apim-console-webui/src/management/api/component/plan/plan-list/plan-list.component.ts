@@ -34,7 +34,7 @@ export interface PlanFilterState {
   selectedStatus: PlanStatus;
 }
 
-export type PlanActionType = 'PUBLISH' | 'DEPRECATE' | 'CLOSE' | 'DESIGN';
+export type PlanActionType = 'PUBLISH' | 'DEPRECATE' | 'CLOSE' | 'DESIGN' | 'DELETE';
 
 export interface PlanActionEvent {
   action: PlanActionType;
@@ -47,6 +47,8 @@ export interface PlanListContext {
   isV2Api?: boolean;
   /** Whether the user may open the Policy Studio of a plan; true when not given */
   canDesignPlans?: boolean;
+  /** Whether the user may delete a plan no longer found in the provider; false when not given */
+  canDeletePlans?: boolean;
   showDeployOnColumn?: boolean;
 }
 
@@ -87,6 +89,7 @@ export class PlanListComponent {
       canAddPlan: ctx.canAddPlan ?? true,
       isV2Api: ctx.isV2Api ?? false,
       canDesignPlans: ctx.canDesignPlans ?? true,
+      canDeletePlans: ctx.canDeletePlans ?? false,
       showDeployOnColumn: ctx.showDeployOnColumn ?? true,
     };
   });
