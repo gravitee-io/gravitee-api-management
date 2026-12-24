@@ -73,7 +73,7 @@ public class DeleteIngestedApisUseCase {
     public Output execute(Input input) {
         var apisToDelete = apiQueryService
             .search(
-                ApiSearchCriteria.builder().integrationId(input.integrationId).build(),
+                ApiSearchCriteria.builder().integrationId(input.integrationId).environmentId(input.auditInfo.environmentId()).build(),
                 null,
                 ApiFieldFilter.builder().pictureExcluded(true).definitionExcluded(true).build()
             )

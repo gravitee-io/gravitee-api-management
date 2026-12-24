@@ -762,7 +762,7 @@ public class ApiSubscriptionsResource extends AbstractResource {
         @PathParam("subscriptionId") String subscriptionId,
         CloseSubscriptionInGraviteeOnly closeSubscriptionInGraviteeOnly
     ) {
-        if (!isEnvironmentAdmin()) {
+        if (!canCloseInGraviteeOnly()) {
             throw new ForbiddenAccessException();
         }
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();

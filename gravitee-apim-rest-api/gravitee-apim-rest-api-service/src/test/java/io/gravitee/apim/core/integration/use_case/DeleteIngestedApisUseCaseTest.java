@@ -382,6 +382,25 @@ class DeleteIngestedApisUseCaseTest {
     }
 
     @Test
+    void should_not_delete_the_apis_of_another_environment() {
+        apiCrudServiceInMemory.initWith(
+            List.of(
+                ApiFixtures.aFederatedApi()
+                    .toBuilder()
+                    .environmentId("another-environment-id")
+                    .apiLifecycleState(Api.ApiLifecycleState.UNPUBLISHED)
+                    .build()
+            )
+        );
+        var auditInfo = AuditInfoFixtures.anAuditInfo(ORGANIZATION_ID, ENVIRONMENT_ID, USER_ID);
+
+        var output = useCase.execute(DeleteIngestedApisUseCase.Input.builder().integrationId(INTEGRATION_ID).auditInfo(auditInfo).build());
+
+        assertThat(output.deleted()).isZero();
+        assertThat(apiCrudServiceInMemory.storage()).hasSize(1);
+    }
+
+    @Test
     public void should_not_delete_published_api() {
         //given
         apiCrudServiceInMemory.initWith(List.of(ApiFixtures.aFederatedApi()));

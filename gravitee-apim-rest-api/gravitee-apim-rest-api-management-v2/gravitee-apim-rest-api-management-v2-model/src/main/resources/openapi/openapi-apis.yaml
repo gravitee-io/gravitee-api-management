@@ -2119,9 +2119,10 @@ paths:
                 Gravitee only, closed by the provider and not released, with a deletion in the provider not done yet, or
                 rejected after its subscribe was sent), the call is refused unless `acknowledged` is true.
 
-                With `closeInGraviteeOnly`, an environment admin closes in Gravitee only the federated subscriptions whose
-                close the provider cannot confirm, for example when the integration agent is offline; `acknowledged` must
-                then be true, or the call is refused with the list of the access requests that may remain in the provider.
+                With `closeInGraviteeOnly`, a user who also has the ENVIRONMENT_FEDERATED_SUBSCRIPTION[UPDATE] permission
+                closes in Gravitee only the federated subscriptions whose close the provider cannot confirm, for example when the
+                integration agent is offline; `acknowledged` must then be true, or the call is refused with the list of the access
+                requests that may remain in the provider.
             operationId: deleteIngestedApis
             parameters:
                 - name: closeInGraviteeOnly
@@ -2159,9 +2160,9 @@ paths:
                 Archive an application and close its subscriptions. The call is refused, nothing closed, while the provider
                 cannot confirm the close of one of its federated subscriptions.
 
-                With `closeInGraviteeOnly`, an environment admin closes in Gravitee only the federated subscriptions whose
-                close the provider cannot confirm; `acknowledged` must then be true, or the call is refused with the list
-                of the access requests that may remain in the provider.
+                With `closeInGraviteeOnly`, a user who also has the ENVIRONMENT_FEDERATED_SUBSCRIPTION[UPDATE] permission
+                closes in Gravitee only the federated subscriptions whose close the provider cannot confirm; `acknowledged` must
+                then be true, or the call is refused with the list of the access requests that may remain in the provider.
 
                 User must have APPLICATION_DEFINITION[DELETE] permission.
             operationId: archiveApplication
@@ -2694,7 +2695,7 @@ paths:
                 Without `acknowledged: true` nothing changes: the answer carries the warning and the access requests to remove
                 in the provider. With it, the subscription is closed, labelled and audited, and the access requests stay watched.
 
-                User must be an environment administrator and have the API_SUBSCRIPTION[UPDATE] permission.
+                User must have the API_SUBSCRIPTION[UPDATE] and ENVIRONMENT_FEDERATED_SUBSCRIPTION[UPDATE] permissions.
             operationId: closeApiSubscriptionInGraviteeOnly
             requestBody:
                 content:

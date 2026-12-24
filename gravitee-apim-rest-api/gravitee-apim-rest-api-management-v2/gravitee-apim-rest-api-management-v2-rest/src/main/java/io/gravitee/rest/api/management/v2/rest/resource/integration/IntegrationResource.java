@@ -360,7 +360,7 @@ public class IntegrationResource extends AbstractResource {
         @QueryParam("closeInGraviteeOnly") boolean closeInGraviteeOnly,
         @QueryParam("acknowledged") boolean acknowledged
     ) {
-        if (closeInGraviteeOnly && !isEnvironmentAdmin()) {
+        if (closeInGraviteeOnly && !canCloseInGraviteeOnly()) {
             throw new ForbiddenAccessException();
         }
         AuditInfo audit = getAuditInfo();

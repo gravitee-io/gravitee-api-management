@@ -55,17 +55,9 @@ class ApplicationsResource_ArchiveTest extends AbstractNonAdminApiResourceTest {
     @Autowired
     private ApplicationCrudServiceInMemory applicationCrudService;
 
-    // Static: the security context bound once per class calls hasRole on the first test instance.
-    private static boolean environmentAdmin;
-
     @Override
     protected String contextPath() {
         return "/environments/" + ENVIRONMENT + "/applications/" + APPLICATION + "/_archive";
-    }
-
-    @Override
-    protected boolean hasRole(String role) {
-        return environmentAdmin && "ENVIRONMENT:ADMIN".equals(role);
     }
 
     @BeforeEach
@@ -79,7 +71,6 @@ class ApplicationsResource_ArchiveTest extends AbstractNonAdminApiResourceTest {
     void resetService() {
         applicationCrudService.reset();
         reset(applicationService);
-        environmentAdmin = false;
     }
 
     @Test
@@ -122,7 +113,16 @@ class ApplicationsResource_ArchiveTest extends AbstractNonAdminApiResourceTest {
     }
 
     @Test
-    void should_refuse_closing_in_gravitee_only_to_a_caller_who_is_not_an_environment_administrator() {
+    void should_refuse_closing_in_gravitee_only_without_the_federated_subscription_permission() {
+        when(
+            permissionService.hasPermission(
+                any(),
+                eq(RolePermission.ENVIRONMENT_FEDERATED_SUBSCRIPTION),
+                eq(ENVIRONMENT),
+                eq(RolePermissionAction.UPDATE)
+            )
+        ).thenReturn(false);
+
         var response = rootTarget()
             .queryParam("closeInGraviteeOnly", true)
             .queryParam("acknowledged", true)
@@ -131,6 +131,7 @@ class ApplicationsResource_ArchiveTest extends AbstractNonAdminApiResourceTest {
 
         assertThat(response).hasStatus(FORBIDDEN_403).asError().hasMessage("You do not have sufficient rights to access this resource");
         verify(applicationService, never()).archive(any(), anyString(), anyBoolean(), anyBoolean());
+        assertThat(rootTarget().request().post(Entity.json(null))).hasStatus(NO_CONTENT_204);
     }
 
     @Test
@@ -163,9 +164,7 @@ class ApplicationsResource_ArchiveTest extends AbstractNonAdminApiResourceTest {
     }
 
     @Test
-    void should_let_an_environment_administrator_close_in_gravitee_only() {
-        environmentAdmin = true;
-
+    void should_close_in_gravitee_only_with_the_federated_subscription_permission() {
         var response = rootTarget()
             .queryParam("closeInGraviteeOnly", true)
             .queryParam("acknowledged", true)

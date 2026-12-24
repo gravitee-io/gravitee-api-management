@@ -1396,7 +1396,9 @@ public class IntegrationResourceTest extends AbstractResourceTest {
         @ParameterizedTest
         @EnumSource(value = Api.ApiLifecycleState.class, mode = EnumSource.Mode.EXCLUDE, names = { "PUBLISHED" })
         public void should_return_deleted_apis(Api.ApiLifecycleState apiLifecycleState) {
-            apiCrudServiceInMemory.initWith(List.of(ApiFixtures.aFederatedApi().toBuilder().apiLifecycleState(apiLifecycleState).build()));
+            apiCrudServiceInMemory.initWith(
+                List.of(ApiFixtures.aFederatedApi().toBuilder().environmentId(ENVIRONMENT).apiLifecycleState(apiLifecycleState).build())
+            );
 
             Response response = target.path("/apis").request().delete();
 
@@ -1405,7 +1407,11 @@ public class IntegrationResourceTest extends AbstractResourceTest {
 
         @Test
         void should_delete_a_subscription_closed_in_gravitee_only_only_with_the_acknowledgement() {
-            var api = ApiFixtures.aFederatedApi().toBuilder().apiLifecycleState(Api.ApiLifecycleState.UNPUBLISHED).build();
+            var api = ApiFixtures.aFederatedApi()
+                .toBuilder()
+                .environmentId(ENVIRONMENT)
+                .apiLifecycleState(Api.ApiLifecycleState.UNPUBLISHED)
+                .build();
             apiCrudServiceInMemory.initWith(List.of(api));
             planCrudServiceInMemory.initWith(List.of(PlanFixtures.aFederatedPlan()));
             subscriptionCrudServiceInMemory.initWith(
@@ -1441,8 +1447,12 @@ public class IntegrationResourceTest extends AbstractResourceTest {
         }
 
         @Test
-        void should_let_an_environment_administrator_close_in_gravitee_only_while_the_agent_is_offline() {
-            var api = ApiFixtures.aFederatedApi().toBuilder().apiLifecycleState(Api.ApiLifecycleState.UNPUBLISHED).build();
+        void should_close_in_gravitee_only_while_the_agent_is_offline() {
+            var api = ApiFixtures.aFederatedApi()
+                .toBuilder()
+                .environmentId(ENVIRONMENT)
+                .apiLifecycleState(Api.ApiLifecycleState.UNPUBLISHED)
+                .build();
             apiCrudServiceInMemory.initWith(List.of(api));
             planCrudServiceInMemory.initWith(List.of(PlanFixtures.aFederatedPlan()));
             subscriptionCrudServiceInMemory.initWith(
@@ -1484,7 +1494,11 @@ public class IntegrationResourceTest extends AbstractResourceTest {
 
         @Test
         void should_return_the_warning_on_the_broker_username_of_the_subscriptions_closed() {
-            var api = ApiFixtures.aFederatedApi().toBuilder().apiLifecycleState(Api.ApiLifecycleState.UNPUBLISHED).build();
+            var api = ApiFixtures.aFederatedApi()
+                .toBuilder()
+                .environmentId(ENVIRONMENT)
+                .apiLifecycleState(Api.ApiLifecycleState.UNPUBLISHED)
+                .build();
             var plan = PlanFixtures.aFederatedPlan();
             plan.setFederatedPlanDefinition(plan.getFederatedPlanDefinition().toBuilder().stableId("product-1").build());
             apiCrudServiceInMemory.initWith(List.of(api));
@@ -1540,7 +1554,13 @@ public class IntegrationResourceTest extends AbstractResourceTest {
         @Test
         public void should_return_skipped_apis() {
             apiCrudServiceInMemory.initWith(
-                List.of(ApiFixtures.aFederatedApi().toBuilder().apiLifecycleState(Api.ApiLifecycleState.PUBLISHED).build())
+                List.of(
+                    ApiFixtures.aFederatedApi()
+                        .toBuilder()
+                        .environmentId(ENVIRONMENT)
+                        .apiLifecycleState(Api.ApiLifecycleState.PUBLISHED)
+                        .build()
+                )
             );
 
             Response response = target.path("/apis").request().delete();
@@ -1562,7 +1582,9 @@ public class IntegrationResourceTest extends AbstractResourceTest {
 
         @Test
         public void should_return_errors() {
-            apiCrudServiceInMemory.initWith(List.of(ApiFixtures.aFederatedApi().toBuilder().apiLifecycleState(null).build()));
+            apiCrudServiceInMemory.initWith(
+                List.of(ApiFixtures.aFederatedApi().toBuilder().environmentId(ENVIRONMENT).apiLifecycleState(null).build())
+            );
 
             Response response = target.path("/apis").request().delete();
 

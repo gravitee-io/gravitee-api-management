@@ -35,6 +35,7 @@ import io.gravitee.rest.api.model.permissions.ApiPermission;
 import io.gravitee.rest.api.model.permissions.EnvironmentPermission;
 import io.gravitee.rest.api.model.permissions.Permission;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -62,6 +63,23 @@ class DefaultRoleEntityDefinitionTest {
         assertThat(ROLE_ENVIRONMENT_EDGE_MANAGER.getPermissions()).doesNotContainKey(clientCertificate);
         assertThat(ROLE_ENVIRONMENT_GAMMA_IDENTITY_ADMIN.getPermissions()).doesNotContainKey(clientCertificate);
         assertThat(ROLE_ENVIRONMENT_GAMMA_AUTHZ_ADMIN.getPermissions()).doesNotContainKey(clientCertificate);
+    }
+
+    @Test
+    void no_default_environment_role_grants_the_federated_subscription_permission() {
+        // The environment ADMIN system role holds every environment permission.
+        String federatedSubscription = EnvironmentPermission.FEDERATED_SUBSCRIPTION.getName();
+
+        assertThat(
+            List.of(
+                DEFAULT_ROLE_ENVIRONMENT_USER,
+                ROLE_ENVIRONMENT_API_PUBLISHER,
+                ROLE_ENVIRONMENT_FEDERATION_AGENT,
+                ROLE_ENVIRONMENT_EDGE_MANAGER,
+                ROLE_ENVIRONMENT_GAMMA_IDENTITY_ADMIN,
+                ROLE_ENVIRONMENT_GAMMA_AUTHZ_ADMIN
+            )
+        ).allSatisfy(role -> assertThat(role.getPermissions()).doesNotContainKey(federatedSubscription));
     }
 
     @Test

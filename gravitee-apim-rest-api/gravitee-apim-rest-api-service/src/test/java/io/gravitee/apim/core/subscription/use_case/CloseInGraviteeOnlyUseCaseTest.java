@@ -200,6 +200,19 @@ class CloseInGraviteeOnlyUseCaseTest {
     }
 
     @Test
+    void should_not_find_a_subscription_of_an_api_in_another_environment() {
+        apiCrudService.initWith(List.of(api.toBuilder().environmentId("another-environment-id").build()));
+
+        var thrown = catchThrowable(() ->
+            usecase.execute(new CloseInGraviteeOnlyUseCase.Input(api.getId(), SUBSCRIPTION_ID, true, AUDIT_INFO))
+        );
+
+        assertThat(thrown).isInstanceOf(SubscriptionNotFoundException.class);
+        assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getStatus()).isEqualTo(SubscriptionEntity.Status.ACCEPTED);
+        assertThat(auditCrudService.storage()).isEmpty();
+    }
+
+    @Test
     void should_refuse_while_the_provider_can_confirm_the_close() {
         var throwable = catchThrowable(() -> usecase.execute(input(true)));
 

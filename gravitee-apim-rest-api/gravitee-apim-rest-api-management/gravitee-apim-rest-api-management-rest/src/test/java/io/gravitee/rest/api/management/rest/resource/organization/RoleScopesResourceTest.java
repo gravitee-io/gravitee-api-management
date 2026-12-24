@@ -78,6 +78,7 @@ public class RoleScopesResourceTest extends AbstractResourceTest {
             "EDGE_CONFIGURATION",
             "ENTRYPOINT",
             "EXPLORER",
+            "FEDERATED_SUBSCRIPTION",
             "GROUP",
             "GUARDRAIL",
             "HITL_DECISIONS",

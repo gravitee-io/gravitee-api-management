@@ -31,7 +31,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-class ApiSubscriptionsResource_CloseInGraviteeOnlyEnvironmentAdminTest extends AbstractNonAdminApiResourceTest {
+class ApiSubscriptionsResource_CloseInGraviteeOnlyWithPermissionTest extends AbstractNonAdminApiResourceTest {
 
     private static final String SUBSCRIPTION = "my-subscription";
 
@@ -46,11 +46,6 @@ class ApiSubscriptionsResource_CloseInGraviteeOnlyEnvironmentAdminTest extends A
         return "/environments/" + ENVIRONMENT + "/apis/" + API + "/subscriptions/" + SUBSCRIPTION + "/_close-in-gravitee-only";
     }
 
-    @Override
-    protected boolean hasRole(String role) {
-        return "ENVIRONMENT:ADMIN".equals(role);
-    }
-
     @AfterEach
     void resetStores() {
         subscriptionCrudServiceInMemory.reset();
@@ -58,7 +53,7 @@ class ApiSubscriptionsResource_CloseInGraviteeOnlyEnvironmentAdminTest extends A
     }
 
     @Test
-    void should_let_an_environment_administrator_through() {
+    void should_let_a_caller_with_the_federated_subscription_permission_through() {
         apiCrudService.initWith(List.of(ApiFixtures.aFederatedApi().toBuilder().id(API).environmentId(ENVIRONMENT).build()));
         subscriptionCrudServiceInMemory.initWith(
             List.of(
