@@ -27,6 +27,9 @@ import {
   FederatedAPIsResponse,
   AsyncJobStatus,
   Integration,
+  CnReservationRelease,
+  SelfHostedDeclaration,
+  IntegrationHealth,
   IntegrationIngestionResponse,
   IntegrationPreview,
   IntegrationResponse,
@@ -80,6 +83,31 @@ export class IntegrationsService {
     return this.httpClient.get<Integration>(`${this.url}/${id}`).pipe(tap(integration => this.currentIntegration$.next(integration)));
   }
 
+  public getIntegrationHealth(id: string): Observable<IntegrationHealth> {
+    return this.httpClient.get<IntegrationHealth>(`${this.url}/${id}/health`);
+  }
+
+  /** Without the acknowledgement nothing changes: the answer is what to confirm. */
+  public releaseCnReservation(id: string, commonName: string, acknowledged: boolean): Observable<CnReservationRelease> {
+    return this.httpClient.post<CnReservationRelease>(`${this.url}/${id}/cn-reservations/_release`, { commonName, acknowledged });
+  }
+
+  public dismissWatchedAccess(id: string, subscriptionId: string): Observable<void> {
+    return this.httpClient.post<void>(`${this.url}/${id}/watched-accesses/${subscriptionId}/_dismiss`, null);
+  }
+
+  public declareSelfHostedBroker(id: string, messagingServiceId: string, acceptance: string): Observable<SelfHostedDeclaration> {
+    return this.httpClient.put<SelfHostedDeclaration>(this.selfHostedBrokerUrl(id, messagingServiceId), { acceptance });
+  }
+
+  public withdrawSelfHostedBroker(id: string, messagingServiceId: string): Observable<void> {
+    return this.httpClient.delete<void>(this.selfHostedBrokerUrl(id, messagingServiceId));
+  }
+
+  private selfHostedBrokerUrl(id: string, messagingServiceId: string): string {
+    return `${this.url}/${id}/self-hosted-brokers/${encodeURIComponent(messagingServiceId)}`;
+  }
+
   public createIntegration(payload: CreateIntegrationPayload): Observable<Integration> {
     return this.httpClient.post<Integration>(this.url, payload);
   }
@@ -100,8 +128,10 @@ export class IntegrationsService {
     return this.httpClient.get<FederatedAPIsResponse>(`${this.url}/${id}/apis?page=${page}&perPage=${size}`);
   }
 
-  public deleteFederatedAPIs(id: string): Observable<DeletedFederatedAPIsResponse> {
-    return this.httpClient.delete<DeletedFederatedAPIsResponse>(`${this.url}/${id}/apis`);
+  public deleteFederatedAPIs(id: string, acknowledged = false, closeInGraviteeOnly = false): Observable<DeletedFederatedAPIsResponse> {
+    return this.httpClient.delete<DeletedFederatedAPIsResponse>(`${this.url}/${id}/apis`, {
+      params: { ...(acknowledged && { acknowledged }), ...(closeInGraviteeOnly && { closeInGraviteeOnly }) },
+    });
   }
 
   public getPermissions(id: string): Observable<Record<string, string>> {

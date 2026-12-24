@@ -27,6 +27,8 @@
     <div class="loadingTemplate" data-testid="loader-spinner">
       <gio-loader />
     </div>
+  } @else if (!integration) {
+    <solace-integration-state [integrationId]="integrationId" />
   } @else {
     <!-- Integration card -->
     <mat-card>
@@ -80,6 +82,10 @@
         }
       </div>
     </mat-card>
+
+    @if (integration.provider === SOLACE_PROVIDER) {
+      <solace-integration-state [integrationId]="integrationId" [integration]="integration" (changed)="readIntegrationAgain()" />
+    }
 
     <!-- Integration APIs list -->
     <mat-card>

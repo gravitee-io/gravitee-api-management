@@ -94,6 +94,14 @@
     <th mat-header-cell *matHeaderCellDef id="type">Type</th>
     <td mat-cell *matCellDef="let element">
       {{ element.securityTypeLabel || element.mode }}
+      @if (element.notFoundInProviderSince) {
+        <div class="mat-caption" data-testid="plan-not-found-in-provider">
+          Plan not found in the latest product version since {{ element.notFoundInProviderSince | date: 'mediumDate' }}
+        </div>
+      }
+      @if (element.certificateOnlyAccess) {
+        <div class="mat-caption" data-testid="plan-certificate-only-access">{{ element.certificateOnlyAccess }}</div>
+      }
     </td>
   </ng-container>
 
@@ -187,6 +195,17 @@
               (click)="actionSelected.emit({ action: 'CLOSE', plan: element })"
             >
               <mat-icon svgIcon="gio:cancel"></mat-icon>
+            </button>
+          }
+          @if (effectiveContext().canDeletePlans && element.notFoundInProviderSince) {
+            <button
+              mat-icon-button
+              aria-label="Delete the plan"
+              matTooltip="Delete the plan"
+              data-testid="plans_delete_plan_button"
+              (click)="actionSelected.emit({ action: 'DELETE', plan: element })"
+            >
+              <mat-icon svgIcon="gio:trash"></mat-icon>
             </button>
           }
         } @else {

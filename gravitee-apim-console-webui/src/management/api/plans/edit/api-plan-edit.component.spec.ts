@@ -824,7 +824,21 @@ describe('ApiPlanEditComponent', () => {
       const stepper = await loader.getHarness(MatStepperHarness);
       const stepLabels = await stepper.getSteps().then(steps => Promise.all(steps.map(s => s.getLabel())));
       expect(stepLabels).toEqual(['General']);
+      expect(fixture.nativeElement.querySelector('[data-testid="plan-certificate-only-access"]')).toBeNull();
     });
+  });
+
+  it('should say on a federated plan that certificate-only access is not checked on all brokers', () => {
+    const message = 'Gravitee does not check certificate-only access on all brokers';
+    const plan = fakePlanFederated({ apiId: API_ID, certificateOnlyAccess: message });
+    configureTestingModule(plan.id);
+    fixture.detectChanges();
+    expectApiGetRequest(fakeApiFederated({ id: API_ID }));
+    expectPlanGetRequest(API_ID, plan);
+
+    expect(fixture.nativeElement.querySelector('[data-testid="plan-certificate-only-access"]').textContent).toContain(message);
+    // The groups and the documentation pages of the form are not under test
+    httpTestingController.match(() => true);
   });
 
   function expectApiGetRequest(api: Api) {

@@ -230,6 +230,14 @@
       }
     </mat-card-header>
     <mat-card-content>
+      @if (certificateDeletionWarning) {
+        <gio-banner-warning role="alert" data-testid="certificate-deletion-warning">
+          {{ certificateDeletionWarning }}
+          <div gioBannerAction>
+            <button mat-stroked-button (click)="certificateDeletionWarning = undefined">Dismiss warning</button>
+          </div>
+        </gio-banner-warning>
+      }
       @if (certificates.length > 0) {
         <table mat-table [dataSource]="certificates" class="tls-card__table" aria-label="Client certificates table">
           <ng-container matColumnDef="name">
@@ -242,8 +250,18 @@
             <td mat-cell *matCellDef="let cert">{{ cert.createdAt | date: 'medium' }}</td>
           </ng-container>
 
+          <ng-container matColumnDef="graviteeDates">
+            <th mat-header-cell *matHeaderCellDef>Active in Gravitee</th>
+            <td mat-cell *matCellDef="let cert">
+              @if (cert.startsAt) {
+                <div>From {{ cert.startsAt | date: 'medium' }}</div>
+              }
+              <div>{{ cert.endsAt ? 'Until ' + (cert.endsAt | date: 'medium') : 'No end date' }}</div>
+            </td>
+          </ng-container>
+
           <ng-container matColumnDef="endsAt">
-            <th mat-header-cell *matHeaderCellDef>Expiry date and time</th>
+            <th mat-header-cell *matHeaderCellDef>Certificate expiry (X.509)</th>
             <td mat-cell *matCellDef="let cert">
               {{ cert.certificateExpiration ? (cert.certificateExpiration | date: 'medium') : '—' }}
             </td>

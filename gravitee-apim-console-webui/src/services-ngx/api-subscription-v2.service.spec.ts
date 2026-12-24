@@ -281,6 +281,40 @@ describe('ApiSubscriptionV2Service', () => {
     });
   });
 
+  describe('closeInGraviteeOnly', () => {
+    it.each<any | jest.DoneCallback>([[false], [true]])('should call API with acknowledged %s', (acknowledged, done: jest.DoneCallback) => {
+      const answer = { closed: acknowledged, warning: 'Access may remain', accessRequests: [{ subscriptionId: 'my-subscription' }] };
+      apiSubscriptionV2Service.closeInGraviteeOnly('my-subscription', API_ID, acknowledged).subscribe(response => {
+        expect(response).toEqual(answer);
+        done();
+      });
+
+      const req = httpTestingController.expectOne({
+        url: `${CONSTANTS_TESTING.env.v2BaseURL}/apis/${API_ID}/subscriptions/my-subscription/_close-in-gravitee-only`,
+        method: 'POST',
+      });
+      expect(req.request.body).toEqual({ acknowledged });
+      req.flush(answer);
+    });
+  });
+
+  describe.each(['recreate', 'release'] as const)('%s', action => {
+    it('should call API', done => {
+      const subscription = fakeSubscription({ id: 'my-subscription' });
+      apiSubscriptionV2Service[action]('my-subscription', API_ID).subscribe(response => {
+        expect(response).toEqual(subscription);
+        done();
+      });
+
+      const req = httpTestingController.expectOne({
+        url: `${CONSTANTS_TESTING.env.v2BaseURL}/apis/${API_ID}/subscriptions/my-subscription/_${action}`,
+        method: 'POST',
+      });
+      expect(req.request.body).toEqual({});
+      req.flush(subscription);
+    });
+  });
+
   describe('verify', () => {
     it('should call the endpoint', done => {
       const apiId = 'my-api-id';

@@ -21,6 +21,9 @@
     Plan
   </span>
 </div>
+@if (certificateOnlyAccess) {
+  <gio-banner-info data-testid="plan-certificate-only-access">{{ certificateOnlyAccess }}</gio-banner-info>
+}
 <form *ngIf="planForm && planMenuItem" autocomplete="off" gioFormFocusInvalid [formGroup]="planForm" (ngSubmit)="onSubmit()">
   <mat-card>
     <api-plan-form

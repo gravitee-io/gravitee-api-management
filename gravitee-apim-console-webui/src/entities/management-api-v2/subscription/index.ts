@@ -20,6 +20,7 @@ export * from './subscription';
 export * from './subscription.fixture';
 export * from './subscriptionConsumerConfiguration';
 export * from './subscriptionConsumerStatus';
+export * from './subscriptionProviderAccess';
 export * from './subscriptionStatus';
 export * from './updateSubscription';
 export * from './verifySubscription';

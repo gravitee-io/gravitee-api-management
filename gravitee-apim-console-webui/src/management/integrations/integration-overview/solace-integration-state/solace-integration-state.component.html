@@ -1,0 +1,330 @@
+<!--
+
+    Copyright (C) 2015 The Gravitee team (http://gravitee.io)
+
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+            http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+
+-->
+@if (visible()) {
+  <mat-card>
+    <mat-card-header>
+      <h3 class="title">Solace state</h3>
+    </mat-card-header>
+    <mat-card-content>
+      <h4>Agent</h4>
+      <dl class="gio-description-list">
+        <dt>mTLS</dt>
+        <dd data-testid="solace-mtls">{{ mtls() }}</dd>
+
+        <dt>Problems</dt>
+        <dd data-testid="solace-agent-problems">
+          @if (!integration()) {
+            {{ couldNotBeLoaded }}
+          } @else if (agentProblems().length) {
+            <ul>
+              @for (problem of agentProblems(); track problem) {
+                <li>{{ problem }}</li>
+              }
+            </ul>
+          } @else {
+            None
+          }
+        </dd>
+
+        <dt>Integration held</dt>
+        <dd data-testid="solace-held-since">
+          {{ healthGap() ?? (health().heldSince ? 'For ' + age(health().heldSince) : 'Not held') }}
+        </dd>
+
+        <dt>Unable to sync statuses</dt>
+        <dd data-testid="solace-could-not-sync-since">
+          {{ healthGap() ?? (health().couldNotSyncSince ? 'For ' + age(health().couldNotSyncSince) : 'No') }}
+        </dd>
+
+        <dt>Oldest status read</dt>
+        <dd data-testid="solace-oldest-read">{{ healthGap() ?? oldestRead() }}</dd>
+
+        <dt>Default plan types</dt>
+        <dd data-testid="solace-default-plan-types">{{ defaultPlanTypes() }}</dd>
+      </dl>
+
+      <h4>Plans not found in the latest product version</h4>
+      <div data-testid="solace-plans-not-found">
+        @if (healthGap(); as gap) {
+          {{ gap }}
+        } @else if (unavailable('PLANS_NOT_FOUND')) {
+          {{ couldNotBeLoaded }}
+        } @else {
+          <ul>
+            @for (plan of health().plansNotFound; track plan.planId) {
+              <li>
+                <a [routerLink]="['../../apis', plan.apiId, 'plans', plan.planId]">{{ plan.planName }}</a>
+                @if (plan.since) {
+                  for {{ age(plan.since) }}
+                }
+                <div>
+                  @if (plan.subscriptionIds?.length) {
+                    Subscriptions:
+                    @for (id of plan.subscriptionIds; track id) {
+                      <a [routerLink]="['../../apis', plan.apiId, 'subscriptions', id]">{{ id }}</a
+                      >{{ ' ' }}
+                    }
+                  } @else {
+                    No open subscription
+                  }
+                </div>
+              </li>
+            } @empty {
+              <li>None</li>
+            }
+          </ul>
+        }
+      </div>
+
+      <h4>mTLS subscriptions</h4>
+      <div data-testid="solace-subscriptions">
+        @if (healthGap(); as gap) {
+          {{ gap }}
+        } @else {
+          <dl class="gio-description-list">
+            <dt>Pending, accepted or paused</dt>
+            <dd data-testid="solace-mtls-subscriptions">{{ health().federatedMtlsSubscriptions }}</dd>
+            @for (count of subscriptionCounts(); track count.id) {
+              <dt>{{ count.label }}</dt>
+              <dd [attr.data-testid]="'solace-' + count.id">{{ count.value }}</dd>
+            }
+          </dl>
+        }
+      </div>
+
+      <h4>Solace access left to remove</h4>
+      @if (resultUnknown() === 'dismissal') {
+        <ng-container [ngTemplateOutlet]="answerLost" />
+      }
+      <div data-testid="solace-left-to-remove">
+        @if (healthGap(); as gap) {
+          {{ gap }}
+        } @else if (unavailable('ACCESSES_LEFT_TO_REMOVE')) {
+          {{ couldNotBeLoaded }}
+        } @else {
+          <ul>
+            @for (access of leftToRemove(); track $index) {
+              <li>{{ access }}</li>
+            }
+            @for (access of toRemoveByHand(); track access.subscriptionId) {
+              <li>
+                {{ access.text }}
+                @if (canAdminister && access.identityConfirmed === false) {
+                  <button
+                    mat-button
+                    type="button"
+                    [attr.aria-label]="'Dismiss access request ' + access.accessRequestId"
+                    [disabled]="acting()"
+                    disabledInteractive
+                    (click)="dismissWatched(access.subscriptionId, access.accessRequestId)"
+                  >
+                    Dismiss
+                  </button>
+                }
+              </li>
+            }
+            @if (!leftToRemove().length && !toRemoveByHand().length) {
+              <li>None</li>
+            }
+          </ul>
+        }
+      </div>
+
+      <h4>Certificate-only access</h4>
+      <dl class="gio-description-list">
+        <dt>Approvals held for more than 1 hour</dt>
+        <dd data-testid="solace-held-approvals">
+          @if (healthGap(); as gap) {
+            {{ gap }}
+          } @else {
+            {{ stuck(health().heldApprovals) }}{{ health().heldApprovals?.count ? '. Certificate-only access is not confirmed.' : '' }}
+          }
+        </dd>
+      </dl>
+      <div data-testid="solace-certificate-only">
+        @if (!integration()) {
+          {{ couldNotBeLoaded }}
+        } @else {
+          <ul>
+            @for (product of products(); track product.productId) {
+              <li>
+                Product {{ product.productId }}: {{ product.confirmed ? 'confirmed' : 'not confirmed' }}
+                @if (product.notCheckedOnAllBrokers) {
+                  <div>{{ product.notCheckedOnAllBrokers }}</div>
+                }
+                @for (broker of product.brokers; track $index) {
+                  <div>
+                    {{ broker.message }}{{ broker.since ? ', for ' + age(broker.since) : '' }}
+                    @if (canAdminister && broker.issue === 'NOT_RESOLVED' && broker.messagingServiceId) {
+                      <button
+                        mat-button
+                        type="button"
+                        [attr.aria-label]="'Declare self-hosted ' + broker.messagingServiceId"
+                        [disabled]="savingDeclaration()"
+                        (click)="declareSelfHosted(broker.messagingServiceId)"
+                      >
+                        Declare self-hosted
+                      </button>
+                    }
+                  </div>
+                }
+                @for (read of product.brokerReads; track $index) {
+                  <div data-testid="solace-broker-read">
+                    {{ brokerName(read) }}: basic authentication
+                    @if (!read.basicAuthentication) {
+                      could not be read
+                    } @else {
+                      {{ read.basicAuthentication === 'ENABLED' ? 'enabled' : 'disabled'
+                      }}{{
+                        read.source && read.readAt
+                          ? ', read from ' +
+                            (read.source === 'BROKER' ? 'the broker' : 'Mission Control') +
+                            ' on ' +
+                            (read.readAt | date: 'medium')
+                          : ', source and time not reported by the agent'
+                      }}
+                    }
+                    {{ read.message ? '. ' + read.message : '' }}
+                  </div>
+                }
+              </li>
+            } @empty {
+              <li>No product read by the agent yet</li>
+            }
+          </ul>
+        }
+      </div>
+
+      @if (state().selfHostedDeclarations?.length) {
+        <h4>Brokers declared self-hosted</h4>
+        <dl class="gio-description-list">
+          <dt>Products declared self-hosted</dt>
+          <dd data-testid="solace-self-hosted-products">{{ state().selfHostedProductCount ?? 0 }}</dd>
+          <dt>Declarations dropped</dt>
+          <dd data-testid="solace-self-hosted-dropped">{{ state().selfHostedDroppedCount ?? 0 }}</dd>
+        </dl>
+        <ul data-testid="solace-self-hosted">
+          @for (declaration of state().selfHostedDeclarations; track declaration.messagingServiceId) {
+            <li>
+              {{ declaration.messagingServiceId }}, declared by
+              {{ declaration.declaredByName ?? declaration.declaredBy ?? 'an unknown user'
+              }}{{ declaration.declaredAt ? ' on ' + (declaration.declaredAt | date: 'medium') : '' }}.
+              @if (declaration.droppedAt) {
+                Dropped on {{ declaration.droppedAt | date: 'medium' }}: the broker resolves in Solace Cloud.
+              } @else if (canAdminister) {
+                <button
+                  mat-button
+                  type="button"
+                  [attr.aria-label]="'Withdraw the self-hosted declaration of ' + declaration.messagingServiceId"
+                  [disabled]="savingDeclaration()"
+                  (click)="withdrawSelfHosted(declaration.messagingServiceId)"
+                >
+                  Withdraw
+                </button>
+              }
+              <div class="acceptance">{{ declaration.acceptance }}</div>
+            </li>
+          }
+        </ul>
+      }
+
+      <h4>Certificate CNs reserved in the organization</h4>
+      @if (resultUnknown() === 'release') {
+        <ng-container [ngTemplateOutlet]="answerLost" />
+      }
+      <div data-testid="solace-reserved-cns">
+        @if (healthGap(); as gap) {
+          {{ gap }}
+        } @else if (unavailable('RESERVED_CNS')) {
+          {{ couldNotBeLoaded }}
+        } @else {
+          <ul>
+            @for (cn of health().reservedCns; track cn.commonName) {
+              <li>
+                {{ cn.commonName }}, held by
+                @if (cn.applicationId) {
+                  <a [routerLink]="['../../applications', cn.applicationId]">{{ cn.applicationName ?? cn.applicationId }}</a>
+                } @else {
+                  an application you cannot see
+                }
+                @if (canAdminister) {
+                  <button
+                    mat-button
+                    type="button"
+                    [attr.aria-label]="'Release CN ' + cn.commonName"
+                    [disabled]="acting()"
+                    disabledInteractive
+                    (click)="releaseCn(cn.commonName)"
+                  >
+                    Release CN
+                  </button>
+                }
+              </li>
+            } @empty {
+              <li>None</li>
+            }
+          </ul>
+        }
+      </div>
+      <dl class="gio-description-list">
+        <dt>Reserved from other environments</dt>
+        <dd data-testid="solace-reserved-elsewhere">
+          {{ healthGap() ?? (unavailable('RESERVED_CNS') ? couldNotBeLoaded : (health().reservedElsewhere ?? 0)) }}
+        </dd>
+      </dl>
+
+      <h4>OAuth2 client ids that begin with the reserved prefix</h4>
+      <div data-testid="solace-reserved-prefix">
+        @if (reservedPrefixUnavailable()) {
+          {{ couldNotBeLoaded }}
+        } @else if (reservedPrefixCount()) {
+          {{ reservedPrefixCount() }} in this environment.
+          @if ((integration().reservedPrefixClientIds?.length ?? 0) < reservedPrefixCount()) {
+            Only those of applications you can see are listed.
+          }
+          <ul>
+            @for (client of integration().reservedPrefixClientIds; track client.applicationId) {
+              <li>
+                {{ client.clientId }}, used by
+                <a [routerLink]="['../../applications', client.applicationId]">{{ client.applicationName ?? client.applicationId }}</a>
+              </li>
+            }
+          </ul>
+        } @else {
+          None
+        }
+      </div>
+    </mat-card-content>
+  </mat-card>
+}
+
+<ng-template #answerLost>
+  <gio-banner-warning role="alert" data-testid="solace-result-unknown">
+    The result is not known
+    <span gioBannerBody>
+      The answer to the last {{ resultUnknown() }} was lost.
+      @if (acting()) {
+        Reading the state again. If this message stays, reload the page.
+      } @else if (healthGap()) {
+        The state could not be read again. Reload the page.
+      } @else {
+        The list was read after the {{ resultUnknown() }} was sent: check it before you try again.
+      }
+    </span>
+  </gio-banner-warning>
+</ng-template>

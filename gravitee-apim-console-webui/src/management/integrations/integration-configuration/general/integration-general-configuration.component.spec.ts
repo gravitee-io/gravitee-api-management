@@ -307,6 +307,124 @@ describe('IntegrationGeneralConfigurationComponent', (): void => {
         'Federated APIs have been deleted.\n' + '  • Deleted: 5\n' + '  • Not deleted: 1\n' + '  • Errors: 1',
       );
     });
+
+    describe('when access may remain in Solace', () => {
+      const DELETE_URL = `${CONSTANTS_TESTING.env.v2BaseURL}/integrations/idToDelete123/apis`;
+      const NOTICE = 'Any mTLS subscription to a Solace API is closed too.';
+      const dialog = () => TestbedHarnessEnvironment.documentRootLoader(fixture).getHarness(GioConfirmDialogHarness);
+      const openDialog = async (provider = 'solace', ...permissions: string[]) => {
+        jest.clearAllMocks();
+        await init(['environment-api-d', 'integration-definition-d', ...permissions]);
+        expectIntegrationGetRequest(fakeIntegration({ id: 'idToDelete123', provider }));
+        expectFederatedAPIsGetRequest([fakeFederatedAPI()]);
+        await (await componentHarness.getDeleteFederatedApisButton()).click();
+      };
+      const refuse = () =>
+        httpTestingController
+          .expectOne(DELETE_URL)
+          .flush(
+            { message: 'Access may remain', technicalCode: 'subscription.acknowledgementRequired' },
+            { status: 400, statusText: 'Bad Request' },
+          );
+
+      it.each([
+        ['solace', true],
+        ['aws', false],
+      ])('should say what happens to the broker client usernames of a %s integration: %s', async (provider, warned) => {
+        await openDialog(provider);
+
+        const text = await (await (await dialog()).host()).text();
+        expect(text.includes(NOTICE)).toEqual(warned);
+        expect(text.includes('The broker client username may be deleted')).toEqual(warned);
+      });
+
+      it('should delete with the acknowledgement the API asks for', async () => {
+        await openDialog();
+        await (await dialog()).confirm();
+        refuse();
+
+        await (await dialog()).confirm();
+        httpTestingController.expectOne(`${DELETE_URL}?acknowledged=true`).flush({ deleted: 1, skipped: 0, errors: 0 });
+        expectFederatedAPIsGetRequest([]);
+        expect(fakeSnackBarService.success).toHaveBeenCalledWith(expect.stringContaining('Deleted: 1'));
+        expect(fixture.componentInstance.isLoading).toBe(false);
+      });
+
+      it('should change nothing when the acknowledgement is not given', async () => {
+        await openDialog();
+        await (await dialog()).confirm();
+        refuse();
+        expect(fixture.componentInstance.isLoading).toBe(true);
+
+        await (await dialog()).cancel();
+        expect(fixture.componentInstance.isLoading).toBe(false);
+        expect(fakeSnackBarService.error).not.toHaveBeenCalled();
+      });
+
+      describe('when Solace cannot confirm a close', () => {
+        const refuseClose = () =>
+          httpTestingController
+            .expectOne(DELETE_URL)
+            .flush(
+              { message: 'Still active', technicalCode: 'subscription.closeRefusedByProvider' },
+              { status: 400, statusText: 'Bad Request' },
+            );
+
+        it('should offer to close in Gravitee only to a user with the permission', async () => {
+          await openDialog('solace', 'environment-federated_subscription-u');
+          await (await dialog()).confirm();
+          refuseClose();
+
+          await (await dialog()).confirm();
+          httpTestingController
+            .expectOne(`${DELETE_URL}?closeInGraviteeOnly=true`)
+            .flush(
+              { message: 'Access may remain', technicalCode: 'subscription.acknowledgementRequired' },
+              { status: 400, statusText: 'Bad Request' },
+            );
+          await (await dialog()).confirm();
+          httpTestingController
+            .expectOne(`${DELETE_URL}?acknowledged=true&closeInGraviteeOnly=true`)
+            .flush({ deleted: 1, skipped: 0, errors: 0 });
+          expectFederatedAPIsGetRequest([]);
+          expect(fakeSnackBarService.success).toHaveBeenCalledWith(expect.stringContaining('Deleted: 1'));
+          expect(fixture.componentInstance.isLoading).toBe(false);
+        });
+
+        it.each([[[]], [['environment-federated_subscription-r']]])(
+          'should only show the message to a user with the extra permissions %j',
+          async (permissions: string[]) => {
+            await openDialog('solace', ...permissions);
+            await (await dialog()).confirm();
+            refuseClose();
+
+            expect(await TestbedHarnessEnvironment.documentRootLoader(fixture).getAllHarnesses(GioConfirmDialogHarness)).toHaveLength(0);
+            expect(fakeSnackBarService.error).toHaveBeenCalledWith('Something went wrong! Still active');
+            expect(fixture.componentInstance.isLoading).toBe(false);
+          },
+        );
+      });
+
+      it('should show the message of a refusal', async () => {
+        await openDialog();
+        await (await dialog()).confirm();
+        httpTestingController.expectOne(DELETE_URL).flush({ message: 'Refused' }, { status: 400, statusText: 'Bad Request' });
+
+        expect(fakeSnackBarService.error).toHaveBeenCalledWith('Something went wrong! Refused');
+        expect(fixture.componentInstance.isLoading).toBe(false);
+      });
+
+      it('should read the APIs again when the answer is lost', async () => {
+        await openDialog();
+        await (await dialog()).confirm();
+        httpTestingController.expectOne(DELETE_URL).flush(null, { status: 504, statusText: 'Gateway Timeout' });
+
+        expect(fakeSnackBarService.error).toHaveBeenCalledWith(expect.stringContaining('The result is not known'));
+        expectFederatedAPIsGetRequest([]);
+        expect(fixture.componentInstance.hasFederatedAPIs).toBe(false);
+        expect(fixture.componentInstance.isLoading).toBe(false);
+      });
+    });
   });
 
   function expectIntegrationDeleteRequest(id: string): void {
