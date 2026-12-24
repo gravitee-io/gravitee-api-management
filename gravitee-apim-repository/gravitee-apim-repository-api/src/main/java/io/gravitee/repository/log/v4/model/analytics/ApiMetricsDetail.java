@@ -37,10 +37,14 @@ public class ApiMetricsDetail {
     String planId;
     String subscriptionId;
     String gateway;
+    /** Tenant the handling gateway was started with. Absent when that gateway has none. */
+    String tenant;
     String uri;
     int status;
-    long requestContentLength;
-    long responseContentLength;
+    /** Null when the document does not carry a length. A present 0 is an empty body that was measured. */
+    Long requestContentLength;
+    /** Null when the document does not carry a length. A present 0 is an empty body that was measured. */
+    Long responseContentLength;
     String remoteAddress;
     String user;
     long gatewayLatency;

@@ -947,6 +947,7 @@ paths:
                                         gateway: "gw-eu-1"
                                         gatewayHostname: "gateway-eu-west-1.example.com"
                                         gatewayIp: "10.0.1.42"
+                                        tenant: "europe"
                                         remoteAddress: "203.0.113.42"
                                         requestContentLength: 0
                                         responseContentLength: 256
@@ -3481,6 +3482,10 @@ components:
                     type: string
                     description: IP address of the gateway instance (enriched server-side).
                     example: "10.0.1.42"
+                tenant:
+                    type: string
+                    description: Tenant the gateway that handled the request was started with. Absent when that gateway has no tenant.
+                    example: "europe"
                 remoteAddress:
                     type: string
                     description: IP address of the client.
@@ -3495,11 +3500,11 @@ components:
                 requestContentLength:
                     type: integer
                     format: int64
-                    description: Content length of the client request body in bytes.
+                    description: Content length of the client request body in bytes. Absent when the log does not carry a length. A present 0 is an empty body that was measured.
                 responseContentLength:
                     type: integer
                     format: int64
-                    description: Content length of the response body in bytes.
+                    description: Content length of the response body in bytes. Absent when the log does not carry a length. A present 0 is an empty body that was measured.
                 gatewayLatency:
                     type: integer
                     format: int64

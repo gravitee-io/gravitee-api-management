@@ -21,9 +21,12 @@ import static io.gravitee.gamma.rest.resources.observability.ObservabilityOpenAp
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.gravitee.gamma.rest.core.observability.logs.model.LogDetail;
 import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -59,5 +62,24 @@ class LogsSchemaTest {
             "customMetrics",
             "additionalMetrics"
         );
+    }
+
+    @Test
+    void should_omit_an_absent_tenant_and_content_length_and_write_them_when_present() throws Exception {
+        var mapper = new ObjectMapper();
+
+        JsonNode absent = mapper.valueToTree(LogDetailDto.from(LogDetail.builder().requestId("req-1").build()));
+        assertThat(absent.has("tenant")).isFalse();
+        assertThat(absent.has("requestContentLength")).isFalse();
+        assertThat(absent.has("responseContentLength")).isFalse();
+
+        JsonNode present = mapper.valueToTree(
+            LogDetailDto.from(
+                LogDetail.builder().requestId("req-1").tenant("europe").requestContentLength(0L).responseContentLength(18L).build()
+            )
+        );
+        assertThat(present.get("tenant").asText()).isEqualTo("europe");
+        assertThat(present.get("requestContentLength").asLong()).isZero();
+        assertThat(present.get("responseContentLength").asLong()).isEqualTo(18L);
     }
 }
