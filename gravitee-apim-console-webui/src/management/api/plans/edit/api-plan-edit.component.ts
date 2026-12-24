@@ -53,6 +53,7 @@ export class ApiPlanEditComponent implements OnInit, OnDestroy {
   public currentPlanStatus: PlanStatus;
   public hasTcpListeners;
   public isNative: boolean = false;
+  public certificateOnlyAccess?: string;
 
   private originalPlan?: Plan;
 
@@ -87,6 +88,7 @@ export class ApiPlanEditComponent implements OnInit, OnDestroy {
         tap((plan: Plan) => {
           this.originalPlan = plan;
           this.currentPlanStatus = plan?.status;
+          this.certificateOnlyAccess = plan?.definitionVersion === 'FEDERATED' ? plan.certificateOnlyAccess : undefined;
           this.planForm = new UntypedFormGroup({
             plan: new UntypedFormControl({
               value: plan,

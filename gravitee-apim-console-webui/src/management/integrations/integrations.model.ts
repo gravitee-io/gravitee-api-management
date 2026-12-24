@@ -74,6 +74,21 @@ export interface IntegrationAgentState {
   statusSyncFailure?: string;
   defaultPlanTypes?: PlanSecurityType[];
   certificateOnlyAccess?: CertificateOnlyAccess[];
+  /** The dropped ones too. */
+  selfHostedDeclarations?: SelfHostedDeclaration[];
+  selfHostedProductCount?: number;
+  selfHostedDroppedCount?: number;
+}
+
+export interface SelfHostedDeclaration {
+  messagingServiceId: string;
+  declaredBy?: string;
+  /** Absent when the user could not be read. */
+  declaredByName?: string;
+  declaredAt?: string;
+  acceptance?: string;
+  /** Set once the broker resolves in Solace Cloud: the declaration no longer holds. */
+  droppedAt?: string;
 }
 
 export interface CertificateOnlyAccess {

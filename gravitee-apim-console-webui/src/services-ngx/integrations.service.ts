@@ -28,6 +28,7 @@ import {
   AsyncJobStatus,
   Integration,
   CnReservationRelease,
+  SelfHostedDeclaration,
   IntegrationHealth,
   IntegrationIngestionResponse,
   IntegrationPreview,
@@ -89,6 +90,18 @@ export class IntegrationsService {
   /** Without the acknowledgement nothing changes: the answer is what to confirm. */
   public releaseCnReservation(id: string, commonName: string, acknowledged: boolean): Observable<CnReservationRelease> {
     return this.httpClient.post<CnReservationRelease>(`${this.url}/${id}/cn-reservations/_release`, { commonName, acknowledged });
+  }
+
+  public declareSelfHostedBroker(id: string, messagingServiceId: string, acceptance: string): Observable<SelfHostedDeclaration> {
+    return this.httpClient.put<SelfHostedDeclaration>(this.selfHostedBrokerUrl(id, messagingServiceId), { acceptance });
+  }
+
+  public withdrawSelfHostedBroker(id: string, messagingServiceId: string): Observable<void> {
+    return this.httpClient.delete<void>(this.selfHostedBrokerUrl(id, messagingServiceId));
+  }
+
+  private selfHostedBrokerUrl(id: string, messagingServiceId: string): string {
+    return `${this.url}/${id}/self-hosted-brokers/${encodeURIComponent(messagingServiceId)}`;
   }
 
   public createIntegration(payload: CreateIntegrationPayload): Observable<Integration> {

@@ -15,7 +15,7 @@
  */
 import { DatePipe, formatDate } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, LOCALE_ID, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, LOCALE_ID, output, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -24,15 +24,24 @@ import { RouterLink } from '@angular/router';
 import { GioBannerModule, GioConfirmDialogComponent, GioConfirmDialogData } from '@gravitee/ui-particles-angular';
 import { escape } from 'lodash';
 import moment from 'moment';
-import { EMPTY, merge, of, Subject } from 'rxjs';
+import { EMPTY, merge, Observable, of, Subject } from 'rxjs';
 import { catchError, filter, finalize, map, switchMap, tap } from 'rxjs/operators';
+
+import {
+  DeclareSelfHostedDialogComponent,
+  DeclareSelfHostedDialogData,
+} from './declare-self-hosted-dialog/declare-self-hosted-dialog.component';
 
 import { PlanSecurityType } from '../../../../entities/management-api-v2';
 import { IntegrationsService } from '../../../../services-ngx/integrations.service';
 import { SnackBarService } from '../../../../services-ngx/snack-bar.service';
 import { GioPermissionService } from '../../../../shared/components/gio-permission/gio-permission.service';
 import { GioRoleService } from '../../../../shared/components/gio-role/gio-role.service';
-import { COULD_NOT_BE_LOADED, isAnswerLost } from '../../../api/subscriptions/components/federated-access/federated-access';
+import {
+  COULD_NOT_BE_LOADED,
+  deletionErrorMessage,
+  isAnswerLost,
+} from '../../../api/subscriptions/components/federated-access/federated-access';
 import {
   ApiIntegration,
   BrokerRead,
@@ -78,13 +87,15 @@ export class SolaceIntegrationStateComponent {
   integrationId = input.required<string>();
   /** Absent when it could not be read. */
   integration = input<ApiIntegration>();
+  /** The integration has to be read again. */
+  changed = output<void>();
 
   protected readonly couldNotBeLoaded = COULD_NOT_BE_LOADED;
   protected readonly age = age;
 
   // ponytail: the current user's roles do not say of which environment they are, so an admin of another one who can update
   // these integrations sees the action too. The API refuses it; filter by environment once /user returns it.
-  protected readonly canReleaseCn =
+  protected readonly canAdminister =
     this.permissionService.hasAnyMatching(['environment-integration-u']) &&
     this.roleService.hasAnyMatching([
       { scope: 'ENVIRONMENT', name: 'ADMIN' },
@@ -96,6 +107,8 @@ export class SolaceIntegrationStateComponent {
   /** No other release is offered until this one is refused, cancelled, or the state is read again. */
   protected readonly releasing = computed(() => this.releaseSent() || this.readingAgain());
   protected readonly releaseResultUnknown = signal(false);
+
+  protected readonly savingDeclaration = signal(false);
 
   private readonly ingesting = computed(() => !!this.integration()?.pendingJob);
   // The integration is read every second during an ingestion: the health is read at first, then when the ingestion ends
@@ -260,6 +273,58 @@ export class SolaceIntegrationStateComponent {
   private readAgain(): void {
     this.readingAgain.set(true);
     this.readAgain$.next();
+  }
+
+  protected declareSelfHosted(messagingServiceId: string): void {
+    this.matDialog
+      .open<DeclareSelfHostedDialogComponent, DeclareSelfHostedDialogData, string>(DeclareSelfHostedDialogComponent, {
+        data: { messagingServiceId },
+        width: '500px',
+      })
+      .afterClosed()
+      .pipe(
+        filter(acceptance => !!acceptance),
+        switchMap(acceptance =>
+          this.saveDeclaration(this.integrationsService.declareSelfHostedBroker(this.integrationId(), messagingServiceId, acceptance)),
+        ),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe(() => this.snackBarService.success(`Broker ${messagingServiceId} declared self-hosted`));
+  }
+
+  protected withdrawSelfHosted(messagingServiceId: string): void {
+    this.matDialog
+      .open<GioConfirmDialogComponent, GioConfirmDialogData, boolean>(GioConfirmDialogComponent, {
+        data: {
+          title: 'Withdraw the self-hosted declaration',
+          content: `Broker: <code>${escape(messagingServiceId)}</code><br/><br/>Gravitee checks certificate-only access on this broker again: new mTLS approvals of its products are held until the check passes.`,
+          confirmButton: 'Withdraw',
+        },
+        role: 'alertdialog',
+        id: 'confirmWithdrawSelfHostedDialog',
+      })
+      .afterClosed()
+      .pipe(
+        filter(confirmed => confirmed),
+        switchMap(() => this.saveDeclaration(this.integrationsService.withdrawSelfHostedBroker(this.integrationId(), messagingServiceId))),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe(() => this.snackBarService.success(`Self-hosted declaration of broker ${messagingServiceId} withdrawn`));
+  }
+
+  /** Whatever the answer, the integration is read again: a refusal or a lost answer means that the page may be out of date. */
+  private saveDeclaration(request: Observable<unknown>): Observable<unknown> {
+    this.savingDeclaration.set(true);
+    return request.pipe(
+      catchError((err: HttpErrorResponse) => {
+        this.snackBarService.error(deletionErrorMessage(err));
+        return EMPTY;
+      }),
+      finalize(() => {
+        this.savingDeclaration.set(false);
+        this.changed.emit();
+      }),
+    );
   }
 
   protected unavailable(fact: IntegrationHealthFact): boolean {

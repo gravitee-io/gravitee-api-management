@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { By } from '@angular/platform-browser';
 import { ComponentFixture, discardPeriodicTasks, fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { HttpTestingController, TestRequest } from '@angular/common/http/testing';
 import { BrowserAnimationsModule, NoopAnimationsModule } from '@angular/platform-browser/animations';
@@ -24,6 +25,7 @@ import { MatButtonHarness } from '@angular/material/button/testing';
 import { MatPaginatorHarness } from '@angular/material/paginator/testing';
 
 import { IntegrationOverviewComponent } from './integration-overview.component';
+import { SolaceIntegrationStateComponent } from './solace-integration-state/solace-integration-state.component';
 import { IntegrationOverviewHarness } from './integration-overview.harness';
 
 import { IntegrationsModule } from '../integrations.module';
@@ -151,6 +153,28 @@ describe('IntegrationOverviewComponent', () => {
       httpTestingController.expectOne(healthUrl).flush(null);
 
       expect(mtls()).toEqual('Supported');
+    }));
+
+    it('should read the integration again when the Solace state changes it', fakeAsync(async () => {
+      await init();
+      tick(1);
+      expectIntegrationGetRequest(fakeIntegration({ id: integrationId, provider: 'solace', agentState: { mtlsSupported: true } }));
+      expectFederatedAPIsGetRequest();
+      fixture.detectChanges();
+      httpTestingController.expectOne(healthUrl).flush(null);
+
+      const reload = () => {
+        fixture.debugElement.query(By.directive(SolaceIntegrationStateComponent)).componentInstance.changed.emit();
+        return httpTestingController.expectOne(`${CONSTANTS_TESTING.env.v2BaseURL}/integrations/${integrationId}`);
+      };
+      reload().flush(fakeIntegration({ id: integrationId, provider: 'solace', agentState: { mtlsSupported: false } }));
+      fixture.detectChanges();
+      expect(mtls()).toEqual('Not supported');
+
+      reload().flush({ message: 'boom' }, { status: 500, statusText: 'Server Error' });
+      fixture.detectChanges();
+      expect(fakeSnackBarService.error).toHaveBeenCalledWith('boom');
+      expect(mtls()).toEqual('Not supported');
     }));
 
     it('should not be read nor shown for another provider', fakeAsync(async () => {

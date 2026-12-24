@@ -95,6 +95,26 @@ describe('IntegrationsService', () => {
     });
   });
 
+  describe('self-hosted brokers', () => {
+    it('should declare a broker', done => {
+      const response = { messagingServiceId: 'ms/1', acceptance: 'ok' };
+      service.declareSelfHostedBroker('int', 'ms/1', 'ok').subscribe(res => {
+        expect(res).toEqual(response);
+        done();
+      });
+
+      const req = httpTestingController.expectOne({ method: 'PUT', url: url + '/int/self-hosted-brokers/ms%2F1' });
+      expect(req.request.body).toEqual({ acceptance: 'ok' });
+      req.flush(response);
+    });
+
+    it('should withdraw a declaration', done => {
+      service.withdrawSelfHostedBroker('int', 'ms/1').subscribe(() => done());
+
+      httpTestingController.expectOne({ method: 'DELETE', url: url + '/int/self-hosted-brokers/ms%2F1' }).flush(null);
+    });
+  });
+
   describe('create', () => {
     it('should call API', done => {
       const fakeData: CreateIntegrationPayload = {

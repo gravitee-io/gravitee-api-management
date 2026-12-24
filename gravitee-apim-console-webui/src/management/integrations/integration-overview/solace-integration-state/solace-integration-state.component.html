@@ -147,7 +147,20 @@
                   <div>{{ product.notCheckedOnAllBrokers }}</div>
                 }
                 @for (broker of product.brokers; track $index) {
-                  <div>{{ broker.message }}{{ broker.since ? ', for ' + age(broker.since) : '' }}</div>
+                  <div>
+                    {{ broker.message }}{{ broker.since ? ', for ' + age(broker.since) : '' }}
+                    @if (canAdminister && broker.issue === 'NOT_RESOLVED' && broker.messagingServiceId) {
+                      <button
+                        mat-button
+                        type="button"
+                        [attr.aria-label]="'Declare self-hosted ' + broker.messagingServiceId"
+                        [disabled]="savingDeclaration()"
+                        (click)="declareSelfHosted(broker.messagingServiceId)"
+                      >
+                        Declare self-hosted
+                      </button>
+                    }
+                  </div>
                 }
                 @for (read of product.brokerReads; track $index) {
                   <div data-testid="solace-broker-read">
@@ -175,6 +188,39 @@
           </ul>
         }
       </div>
+
+      @if (state().selfHostedDeclarations?.length) {
+        <h4>Brokers declared self-hosted</h4>
+        <dl class="gio-description-list">
+          <dt>Products declared self-hosted</dt>
+          <dd data-testid="solace-self-hosted-products">{{ state().selfHostedProductCount ?? 0 }}</dd>
+          <dt>Declarations dropped</dt>
+          <dd data-testid="solace-self-hosted-dropped">{{ state().selfHostedDroppedCount ?? 0 }}</dd>
+        </dl>
+        <ul data-testid="solace-self-hosted">
+          @for (declaration of state().selfHostedDeclarations; track declaration.messagingServiceId) {
+            <li>
+              {{ declaration.messagingServiceId }}, declared by
+              {{ declaration.declaredByName ?? declaration.declaredBy ?? 'an unknown user'
+              }}{{ declaration.declaredAt ? ' on ' + (declaration.declaredAt | date: 'medium') : '' }}.
+              @if (declaration.droppedAt) {
+                Dropped on {{ declaration.droppedAt | date: 'medium' }}: the broker resolves in Solace Cloud.
+              } @else if (canAdminister) {
+                <button
+                  mat-button
+                  type="button"
+                  [attr.aria-label]="'Withdraw the self-hosted declaration of ' + declaration.messagingServiceId"
+                  [disabled]="savingDeclaration()"
+                  (click)="withdrawSelfHosted(declaration.messagingServiceId)"
+                >
+                  Withdraw
+                </button>
+              }
+              <div class="acceptance">{{ declaration.acceptance }}</div>
+            </li>
+          }
+        </ul>
+      }
 
       <h4>Certificate CNs reserved in the organization</h4>
       @if (releaseResultUnknown()) {
@@ -207,7 +253,7 @@
                 } @else {
                   an application you cannot see
                 }
-                @if (canReleaseCn) {
+                @if (canAdminister) {
                   <button
                     mat-button
                     type="button"

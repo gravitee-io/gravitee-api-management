@@ -106,6 +106,16 @@ export class IntegrationOverviewComponent implements OnInit {
     });
   }
 
+  protected readIntegrationAgain(): void {
+    this.integrationsService
+      .getIntegration(this.integrationId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: integration => (this.integration = integration),
+        error: err => this.snackBarService.error(err.error?.message ?? err.message),
+      });
+  }
+
   private getIntegration() {
     return timer(0, 1000).pipe(
       switchMap(() => this.integrationsService.getIntegration(this.integrationId)),

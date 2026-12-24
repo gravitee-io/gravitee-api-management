@@ -18,6 +18,7 @@ import { HttpTestingController, TestRequest } from '@angular/common/http/testing
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatButtonHarness } from '@angular/material/button/testing';
 import { MatDialogHarness } from '@angular/material/dialog/testing';
+import { MatInputHarness } from '@angular/material/input/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { ActivatedRoute, Router } from '@angular/router';
 import moment from 'moment';
@@ -339,6 +340,172 @@ describe('SolaceIntegrationStateComponent', () => {
         'Message VPN of ms-3 (could not be loaded): basic authentication disabled, source and time not reported by the agent',
       );
       expect(rows[3]).toBe('vpn-4: basic authentication could not be read');
+    });
+  });
+
+  describe('self-hosted brokers', () => {
+    const URL = `${CONSTANTS_TESTING.env.v2BaseURL}/integrations/int/self-hosted-brokers`;
+    const UNRESOLVED = { messagingServiceId: 'ms-1', issue: 'NOT_RESOLVED' as const, message: 'Broker of ms-1 not resolved' };
+    const HELD = {
+      messagingServiceId: 'ms-2',
+      declaredBy: 'user-1',
+      declaredByName: 'Jane Doe',
+      declaredAt: '2026-12-20T10:00:00Z',
+      acceptance: 'We accept <i>it</i>.',
+    };
+    const snackBar = { success: jest.fn(), error: jest.fn() };
+    let changes: number;
+
+    const open = (
+      agentState: IntegrationAgentState,
+      permissions = ['environment-integration-u'],
+      roles = [{ scope: 'ENVIRONMENT', name: 'ADMIN' }],
+    ) => {
+      TestBed.inject(GioPermissionService)._setPermissions(permissions);
+      TestBed.inject(GioRoleService)._setRoles(roles);
+      init(withState(agentState), fakeHealth());
+      changes = 0;
+      fixture.componentInstance.changed.subscribe(() => changes++);
+    };
+    const unresolved = (): IntegrationAgentState => ({ certificateOnlyAccess: [{ productId: 'p', brokers: [UNRESOLVED] }] });
+    const buttons = (text: string) => TestbedHarnessEnvironment.loader(fixture).getAllHarnesses(MatButtonHarness.with({ text }));
+    const dialog = () => TestbedHarnessEnvironment.documentRootLoader(fixture).getHarness(MatDialogHarness);
+    const inDialog = async (text: string) => (await dialog()).getHarness(MatButtonHarness.with({ text }));
+    const accept = async (acceptance: string) => {
+      await (await buttons('Declare self-hosted'))[0].click();
+      await (await (await dialog()).getHarness(MatInputHarness)).setValue(acceptance);
+    };
+    const declare = async () => {
+      await accept(' We accept. ');
+      await (await inDialog('Declare self-hosted')).click();
+      return http.expectOne({ method: 'PUT', url: `${URL}/ms-1` });
+    };
+    const withdraw = async () => {
+      await (await buttons('Withdraw'))[0].click();
+      expect(await (await dialog()).getContentText()).toContain('ms-2');
+      await (await inDialog('Withdraw')).click();
+      return http.expectOne({ method: 'DELETE', url: `${URL}/ms-2` });
+    };
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      Object.assign(TestBed.inject(SnackBarService), snackBar);
+    });
+
+    it('should offer the declaration only next to a broker that could not be resolved', async () => {
+      open({
+        certificateOnlyAccess: [
+          {
+            productId: 'p',
+            brokers: [
+              UNRESOLVED,
+              { messagingServiceId: 'ms-3', issue: 'NOT_READ', message: 'ms-3 not read' },
+              { issue: 'NOT_RESOLVED', message: 'No broker' },
+            ],
+          },
+        ],
+      });
+
+      const offered = await buttons('Declare self-hosted');
+      expect(offered).toHaveLength(1);
+      expect(await (await offered[0].host()).getAttribute('aria-label')).toBe('Declare self-hosted ms-1');
+    });
+
+    it.each<[string, string[], { scope: string; name: string }[]]>([
+      ['who cannot update integrations', ['environment-integration-r'], [{ scope: 'ENVIRONMENT', name: 'ADMIN' }]],
+      ['who is not an admin', ['environment-integration-u'], [{ scope: 'ENVIRONMENT', name: 'API_PUBLISHER' }]],
+    ])('should offer nothing to a user %s', async (_, permissions, roles) => {
+      open({ ...unresolved(), selfHostedDeclarations: [HELD] }, permissions, roles);
+
+      expect(await buttons('Declare self-hosted')).toHaveLength(0);
+      expect(await buttons('Withdraw')).toHaveLength(0);
+      expect(text('solace-self-hosted')).toContain('ms-2, declared by Jane Doe');
+    });
+
+    it('should not submit without a written acceptance', async () => {
+      open(unresolved());
+      await accept('  ');
+
+      expect(await (await dialog()).getContentText()).toContain('must have basic authentication disabled on its Message VPN');
+      expect(await (await inDialog('Declare self-hosted')).isDisabled()).toBe(true);
+      await (await (await dialog()).getHarness(MatInputHarness)).setValue('a'.repeat(2001));
+      expect(await (await inDialog('Declare self-hosted')).isDisabled()).toBe(true);
+      await (await (await dialog()).getHarness(MatInputHarness)).setValue('a'.repeat(2000));
+      expect(await (await inDialog('Declare self-hosted')).isDisabled()).toBe(false);
+    });
+
+    it('should send nothing when the declaration is cancelled', async () => {
+      open(unresolved());
+      await accept('We accept.');
+      await (await inDialog('Cancel')).click();
+
+      http.expectNone({ method: 'PUT' });
+      expect(changes).toBe(0);
+    });
+
+    it('should declare the broker with the acceptance as typed', async () => {
+      open(unresolved());
+      const req = await declare();
+      expect(req.request.body).toEqual({ acceptance: ' We accept. ' });
+      expect(changes).toBe(0);
+      expect(await (await buttons('Declare self-hosted'))[0].isDisabled()).toBe(true);
+
+      req.flush(HELD);
+      expect(snackBar.success).toHaveBeenCalledWith('Broker ms-1 declared self-hosted');
+      expect(changes).toBe(1);
+    });
+
+    it('should list the declarations with their author, date and acceptance', () => {
+      open({
+        selfHostedDeclarations: [HELD, { messagingServiceId: 'ms-4', declaredBy: 'user-2', droppedAt: '2026-12-21T10:00:00Z' }],
+        selfHostedProductCount: 3,
+        selfHostedDroppedCount: 1,
+      });
+
+      expect(text('solace-self-hosted-products')).toBe('3');
+      expect(text('solace-self-hosted-dropped')).toBe('1');
+      expect(text('solace-self-hosted')).toMatch(
+        /ms-2, declared by Jane Doe on Dec 20, 2026, .+ We accept &lt;i&gt;it&lt;\/i&gt;\. .*ms-4, declared by user-2. Dropped on Dec 21, 2026, .+: the broker resolves in Solace Cloud/,
+      );
+    });
+
+    it('should show no declaration part when there is none', () => {
+      open({ selfHostedDeclarations: [] });
+
+      expect(text('solace-self-hosted')).toBeUndefined();
+    });
+
+    it('should only withdraw a declaration that still holds', async () => {
+      open({ selfHostedDeclarations: [HELD, { messagingServiceId: 'ms-4', droppedAt: '2026-12-21T10:00:00Z' }] });
+      expect(await buttons('Withdraw')).toHaveLength(1);
+
+      const req = await withdraw();
+      expect(await (await buttons('Withdraw'))[0].isDisabled()).toBe(true);
+      req.flush(null);
+      expect(await (await buttons('Withdraw'))[0].isDisabled()).toBe(false);
+      expect(snackBar.success).toHaveBeenCalledWith('Self-hosted declaration of broker ms-2 withdrawn');
+      expect(changes).toBe(1);
+    });
+
+    it('should keep the declaration when the withdrawal is cancelled', async () => {
+      open({ selfHostedDeclarations: [HELD] });
+      await (await buttons('Withdraw'))[0].click();
+      await (await inDialog('Cancel')).click();
+
+      http.expectNone({ method: 'DELETE' });
+    });
+
+    it.each([
+      [{ message: 'ms-1 resolves in Solace Cloud' }, 400, 'ms-1 resolves in Solace Cloud'],
+      [null, 500, expect.stringContaining('500')],
+      [null, 504, expect.stringContaining('The result is not known')],
+    ])('should say why the declaration failed and read the integration again (%j, %i)', async (body, status, message) => {
+      open(unresolved());
+      (await declare()).flush(body, { status, statusText: 'Error' });
+
+      expect(snackBar.error).toHaveBeenCalledWith(message);
+      expect(snackBar.success).not.toHaveBeenCalled();
+      expect(changes).toBe(1);
     });
   });
 
