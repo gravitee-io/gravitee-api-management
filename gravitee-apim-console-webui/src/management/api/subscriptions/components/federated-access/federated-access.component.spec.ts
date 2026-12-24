@@ -140,6 +140,41 @@ describe('FederatedAccessComponent', () => {
     expect(text('federated-access-flags')).toContain('3 hours');
   });
 
+  const refusedAt = new Date('2026-12-20T10:00:00Z');
+  const expiredCloseRefused: Partial<Subscription> = {
+    status: 'ACCEPTED',
+    endingAt: new Date('2026-12-20T09:00:00Z'),
+    metadata: { expiredCloseRefusedSince: `${refusedAt.getTime()}`, expiredCloseRefusal: 'the agent is offline' },
+  };
+
+  it('should say why an expired subscription still has its access in Solace', () => {
+    init(expiredCloseRefused);
+    expect(text('federated-access-flags')).toContain('Expired: Solace access still live');
+    expect(text('federated-access-flags')).toContain('the agent is offline');
+    expect(text('federated-access-flags')).toContain('Dec 20, 2026');
+  });
+
+  it('should flag an expired subscription when the refusal has no reason', () => {
+    init({ ...expiredCloseRefused, metadata: { expiredCloseRefusedSince: `${refusedAt.getTime()}` } });
+    expect(text('federated-access-flags')).toContain('Expired: Solace access still live');
+    expect(text('federated-access-flags')).not.toContain('undefined');
+  });
+
+  it('should flag a refusal recorded at the very end date', () => {
+    init({ ...expiredCloseRefused, endingAt: refusedAt });
+    expect(text('federated-access-flags')).toContain('Expired: Solace access still live');
+  });
+
+  it.each<[string, Partial<Subscription>]>([
+    ['is closed', { status: 'CLOSED' }],
+    ['got a later end date', { endingAt: new Date('2027-01-20T09:00:00Z') }],
+    ['no longer has an end date', { endingAt: null }],
+    ['had no close refused', { metadata: {} }],
+  ])('should not flag an expiry when the subscription %s', (_, change) => {
+    init({ ...expiredCloseRefused, ...change });
+    expect(text('federated-access-flags')).toBeUndefined();
+  });
+
   it('should show no flag on a healthy subscription', () => {
     init({ providerAccess: { status: 'GRANTED' } });
     expect(text('federated-access-flags')).toBeUndefined();

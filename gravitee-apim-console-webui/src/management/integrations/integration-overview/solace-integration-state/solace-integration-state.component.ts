@@ -192,6 +192,11 @@ export class SolaceIntegrationStateComponent {
         value: this.stuck(health?.liveAccessOnClosed),
       },
       {
+        id: 'expired-still-live',
+        label: 'Expired, with Solace access still live for more than 1 hour',
+        value: this.stuck(health?.expiredStillLive),
+      },
+      {
         id: 'unread',
         label: 'Watched access requests the last sync could not read',
         value: this.unavailable('UNREAD_ACCESS_REQUESTS') ? COULD_NOT_BE_LOADED : this.stuck(health?.unreadAccessRequests),

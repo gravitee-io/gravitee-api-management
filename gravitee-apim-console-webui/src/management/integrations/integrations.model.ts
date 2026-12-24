@@ -130,6 +130,7 @@ export interface IntegrationHealth {
   approvalOverdue: StuckCount;
   heldApprovals: StuckCount;
   liveAccessOnClosed: StuckCount;
+  expiredStillLive: StuckCount;
   unreadAccessRequests?: StuckCount;
   oldestSuccessfulRead?: string;
   heldSince?: string;

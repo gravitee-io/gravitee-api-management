@@ -97,6 +97,10 @@ export const recreateConfirmation = ({ plan, federatedMtlsCommonName, approvalBr
   ].join('<br/><br/>');
 };
 
+/** A refusal older than the end date is about an earlier end date, moved since. */
+const isExpiredCloseRefused = ({ status, endingAt, metadata }: Subscription): boolean =>
+  status === 'ACCEPTED' && !!endingAt && Number(metadata?.expiredCloseRefusedSince) >= new Date(endingAt).getTime();
+
 export const federatedAccessFlags = (subscription: Subscription): FederatedAccessFlag[] => {
   const { providerAccess, certificateFlag, metadata, unavailableFacts } = subscription;
   const flags: FederatedAccessFlag[] = [];
@@ -138,6 +142,14 @@ export const federatedAccessFlags = (subscription: Subscription): FederatedAcces
     flags.push({
       label: 'Live access on a closed subscription',
       explanation: 'The subscription is closed in Gravitee, but its access is live in Solace.',
+    });
+  }
+  if (isExpiredCloseRefused(subscription)) {
+    const since = moment(Number(metadata.expiredCloseRefusedSince)).format('MMM D, YYYY');
+    const reason = metadata.expiredCloseRefusal ? ` Last refusal: ${metadata.expiredCloseRefusal}` : '';
+    flags.push({
+      label: 'Expired: Solace access still live',
+      explanation: `The end date has passed, but the close is not confirmed by Solace since ${since}. Gravitee tries again after each status sync.${reason}`,
     });
   }
   if (metadata?.closedWithOldAgent) {

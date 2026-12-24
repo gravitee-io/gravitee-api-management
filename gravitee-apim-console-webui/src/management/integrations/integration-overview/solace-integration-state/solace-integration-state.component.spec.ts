@@ -43,6 +43,7 @@ const fakeHealth = (attributes: Partial<IntegrationHealth> = {}): IntegrationHea
   approvalOverdue: none,
   heldApprovals: none,
   liveAccessOnClosed: none,
+  expiredStillLive: none,
   unreadAccessRequests: none,
   plansNotFound: [],
   accessesLeftToRemove: [],
@@ -240,6 +241,7 @@ describe('SolaceIntegrationStateComponent', () => {
         liveAccessOnClosed: { count: 5, oldestSince: hoursAgo(6) },
         unreadAccessRequests: { count: 6, oldestSince: hoursAgo(7) },
         heldApprovals: { count: 7, oldestSince: hoursAgo(8) },
+        expiredStillLive: { count: 8, oldestSince: hoursAgo(9) },
       }),
     );
 
@@ -249,6 +251,7 @@ describe('SolaceIntegrationStateComponent', () => {
     expect(text('solace-approval-overdue')).toBe('4, the oldest for 5 hours');
     expect(text('solace-live-on-closed')).toBe('5, the oldest for 6 hours');
     expect(text('solace-unread')).toBe('6, the oldest for 7 hours');
+    expect(text('solace-expired-still-live')).toBe('8, the oldest for 9 hours');
     expect(text('solace-held-approvals')).toBe('7, the oldest for 8 hours. Certificate-only access is not confirmed.');
   });
 
