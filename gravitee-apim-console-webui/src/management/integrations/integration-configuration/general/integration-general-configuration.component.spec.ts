@@ -312,9 +312,9 @@ describe('IntegrationGeneralConfigurationComponent', (): void => {
       const DELETE_URL = `${CONSTANTS_TESTING.env.v2BaseURL}/integrations/idToDelete123/apis`;
       const NOTICE = 'Any mTLS subscription to a Solace API is closed too.';
       const dialog = () => TestbedHarnessEnvironment.documentRootLoader(fixture).getHarness(GioConfirmDialogHarness);
-      const openDialog = async (provider = 'solace') => {
+      const openDialog = async (provider = 'solace', ...permissions: string[]) => {
         jest.clearAllMocks();
-        await init(['environment-api-d', 'integration-definition-d']);
+        await init(['environment-api-d', 'integration-definition-d', ...permissions]);
         expectIntegrationGetRequest(fakeIntegration({ id: 'idToDelete123', provider }));
         expectFederatedAPIsGetRequest([fakeFederatedAPI()]);
         await (await componentHarness.getDeleteFederatedApisButton()).click();
@@ -359,6 +359,50 @@ describe('IntegrationGeneralConfigurationComponent', (): void => {
         await (await dialog()).cancel();
         expect(fixture.componentInstance.isLoading).toBe(false);
         expect(fakeSnackBarService.error).not.toHaveBeenCalled();
+      });
+
+      describe('when Solace cannot confirm a close', () => {
+        const refuseClose = () =>
+          httpTestingController
+            .expectOne(DELETE_URL)
+            .flush(
+              { message: 'Still active', technicalCode: 'subscription.closeRefusedByProvider' },
+              { status: 400, statusText: 'Bad Request' },
+            );
+
+        it('should offer to close in Gravitee only to a user with the permission', async () => {
+          await openDialog('solace', 'environment-federated_subscription-u');
+          await (await dialog()).confirm();
+          refuseClose();
+
+          await (await dialog()).confirm();
+          httpTestingController
+            .expectOne(`${DELETE_URL}?closeInGraviteeOnly=true`)
+            .flush(
+              { message: 'Access may remain', technicalCode: 'subscription.acknowledgementRequired' },
+              { status: 400, statusText: 'Bad Request' },
+            );
+          await (await dialog()).confirm();
+          httpTestingController
+            .expectOne(`${DELETE_URL}?acknowledged=true&closeInGraviteeOnly=true`)
+            .flush({ deleted: 1, skipped: 0, errors: 0 });
+          expectFederatedAPIsGetRequest([]);
+          expect(fakeSnackBarService.success).toHaveBeenCalledWith(expect.stringContaining('Deleted: 1'));
+          expect(fixture.componentInstance.isLoading).toBe(false);
+        });
+
+        it.each([[[]], [['environment-federated_subscription-r']]])(
+          'should only show the message to a user with the extra permissions %j',
+          async (permissions: string[]) => {
+            await openDialog('solace', ...permissions);
+            await (await dialog()).confirm();
+            refuseClose();
+
+            expect(await TestbedHarnessEnvironment.documentRootLoader(fixture).getAllHarnesses(GioConfirmDialogHarness)).toHaveLength(0);
+            expect(fakeSnackBarService.error).toHaveBeenCalledWith('Something went wrong! Still active');
+            expect(fixture.componentInstance.isLoading).toBe(false);
+          },
+        );
       });
 
       it('should show the message of a refusal', async () => {

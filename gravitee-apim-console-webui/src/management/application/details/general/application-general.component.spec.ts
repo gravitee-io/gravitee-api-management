@@ -36,7 +36,7 @@ import { CertificateDetailDialogComponent } from './certificate-detail-dialog/ce
 import { CONSTANTS_TESTING, GioTestingModule } from '../../../../shared/testing';
 import { fakeApplication, fakeApplicationType } from '../../../../entities/application/Application.fixture';
 import { Application, ApplicationType } from '../../../../entities/application/Application';
-import { GioTestingPermissionProvider } from '../../../../shared/components/gio-permission/gio-permission.service';
+import { GioPermissionService, GioTestingPermissionProvider } from '../../../../shared/components/gio-permission/gio-permission.service';
 import { ClientCertificate, ClientCertificateStatus } from '../../../../entities/application/ClientCertificate';
 import { SnackBarService } from '../../../../services-ngx/snack-bar.service';
 
@@ -638,6 +638,49 @@ describe('ApplicationGeneralInfoComponent', () => {
       httpTestingController.expectOne(`${ARCHIVE_URL}?acknowledged=true`).flush(null);
       expect(navigate).toHaveBeenCalledTimes(1);
       expect(snackBarError).not.toHaveBeenCalled();
+    });
+
+    describe('when Solace cannot confirm a close', () => {
+      const refuseClose = () =>
+        httpTestingController
+          .expectOne(ARCHIVE_URL)
+          .flush(
+            { message: 'Still active', technicalCode: 'subscription.closeRefusedByProvider' },
+            { status: 400, statusText: 'Bad Request' },
+          );
+
+      it('should offer to close in Gravitee only to a user with the permission', async () => {
+        TestBed.inject(GioPermissionService)._setPermissions(['application-definition-d', 'environment-federated_subscription-u']);
+        expectSubscriptionsRequest().flush(subscriptions('FEDERATED'));
+        await confirm();
+        refuseClose();
+
+        await (await rootLoader.getHarness(GioConfirmDialogHarness)).confirm();
+        httpTestingController
+          .expectOne(`${ARCHIVE_URL}?closeInGraviteeOnly=true`)
+          .flush(
+            { message: 'Access may remain', technicalCode: 'subscription.acknowledgementRequired' },
+            { status: 400, statusText: 'Bad Request' },
+          );
+        await (await rootLoader.getHarness(GioConfirmDialogHarness)).confirm();
+        httpTestingController.expectOne(`${ARCHIVE_URL}?acknowledged=true&closeInGraviteeOnly=true`).flush(null);
+        expect(navigate).toHaveBeenCalledTimes(1);
+        expect(snackBarError).not.toHaveBeenCalled();
+      });
+
+      it.each([['application-definition-d'], ['environment-federated_subscription-r']])(
+        'should only show the message to a user with %s',
+        async permission => {
+          TestBed.inject(GioPermissionService)._setPermissions([permission]);
+          expectSubscriptionsRequest().flush(subscriptions('FEDERATED'));
+          await confirm();
+          refuseClose();
+
+          expect(await rootLoader.getAllHarnesses(MatDialogHarness)).toHaveLength(0);
+          expect(snackBarError).toHaveBeenCalledWith('Still active');
+          expect(navigate).not.toHaveBeenCalled();
+        },
+      );
     });
 
     it('should show the message of a refusal', async () => {

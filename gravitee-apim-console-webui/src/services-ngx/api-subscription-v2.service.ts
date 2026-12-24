@@ -23,6 +23,7 @@ import {
   ApiSubscriptionsResponse,
   CreateSubscription,
   Subscription,
+  SubscriptionClosedInGraviteeOnly,
   UpdateSubscription,
   VerifySubscription,
   VerifySubscriptionResponse,
@@ -114,6 +115,13 @@ export class ApiSubscriptionV2Service {
 
   close(subscriptionId: string, apiId: string): Observable<Subscription> {
     return this.http.post<Subscription>(`${this.constants.env.v2BaseURL}/apis/${apiId}/subscriptions/${subscriptionId}/_close`, {});
+  }
+
+  closeInGraviteeOnly(subscriptionId: string, apiId: string, acknowledged: boolean): Observable<SubscriptionClosedInGraviteeOnly> {
+    return this.http.post<SubscriptionClosedInGraviteeOnly>(
+      `${this.constants.env.v2BaseURL}/apis/${apiId}/subscriptions/${subscriptionId}/_close-in-gravitee-only`,
+      { acknowledged },
+    );
   }
 
   recreate(subscriptionId: string, apiId: string): Observable<Subscription> {

@@ -68,11 +68,13 @@ describe('IntegrationsService', () => {
 
   describe('delete federated APIs', () => {
     it.each<any | jest.DoneCallback>([
-      [false, ''],
-      [true, '?acknowledged=true'],
-    ])('should call API with acknowledged %s', (acknowledged, query, done: jest.DoneCallback) => {
+      [false, false, ''],
+      [true, false, '?acknowledged=true'],
+      [false, true, '?closeInGraviteeOnly=true'],
+      [true, true, '?acknowledged=true&closeInGraviteeOnly=true'],
+    ])('should call API with acknowledged %s, in Gravitee only %s', (acknowledged, inGraviteeOnly, query, done: jest.DoneCallback) => {
       const response = { deleted: 1, skipped: 0, errors: 0 };
-      service.deleteFederatedAPIs('int', acknowledged).subscribe(res => {
+      service.deleteFederatedAPIs('int', acknowledged, inGraviteeOnly).subscribe(res => {
         expect(res).toEqual(response);
         done();
       });

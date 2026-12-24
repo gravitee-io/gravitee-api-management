@@ -568,10 +568,12 @@ describe('ApplicationService', () => {
 
   describe('archive', () => {
     it.each<any | jest.DoneCallback>([
-      [false, ''],
-      [true, '?acknowledged=true'],
-    ])('should call the API with acknowledged %s', (acknowledged, query, done: jest.DoneCallback) => {
-      applicationService.archive('my-app-id', acknowledged).subscribe(outcome => {
+      [false, false, ''],
+      [true, false, '?acknowledged=true'],
+      [false, true, '?closeInGraviteeOnly=true'],
+      [true, true, '?acknowledged=true&closeInGraviteeOnly=true'],
+    ])('should call the API with acknowledged %s, in Gravitee only %s', (acknowledged, inGraviteeOnly, query, done: jest.DoneCallback) => {
+      applicationService.archive('my-app-id', acknowledged, inGraviteeOnly).subscribe(outcome => {
         expect(outcome).toEqual({ accessRequestsToRemove: [{ subscriptionId: 'sub' }] });
         done();
       });

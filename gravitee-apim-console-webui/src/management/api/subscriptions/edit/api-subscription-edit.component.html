@@ -130,20 +130,37 @@
             <subscription-metadata-viewer [metadata]="subscription.metadata" />
           </dd>
         </dl>
-        @if (isSolaceApi) {
-          @if (solaceResultUnknown) {
-            <gio-banner-warning role="alert" data-testid="solace-result-unknown">
-              The result is not known
-              <span gioBannerBody>
-                The answer to the last action was lost.
-                @if (solaceActionPending) {
-                  Reading the state again. If this message stays, reload the page.
-                } @else {
-                  The state shown was read after the action was sent: check it before you try again.
+        @if (solaceResultUnknown) {
+          <gio-banner-warning role="alert" data-testid="solace-result-unknown">
+            The result is not known
+            <span gioBannerBody>
+              The answer to the last action was lost.
+              @if (solaceActionPending) {
+                Reading the state again. If this message stays, reload the page.
+              } @else {
+                The state shown was read after the action was sent: check it before you try again.
+              }
+            </span>
+          </gio-banner-warning>
+        }
+        @if (closedInGraviteeOnly; as closed) {
+          <gio-banner-warning role="alert" data-testid="closed-in-gravitee-only">
+            Closed in Gravitee only
+            <span gioBannerBody>
+              <div>{{ closed.warning }}</div>
+              <div>Access requests to remove in the provider:</div>
+              <ul>
+                @for (accessRequest of closed.accessRequests; track $index) {
+                  <li>{{ accessRequest }}</li>
                 }
-              </span>
-            </gio-banner-warning>
-          }
+              </ul>
+            </span>
+            <div gioBannerAction>
+              <button mat-stroked-button (click)="closedInGraviteeOnly = undefined">Dismiss list</button>
+            </div>
+          </gio-banner-warning>
+        }
+        @if (isSolaceApi) {
           @if (deletionWarning; as warning) {
             <gio-banner-warning role="alert" data-testid="solace-deletion-warning">
               Broker client username
@@ -191,6 +208,16 @@
               </button>
               @if (canRecreate) {
                 <button mat-stroked-button (click)="recreateAccess()" [disabled]="solaceActionPending">Recreate in Solace</button>
+              }
+              @if (isFederatedApi) {
+                <button
+                  mat-stroked-button
+                  *gioPermission="{ anyOf: ['environment-federated_subscription-u'] }"
+                  (click)="closeInGraviteeOnly()"
+                  [disabled]="solaceActionPending"
+                >
+                  Close in Gravitee only
+                </button>
               }
               <button
                 mat-raised-button

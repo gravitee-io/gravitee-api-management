@@ -56,6 +56,13 @@ export interface FederatedAccessRequest {
   identityConfirmed?: boolean;
 }
 
+/** The answer to a close in Gravitee only. Nothing is closed until the warning is acknowledged. */
+export interface SubscriptionClosedInGraviteeOnly {
+  closed: boolean;
+  warning: string;
+  accessRequests: FederatedAccessRequest[];
+}
+
 /** What the deletion of an application, an API, a plan or the APIs of an integration leaves behind. */
 export interface DeletionOutcome {
   deletionWarning?: DeletionWarning;

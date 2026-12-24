@@ -26,6 +26,7 @@ import { GIO_DIALOG_WIDTH, GioConfirmDialogComponent, GioConfirmDialogData } fro
 
 import { A2A_PROVIDER, FederatedAPIsResponse, Integration, SOLACE_PROVIDER } from '../../integrations.model';
 import { IntegrationsService } from '../../../../services-ngx/integrations.service';
+import { GioPermissionService } from '../../../../shared/components/gio-permission/gio-permission.service';
 import { SnackBarService } from '../../../../services-ngx/snack-bar.service';
 import { withAcknowledgement } from '../../../api/subscriptions/components/federated-access/acknowledged-deletion';
 import {
@@ -59,6 +60,7 @@ export class IntegrationGeneralConfigurationComponent {
     private readonly snackBarService: SnackBarService,
     private readonly matDialog: MatDialog,
     private readonly destroyRef: DestroyRef,
+    private readonly permissionService: GioPermissionService,
   ) {}
 
   ngOnInit(): void {
@@ -169,8 +171,12 @@ export class IntegrationGeneralConfigurationComponent {
         switchMap(() => {
           this.isLoading = true;
           this.snackBarService.success('We’re deleting Federated APIs from this integration...');
-          return withAcknowledgement(this.matDialog, acknowledged =>
-            this.integrationsService.deleteFederatedAPIs(this.integration.id, acknowledged),
+          return withAcknowledgement(
+            this.matDialog,
+            acknowledged => this.integrationsService.deleteFederatedAPIs(this.integration.id, acknowledged),
+            this.permissionService.hasAnyMatching(['environment-federated_subscription-u'])
+              ? acknowledged => this.integrationsService.deleteFederatedAPIs(this.integration.id, acknowledged, true)
+              : undefined,
           ).pipe(finalize(() => (this.isLoading = false)));
         }),
         tap(deletedApisResponse => {

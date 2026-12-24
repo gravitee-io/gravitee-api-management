@@ -124,6 +124,68 @@ describe('withAcknowledgement', () => {
     expect(await dialogs()).toHaveLength(0);
   });
 
+  describe('when the close cannot be confirmed', () => {
+    const notConfirmed = new HttpErrorResponse({
+      status: 400,
+      error: { technicalCode: 'subscription.closeRefusedByProvider', message: 'Still <b>active</b>' },
+    });
+    let sendInGraviteeOnly: jest.Mock<Observable<DeletionOutcome>, [boolean]>;
+    const runWithOption = () =>
+      withAcknowledgement(TestBed.inject(MatDialog), send, sendInGraviteeOnly).subscribe({ next, error, complete });
+
+    beforeEach(() => {
+      send.mockReturnValue(throwError(() => notConfirmed));
+      sendInGraviteeOnly = jest.fn();
+    });
+
+    it('should offer to close in Gravitee only, then ask for the acknowledgement and show what remains once', async () => {
+      const outcome: DeletionOutcome = { accessRequestsToRemove: [{ subscriptionId: 'sub-1', identityConfirmed: false }] };
+      sendInGraviteeOnly.mockReturnValueOnce(throwError(() => refused)).mockReturnValueOnce(of(outcome));
+      runWithOption();
+
+      const text = await dialogText();
+      expect(text).toContain('Still <b>active</b>');
+      expect(text).toContain('Close in Gravitee only');
+      expect(sendInGraviteeOnly).not.toHaveBeenCalled();
+
+      await (await buttons()).confirm();
+      expect(sendInGraviteeOnly.mock.calls).toEqual([[false]]);
+      expect(await dialogText()).toContain('Access may remain. Access requests');
+
+      await (await buttons()).confirm();
+      expect(sendInGraviteeOnly.mock.calls).toEqual([[false], [true]]);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(await dialogText()).toContain('sub-1 (search Solace for this subscription id)');
+
+      await (await buttons()).confirm();
+      expect(next.mock.calls).toEqual([[outcome]]);
+      expect(await dialogs()).toHaveLength(0);
+    });
+
+    it('should do nothing more when the option is declined', async () => {
+      runWithOption();
+      await (await buttons()).cancel();
+
+      expect(sendInGraviteeOnly).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+      expect(complete).toHaveBeenCalled();
+    });
+
+    it('should hand over the error when the option is not given', async () => {
+      run();
+      expect(error).toHaveBeenCalledWith(notConfirmed);
+      expect(await dialogs()).toHaveLength(0);
+    });
+
+    it('should not offer the option on another error', async () => {
+      const other = new HttpErrorResponse({ status: 400, error: { message: 'No' } });
+      send.mockReturnValue(throwError(() => other));
+      runWithOption();
+      expect(error).toHaveBeenCalledWith(other);
+      expect(await dialogs()).toHaveLength(0);
+    });
+  });
+
   it('should show what remains until it is dismissed', async () => {
     const outcome: DeletionOutcome = {
       deletionWarning: { message: 'The <i>username</i> may be deleted.', computed: true, messageVpns: ['vpn-1', 'vpn-2'] },

@@ -128,9 +128,9 @@ export class IntegrationsService {
     return this.httpClient.get<FederatedAPIsResponse>(`${this.url}/${id}/apis?page=${page}&perPage=${size}`);
   }
 
-  public deleteFederatedAPIs(id: string, acknowledged = false): Observable<DeletedFederatedAPIsResponse> {
+  public deleteFederatedAPIs(id: string, acknowledged = false, closeInGraviteeOnly = false): Observable<DeletedFederatedAPIsResponse> {
     return this.httpClient.delete<DeletedFederatedAPIsResponse>(`${this.url}/${id}/apis`, {
-      params: acknowledged ? { acknowledged } : {},
+      params: { ...(acknowledged && { acknowledged }), ...(closeInGraviteeOnly && { closeInGraviteeOnly }) },
     });
   }
 

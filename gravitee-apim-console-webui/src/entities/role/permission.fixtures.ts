@@ -56,6 +56,7 @@ export function fakePermissionsByScopes(attributes?: Partial<PermissionsByScopes
       'DOCUMENTATION',
       'EDGE_CONFIGURATION',
       'ENTRYPOINT',
+      'FEDERATED_SUBSCRIPTION',
       'GROUP',
       'HITL_DECISIONS',
       'HITL_NOTIFICATIONS',

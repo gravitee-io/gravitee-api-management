@@ -37,6 +37,7 @@ import {
 } from './add-certificate-dialog/add-certificate-dialog.component';
 import { CertificateDetailDialogComponent } from './certificate-detail-dialog/certificate-detail-dialog.component';
 
+import { GioPermissionService } from '../../../../shared/components/gio-permission/gio-permission.service';
 import { SnackBarService } from '../../../../services-ngx/snack-bar.service';
 import { ApplicationService } from '../../../../services-ngx/application.service';
 import { Application, ApplicationType } from '../../../../entities/application/Application';
@@ -74,6 +75,7 @@ export class ApplicationGeneralComponent implements OnInit {
     private readonly snackBarService: SnackBarService,
     private readonly matDialog: MatDialog,
     private readonly router: Router,
+    private readonly permissionService: GioPermissionService,
   ) {}
 
   public ngOnInit() {
@@ -324,8 +326,12 @@ export class ApplicationGeneralComponent implements OnInit {
         switchMap(mayClose => this.confirmDeletion(mayClose)),
         filter(confirm => confirm === true),
         switchMap(() =>
-          withAcknowledgement(this.matDialog, acknowledged =>
-            this.applicationService.archive(this.activatedRoute.snapshot.params.applicationId, acknowledged),
+          withAcknowledgement(
+            this.matDialog,
+            acknowledged => this.applicationService.archive(this.activatedRoute.snapshot.params.applicationId, acknowledged),
+            this.permissionService.hasAnyMatching(['environment-federated_subscription-u'])
+              ? acknowledged => this.applicationService.archive(this.activatedRoute.snapshot.params.applicationId, acknowledged, true)
+              : undefined,
           ),
         ),
         catchError((err: HttpErrorResponse) => {

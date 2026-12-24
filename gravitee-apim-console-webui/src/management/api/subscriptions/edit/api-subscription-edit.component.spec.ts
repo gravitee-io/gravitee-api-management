@@ -1124,6 +1124,144 @@ describe('ApiSubscriptionEditComponent', () => {
       expect(fakeSnackBarService.error).toHaveBeenCalledTimes(1);
       expect(text('solace-result-unknown')).toBeUndefined();
     });
+
+    describe('Close in Gravitee only', () => {
+      const BUTTON = 'Close in Gravitee only';
+      const DIALOG_ID = 'confirmCloseInGraviteeOnlyDialog';
+      const PERMISSIONS = ['api-subscription-r', 'api-subscription-u', 'environment-federated_subscription-u'];
+      const AWS_API = fakeApiFederated({
+        id: API_ID,
+        originContext: { origin: 'INTEGRATION', integrationId: 'integration', integrationName: 'AWS', provider: 'aws-api-gateway' },
+      });
+      const ANSWER = (closed: boolean) => ({
+        closed,
+        warning: 'The access <i>may</i> remain',
+        accessRequests: [{ subscriptionId: 'sub-1', registrationId: 'reg-1', accessRequestId: 'ar-1', identityConfirmed: true }],
+      });
+      const REMAINING = 'sub-1 (registration reg-1, access request ar-1)';
+
+      const expectClose = (acknowledged: boolean) => {
+        const req = expectAction('_close-in-gravitee-only');
+        expect(req.request.body).toEqual({ acknowledged });
+        return req;
+      };
+      const dialog = () => rootLoader.getHarness(MatDialogHarness.with({ selector: `#${DIALOG_ID}` }));
+      const answer = async (button: string) => (await (await dialog()).getHarness(MatButtonHarness.with({ text: button }))).click();
+      const ask = async () => {
+        await (await buttons(BUTTON))[0].click();
+        expectClose(false).flush(ANSWER(false));
+        fixture.detectChanges();
+      };
+
+      it.each<[string, Partial<Subscription>, GenericApi, string[], number]>([
+        ['an accepted subscription', {}, SOLACE_API, PERMISSIONS, 1],
+        ['a paused subscription', { status: 'PAUSED' }, SOLACE_API, PERMISSIONS, 1],
+        ['a federated API of another provider', {}, AWS_API, PERMISSIONS, 1],
+        ['a pending subscription', { status: 'PENDING' }, SOLACE_API, PERMISSIONS, 0],
+        ['a closed subscription', { status: 'CLOSED' }, SOLACE_API, PERMISSIONS, 0],
+        ['a subscription of the Kubernetes operator', { origin: 'KUBERNETES' }, SOLACE_API, PERMISSIONS, 0],
+        ['an API that is not federated', {}, fakeApiV4({ id: API_ID }), PERMISSIONS, 0],
+        ['a user without the dedicated permission', {}, SOLACE_API, ['api-subscription-r', 'api-subscription-u'], 0],
+        [
+          'a user who only reads federated subscriptions',
+          {},
+          SOLACE_API,
+          ['api-subscription-r', 'api-subscription-u', 'environment-federated_subscription-r'],
+          0,
+        ],
+        ['a user who cannot update the subscription', {}, SOLACE_API, ['api-subscription-r', 'environment-federated_subscription-u'], 0],
+      ])('should be offered as expected for %s', async (_, subscription, api, permissions, expected) => {
+        await initSolace({ ...NOT_FOUND_MTLS(), ...subscription }, api, permissions);
+        expect(await buttons(BUTTON)).toHaveLength(expected);
+      });
+
+      it('should show what the API returns when the dialog opens, and read it again the next time', async () => {
+        await initSolace(NOT_FOUND_MTLS(), SOLACE_API, PERMISSIONS);
+        await (await buttons(BUTTON))[0].click();
+        const req = expectClose(false);
+        expect(await (await buttons(BUTTON))[0].isDisabled()).toEqual(true);
+        req.flush(ANSWER(false));
+
+        const content = await (await dialog()).getContentText();
+        expect(content).toContain('The access <i>may</i> remain');
+        expect(content).toContain(REMAINING);
+        expect(content).toContain('This list is as of now');
+
+        await answer('Cancel');
+        expect(await rootLoader.getAllHarnesses(MatDialogHarness)).toHaveLength(0);
+        expect(await (await buttons(BUTTON))[0].isDisabled()).toEqual(false);
+        httpTestingController.expectNone(r => r.method === 'POST');
+
+        await ask();
+        expect(await (await dialog()).getContentText()).toContain(REMAINING);
+      });
+
+      it('should close once confirmed and keep what remains until dismissed', async () => {
+        await initSolace(NOT_FOUND_MTLS(), SOLACE_API, PERMISSIONS);
+        await ask();
+        await answer(BUTTON);
+        expectClose(true).flush(ANSWER(true));
+        expect(fakeSnackBarService.success).toHaveBeenCalledWith('Subscription closed in Gravitee only');
+        expectReload({ ...NOT_FOUND_MTLS(), status: 'CLOSED' });
+
+        expect(await buttons(BUTTON)).toHaveLength(0);
+        expect(text('closed-in-gravitee-only')).toContain('The access <i>may</i> remain');
+        expect(text('closed-in-gravitee-only')).toContain(REMAINING);
+
+        await (await buttons('Dismiss list'))[0].click();
+        expect(text('closed-in-gravitee-only')).toBeUndefined();
+      });
+
+      it('should show the refusal of the API on click', async () => {
+        await initSolace(NOT_FOUND_MTLS(), SOLACE_API, PERMISSIONS);
+        await (await buttons(BUTTON))[0].click();
+        expectClose(false).flush({ message: 'Close it instead' }, { status: 400, statusText: 'Bad Request' });
+
+        expect(fakeSnackBarService.error).toHaveBeenCalledWith('Close it instead');
+        expect(await rootLoader.getAllHarnesses(MatDialogHarness)).toHaveLength(0);
+        expect(await (await buttons(BUTTON))[0].isDisabled()).toEqual(false);
+      });
+
+      it('should show the refusal of the API on confirmation', async () => {
+        await initSolace(NOT_FOUND_MTLS(), SOLACE_API, PERMISSIONS);
+        await ask();
+        await answer(BUTTON);
+        expectClose(true).flush({ message: 'Close it instead' }, { status: 400, statusText: 'Bad Request' });
+
+        expect(fakeSnackBarService.error).toHaveBeenCalledWith('Close it instead');
+        expect(text('closed-in-gravitee-only')).toBeUndefined();
+        expect(await (await buttons(BUTTON))[0].isDisabled()).toEqual(false);
+      });
+
+      it('should not doubt the state when the reply lost is the one that changes nothing', async () => {
+        await initSolace(NOT_FOUND_MTLS(), SOLACE_API, PERMISSIONS);
+        await (await buttons(BUTTON))[0].click();
+        expectClose(false).error(new ProgressEvent('error'));
+        fixture.detectChanges();
+
+        expect(fakeSnackBarService.error).toHaveBeenCalledTimes(1);
+        expect(text('solace-result-unknown')).toBeUndefined();
+        expect(await (await buttons(BUTTON))[0].isDisabled()).toEqual(false);
+      });
+
+      it.each<[string, GenericApi]>([
+        ['Solace', SOLACE_API],
+        ['another provider', AWS_API],
+      ])('should read the state again when the reply to the confirmation is lost, with %s', async (_, api) => {
+        await initSolace(NOT_FOUND_MTLS(), api, PERMISSIONS);
+        await ask();
+        await answer(BUTTON);
+        expectClose(true).error(new ProgressEvent('error'));
+        fixture.detectChanges();
+        expect(text('solace-result-unknown')).toContain('Reading the state again');
+        expect(await (await buttons(BUTTON))[0].isDisabled()).toEqual(true);
+
+        expectReload(NOT_FOUND_MTLS(), api);
+        expect(text('solace-result-unknown')).toContain('The state shown was read after the action was sent');
+        expect(await (await buttons(BUTTON))[0].isDisabled()).toEqual(false);
+        expect(fakeSnackBarService.error).not.toHaveBeenCalled();
+      });
+    });
   });
 
   describe('validate subscription', () => {

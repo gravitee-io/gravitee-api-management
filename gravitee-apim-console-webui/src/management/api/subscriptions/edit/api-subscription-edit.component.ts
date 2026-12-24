@@ -20,6 +20,7 @@ import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { MatDialog } from '@angular/material/dialog';
 import { GIO_DIALOG_WIDTH, GioConfirmDialogComponent, GioConfirmDialogData } from '@gravitee/ui-particles-angular';
+import { escape } from 'lodash';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import {
@@ -60,6 +61,7 @@ import {
   ApiPortalSubscriptionRenewDialogResult,
 } from '../components/dialogs/renew/api-portal-subscription-renew-dialog.component';
 import { GioTableWrapperFilters } from '../../../../shared/components/gio-table-wrapper/gio-table-wrapper.component';
+import { describeAccessRequest, list } from '../components/federated-access/acknowledged-deletion';
 import { SubscriptionApiKeysResponse } from '../../../../entities/management-api-v2/api-key';
 import {
   ApiPortalSubscriptionExpireApiKeyDialogComponent,
@@ -134,10 +136,11 @@ export class ApiSubscriptionEditComponent implements OnInit {
   isSolaceApi = false;
   /** As the API returns it: the Solace access is shown from it. */
   apiSubscription: Subscription;
-  /** From the sending of an action on a Solace API until its refusal, or until the subscription is read again. */
+  /** From the sending of an action on a Solace API, or of a close in Gravitee only, until its answer is handled. */
   solaceActionPending = false;
   solaceResultUnknown = false;
   deletionWarning?: DeletionWarning;
+  closedInGraviteeOnly?: { warning: string; accessRequests: string[] };
   private apiId: string;
   private canUseCustomApiKey: boolean;
 
@@ -505,6 +508,47 @@ export class ApiSubscriptionEditComponent implements OnInit {
       );
   }
 
+  /** The first call changes nothing: the API says whether this close is allowed, and what may remain in the provider. */
+  closeInGraviteeOnly() {
+    this.send(this.apiSubscriptionService.closeInGraviteeOnly(this.subscription.id, this.apiId, false), true)
+      .pipe(
+        switchMap(({ warning, accessRequests }) => {
+          this.solaceActionPending = false;
+          this.changeDetectorRef.markForCheck();
+          return this.matDialog
+            .open<GioConfirmDialogComponent, GioConfirmDialogData, boolean>(GioConfirmDialogComponent, {
+              width: GIO_DIALOG_WIDTH.MEDIUM,
+              data: {
+                title: 'Close in Gravitee only',
+                content: `<p>${escape(warning)}</p><p>Access requests to remove in the provider:</p>${list(accessRequests.map(describeAccessRequest))}<p>This list is as of now.</p>`,
+                confirmButton: 'Close in Gravitee only',
+              },
+              role: 'alertdialog',
+              id: 'confirmCloseInGraviteeOnlyDialog',
+            })
+            .afterClosed();
+        }),
+        takeUntil(this.unsubscribe$),
+      )
+      .subscribe(
+        confirm => confirm && this.acknowledgeCloseInGraviteeOnly(),
+        err => this.onSendError(err, false),
+      );
+  }
+
+  private acknowledgeCloseInGraviteeOnly() {
+    this.send(this.apiSubscriptionService.closeInGraviteeOnly(this.subscription.id, this.apiId, true), true)
+      .pipe(takeUntil(this.unsubscribe$))
+      .subscribe(
+        ({ warning, accessRequests }) => {
+          this.closedInGraviteeOnly = { warning, accessRequests: accessRequests.map(describeAccessRequest) };
+          this.snackBarService.success('Subscription closed in Gravitee only');
+          this.ngOnInit();
+        },
+        err => this.onSendError(err, true),
+      );
+  }
+
   get canRecreate(): boolean {
     return this.isSolaceApi && canRecreateInSolace(this.apiSubscription);
   }
@@ -594,16 +638,16 @@ export class ApiSubscriptionEditComponent implements OnInit {
       );
   }
 
-  /** On a Solace API, no other action is offered until this one is refused or the subscription is read again. */
-  private send(action$: Observable<Subscription>): Observable<Subscription> {
-    this.solaceActionPending = this.isSolaceApi;
+  /** When tracked, no other action is offered until this one is refused or the subscription is read again. */
+  private send<T>(action$: Observable<T>, tracked = this.isSolaceApi): Observable<T> {
+    this.solaceActionPending = tracked;
     this.solaceResultUnknown = false;
     this.changeDetectorRef.markForCheck();
     return action$;
   }
 
-  private onSendError(err: HttpErrorResponse) {
-    if (this.isSolaceApi && isAnswerLost(err)) {
+  private onSendError(err: HttpErrorResponse, mayHaveChanged = this.isSolaceApi) {
+    if (mayHaveChanged && isAnswerLost(err)) {
       this.solaceResultUnknown = true;
       this.changeDetectorRef.markForCheck();
       this.ngOnInit();

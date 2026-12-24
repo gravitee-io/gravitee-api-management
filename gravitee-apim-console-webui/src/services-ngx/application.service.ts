@@ -204,10 +204,11 @@ export class ApplicationService {
     return this.http.get<ApplicationLog>(`${this.constants.env.baseURL}/applications/${applicationId}/logs/${logId}${timestampInUrl}`);
   }
 
-  archive(applicationId: string, acknowledged = false): Observable<DeletionOutcome | null> {
+  archive(applicationId: string, acknowledged = false, closeInGraviteeOnly = false): Observable<DeletionOutcome | null> {
     return this.http.post<DeletionOutcome | null>(
-      `${this.constants.env.v2BaseURL}/applications/${applicationId}/_archive${acknowledged ? '?acknowledged=true' : ''}`,
+      `${this.constants.env.v2BaseURL}/applications/${applicationId}/_archive`,
       {},
+      { params: { ...(acknowledged && { acknowledged }), ...(closeInGraviteeOnly && { closeInGraviteeOnly }) } },
     );
   }
 

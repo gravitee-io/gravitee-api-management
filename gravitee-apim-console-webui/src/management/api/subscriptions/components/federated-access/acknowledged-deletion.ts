@@ -25,11 +25,38 @@ import { DeletionOutcome, FederatedAccessRequest } from '../../../../../entities
 /**
  * Sends a deletion that may leave access behind in Solace. When the API asks for an acknowledgement, shows its message and
  * sends again once confirmed. Shows what remains before handing over the answer. Completes without a value when cancelled.
+ * When Solace cannot confirm a close, offers `sendInGraviteeOnly`: give it only to a user who may close in Gravitee only.
  */
 export function withAcknowledgement<T extends DeletionOutcome | null | void>(
   matDialog: MatDialog,
   send: (acknowledged: boolean) => Observable<T>,
+  sendInGraviteeOnly?: (acknowledged: boolean) => Observable<T>,
 ): Observable<T> {
+  return acknowledge(matDialog, send).pipe(
+    catchError((err: HttpErrorResponse) =>
+      sendInGraviteeOnly && err.error?.technicalCode === 'subscription.closeRefusedByProvider'
+        ? openDialog(matDialog, {
+            title: 'Solace cannot confirm the close',
+            content: `<p>${escape(err.error.message)}</p><p>You can close in Gravitee only: the access may stay in Solace until you remove it there.</p>`,
+            confirmButton: 'Close in Gravitee only',
+          }).pipe(
+            filter(confirm => confirm === true),
+            switchMap(() => acknowledge(matDialog, sendInGraviteeOnly)),
+          )
+        : throwError(() => err),
+    ),
+    switchMap(outcome => {
+      const content = describeOutcome(outcome || {});
+      return content
+        ? openDialog(matDialog, { title: 'Check what remains', content, confirmButton: 'Dismiss', disableCancel: true }).pipe(
+            map(() => outcome),
+          )
+        : of(outcome);
+    }),
+  );
+}
+
+function acknowledge<T>(matDialog: MatDialog, send: (acknowledged: boolean) => Observable<T>): Observable<T> {
   return send(false).pipe(
     catchError((err: HttpErrorResponse) =>
       err.error?.technicalCode === 'subscription.acknowledgementRequired'
@@ -43,14 +70,6 @@ export function withAcknowledgement<T extends DeletionOutcome | null | void>(
           )
         : throwError(() => err),
     ),
-    switchMap(outcome => {
-      const content = describeOutcome(outcome || {});
-      return content
-        ? openDialog(matDialog, { title: 'Check what remains', content, confirmButton: 'Dismiss', disableCancel: true }).pipe(
-            map(() => outcome),
-          )
-        : of(outcome);
-    }),
   );
 }
 
@@ -83,9 +102,9 @@ function describeOutcome({ deletionWarning, accessRequestsToRemove, skippedApis,
   return parts.join('');
 }
 
-const list = (items: string[]) => `<ul>${items.map(item => `<li>${escape(item)}</li>`).join('')}</ul>`;
+export const list = (items: string[]) => `<ul>${items.map(item => `<li>${escape(item)}</li>`).join('')}</ul>`;
 
-const describeAccessRequest = ({ subscriptionId, registrationId, accessRequestId, identityConfirmed }: FederatedAccessRequest) =>
+export const describeAccessRequest = ({ subscriptionId, registrationId, accessRequestId, identityConfirmed }: FederatedAccessRequest) =>
   identityConfirmed
     ? `${subscriptionId} (registration ${registrationId}, access request ${accessRequestId})`
     : `${subscriptionId} (search Solace for this subscription id)`;
