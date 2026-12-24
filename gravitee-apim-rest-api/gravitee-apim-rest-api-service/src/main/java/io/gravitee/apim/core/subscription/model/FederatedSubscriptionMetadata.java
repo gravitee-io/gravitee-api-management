@@ -58,6 +58,12 @@ public final class FederatedSubscriptionMetadata {
     /** The provider confirmed that nothing remains of an access closed in Gravitee only or with an old agent. */
     public static final String ACCESS_CONFIRMED_GONE = "accessConfirmedGone";
 
+    /** When the provider side first refused the close of a subscription past its end date. */
+    public static final String EXPIRED_CLOSE_REFUSED_SINCE = "expiredCloseRefusedSince";
+
+    /** Why the last such close was refused. */
+    public static final String EXPIRED_CLOSE_REFUSAL = "expiredCloseRefusal";
+
     public static final Set<String> HOLD_KEYS = Set.of(HELD_REASON, HELD_SINCE, HELD_BY, HELD_NOTICE_SENT_AT);
 
     /** The keys that record what APIM did: never sent to an agent, never taken from one. */
@@ -74,7 +80,9 @@ public final class FederatedSubscriptionMetadata {
         HELD_BY,
         HELD_NOTICE_SENT_AT,
         ENDED_BEFORE_UPGRADE,
-        ACCESS_CONFIRMED_GONE
+        ACCESS_CONFIRMED_GONE,
+        EXPIRED_CLOSE_REFUSED_SINCE,
+        EXPIRED_CLOSE_REFUSAL
     );
 
     public static final Set<String> APIM_ONLY_KEYS;
@@ -163,6 +171,26 @@ public final class FederatedSubscriptionMetadata {
             .map(since -> Instant.ofEpochMilli(Long.parseLong(since)));
     }
 
+    /** What an application owner may read: why an approval is held or a close refused stays with the API owners. */
+    public static Map<String, String> forApplicationOwners(Map<String, String> metadata) {
+        var result = withoutHold(metadata);
+        if (result != null) {
+            result.remove(EXPIRED_CLOSE_REFUSAL);
+        }
+        return result;
+    }
+
+    /**
+     * When the close of a subscription past its end date was first refused, null when it was not. A refusal older than the end
+     * date is about an earlier end date, moved since.
+     */
+    public static Instant expiredCloseRefusedSince(SubscriptionEntity subscription) {
+        var since = instantOf(subscription, EXPIRED_CLOSE_REFUSED_SINCE);
+        return since != null && subscription.getEndingAt() != null && !since.isBefore(subscription.getEndingAt().toInstant())
+            ? since
+            : null;
+    }
+
     /** The metadata without the hold, or null when there is none. */
     public static Map<String, String> withoutHold(Map<String, String> metadata) {
         if (metadata == null) {
@@ -171,6 +199,11 @@ public final class FederatedSubscriptionMetadata {
         var result = new HashMap<>(metadata);
         result.keySet().removeAll(HOLD_KEYS);
         return result;
+    }
+
+    /** A closed subscription no longer waits for the close of its expiry. */
+    public static SubscriptionEntity withoutExpiredCloseRefusal(SubscriptionEntity subscription) {
+        return without(without(subscription, EXPIRED_CLOSE_REFUSED_SINCE), EXPIRED_CLOSE_REFUSAL);
     }
 
     public static SubscriptionEntity without(SubscriptionEntity subscription, String key) {

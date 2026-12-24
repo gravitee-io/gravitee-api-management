@@ -98,6 +98,7 @@ class IntegrationMapperTest {
             Stuck.NONE,
             Stuck.NONE,
             Stuck.NONE,
+            new Stuck(3, since),
             null,
             null,
             null,
@@ -118,6 +119,7 @@ class IntegrationMapperTest {
         assertThat(mapped.getAccessesToRemoveByHand()).isNull();
         assertThat(mapped.getReservedCns()).isNull();
         assertThat(mapped.getReservedElsewhere()).isNull();
+        assertThat(mapped.getExpiredStillLive().getCount()).isEqualTo(3);
         assertThat(mapped.getUnreadAccessRequests().getCount()).isEqualTo(2);
         assertThat(mapped.getUnreadAccessRequests().getOldestSince()).isEqualTo(since.atOffset(ZoneOffset.UTC));
     }

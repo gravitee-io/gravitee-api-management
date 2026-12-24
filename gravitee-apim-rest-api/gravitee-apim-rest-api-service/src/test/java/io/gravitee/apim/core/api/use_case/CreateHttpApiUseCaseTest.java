@@ -792,6 +792,7 @@ class CreateHttpApiUseCaseTest {
                         "API_UPDATED",
                         "ASK_FOR_REVIEW",
                         "FEDERATED_CERTIFICATE_ONLY_NOT_CONFIRMED",
+                        "FEDERATED_EXPIRY_CLOSE_REFUSED",
                         "FEDERATED_MTLS_APPROVAL_HELD",
                         "FEDERATED_PLAN_NOT_FOUND",
                         "FEDERATED_SUBSCRIPTION_ACCESS_ISSUE",

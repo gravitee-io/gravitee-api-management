@@ -17,7 +17,9 @@ package io.gravitee.apim.core.subscription.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import fixtures.core.model.SubscriptionFixtures;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -80,6 +82,16 @@ class FederatedSubscriptionMetadataTest {
     }
 
     @Test
+    void should_not_let_a_caller_say_that_the_close_of_an_expiry_was_refused() {
+        var metadata = FederatedSubscriptionMetadata.withStoredApimOnlyKeys(
+            Map.of("expiredCloseRefusedSince", "1", "expiredCloseRefusal", "r", "own", "value"),
+            Map.of()
+        );
+
+        assertThat(metadata).hasValueSatisfying(value -> assertThat(value).containsOnly(Map.entry("own", "value")));
+    }
+
+    @Test
     void should_not_let_a_caller_block_a_recreation() {
         var metadata = FederatedSubscriptionMetadata.withStoredApimOnlyKeys(Map.of("recreateRequestedAt", "1", "own", "value"), Map.of());
 
@@ -116,5 +128,22 @@ class FederatedSubscriptionMetadataTest {
     void should_have_no_hold_start_without_one_recorded() {
         assertThat(FederatedSubscriptionMetadata.heldSince(Map.of("heldReason", "held"))).isEmpty();
         assertThat(FederatedSubscriptionMetadata.heldSince(null)).isEmpty();
+    }
+
+    @Test
+    void should_give_an_application_owner_no_metadata_when_there_is_none() {
+        assertThat(FederatedSubscriptionMetadata.forApplicationOwners(null)).isNull();
+    }
+
+    @Test
+    void should_count_a_refusal_recorded_at_the_very_end_date() {
+        var end = Instant.ofEpochMilli(1_700_000_000_000L);
+        var subscription = SubscriptionFixtures.aSubscription()
+            .toBuilder()
+            .endingAt(end.atZone(ZoneOffset.UTC))
+            .metadata(Map.of(FederatedSubscriptionMetadata.EXPIRED_CLOSE_REFUSED_SINCE, String.valueOf(end.toEpochMilli())))
+            .build();
+
+        assertThat(FederatedSubscriptionMetadata.expiredCloseRefusedSince(subscription)).isEqualTo(end);
     }
 }

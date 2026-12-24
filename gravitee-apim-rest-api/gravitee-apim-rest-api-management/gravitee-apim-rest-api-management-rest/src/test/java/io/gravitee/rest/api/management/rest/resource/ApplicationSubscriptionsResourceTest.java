@@ -222,7 +222,16 @@ public class ApplicationSubscriptionsResourceTest extends AbstractResourceTest {
         reset(apiSearchServiceV4, planSearchService, subscriptionService, userService);
         SubscriptionEntity held = new SubscriptionEntity();
         held.setMetadata(
-            Map.of(FederatedSubscriptionMetadata.HELD_REASON, "broker-a", FederatedSubscriptionMetadata.HELD_SINCE, "1", "other", "kept")
+            Map.of(
+                FederatedSubscriptionMetadata.HELD_REASON,
+                "broker-a",
+                FederatedSubscriptionMetadata.HELD_SINCE,
+                "1",
+                "expiredCloseRefusal",
+                "agent offline",
+                "other",
+                "kept"
+            )
         );
         when(subscriptionService.search(any(ExecutionContext.class), any(), any(), anyBoolean(), anyBoolean())).thenReturn(
             new Page<>(List.of(held), 1, 1, 1)
@@ -234,6 +243,7 @@ public class ApplicationSubscriptionsResourceTest extends AbstractResourceTest {
         assertEquals(OK_200, response.getStatus());
         JsonNode metadata = response.readEntity(JsonNode.class).get("data").get(0).get("metadata");
         assertThat(metadata.has(FederatedSubscriptionMetadata.HELD_REASON)).isFalse();
+        assertThat(metadata.has("expiredCloseRefusal")).isFalse();
         assertThat(metadata.has(FederatedSubscriptionMetadata.HELD_SINCE)).isFalse();
         assertThat(metadata.get("other").asText()).isEqualTo("kept");
     }

@@ -6463,6 +6463,8 @@ components:
                     $ref: "#/components/schemas/IntegrationStuckSubscriptions"
                 liveAccessOnClosed:
                     $ref: "#/components/schemas/IntegrationStuckSubscriptions"
+                expiredStillLive:
+                    $ref: "#/components/schemas/IntegrationStuckSubscriptions"
                 oldestSuccessfulRead:
                     type: string
                     format: date-time
@@ -6598,8 +6600,9 @@ components:
         IntegrationStuckSubscriptions:
             type: object
             description: >-
-                Subscriptions in one state past its threshold. error, unknown, approvalOverdue, heldApprovals and liveAccessOnClosed
-                count after one hour (approvalOverdue after one hour past the approval wait bound), notFound after 24 hours.
+                Subscriptions in one state past its threshold. error, unknown, approvalOverdue, heldApprovals, liveAccessOnClosed and
+                expiredStillLive (accepted, past their end date, and their close was refused) count after one hour (approvalOverdue
+                after one hour past the approval wait bound), notFound after 24 hours.
             properties:
                 count:
                     type: integer

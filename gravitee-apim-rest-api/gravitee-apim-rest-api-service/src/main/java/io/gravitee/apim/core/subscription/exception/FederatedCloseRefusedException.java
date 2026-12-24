@@ -17,6 +17,7 @@ package io.gravitee.apim.core.subscription.exception;
 
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import java.util.Map;
+import lombok.Getter;
 
 /**
  * The provider did not confirm that it removed the access of a federated subscription: the subscription is not closed.
@@ -29,12 +30,18 @@ public class FederatedCloseRefusedException extends ValidationDomainException {
     /** Tells the callers that closing in Gravitee only is the way out, apart from the other refusals. */
     public static final String TECHNICAL_CODE = "subscription.closeRefusedByProvider";
 
+    /** The provider's reason, null for a refusal of a close of several subscriptions. */
+    @Getter
+    private final String reason;
+
     public FederatedCloseRefusedException(String subscriptionId, String reason) {
         super(MESSAGE + ". Reason: " + reason, Map.of("subscriptionId", subscriptionId), TECHNICAL_CODE);
+        this.reason = reason;
     }
 
     /** A refusal of a close of several subscriptions: the message says which ones are not closed. */
     public FederatedCloseRefusedException(String message, Map<String, String> parameters) {
         super(message, parameters, TECHNICAL_CODE);
+        this.reason = null;
     }
 }

@@ -25,6 +25,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.federated_subscription_status.domain_service.ClosedByProviderAccessDomainService;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.federated_subscription_status.use_case.HandleStatusReportUseCase;
@@ -33,6 +34,7 @@ import io.gravitee.apim.core.federated_subscription_status.use_case.RetryHeldApp
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.IntegrationApi;
 import io.gravitee.apim.core.integration.model.ProductPlanSetting;
+import io.gravitee.apim.core.subscription.use_case.CloseExpiredSubscriptionsUseCase;
 import io.gravitee.exchange.api.command.CommandStatus;
 import io.gravitee.integration.api.command.status.StatusReportCommand;
 import io.gravitee.integration.api.command.status.StatusReportReply;
@@ -69,6 +71,7 @@ class StatusReportCommandHandlerTest {
     private final WatchedListSender sender = mock(WatchedListSender.class);
     private final ListAccessDeletionsUseCase listUseCase = mock(ListAccessDeletionsUseCase.class);
     private final RetryHeldApprovalsUseCase retryUseCase = mock(RetryHeldApprovalsUseCase.class);
+    private final CloseExpiredSubscriptionsUseCase closeExpiredUseCase = mock(CloseExpiredSubscriptionsUseCase.class);
     private final IntegrationCommandContext context = new IntegrationCommandContext(true, "organization-id", "user-id");
 
     @BeforeEach
@@ -226,6 +229,82 @@ class StatusReportCommandHandlerTest {
 
         assertThat(reply.getCommandStatus()).isEqualTo(CommandStatus.SUCCEEDED);
         verify(retryUseCase).execute(any());
+    }
+
+    @Test
+    void should_close_the_expired_subscriptions_again_once_the_report_is_applied() {
+        when(useCase.execute(any())).thenReturn(new HandleStatusReportUseCase.Output(null, false));
+
+        reply(emptyReport());
+
+        verify(closeExpiredUseCase).execute(
+            new CloseExpiredSubscriptionsUseCase.Input(AuditActor.builder().userId("system").build(), INTEGRATION_ID)
+        );
+    }
+
+    @Test
+    void should_reply_without_waiting_for_the_close_of_the_expired_subscriptions() {
+        when(useCase.execute(any())).thenReturn(new HandleStatusReportUseCase.Output(null, false));
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            started.countDown();
+            release.await(5, TimeUnit.SECONDS);
+            return null;
+        })
+            .when(closeExpiredUseCase)
+            .execute(any());
+        var executor = Executors.newFixedThreadPool(3);
+        try {
+            handler(Schedulers.from(executor)).handle(emptyReport()).test().awaitDone(2, TimeUnit.SECONDS).assertValueCount(1);
+            assertThat(started.await(2, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void should_close_no_expired_subscription_when_the_report_is_refused() {
+        when(useCase.execute(any())).thenReturn(new HandleStatusReportUseCase.Output("Status sync stopped: held", false));
+
+        reply(emptyReport());
+
+        verify(closeExpiredUseCase, never()).execute(any());
+    }
+
+    @Test
+    void should_retry_nothing_when_the_integration_is_not_known() {
+        context.setIntegrationId(null);
+        when(useCase.execute(any())).thenReturn(new HandleStatusReportUseCase.Output(null, false));
+
+        reply(emptyReport());
+
+        verify(retryUseCase, never()).execute(any());
+        verify(closeExpiredUseCase, never()).execute(any());
+    }
+
+    @Test
+    void should_close_the_expired_subscriptions_whatever_the_held_approvals_give() {
+        when(useCase.execute(any())).thenReturn(new HandleStatusReportUseCase.Output(null, false));
+        doThrow(new IllegalStateException("down")).when(retryUseCase).execute(any());
+
+        reply(emptyReport());
+
+        verify(closeExpiredUseCase).execute(any());
+    }
+
+    @Test
+    void should_reply_succeeded_whatever_the_close_of_the_expired_subscriptions_gives() {
+        when(useCase.execute(any())).thenReturn(new HandleStatusReportUseCase.Output(null, false));
+        doThrow(new IllegalStateException("down")).when(closeExpiredUseCase).execute(any());
+
+        var reply = reply(emptyReport());
+
+        assertThat(reply.getCommandStatus()).isEqualTo(CommandStatus.SUCCEEDED);
+        verify(closeExpiredUseCase).execute(any());
     }
 
     @Test
@@ -397,7 +476,7 @@ class StatusReportCommandHandlerTest {
     }
 
     private StatusReportCommandHandler handler(io.reactivex.rxjava3.core.Scheduler scheduler) {
-        return new StatusReportCommandHandler(useCase, listUseCase, sender, retryUseCase, context, scheduler);
+        return new StatusReportCommandHandler(useCase, listUseCase, sender, retryUseCase, closeExpiredUseCase, context, scheduler);
     }
 
     private static StatusReportCommand emptyReport() {

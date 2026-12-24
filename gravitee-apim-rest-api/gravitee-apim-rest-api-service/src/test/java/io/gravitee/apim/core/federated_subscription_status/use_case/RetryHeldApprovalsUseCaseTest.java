@@ -43,6 +43,7 @@ import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.cn_reservation.domain_service.CnReservationDomainService;
 import io.gravitee.apim.core.cn_reservation.query_service.CnApprovalInFlightQueryService;
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.FederatedOwnersNoticeDomainService;
 import io.gravitee.apim.core.federated_subscription_status.domain_service.HeldApprovalNoticeDomainService;
 import io.gravitee.apim.core.federated_subscription_status.exception.FederatedAccessRecreationInFlightException;
 import io.gravitee.apim.core.membership.domain_service.ApiPrimaryOwnerDomainService;
@@ -119,9 +120,7 @@ class RetryHeldApprovalsUseCaseTest {
         new HeldApprovalNoticeDomainService(
             subscriptionCrudService,
             new FederatedAccessPropertiesImpl(15, 5, 24, 10),
-            notifications,
-            apiPrimaryOwnerDomainService,
-            applicationPrimaryOwnerDomainService
+            new FederatedOwnersNoticeDomainService(notifications, apiPrimaryOwnerDomainService, applicationPrimaryOwnerDomainService)
         ),
         permissionDomainService,
         cnReservationDomainService,

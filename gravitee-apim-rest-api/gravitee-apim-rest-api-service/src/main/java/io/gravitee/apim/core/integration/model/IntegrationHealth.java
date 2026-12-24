@@ -33,6 +33,7 @@ import java.util.List;
  * @param heldApprovals pending, accepted or paused, their approval or recreation held because certificate-only access is not
  *     confirmed, for more than one hour
  * @param liveAccessOnClosed closed, their access read live for more than one hour
+ * @param expiredStillLive accepted, their end date passed and their close first refused more than one hour ago
  * @param oldestSuccessfulRead the oldest last successful status read of the accepted and paused ones, absent while the
  *     integration is held, as nothing is read then
  * @param heldSince when the integration became held, absent while it is not
@@ -56,6 +57,7 @@ public record IntegrationHealth(
     Stuck approvalOverdue,
     Stuck heldApprovals,
     Stuck liveAccessOnClosed,
+    Stuck expiredStillLive,
     Instant oldestSuccessfulRead,
     Instant heldSince,
     Instant couldNotSyncSince,

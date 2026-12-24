@@ -736,6 +736,7 @@ public class IntegrationResourceTest extends AbstractResourceTest {
                     .approvalOverdue(none)
                     .heldApprovals(none)
                     .liveAccessOnClosed(none)
+                    .expiredStillLive(none)
                     .oldestSuccessfulRead(readAt.atOffset(ZoneOffset.UTC))
                     .plansNotFound(
                         List.of(

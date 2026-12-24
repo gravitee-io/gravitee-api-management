@@ -208,7 +208,7 @@ public class ApplicationSubscriptionResource extends AbstractResource {
             GraviteeContext.getExecutionContext(),
             updateSubscriptionConfigurationEntity
         );
-        updatedSubscription.setMetadata(FederatedSubscriptionMetadata.withoutHold(updatedSubscription.getMetadata()));
+        updatedSubscription.setMetadata(FederatedSubscriptionMetadata.forApplicationOwners(updatedSubscription.getMetadata()));
         return Response.ok(updatedSubscription).build();
     }
 
@@ -299,7 +299,7 @@ public class ApplicationSubscriptionResource extends AbstractResource {
         );
         subscription.setConfiguration(subscriptionEntity.getConfiguration());
         // Why an approval is held names the provider's brokers: it stays with the API owners
-        subscription.setMetadata(FederatedSubscriptionMetadata.withoutHold(subscriptionEntity.getMetadata()));
+        subscription.setMetadata(FederatedSubscriptionMetadata.forApplicationOwners(subscriptionEntity.getMetadata()));
 
         return subscription;
     }

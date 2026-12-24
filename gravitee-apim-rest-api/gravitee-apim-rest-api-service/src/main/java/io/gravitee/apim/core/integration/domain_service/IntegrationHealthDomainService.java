@@ -107,10 +107,14 @@ public class IntegrationHealthDomainService {
         var notFound = new ArrayList<Instant>();
         var approved = new ArrayList<Instant>();
         var held = new ArrayList<Instant>();
+        var expiredStillLive = new ArrayList<Instant>();
         for (var subscription : subscriptions) {
             held.add(heldSince(subscription));
             if (subscription.isPending()) {
                 continue;
+            }
+            if (subscription.getStatus() == SubscriptionEntity.Status.ACCEPTED) {
+                expiredStillLive.add(FederatedSubscriptionMetadata.expiredCloseRefusedSince(subscription));
             }
             var status = statuses.get(subscription.getId());
             if (status == null || status.unknown()) {
@@ -162,6 +166,7 @@ public class IntegrationHealthDomainService {
             stuck(approved, federatedAccessProperties.approvalWaitBound().plus(STUCK_AFTER), now),
             stuck(held, STUCK_AFTER, now),
             stuck(liveOnClosed, STUCK_AFTER, now),
+            stuck(expiredStillLive, STUCK_AFTER, now),
             oldestSuccessfulRead(state, active, statuses),
             state.heldSince(),
             oldest(Stream.concat(Stream.of(state.couldNotSyncSince()), statusSyncErrorSince(statuses.values()))),

@@ -101,6 +101,7 @@ class IntegrationHealthDomainServiceTest {
         Stuck.NONE,
         Stuck.NONE,
         Stuck.NONE,
+        Stuck.NONE,
         null,
         null,
         null,
@@ -204,6 +205,7 @@ class IntegrationHealthDomainServiceTest {
                 new Stuck(1, ago("PT76M")),
                 new Stuck(1, ago("PT2H")),
                 new Stuck(1, ago("PT2H")),
+                Stuck.NONE,
                 NOW,
                 null,
                 null,
@@ -215,6 +217,31 @@ class IntegrationHealthDomainServiceTest {
                 Stuck.NONE,
                 List.of()
             )
+        );
+    }
+
+    @Test
+    void should_count_the_expired_subscriptions_whose_close_was_refused_more_than_one_hour_ago() {
+        givenExpired("old", SubscriptionEntity.Status.ACCEPTED, ago("PT72H"), ago("PT3H"));
+        givenExpired("refused", SubscriptionEntity.Status.ACCEPTED, ago("PT72H"), ago("PT61M"));
+        givenExpired("recent", SubscriptionEntity.Status.ACCEPTED, ago("PT72H"), ago("PT59M"));
+        givenExpired("paused", SubscriptionEntity.Status.PAUSED, ago("PT72H"), ago("PT4H"));
+        givenExpired("end-date-moved", SubscriptionEntity.Status.ACCEPTED, NOW.plus(Duration.ofDays(1)), ago("PT4H"));
+        givenExpired("end-date-removed", SubscriptionEntity.Status.ACCEPTED, null, ago("PT4H"));
+        givenSubscription("never-refused", SubscriptionEntity.Status.ACCEPTED, Map.of());
+        givenSubscriptionsStored();
+
+        var health = healthOf(IntegrationFixture.anApiIntegration());
+
+        assertThat(health.expiredStillLive()).isEqualTo(new Stuck(2, ago("PT3H")));
+    }
+
+    private void givenExpired(String id, SubscriptionEntity.Status status, Instant endingAt, Instant refusedSince) {
+        subscriptions.add(
+            subscription(id, status, Map.of("expiredCloseRefusedSince", String.valueOf(refusedSince.toEpochMilli())))
+                .toBuilder()
+                .endingAt(endingAt != null ? endingAt.atZone(ZoneOffset.UTC) : null)
+                .build()
         );
     }
 
@@ -273,6 +300,7 @@ class IntegrationHealthDomainServiceTest {
         assertThat(health).isEqualTo(
             new IntegrationHealth(
                 0,
+                Stuck.NONE,
                 Stuck.NONE,
                 Stuck.NONE,
                 Stuck.NONE,

@@ -96,6 +96,11 @@ public class EmailNotificationBuilder {
             "federatedSubscriptionAccessIssue.html",
             "Federated access needs action for ${api.name}"
         ),
+        API_FEDERATED_EXPIRY_CLOSE_REFUSED(
+            ApiHook.FEDERATED_EXPIRY_CLOSE_REFUSED,
+            "federatedExpiryCloseRefused.html",
+            "Expired subscription not closed for ${api.name}"
+        ),
         API_FEDERATED_MTLS_APPROVAL_HELD(
             ApiHook.FEDERATED_MTLS_APPROVAL_HELD,
             "federatedMtlsApprovalHeld.html",
@@ -205,6 +210,11 @@ public class EmailNotificationBuilder {
             ApplicationHook.SUBSCRIPTION_RESUMED,
             "subscriptionResumed.html",
             "Your subscription to ${(api.name)!(apiProduct.name)!''} with plan ${plan.name} has been resumed"
+        ),
+        APPLICATION_FEDERATED_EXPIRY_CLOSE_REFUSED(
+            ApplicationHook.FEDERATED_EXPIRY_CLOSE_REFUSED,
+            "federatedExpiryCloseRefused.html",
+            "Expired subscription not closed for ${api.name}"
         ),
         APPLICATION_FEDERATED_MTLS_APPROVAL_HELD(
             ApplicationHook.FEDERATED_MTLS_APPROVAL_HELD,
