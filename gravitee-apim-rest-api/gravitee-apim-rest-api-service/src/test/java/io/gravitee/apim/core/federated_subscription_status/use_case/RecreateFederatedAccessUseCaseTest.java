@@ -40,6 +40,7 @@ import io.gravitee.apim.core.audit.model.AuditEntity;
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.federated_subscription_status.domain_service.ClosedByProviderAccessDomainService;
+import io.gravitee.apim.core.federated_subscription_status.exception.FederatedAccessRecreationInFlightException;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessDomainService;
 import io.gravitee.apim.core.integration.exception.IntegrationAgentRefusedException;
@@ -52,17 +53,23 @@ import io.gravitee.apim.core.subscription.exception.FederatedMtlsApprovalHeldExc
 import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
+import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.definition.model.DefinitionVersion;
+import io.gravitee.definition.model.federation.FederatedApi;
 import io.gravitee.definition.model.federation.FederatedPlan;
 import io.gravitee.definition.model.federation.SubscriptionParameter;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
+import io.gravitee.rest.api.model.BaseApplicationEntity;
 import io.gravitee.rest.api.model.context.OriginContext;
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotFoundException;
+import io.reactivex.rxjava3.core.Single;
+import java.time.Duration;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -95,19 +102,7 @@ class RecreateFederatedAccessUseCaseTest {
 
     @BeforeEach
     void setUp() {
-        var auditDomainService = new AuditDomainService(auditCrudService, new UserCrudServiceInMemory(), new JacksonJsonDiffProcessor());
-        useCase = new RecreateFederatedAccessUseCase(
-            subscriptionCrudService,
-            statusCrudService,
-            apiCrudService,
-            planCrudService,
-            applicationCrudService,
-            metadataCrudService,
-            integrationCrudService,
-            integrationAgent,
-            new ClosedByProviderAccessDomainService(statusCrudService, auditDomainService),
-            new CertificateOnlyAccessDomainService(planCrudService, apiCrudService, integrationCrudService)
-        );
+        useCase = useCaseWith(integrationAgent);
         metadataCrudService.initWith(
             List.of(
                 Metadata.builder()
@@ -248,6 +243,140 @@ class RecreateFederatedAccessUseCaseTest {
         givenPlan("api-key");
 
         assertRefused("Only the access of an OAuth2 or mTLS subscription can be recreated");
+    }
+
+    @Test
+    void should_refuse_a_second_recreation_while_the_first_waits_for_the_agent() {
+        var second = new AtomicReference<Throwable>();
+        useCase = useCaseWith(
+            new IntegrationAgentInMemory() {
+                @Override
+                public Single<IntegrationSubscription> subscribe(
+                    String integrationId,
+                    FederatedApi api,
+                    SubscriptionParameter parameter,
+                    SubscriptionEntity subscription,
+                    BaseApplicationEntity application,
+                    Map<String, String> providerMetadata
+                ) {
+                    if (second.get() == null) {
+                        second.set(new IllegalStateException("the second recreation was sent"));
+                        second.set(catchThrowable(() -> useCase.execute(input())));
+                    }
+                    return super.subscribe(integrationId, api, parameter, subscription, application, providerMetadata);
+                }
+            }
+        );
+
+        useCase.execute(input());
+
+        assertThat(second.get())
+            .isInstanceOf(FederatedAccessRecreationInFlightException.class)
+            .hasMessage(FederatedAccessRecreationInFlightException.MESSAGE);
+        assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getMetadata()).doesNotContainKey("recreateRequestedAt");
+    }
+
+    @Test
+    void should_refuse_a_recreation_checked_before_another_one_was_sent() {
+        useCase = useCaseWith(
+            new IntegrationAgentInMemory() {
+                @Override
+                public Single<Status> getAgentStatusFor(String integrationId) {
+                    givenRecreateRequested(Duration.ZERO);
+                    return super.getAgentStatusFor(integrationId);
+                }
+            }
+        );
+
+        assertRefused(FederatedAccessRecreationInFlightException.MESSAGE);
+
+        assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getMetadata()).containsKey("recreateRequestedAt");
+    }
+
+    @Test
+    void should_refuse_a_recreation_checked_before_another_one_ended() {
+        var first = new AtomicReference<RecreateFederatedAccessUseCase.Output>();
+        var agent = new IntegrationAgentInMemory() {
+            @Override
+            public Single<Status> getAgentStatusFor(String integrationId) {
+                if (first.get() == null) {
+                    first.set(new RecreateFederatedAccessUseCase.Output(null));
+                    first.set(useCase.execute(input()));
+                }
+                return super.getAgentStatusFor(integrationId);
+            }
+        };
+        useCase = useCaseWith(agent);
+
+        var thrown = catchThrowable(() -> useCase.execute(input()));
+
+        assertThat(thrown).isInstanceOf(ValidationDomainException.class).hasMessage(RecreateFederatedAccessUseCase.NOT_RECREATABLE_MESSAGE);
+        assertThat(first.get().subscription()).isNotNull();
+        assertThat(agent.sentSubscriptionParameters()).hasSize(1);
+    }
+
+    @Test
+    void should_let_the_access_be_recreated_again_when_the_command_cannot_be_sent() {
+        useCase = useCaseWith(
+            new IntegrationAgentInMemory() {
+                @Override
+                public Single<IntegrationSubscription> subscribe(
+                    String integrationId,
+                    FederatedApi api,
+                    SubscriptionParameter parameter,
+                    SubscriptionEntity subscription,
+                    BaseApplicationEntity application,
+                    Map<String, String> providerMetadata
+                ) {
+                    throw new IllegalStateException("not sent");
+                }
+            }
+        );
+
+        assertRefused(RecreateFederatedAccessUseCase.FAILED_MESSAGE + "not sent");
+
+        assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getMetadata()).doesNotContainKey("recreateRequestedAt");
+    }
+
+    @Test
+    void should_refuse_a_recreation_whose_mark_another_node_replaced() {
+        useCase = useCaseWith(
+            integrationAgent,
+            new SubscriptionCrudServiceInMemory() {
+                @Override
+                public SubscriptionEntity update(SubscriptionEntity subscription) {
+                    var updated = super.update(subscription);
+                    return FederatedSubscriptionMetadata.has(subscription, "recreateRequestedAt")
+                        ? super.update(FederatedSubscriptionMetadata.with(updated, Map.of("recreateRequestedAt", "1")))
+                        : updated;
+                }
+            }
+        );
+
+        var thrown = catchThrowable(() -> useCase.execute(input()));
+
+        assertThat(thrown).isInstanceOf(FederatedAccessRecreationInFlightException.class);
+        assertThat(integrationAgent.sentSubscriptionParameters()).isEmpty();
+    }
+
+    @Test
+    void should_refuse_before_holding_while_another_recreation_waits_for_the_agent() {
+        givenBasicAuth("ENABLED");
+        givenRecreateRequested(Duration.ofMinutes(4));
+
+        assertRefused(FederatedAccessRecreationInFlightException.MESSAGE);
+
+        assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getMetadata()).doesNotContainKey("heldReason");
+    }
+
+    @Test
+    void should_recreate_again_once_the_agent_can_no_longer_answer_the_first() {
+        givenRecreateRequested(Duration.ofMinutes(6));
+
+        useCase.execute(input());
+
+        assertThat(integrationAgent.sentSubscriptionParameters()).hasSize(1);
+        assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getMetadata()).doesNotContainKey("recreateRequestedAt");
     }
 
     @Test
@@ -459,6 +588,34 @@ class RecreateFederatedAccessUseCaseTest {
         );
 
         assertAgentRefused(IntegrationAgentState.MTLS_NOT_SUPPORTED_MESSAGE);
+    }
+
+    private RecreateFederatedAccessUseCase useCaseWith(IntegrationAgentInMemory agent) {
+        return useCaseWith(agent, subscriptionCrudService);
+    }
+
+    private RecreateFederatedAccessUseCase useCaseWith(IntegrationAgentInMemory agent, SubscriptionCrudServiceInMemory subscriptions) {
+        subscriptions.initWith(List.of(subscription(CN, "registration-1")));
+        var auditDomainService = new AuditDomainService(auditCrudService, new UserCrudServiceInMemory(), new JacksonJsonDiffProcessor());
+        return new RecreateFederatedAccessUseCase(
+            subscriptions,
+            statusCrudService,
+            apiCrudService,
+            planCrudService,
+            applicationCrudService,
+            metadataCrudService,
+            integrationCrudService,
+            agent,
+            new ClosedByProviderAccessDomainService(statusCrudService, auditDomainService),
+            new CertificateOnlyAccessDomainService(planCrudService, apiCrudService, integrationCrudService)
+        );
+    }
+
+    private void givenRecreateRequested(Duration ago) {
+        var requestedAt = String.valueOf(TimeProvider.instantNow().minus(ago).toEpochMilli());
+        subscriptionCrudService.initWith(
+            List.of(FederatedSubscriptionMetadata.with(subscription(CN, "registration-1"), Map.of("recreateRequestedAt", requestedAt)))
+        );
     }
 
     private void assertRefused(String message) {

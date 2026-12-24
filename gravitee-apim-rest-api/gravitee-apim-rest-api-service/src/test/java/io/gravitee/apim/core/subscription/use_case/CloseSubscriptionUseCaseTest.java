@@ -695,7 +695,9 @@ class CloseSubscriptionUseCaseTest {
 
         assertThat(throwable)
             .isInstanceOf(FederatedCloseRefusedException.class)
-            .hasMessage("The provider could not remove the access: the subscription is still active. Reason: " + refusal.getMessage());
+            .hasMessage("The provider could not remove the access: the subscription is still active. Reason: " + refusal.getMessage())
+            .extracting("technicalCode")
+            .isEqualTo("subscription.closeRefusedByProvider");
         var stored = subscriptionCrudService.get(SUBSCRIPTION_ID);
         assertThat(stored.getStatus()).isEqualTo(SubscriptionEntity.Status.ACCEPTED);
         assertThat(stored.getMetadata()).doesNotContainKey("closeRequestedAt");

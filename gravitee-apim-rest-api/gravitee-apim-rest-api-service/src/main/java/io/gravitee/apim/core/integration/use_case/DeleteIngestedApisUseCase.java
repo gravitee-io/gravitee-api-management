@@ -36,15 +36,15 @@ import io.gravitee.apim.core.plan.domain_service.DeletePlanDomainService;
 import io.gravitee.apim.core.plan.query_service.PlanQueryService;
 import io.gravitee.apim.core.subscription.domain_service.DeleteSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
 import io.gravitee.apim.core.subscription_form.domain_service.RemoveApiFromSubscriptionFormDomainService;
 import io.gravitee.common.utils.TimeProvider;
-import io.reactivex.rxjava3.core.Flowable;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.CustomLog;
@@ -71,18 +71,14 @@ public class DeleteIngestedApisUseCase {
     private final RemoveApiFromSubscriptionFormDomainService removeApiFromSubscriptionFormDomainService;
 
     public Output execute(Input input) {
-        var skippedCounter = new AtomicInteger();
-        var errorCounter = new AtomicInteger();
-        var deletedCounter = new AtomicInteger();
-
         var apisToDelete = apiQueryService
             .search(
-                ApiSearchCriteria.builder().integrationId(input.integrationId).build(),
+                ApiSearchCriteria.builder().integrationId(input.integrationId).environmentId(input.auditInfo.environmentId()).build(),
                 null,
                 ApiFieldFilter.builder().pictureExcluded(true).definitionExcluded(true).build()
             )
             .toList();
-        var leftoversByApi = closeSubscriptionsAndReadLeftoversOf(
+        var closed = closeSubscriptionsOf(
             apisToDelete
                 .stream()
                 .filter(api -> api.getApiLifecycleState() != Api.ApiLifecycleState.PUBLISHED)
@@ -90,35 +86,34 @@ public class DeleteIngestedApisUseCase {
             input
         );
 
-        Flowable.fromIterable(apisToDelete)
-            .subscribe(
-                api -> {
-                    if (api.getApiLifecycleState().equals(Api.ApiLifecycleState.PUBLISHED)) {
-                        skippedCounter.incrementAndGet();
-                    } else {
-                        delete(api, input.auditInfo);
-                        federatedSubscriptionsClosureDomainService.endWatchedLeftovers(
-                            leftoversByApi.getOrDefault(api.getId(), List.of()),
-                            input.auditInfo
-                        );
-                        deletedCounter.incrementAndGet();
-                    }
-                },
-                exception -> {
-                    log.error("Error to delete ingested APi", exception);
-                    errorCounter.incrementAndGet();
+        var deleted = 0;
+        var skipped = new ArrayList<NotDeleted>();
+        var failed = new ArrayList<NotDeleted>();
+        for (var api : apisToDelete) {
+            try {
+                if (api.getApiLifecycleState().equals(Api.ApiLifecycleState.PUBLISHED)) {
+                    skipped.add(new NotDeleted(api.getId(), api.getName(), "The API is published"));
+                } else {
+                    delete(api, input.auditInfo);
+                    federatedSubscriptionsClosureDomainService.endWatchedLeftovers(
+                        closed.leftoversByApi.getOrDefault(api.getId(), List.of()),
+                        input.auditInfo
+                    );
+                    deleted++;
                 }
-            )
-            .dispose();
-
-        return new Output(deletedCounter.get(), skippedCounter.get(), errorCounter.get());
+            } catch (RuntimeException e) {
+                log.error("Error to delete ingested API {}", api.getId(), e);
+                failed.add(new NotDeleted(api.getId(), api.getName(), e.getMessage()));
+            }
+        }
+        return new Output(deleted, skipped, failed, closed.warning);
     }
 
     /**
      * Refused as a whole, nothing closed or deleted, when a federated close cannot be confirmed or a subscription's access
-     * may remain in the provider without the caller's acknowledgement. Returns the leftovers by API.
+     * may remain in the provider without the caller's acknowledgement.
      */
-    private Map<String, List<SubscriptionEntity>> closeSubscriptionsAndReadLeftoversOf(List<Api> apis, Input input) {
+    private Closed closeSubscriptionsOf(List<Api> apis, Input input) {
         var plans = apis
             .stream()
             .flatMap(api -> planQueryService.findAllByApiId(api.getId()).stream())
@@ -134,21 +129,28 @@ public class DeleteIngestedApisUseCase {
             .flatMap(plan -> subscriptionQueryService.findActiveSubscriptionsByPlan(plan.getId()).stream())
             .map(SubscriptionEntity::getId)
             .toList();
-        if (input.closeInGraviteeOnly) {
-            federatedSubscriptionsClosureDomainService.closeAllOrInGraviteeOnly(activeSubscriptionIds, input.acknowledged, input.auditInfo);
-        } else {
-            federatedSubscriptionsClosureDomainService.closeAll(activeSubscriptionIds, input.auditInfo);
-        }
-        return federatedSubscriptionsClosureDomainService
-            .leftovers(subscriptionIds)
-            .stream()
-            .collect(Collectors.groupingBy(SubscriptionEntity::referenceIdOrApiId));
+        var warning = input.closeInGraviteeOnly
+            ? federatedSubscriptionsClosureDomainService.closeAllOrInGraviteeOnly(
+                activeSubscriptionIds,
+                input.acknowledged,
+                input.auditInfo
+            )
+            : federatedSubscriptionsClosureDomainService.closeAll(activeSubscriptionIds, input.auditInfo);
+        var leftovers = federatedSubscriptionsClosureDomainService.leftovers(subscriptionIds);
+        return new Closed(
+            warning.and(DeletionWarning.toRemove(leftovers)),
+            leftovers.stream().collect(Collectors.groupingBy(SubscriptionEntity::referenceIdOrApiId))
+        );
     }
+
+    private record Closed(DeletionWarning warning, Map<String, List<SubscriptionEntity>> leftoversByApi) {}
 
     @Builder
     public record Input(String integrationId, AuditInfo auditInfo, boolean closeInGraviteeOnly, boolean acknowledged) {}
 
-    public record Output(int deleted, int skipped, int errors) {}
+    public record Output(int deleted, List<NotDeleted> skipped, List<NotDeleted> failed, DeletionWarning deletionWarning) {}
+
+    public record NotDeleted(String id, String name, String reason) {}
 
     private void delete(Api api, AuditInfo auditInfo) {
         var apiId = api.getId();

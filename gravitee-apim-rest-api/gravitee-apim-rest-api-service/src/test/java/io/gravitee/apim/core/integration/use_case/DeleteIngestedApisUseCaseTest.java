@@ -72,6 +72,7 @@ import io.gravitee.apim.core.documentation.domain_service.DeleteApiDocumentation
 import io.gravitee.apim.core.documentation.domain_service.UpdateApiDocumentationDomainService;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.federated_subscription_status.domain_service.ClosedByProviderAccessDomainService;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.DeletionWarningDomainService;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.membership.domain_service.ApiPrimaryOwnerDomainService;
 import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
@@ -85,6 +86,7 @@ import io.gravitee.apim.core.subscription.domain_service.CloseSubscriptionDomain
 import io.gravitee.apim.core.subscription.domain_service.DeleteSubscriptionDomainService;
 import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
 import io.gravitee.apim.core.subscription.domain_service.RejectSubscriptionDomainService;
+import io.gravitee.apim.core.subscription.model.FederatedAccessRequest;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.service_provider.FederatedSubscribeLeftoverWatch;
 import io.gravitee.apim.core.subscription_form.domain_service.RemoveApiFromSubscriptionFormDomainService;
@@ -134,11 +136,11 @@ class DeleteIngestedApisUseCaseTest {
     TriggerNotificationDomainServiceInMemory triggerNotificationDomainServiceInMemory = new TriggerNotificationDomainServiceInMemory();
     ApiKeyCrudServiceInMemory apiKeyCrudServiceInMemory = new ApiKeyCrudServiceInMemory();
     ApiKeyQueryServiceInMemory apiKeyQueryServiceInMemory = new ApiKeyQueryServiceInMemory(apiKeyCrudServiceInMemory);
-    boolean apiDeletionFails;
+    String apiWhoseDeletionFails;
     ApiCrudServiceInMemory apiCrudServiceInMemory = new ApiCrudServiceInMemory() {
         @Override
         public void delete(String id) {
-            if (apiDeletionFails) {
+            if (id.equals(apiWhoseDeletionFails)) {
                 throw new IllegalStateException("API deletion failed");
             }
             super.delete(id);
@@ -192,6 +194,16 @@ class DeleteIngestedApisUseCaseTest {
             revokeApiKeyDomainService,
             apiCrudServiceInMemory,
             integrationAgent
+        );
+        closeSubscriptionDomainService.setDeletionWarningDomainService(
+            new DeletionWarningDomainService(
+                subscriptionCrudService,
+                subscriptionQueryService,
+                apiCrudServiceInMemory,
+                new IntegrationCrudServiceInMemory(),
+                planCrudService,
+                new FederatedSubscriptionStatusCrudServiceInMemory()
+            )
         );
         var federatedSubscriptionsClosureDomainService = new FederatedSubscriptionsClosureDomainService(
             subscriptionCrudService,
@@ -340,8 +352,8 @@ class DeleteIngestedApisUseCaseTest {
         SoftAssertions.assertSoftly(softly -> {
             softly.assertThat(apiCrudServiceInMemory.storage()).isNotNull().isEmpty();
             softly.assertThat(output.deleted()).isEqualTo(1);
-            softly.assertThat(output.skipped()).isEqualTo(0);
-            softly.assertThat(output.errors()).isEqualTo(0);
+            softly.assertThat(output.skipped()).isEmpty();
+            softly.assertThat(output.failed()).isEmpty();
         });
     }
 
@@ -370,6 +382,25 @@ class DeleteIngestedApisUseCaseTest {
     }
 
     @Test
+    void should_not_delete_the_apis_of_another_environment() {
+        apiCrudServiceInMemory.initWith(
+            List.of(
+                ApiFixtures.aFederatedApi()
+                    .toBuilder()
+                    .environmentId("another-environment-id")
+                    .apiLifecycleState(Api.ApiLifecycleState.UNPUBLISHED)
+                    .build()
+            )
+        );
+        var auditInfo = AuditInfoFixtures.anAuditInfo(ORGANIZATION_ID, ENVIRONMENT_ID, USER_ID);
+
+        var output = useCase.execute(DeleteIngestedApisUseCase.Input.builder().integrationId(INTEGRATION_ID).auditInfo(auditInfo).build());
+
+        assertThat(output.deleted()).isZero();
+        assertThat(apiCrudServiceInMemory.storage()).hasSize(1);
+    }
+
+    @Test
     public void should_not_delete_published_api() {
         //given
         apiCrudServiceInMemory.initWith(List.of(ApiFixtures.aFederatedApi()));
@@ -387,8 +418,12 @@ class DeleteIngestedApisUseCaseTest {
                 .extracting(Api::getApiLifecycleState)
                 .containsExactly(Api.ApiLifecycleState.PUBLISHED);
             softly.assertThat(output.deleted()).isEqualTo(0);
-            softly.assertThat(output.skipped()).isEqualTo(1);
-            softly.assertThat(output.errors()).isEqualTo(0);
+            softly
+                .assertThat(output.skipped())
+                .containsExactly(
+                    new DeleteIngestedApisUseCase.NotDeleted(MY_API, ApiFixtures.aFederatedApi().getName(), "The API is published")
+                );
+            softly.assertThat(output.failed()).isEmpty();
         });
     }
 
@@ -405,8 +440,8 @@ class DeleteIngestedApisUseCaseTest {
         //then
         SoftAssertions.assertSoftly(softly -> {
             softly.assertThat(output.deleted()).isEqualTo(0);
-            softly.assertThat(output.skipped()).isEqualTo(0);
-            softly.assertThat(output.errors()).isEqualTo(1);
+            softly.assertThat(output.skipped()).isEmpty();
+            softly.assertThat(output.failed()).hasSize(1);
         });
     }
 
@@ -484,7 +519,7 @@ class DeleteIngestedApisUseCaseTest {
         var api = givenAnApiWithAFederatedSubscriptionWhileTheAgentIsOffline();
         var auditInfo = AuditInfoFixtures.anAuditInfo(ORGANIZATION_ID, ENVIRONMENT_ID, USER_ID);
 
-        useCase.execute(
+        var output = useCase.execute(
             DeleteIngestedApisUseCase.Input.builder()
                 .integrationId(INTEGRATION_ID)
                 .auditInfo(auditInfo)
@@ -493,6 +528,9 @@ class DeleteIngestedApisUseCaseTest {
                 .build()
         );
 
+        assertThat(output.deletionWarning().accessRequestsToRemove())
+            .extracting(FederatedAccessRequest::subscriptionId)
+            .containsExactly(SubscriptionFixtures.aSubscription().getId());
         assertThat(apiCrudServiceInMemory.storage()).extracting(Api::getId).doesNotContain(api.getId());
         assertThat(subscriptionCrudService.storage()).isEmpty();
     }
@@ -593,6 +631,20 @@ class DeleteIngestedApisUseCaseTest {
     }
 
     @Test
+    void should_delete_the_other_apis_when_one_deletion_fails() {
+        var unpublished = ApiFixtures.aFederatedApi().toBuilder().apiLifecycleState(Api.ApiLifecycleState.UNPUBLISHED);
+        apiCrudServiceInMemory.initWith(List.of(unpublished.id("api-1").build(), unpublished.id("api-2").build()));
+        apiWhoseDeletionFails = "api-1";
+        var auditInfo = AuditInfoFixtures.anAuditInfo(ORGANIZATION_ID, ENVIRONMENT_ID, USER_ID);
+
+        var output = useCase.execute(DeleteIngestedApisUseCase.Input.builder().integrationId(INTEGRATION_ID).auditInfo(auditInfo).build());
+
+        assertThat(output.deleted()).isOne();
+        assertThat(output.failed()).extracting(DeleteIngestedApisUseCase.NotDeleted::id).containsExactly("api-1");
+        assertThat(apiCrudServiceInMemory.storage()).extracting(Api::getId).containsExactly("api-1");
+    }
+
+    @Test
     void should_keep_watching_the_leftovers_of_an_api_whose_deletion_fails() {
         var api = givenExistingApi(ApiFixtures.aFederatedApi().toBuilder().apiLifecycleState(Api.ApiLifecycleState.UNPUBLISHED).build());
         subscriptionCrudService.initWith(
@@ -608,18 +660,49 @@ class DeleteIngestedApisUseCaseTest {
             )
         );
         planCrudService.initWith(List.of(PlanFixtures.aFederatedPlan()));
-        apiDeletionFails = true;
+        apiWhoseDeletionFails = api.getId();
         var auditInfo = AuditInfoFixtures.anAuditInfo(ORGANIZATION_ID, ENVIRONMENT_ID, USER_ID);
 
         var output = useCase.execute(
             DeleteIngestedApisUseCase.Input.builder().integrationId(INTEGRATION_ID).auditInfo(auditInfo).acknowledged(true).build()
         );
 
-        assertThat(output.errors()).isOne();
+        assertThat(output.failed()).containsExactly(
+            new DeleteIngestedApisUseCase.NotDeleted(api.getId(), api.getName(), "API deletion failed")
+        );
         assertThat(endedWatches).isEmpty();
         assertThat(auditCrudService.storage())
             .extracting(AuditEntity::getEvent)
             .doesNotContain(SubscriptionAuditEvent.SUBSCRIPTION_LEFTOVER_ACKNOWLEDGED.name());
+    }
+
+    @Test
+    void should_return_the_warning_on_the_broker_username_even_when_its_message_vpns_are_unknown() {
+        var api = givenExistingApi(ApiFixtures.aFederatedApi().toBuilder().apiLifecycleState(Api.ApiLifecycleState.UNPUBLISHED).build());
+        subscriptionCrudService.initWith(
+            List.of(
+                SubscriptionFixtures.aSubscription()
+                    .toBuilder()
+                    .apiId(api.getId())
+                    .referenceId(api.getId())
+                    .planId("federated")
+                    .status(SubscriptionEntity.Status.ACCEPTED)
+                    .federatedMtlsCommonName("client.example.com")
+                    .build()
+            )
+        );
+        planCrudService.initWith(List.of(PlanFixtures.aFederatedPlan()));
+        applicationService.initWith(List.of(ApplicationModelFixtures.anApplicationEntity().toBuilder().id("application-id").build()));
+
+        var output = useCase.execute(
+            DeleteIngestedApisUseCase.Input.builder()
+                .integrationId(INTEGRATION_ID)
+                .auditInfo(AuditInfoFixtures.anAuditInfo(ORGANIZATION_ID, ENVIRONMENT_ID, USER_ID))
+                .build()
+        );
+
+        assertThat(output.deletionWarning().present()).isTrue();
+        assertThat(output.deletionWarning().computed()).isFalse();
     }
 
     @Test
@@ -646,8 +729,11 @@ class DeleteIngestedApisUseCaseTest {
         assertThat(throwable).isInstanceOf(ValidationDomainException.class).hasMessageContaining("Access at the provider may remain");
         assertThat(subscriptionCrudService.storage()).hasSize(1);
 
-        useCase.execute(input.acknowledged(true).build());
+        var output = useCase.execute(input.acknowledged(true).build());
 
+        assertThat(output.deletionWarning().accessRequestsToRemove())
+            .extracting(FederatedAccessRequest::subscriptionId)
+            .containsExactly(SubscriptionFixtures.aSubscription().getId());
         assertThat(subscriptionCrudService.storage()).isEmpty();
         assertThat(auditCrudService.storage())
             .extracting(AuditEntity::getEvent)

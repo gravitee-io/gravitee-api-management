@@ -22,6 +22,7 @@ import io.gravitee.apim.core.federated_subscription_status.use_case.SendWatchedL
 import io.gravitee.apim.core.integration.use_case.CheckIntegrationUseCase;
 import io.gravitee.apim.core.integration.use_case.IngestFederatedApisUseCase;
 import io.gravitee.apim.core.integration.use_case.RecordIntegrationAgentConnectionUseCase;
+import io.gravitee.apim.core.subscription.use_case.CloseExpiredSubscriptionsUseCase;
 import io.gravitee.apim.infra.integration.IntegrationAgentCapabilities;
 import io.gravitee.exchange.api.command.Command;
 import io.gravitee.exchange.api.command.CommandHandler;
@@ -47,6 +48,7 @@ public class IntegrationControllerCommandHandlerFactory implements ControllerCom
     private final SendWatchedListUseCase sendWatchedListUseCase;
     private final ListAccessDeletionsUseCase listAccessDeletionsUseCase;
     private final RetryHeldApprovalsUseCase retryHeldApprovalsUseCase;
+    private final CloseExpiredSubscriptionsUseCase closeExpiredSubscriptionsUseCase;
     /** Runs the status work off the event loop: it reads and writes the database. */
     private final Scheduler scheduler;
 
@@ -70,6 +72,7 @@ public class IntegrationControllerCommandHandlerFactory implements ControllerCom
                 listAccessDeletionsUseCase,
                 watchedListSender,
                 retryHeldApprovalsUseCase,
+                closeExpiredSubscriptionsUseCase,
                 context,
                 scheduler
             )

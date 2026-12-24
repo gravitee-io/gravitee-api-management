@@ -21,6 +21,7 @@ import static io.gravitee.rest.api.model.permissions.RolePermissionAction.UPDATE
 
 import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.cn_reservation.use_case.ReleaseCnReservationUseCase;
+import io.gravitee.apim.core.federated_subscription_status.use_case.DismissWatchedAccessUseCase;
 import io.gravitee.apim.core.integration.use_case.DeclareSelfHostedBrokerUseCase;
 import io.gravitee.apim.core.integration.use_case.DeleteIngestedApisUseCase;
 import io.gravitee.apim.core.integration.use_case.DeleteIntegrationUseCase;
@@ -34,6 +35,7 @@ import io.gravitee.apim.core.integration.use_case.WithdrawSelfHostedBrokerUseCas
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.management.v2.rest.mapper.ApiMapper;
 import io.gravitee.rest.api.management.v2.rest.mapper.DateMapper;
+import io.gravitee.rest.api.management.v2.rest.mapper.DeletionWarningMapper;
 import io.gravitee.rest.api.management.v2.rest.mapper.IntegrationMapper;
 import io.gravitee.rest.api.management.v2.rest.model.ApisIngest;
 import io.gravitee.rest.api.management.v2.rest.model.AsyncJobStatus;
@@ -41,6 +43,7 @@ import io.gravitee.rest.api.management.v2.rest.model.CnReservationRelease;
 import io.gravitee.rest.api.management.v2.rest.model.CnReservationReleaseResponse;
 import io.gravitee.rest.api.management.v2.rest.model.CnReservationReleaseResponseHolder;
 import io.gravitee.rest.api.management.v2.rest.model.DeletedIngestedApisResponse;
+import io.gravitee.rest.api.management.v2.rest.model.IngestedApiNotDeleted;
 import io.gravitee.rest.api.management.v2.rest.model.IngestedApisResponse;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationIngestionResponse;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationSelfHostedDeclaration;
@@ -83,6 +86,7 @@ import jakarta.ws.rs.container.Suspended;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.Response;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import lombok.CustomLog;
@@ -117,6 +121,9 @@ public class IntegrationResource extends AbstractResource {
 
     @Inject
     private ReleaseCnReservationUseCase releaseCnReservationUseCase;
+
+    @Inject
+    private DismissWatchedAccessUseCase dismissWatchedAccessUseCase;
 
     @Inject
     private GetIntegrationHealthUseCase getIntegrationHealthUseCase;
@@ -260,6 +267,17 @@ public class IntegrationResource extends AbstractResource {
             .warning(output.warning());
     }
 
+    @POST
+    @Path("/watched-accesses/{subscriptionId}/_dismiss")
+    @Permissions(@Permission(value = RolePermission.ENVIRONMENT_INTEGRATION, acls = { RolePermissionAction.UPDATE }))
+    public Response dismissWatchedAccess(
+        @PathParam("integrationId") String integrationId,
+        @PathParam("subscriptionId") String subscriptionId
+    ) {
+        dismissWatchedAccessUseCase.execute(new DismissWatchedAccessUseCase.Input(integrationId, subscriptionId, getAuditInfo()));
+        return Response.noContent().build();
+    }
+
     @PUT
     @Path("/self-hosted-brokers/{messagingServiceId}")
     @Produces(MediaType.APPLICATION_JSON)
@@ -342,7 +360,7 @@ public class IntegrationResource extends AbstractResource {
         @QueryParam("closeInGraviteeOnly") boolean closeInGraviteeOnly,
         @QueryParam("acknowledged") boolean acknowledged
     ) {
-        if (closeInGraviteeOnly && !isEnvironmentAdmin()) {
+        if (closeInGraviteeOnly && !canCloseInGraviteeOnly()) {
             throw new ForbiddenAccessException();
         }
         AuditInfo audit = getAuditInfo();
@@ -355,7 +373,21 @@ public class IntegrationResource extends AbstractResource {
             .build();
         var output = deleteIngestedApisUseCase.execute(input);
 
-        return new DeletedIngestedApisResponse().deleted(output.deleted()).skipped(output.skipped()).errors(output.errors());
+        return new DeletedIngestedApisResponse()
+            .deleted(output.deleted())
+            .skipped(output.skipped().size())
+            .errors(output.failed().size())
+            .skippedApis(mapNotDeleted(output.skipped()))
+            .failedApis(mapNotDeleted(output.failed()))
+            .deletionWarning(DeletionWarningMapper.map(output.deletionWarning()))
+            .accessRequestsToRemove(DeletionWarningMapper.mapAccessRequests(output.deletionWarning().accessRequestsToRemove()));
+    }
+
+    private static List<IngestedApiNotDeleted> mapNotDeleted(List<DeleteIngestedApisUseCase.NotDeleted> apis) {
+        return apis
+            .stream()
+            .map(api -> new IngestedApiNotDeleted().id(api.id()).name(api.name()).reason(api.reason()))
+            .toList();
     }
 
     @GET

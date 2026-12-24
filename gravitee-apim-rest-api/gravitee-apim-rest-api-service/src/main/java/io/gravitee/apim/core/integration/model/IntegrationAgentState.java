@@ -41,6 +41,7 @@ import java.util.stream.Collectors;
  * @param heldSince when the integration became {@link #held()}, null while it is not
  * @param couldNotSyncSince when the agent became {@link #downgraded()} or its status sync could not start, null while neither
  * @param selfHostedDeclarations the messaging services an environment admin declared self-hosted, null when none was
+ * @param tokenRefused whether Solace refused the agent's token on its last organization read, until a read is accepted
  */
 public record IntegrationAgentState(
     Set<String> capabilities,
@@ -52,7 +53,8 @@ public record IntegrationAgentState(
     String statusSyncFailure,
     Instant heldSince,
     Instant couldNotSyncSince,
-    List<SelfHostedDeclaration> selfHostedDeclarations
+    List<SelfHostedDeclaration> selfHostedDeclarations,
+    boolean tokenRefused
 ) {
     public static final String MTLS = "mtls";
     public static final String IDENTITY = "identity";
@@ -95,7 +97,8 @@ public record IntegrationAgentState(
             statusSyncFailure,
             null,
             null,
-            null
+            null,
+            false
         );
     }
 
@@ -108,6 +111,8 @@ public record IntegrationAgentState(
      * read so that a value added by a newer agent is not lost; both are null when the service has no cloud service id.
      * {@code issueSince} is when the broker entered its certificate-only issue, null while it has none. {@code msgVpnName}
      * is the Message VPN of the service from the agent's last read that returned it, null until one did.
+     * {@code basicAuthSource} is where the agent read {@code basicAuth} and {@code basicAuthReadAt} when, by the agent's
+     * clock; both are null when nothing was read or the agent does not report them.
      */
     public record Broker(
         String messagingServiceId,
@@ -116,8 +121,22 @@ public record IntegrationAgentState(
         String basicAuth,
         String managementPort,
         Instant issueSince,
-        String msgVpnName
+        String msgVpnName,
+        String basicAuthSource,
+        Instant basicAuthReadAt
     ) {
+        public Broker(
+            String messagingServiceId,
+            String cloudServiceId,
+            String serviceState,
+            String basicAuth,
+            String managementPort,
+            Instant issueSince,
+            String msgVpnName
+        ) {
+            this(messagingServiceId, cloudServiceId, serviceState, basicAuth, managementPort, issueSince, msgVpnName, null, null);
+        }
+
         /** A successful Solace Cloud read found the service. */
         public boolean resolves() {
             return cloudServiceId != null && !cloudServiceId.isBlank() && "EXISTS".equals(serviceState);
@@ -162,7 +181,8 @@ public record IntegrationAgentState(
                 null,
                 heldSince,
                 couldNotSyncSince,
-                selfHostedDeclarations
+                selfHostedDeclarations,
+                tokenRefused
             );
         }
         return organizationRead(organizationId).withCapabilities(newCapabilities);
@@ -170,9 +190,13 @@ public record IntegrationAgentState(
 
     /**
      * An {@link #IDENTITY} agent read the organization (null or blank when the read failed): the same rule as {@link #connected},
-     * the capabilities unchanged.
+     * the capabilities unchanged. A refused token stays reported until a read succeeds.
      */
     public IntegrationAgentState organizationRead(String organizationId) {
+        return organizationRead(organizationId, tokenRefused);
+    }
+
+    private IntegrationAgentState organizationRead(String organizationId, boolean refusedWhenUnread) {
         var read = organizationId == null || organizationId.isBlank() ? null : organizationId;
         return new IntegrationAgentState(
             capabilities,
@@ -184,8 +208,14 @@ public record IntegrationAgentState(
             statusSyncFailure,
             heldSince,
             couldNotSyncSince,
-            selfHostedDeclarations
+            selfHostedDeclarations,
+            read == null && refusedWhenUnread
         );
+    }
+
+    /** An {@link #IDENTITY} agent read no organization because Solace refused its token. */
+    public IntegrationAgentState tokenRefusedOnOrganizationRead() {
+        return organizationRead(null, true);
     }
 
     private IntegrationAgentState withCapabilities(Set<String> newCapabilities) {
@@ -199,7 +229,8 @@ public record IntegrationAgentState(
             null,
             heldSince,
             couldNotSyncSince,
-            selfHostedDeclarations
+            selfHostedDeclarations,
+            tokenRefused
         );
     }
 
@@ -254,7 +285,8 @@ public record IntegrationAgentState(
             statusSyncFailure,
             heldSince,
             couldNotSyncSince,
-            selfHostedDeclarations
+            selfHostedDeclarations,
+            tokenRefused
         );
     }
 
@@ -283,7 +315,9 @@ public record IntegrationAgentState(
             broker.basicAuth(),
             broker.managementPort(),
             issueSince,
-            msgVpnName
+            msgVpnName,
+            broker.basicAuthSource(),
+            broker.basicAuthReadAt()
         );
     }
 
@@ -307,7 +341,8 @@ public record IntegrationAgentState(
             failure,
             heldSince,
             couldNotSyncSince,
-            selfHostedDeclarations
+            selfHostedDeclarations,
+            tokenRefused
         );
     }
 
@@ -338,7 +373,8 @@ public record IntegrationAgentState(
             statusSyncFailure,
             heldSince,
             couldNotSyncSince,
-            selfHostedDeclarations
+            selfHostedDeclarations,
+            tokenRefused
         );
     }
 
@@ -357,7 +393,8 @@ public record IntegrationAgentState(
             statusSyncFailure,
             streakSince(held(), previous.heldSince(), now),
             streakSince(couldNotSync(), previous.couldNotSyncSince(), now),
-            selfHostedDeclarations
+            selfHostedDeclarations,
+            tokenRefused
         );
     }
 
@@ -388,6 +425,14 @@ public record IntegrationAgentState(
         }
         var productBrokers = brokers.get(productId);
         return productBrokers != null ? productBrokers : List.of();
+    }
+
+    /** The brokers of a product that resolve in Solace Cloud, whether or not their basic authentication could be read. */
+    public List<Broker> resolvedBrokersOf(String productId) {
+        return brokersOf(productId)
+            .stream()
+            .filter(broker -> CertificateOnlyAccess.issueOf(broker) != CertificateOnlyAccess.Issue.NOT_RESOLVED)
+            .toList();
     }
 
     /** The stored broker of a messaging service, under any product, empty when no read named it. */
@@ -443,7 +488,8 @@ public record IntegrationAgentState(
             statusSyncFailure,
             heldSince,
             couldNotSyncSince,
-            List.copyOf(declarations)
+            List.copyOf(declarations),
+            tokenRefused
         );
     }
 

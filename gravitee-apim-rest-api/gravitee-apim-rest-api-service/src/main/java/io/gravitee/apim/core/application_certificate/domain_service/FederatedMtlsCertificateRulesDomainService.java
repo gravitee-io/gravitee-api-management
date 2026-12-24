@@ -54,11 +54,26 @@ public interface FederatedMtlsCertificateRulesDomainService {
      *
      * @param status the subscription status name
      */
-    Optional<FederatedMtlsCertificateFlag> subscriptionCertificateFlag(
+    default Optional<FederatedMtlsCertificateFlag> subscriptionCertificateFlag(
         String subscriptionId,
         String status,
         String planId,
         String applicationId
+    ) {
+        return subscriptionCertificateFlag(subscriptionId, status, planId, applicationId, () -> {});
+    }
+
+    /**
+     * Same, for a caller that says when the flag is unknown.
+     *
+     * @param onUnavailable run when computing the flag failed: the empty result then does not mean there is no flag
+     */
+    Optional<FederatedMtlsCertificateFlag> subscriptionCertificateFlag(
+        String subscriptionId,
+        String status,
+        String planId,
+        String applicationId,
+        Runnable onUnavailable
     );
 
     /**
@@ -73,6 +88,13 @@ public interface FederatedMtlsCertificateRulesDomainService {
 
     /** Keeps the X.509 expiry of written certificates on the application's CN reservations with the same CN. */
     void recordCertificates(String applicationId, Collection<ClientCertificate> written);
+
+    /**
+     * The warning for the deletion of this certificate while another one with the same CN stays active: the broker only
+     * sees the CN, so it still accepts the deleted one. Empty when the application has no pending, accepted or paused
+     * federated mTLS subscription, or when the warning cannot be computed: it is advisory and never blocks a deletion.
+     */
+    Optional<String> deletionWarning(ClientCertificate deleted);
 
     /**
      * Rules broken by a certificate write, empty when the application has no pending, accepted or paused

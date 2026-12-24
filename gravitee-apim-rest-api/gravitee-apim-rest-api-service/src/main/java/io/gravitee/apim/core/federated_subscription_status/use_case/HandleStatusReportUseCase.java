@@ -35,7 +35,9 @@ import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessNot
 import io.gravitee.apim.core.integration.domain_service.SelfHostedDeclarationDropDomainService;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
+import io.gravitee.apim.core.integration.model.IntegrationSubscription;
 import io.gravitee.apim.core.integration.model.ProductPlanSetting;
+import io.gravitee.apim.core.integration.model.WatchedEntry;
 import io.gravitee.apim.core.notification.domain_service.TriggerNotificationDomainService;
 import io.gravitee.apim.core.notification.model.hook.FederatedSubscriptionAccessIssueApiHookContext;
 import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
@@ -86,6 +88,9 @@ public class HandleStatusReportUseCase {
         null,
         null
     );
+    /** The failure the agent reports when Solace refuses its token (401 or 403). */
+    static final String TOKEN_REFUSED = "token-refused";
+
     static final String TOO_LARGE_MESSAGE = "Status report too large";
     static final String NO_INTEGRATION_MESSAGE = "Status report refused: the agent is not connected to an API integration";
     static final String STOPPED_MESSAGE = "Status sync stopped: %s";
@@ -176,13 +181,20 @@ public class HandleStatusReportUseCase {
     private static IntegrationAgentState applyToState(IntegrationAgentState stored, Input input, Instant reportedAt) {
         var state = stored;
         if (stored.reportsIdentity() && input.organization() != null) {
-            state = stored.organizationRead(input.organization().failure() == null ? input.organization().id() : null);
+            state = organizationRead(stored, input.organization());
         }
         if (stoppedReason(state) != null) {
             return state;
         }
         var reported = state.withBrokers(validBrokers(input.brokers())).withProductPlanSettings(validSettings(input.productPlanSettings()));
         return reported.withSelfHostedDeclarationsDropped(reported.resolvedSelfHostedDeclarations(), reportedAt);
+    }
+
+    private static IntegrationAgentState organizationRead(IntegrationAgentState stored, Organization organization) {
+        if (TOKEN_REFUSED.equals(organization.failure())) {
+            return stored.tokenRefusedOnOrganizationRead();
+        }
+        return stored.organizationRead(organization.failure() == null ? organization.id() : null);
     }
 
     /**
@@ -233,7 +245,9 @@ public class HandleStatusReportUseCase {
             broker.basicAuth(),
             broker.managementPort(),
             broker.issueSince(),
-            ""
+            "",
+            broker.basicAuthSource(),
+            broker.basicAuthReadAt()
         );
     }
 
@@ -351,6 +365,10 @@ public class HandleStatusReportUseCase {
             applyToFailedApproval(integration, subscription, stored.isPresent(), failedApproval, read, sanitize(item.message()), now);
             return true;
         }
+        if (FederatedSubscriptionMetadata.closedWithAccessLeft(subscription)) {
+            applyToClosedWithAccessLeft(subscription, stored.isPresent(), current, read, item, Date.from(now), auditInfo);
+            return true;
+        }
         if (!(subscription.isAccepted() || subscription.isPaused())) {
             return applyToClosedByProvider(subscription, current, read, sanitize(item.message()), Date.from(now), auditInfo);
         }
@@ -359,16 +377,20 @@ public class HandleStatusReportUseCase {
             return true;
         }
         var changed = current.read(read, sanitize(item.message()), Date.from(now));
-        if (read == FederatedSubscriptionStatus.Status.REJECTED || read == FederatedSubscriptionStatus.Status.REVOKED) {
+        var ended = read == FederatedSubscriptionStatus.Status.REJECTED || read == FederatedSubscriptionStatus.Status.REVOKED;
+        var identified = identityConfirmed(subscription) || read == FederatedSubscriptionStatus.Status.NOT_FOUND
+            ? subscription
+            : confirmIdentity(subscription, item, ended);
+        if (ended && !FederatedSubscriptionMetadata.has(identified, FederatedSubscriptionMetadata.ENDED_BEFORE_UPGRADE)) {
             save(stored.isPresent(), changed.toBuilder().closedByProvider(read).build());
             closeSubscriptionDomainService.closeByProvider(
-                subscription.getId(),
+                identified.getId(),
                 read == FederatedSubscriptionStatus.Status.REJECTED ? REJECTED_REASON : REVOKED_REASON,
                 auditInfo
             );
             return true;
         }
-        if (appliedToRequestedClose(subscription, stored.isPresent(), changed, read, now, auditInfo)) {
+        if (appliedToRequestedClose(identified, stored.isPresent(), changed, read, now, auditInfo)) {
             return true;
         }
         if (!changed.needsNotification()) {
@@ -377,9 +399,29 @@ public class HandleStatusReportUseCase {
         }
         // Marked notified only once the notice is handed over: a notice that fails is sent again at the next read.
         save(stored.isPresent(), changed);
-        notifyAccessIssue(subscription, changed, item, auditInfo);
+        notifyAccessIssue(identified, changed, item, auditInfo);
         statusCrudService.update(changed.notified());
         return true;
+    }
+
+    private static boolean identityConfirmed(SubscriptionEntity subscription) {
+        return WatchedAccessDomainService.recordedEntryOf(subscription).filter(WatchedEntry::identityConfirmed).isPresent();
+    }
+
+    /**
+     * Records the registration the access was found under. An access the provider had already ended is marked in the same write, so
+     * that the subscription is never closed for it.
+     */
+    private SubscriptionEntity confirmIdentity(SubscriptionEntity subscription, Item item, boolean ended) {
+        var entries = new HashMap<String, String>();
+        entries.put(IntegrationSubscription.METADATA_REGISTRATION_ID, item.registrationId());
+        entries.put(IntegrationSubscription.METADATA_IDENTITY_CONFIRMED, "true");
+        if (ended) {
+            entries.put(FederatedSubscriptionMetadata.ENDED_BEFORE_UPGRADE, "true");
+        }
+        return subscriptionCrudService.update(
+            FederatedSubscriptionMetadata.with(subscriptionCrudService.get(subscription.getId()), entries)
+        );
     }
 
     private boolean appliedToRequestedClose(
@@ -395,7 +437,7 @@ public class HandleStatusReportUseCase {
             return false;
         }
         var age = Duration.between(closeRequestedAt, now);
-        if (read == FederatedSubscriptionStatus.Status.NOT_FOUND) {
+        if (read == FederatedSubscriptionStatus.Status.NOT_FOUND && identityConfirmed(subscription)) {
             // The access is gone: the close happened, its answer was lost or is still on its way.
             save(stored, changed);
             if (age.compareTo(CLOSE_REPLY_BOUND) > 0) {
@@ -410,6 +452,59 @@ public class HandleStatusReportUseCase {
         }
         endCloseRequest(subscription);
         return false;
+    }
+
+    /**
+     * A subscription closed in Gravitee only or with an old agent stays watched until its access is read missing. An access found
+     * in any state but ended is flagged and audited once, and the API owner is notified once.
+     */
+    private void applyToClosedWithAccessLeft(
+        SubscriptionEntity subscription,
+        boolean stored,
+        FederatedSubscriptionStatus current,
+        FederatedSubscriptionStatus.Status read,
+        Item item,
+        Date now,
+        AuditInfo auditInfo
+    ) {
+        if (read == null) {
+            save(stored, current.readFailed(now));
+            return;
+        }
+        var changed = current.read(read, sanitize(item.message()), now);
+        switch (read) {
+            case REJECTED, REVOKED -> save(stored, changed.toBuilder().liveAccessOnClosedSince(null).build());
+            case NOT_FOUND -> {
+                save(stored, changed.toBuilder().liveAccessOnClosedSince(null).build());
+                subscriptionCrudService.update(
+                    FederatedSubscriptionMetadata.with(
+                        subscriptionCrudService.get(subscription.getId()),
+                        Map.of(FederatedSubscriptionMetadata.ACCESS_CONFIRMED_GONE, "true")
+                    )
+                );
+            }
+            case GRANTED, APPROVED, PENDING_APPROVAL, ERROR -> {
+                var live = changed;
+                if (current.liveAccessOnClosedSince() == null) {
+                    // A notice sent before the close does not count
+                    live = changed.toBuilder().liveAccessOnClosedSince(now).notifiedStatus(null).build();
+                    save(stored, live);
+                    closedByProviderAccessDomainService.audit(
+                        subscription,
+                        live,
+                        SubscriptionAuditEvent.SUBSCRIPTION_LIVE_ACCESS_ON_CLOSED,
+                        auditInfo
+                    );
+                } else {
+                    save(stored, live);
+                }
+                if (live.notifiedStatus() == null) {
+                    // Marked notified only once the notice is handed over: a notice that fails is sent again at the next read.
+                    notifyAccessIssue(subscription, live, item, auditInfo);
+                    statusCrudService.update(live.toBuilder().notifiedStatus(read).build());
+                }
+            }
+        }
     }
 
     /**
@@ -661,22 +756,27 @@ public class HandleStatusReportUseCase {
         if (LeftoverAccessDomainService.isFailedApproval(subscription)) {
             return LeftoverAccessDomainService.readsFailedApproval(subscription, item.accessRequestId());
         }
-        var recorded = WatchedAccessDomainService.recordedEntryOf(subscription).filter(entry ->
-            WatchedAccessDomainService.readsRecordedAccess(entry, item.registrationId(), item.accessRequestId())
-        );
-        if (recorded.isEmpty()) {
+        var watched = WatchedAccessDomainService.watchedEntryOf(subscription);
+        if (
+            watched
+                .or(() -> WatchedAccessDomainService.recordedEntryOf(subscription))
+                .filter(entry -> readsAccess(entry, item))
+                .isEmpty()
+        ) {
             return false;
         }
-        if (subscription.isAccepted() || subscription.isPaused()) {
-            return true;
-        }
         return (
-            subscription.getStatus() == SubscriptionEntity.Status.CLOSED &&
-            statusCrudService
-                .findBySubscriptionId(subscription.getId())
-                .filter(FederatedSubscriptionStatus::closedByProviderAndWatched)
-                .isPresent()
+            watched.isPresent() ||
+            (subscription.getStatus() == SubscriptionEntity.Status.CLOSED &&
+                statusCrudService
+                    .findBySubscriptionId(subscription.getId())
+                    .filter(FederatedSubscriptionStatus::closedByProviderAndWatched)
+                    .isPresent())
         );
+    }
+
+    private static boolean readsAccess(WatchedEntry entry, Item item) {
+        return WatchedAccessDomainService.readsRecordedAccess(entry, item.registrationId(), item.accessRequestId());
     }
 
     /** Null for a read that failed or that the agent could not interpret. */

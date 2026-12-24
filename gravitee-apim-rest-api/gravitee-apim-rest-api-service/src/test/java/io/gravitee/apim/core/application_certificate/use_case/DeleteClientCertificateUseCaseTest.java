@@ -19,9 +19,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import inmemory.ClientCertificateCrudServiceInMemory;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateDomainService;
+import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificateStatus;
 import io.gravitee.rest.api.service.exceptions.ClientCertificateLastRemovalException;
@@ -46,12 +48,19 @@ class DeleteClientCertificateUseCaseTest {
     @Mock
     private ClientCertificateDomainService clientCertificateDomainService;
 
+    @Mock
+    private FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
+
     private DeleteClientCertificateUseCase deleteClientCertificateUseCase;
 
     @BeforeEach
     void setUp() {
         clientCertificateCrudService.reset();
-        deleteClientCertificateUseCase = new DeleteClientCertificateUseCase(clientCertificateCrudService, clientCertificateDomainService);
+        deleteClientCertificateUseCase = new DeleteClientCertificateUseCase(
+            clientCertificateCrudService,
+            clientCertificateDomainService,
+            federatedMtlsCertificateRulesDomainService
+        );
     }
 
     @Test
@@ -77,8 +86,11 @@ class DeleteClientCertificateUseCaseTest {
         );
         clientCertificateCrudService.initWith(List.of(certificate));
 
-        deleteClientCertificateUseCase.execute(new DeleteClientCertificateUseCase.Input(certId));
+        when(federatedMtlsCertificateRulesDomainService.deletionWarning(certificate)).thenReturn(Optional.of("still accepted"));
 
+        var output = deleteClientCertificateUseCase.execute(new DeleteClientCertificateUseCase.Input(certId));
+
+        assertThat(output.warning()).hasValue("still accepted");
         verify(clientCertificateDomainService).delete(appId, certId);
     }
 

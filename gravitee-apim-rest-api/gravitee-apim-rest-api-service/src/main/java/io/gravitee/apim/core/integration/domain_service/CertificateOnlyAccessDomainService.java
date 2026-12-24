@@ -28,6 +28,7 @@ import io.gravitee.apim.core.subscription.domain_service.FederatedMtlsApprovalRu
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.rest.api.model.context.OriginContext;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -50,24 +51,24 @@ public class CertificateOnlyAccessDomainService implements FederatedMtlsApproval
         if (!isFederatedMtls(plan)) {
             return Optional.empty();
         }
-        // An ingested federated plan records its API as its reference only.
-        var api = Optional.ofNullable(
-            plan.getReferenceType() == GenericPlanEntity.ReferenceType.API ? plan.getReferenceId() : null
-        ).flatMap(apiCrudService::findById);
+        var api = apiOf(plan);
         var product = api.map(Api::getName).orElse(plan.getName());
         // The provider product of an ingested plan is its stable id; a plan ingested without one stays held.
         var productId = Optional.ofNullable(plan.getFederatedPlanDefinition().getStableId()).filter(id -> !id.isBlank());
-        var agentState = api
-            .map(found -> found.getOriginContext() instanceof OriginContext.Integration integration ? integration.integrationId() : null)
-            .flatMap(integrationCrudService::findApiIntegrationById)
-            .map(Integration.ApiIntegration::agentStateOrInitial)
-            .orElse(IntegrationAgentState.initial());
-        return Optional.of(agentState.certificateOnlyAccess(product, productId.orElse(null)));
+        return Optional.of(agentStateOf(api).certificateOnlyAccess(product, productId.orElse(null)));
     }
 
     /** As {@link #of(Plan)}; empty when the plan does not exist. */
     public Optional<CertificateOnlyAccess> of(String planId) {
         return planCrudService.findById(planId).flatMap(this::of);
+    }
+
+    /** The brokers behind a federated mTLS plan that resolve in Solace Cloud; empty when the plan is not one or does not exist. */
+    public Optional<List<IntegrationAgentState.Broker>> resolvedBrokers(String planId) {
+        return planCrudService
+            .findById(planId)
+            .filter(CertificateOnlyAccessDomainService::isFederatedMtls)
+            .map(plan -> agentStateOf(apiOf(plan)).resolvedBrokersOf(plan.getFederatedPlanDefinition().getStableId()));
     }
 
     /** Why new subscriptions, approvals and recreations are held on this plan, empty when they are not. */
@@ -105,6 +106,21 @@ public class CertificateOnlyAccessDomainService implements FederatedMtlsApproval
             .map(plan -> plan.getFederatedPlanDefinition().getStableId())
             .filter(stableId -> stableId != null && !stableId.isBlank())
             .collect(Collectors.toSet());
+    }
+
+    /** An ingested federated plan records its API as its reference only. */
+    private Optional<Api> apiOf(Plan plan) {
+        return Optional.ofNullable(plan.getReferenceType() == GenericPlanEntity.ReferenceType.API ? plan.getReferenceId() : null).flatMap(
+            apiCrudService::findById
+        );
+    }
+
+    private IntegrationAgentState agentStateOf(Optional<Api> api) {
+        return api
+            .map(found -> found.getOriginContext() instanceof OriginContext.Integration integration ? integration.integrationId() : null)
+            .flatMap(integrationCrudService::findApiIntegrationById)
+            .map(Integration.ApiIntegration::agentStateOrInitial)
+            .orElse(IntegrationAgentState.initial());
     }
 
     private static boolean isFederatedMtls(Plan plan) {

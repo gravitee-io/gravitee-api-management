@@ -47,6 +47,7 @@ public class SendWatchedListUseCase {
             if (integration == null || !integration.agentStateOrInitial().reportsIdentity()) {
                 return Single.just(new Output(null, input.deliveredHash()));
             }
+            watchedAccessDomainService.recordIdentities(integration);
             var entries = watchedAccessDomainService.watchedList(integration);
             var hash = entries.hashCode();
             if (input.deliveredHash() != null && input.deliveredHash() == hash) {

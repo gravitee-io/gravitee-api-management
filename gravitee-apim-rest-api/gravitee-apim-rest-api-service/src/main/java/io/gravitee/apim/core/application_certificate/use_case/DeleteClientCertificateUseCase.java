@@ -18,6 +18,7 @@ package io.gravitee.apim.core.application_certificate.use_case;
 import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.application_certificate.crud_service.ClientCertificateCrudService;
 import io.gravitee.apim.core.application_certificate.domain_service.ClientCertificateDomainService;
+import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.rest.api.service.exceptions.ClientCertificateNotFoundException;
 import java.util.Optional;
@@ -29,14 +30,19 @@ public class DeleteClientCertificateUseCase {
 
     private final ClientCertificateCrudService clientCertificateCrudService;
     private final ClientCertificateDomainService clientCertificateDomainService;
+    private final FederatedMtlsCertificateRulesDomainService federatedMtlsCertificateRulesDomainService;
 
-    public void execute(Input input) {
+    public Output execute(Input input) {
         ClientCertificate certificate = clientCertificateCrudService.findById(input.clientCertificateId());
         if (input.applicationId().isPresent() && !input.applicationId().get().equals(certificate.applicationId())) {
             throw new ClientCertificateNotFoundException(input.clientCertificateId());
         }
         clientCertificateDomainService.delete(certificate.applicationId(), input.clientCertificateId());
+        return new Output(federatedMtlsCertificateRulesDomainService.deletionWarning(certificate));
     }
+
+    /** @param warning what the deletion does not do on the broker, empty when there is nothing to say */
+    public record Output(Optional<String> warning) {}
 
     public record Input(Optional<String> applicationId, String clientCertificateId) {
         public Input(String clientCertificateId) {

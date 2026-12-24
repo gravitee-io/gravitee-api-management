@@ -35,6 +35,7 @@ import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.v4.ApiAuthorizationService;
 import jakarta.ws.rs.client.Entity;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -105,6 +106,18 @@ class ApiSubscriptionsResource_ReadMembershipTest extends AbstractNonAdminApiRes
         givenADirectMembership(READ_ONLY_ROLE_ID, false);
 
         var response = rootTarget(API + "/subscriptions/" + SUBSCRIPTION + "/" + action).request().post(Entity.json(null));
+
+        assertThat(response).hasStatus(FORBIDDEN_403).asError().hasHttpStatus(FORBIDDEN_403);
+    }
+
+    @Test
+    void should_refuse_to_dismiss_an_upgrade_flag_to_a_member_whose_role_only_reads_the_api() {
+        givenAnApiOwnedByAGroup();
+        givenADirectMembership(READ_ONLY_ROLE_ID, false);
+
+        var response = rootTarget(API + "/subscriptions/" + SUBSCRIPTION + "/_dismiss-upgrade-flag")
+            .request()
+            .post(Entity.json(Map.of("reason", "reason")));
 
         assertThat(response).hasStatus(FORBIDDEN_403).asError().hasHttpStatus(FORBIDDEN_403);
     }

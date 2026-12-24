@@ -131,7 +131,8 @@ public class FederatedMtlsCertificateRulesDomainServiceImpl implements Federated
         String subscriptionId,
         String status,
         String planId,
-        String applicationId
+        String applicationId,
+        Runnable onUnavailable
     ) {
         if (status == null || !FLAGGED_STATUSES.contains(status)) {
             return Optional.empty();
@@ -140,6 +141,7 @@ public class FederatedMtlsCertificateRulesDomainServiceImpl implements Federated
             return certificateFlag(planId, applicationId);
         } catch (RuntimeException e) {
             log.warn("Unable to compute the certificate flag of subscription {}: {}", subscriptionId, e.getClass().getSimpleName());
+            onUnavailable.run();
             return Optional.empty();
         }
     }
@@ -209,6 +211,23 @@ public class FederatedMtlsCertificateRulesDomainServiceImpl implements Federated
     @Override
     public void recordCertificates(String applicationId, Collection<ClientCertificate> written) {
         cnReservationDomainService.recordCertificates(applicationId, written);
+    }
+
+    @Override
+    public Optional<String> deletionWarning(ClientCertificate deleted) {
+        try {
+            if (federatedMtlsSubscriptions(deleted.applicationId()).isEmpty()) {
+                return Optional.empty();
+            }
+            return FederatedMtlsCertificateRules.deletionWarning(
+                deleted,
+                liveCertificates(deleted.applicationId()),
+                TimeProvider.instantNow()
+            );
+        } catch (RuntimeException e) {
+            log.warn("Unable to compute the deletion warning of certificate {}: {}", deleted.id(), e.getClass().getSimpleName());
+            return Optional.empty();
+        }
     }
 
     @Override

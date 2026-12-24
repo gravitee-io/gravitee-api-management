@@ -16,6 +16,7 @@
 package io.gravitee.apim.core.federated_subscription_status.use_case;
 
 import static io.gravitee.apim.core.integration.model.IntegrationSubscription.METADATA_REGISTRATION_ID;
+import static io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata.RECREATE_REQUESTED_AT;
 
 import io.gravitee.apim.core.UseCase;
 import io.gravitee.apim.core.api.crud_service.ApiCrudService;
@@ -26,12 +27,15 @@ import io.gravitee.apim.core.audit.model.event.SubscriptionAuditEvent;
 import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.federated_subscription_status.crud_service.FederatedSubscriptionStatusCrudService;
 import io.gravitee.apim.core.federated_subscription_status.domain_service.ClosedByProviderAccessDomainService;
+import io.gravitee.apim.core.federated_subscription_status.domain_service.FederatedAccessProperties;
 import io.gravitee.apim.core.federated_subscription_status.domain_service.WatchedAccessDomainService;
+import io.gravitee.apim.core.federated_subscription_status.exception.FederatedAccessRecreationInFlightException;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessDomainService;
 import io.gravitee.apim.core.integration.exception.IntegrationNotFoundException;
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
+import io.gravitee.apim.core.integration.model.WatchedEntry;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.metadata.crud_service.MetadataCrudService;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
@@ -60,7 +64,8 @@ import lombok.RequiredArgsConstructor;
 /**
  * Recreates in the provider the access of an accepted subscription shown Not found: the subscribe command is sent again, with
  * the CN or client id it was created with. On success the new identity is recorded and the access is shown Unknown until
- * it is read again, which also refuses a second recreation until then; on failure nothing changes.
+ * it is read again, which also refuses a second recreation until then; on failure nothing changes. A second recreation is
+ * also refused while the first waits for the agent's answer.
  */
 @UseCase
 @RequiredArgsConstructor
@@ -93,6 +98,7 @@ public class RecreateFederatedAccessUseCase {
         if (FederatedSubscriptionMetadata.has(subscription, FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT)) {
             throw refused(CLOSE_REQUESTED_MESSAGE, subscription);
         }
+        refuseWhileInFlight(subscription);
         var status = statusCrudService
             .findBySubscriptionId(subscription.getId())
             .filter(stored -> recreatable(subscription, stored))
@@ -119,21 +125,29 @@ public class RecreateFederatedAccessUseCase {
         }
 
         var application = applicationCrudService.findById(subscription.getApplicationId(), api.getEnvironmentId());
-        var answer = integrationAgent
-            .subscribe(
+        var providerMetadata = AcceptSubscriptionDomainService.getProviderRelatedMetadata(
+            metadataCrudService.findByApiId(api.getId()),
+            integration.provider()
+        );
+        var inFlight = recordInFlight(subscription.getId());
+        var answer = Single.defer(() ->
+            integrationAgent.subscribe(
                 integrationId,
                 api.getApiDefinitionValue() instanceof FederatedApi federatedApi ? federatedApi : null,
                 parameter,
                 subscription,
                 application,
-                AcceptSubscriptionDomainService.getProviderRelatedMetadata(
-                    metadataCrudService.findByApiId(api.getId()),
-                    integration.provider()
-                )
+                providerMetadata
             )
+        )
             .materialize()
             .blockingGet();
         if (answer.isOnError()) {
+            FederatedSubscriptionMetadata.withoutUnchanged(
+                inFlight,
+                subscriptionCrudService.get(subscription.getId()),
+                RECREATE_REQUESTED_AT
+            ).ifPresent(subscriptionCrudService::update);
             throw refused(FAILED_MESSAGE + HandleStatusReportUseCase.sanitize(answer.getError().getMessage()), subscription);
         }
         var recreated = storeIdentity(subscription, answer.getValue());
@@ -145,6 +159,36 @@ public class RecreateFederatedAccessUseCase {
             input.auditInfo()
         );
         return new Output(recreated);
+    }
+
+    /** Past the bound no answer can come any more, so a node stopped while it waited does not block the access for ever. */
+    private static void refuseWhileInFlight(SubscriptionEntity subscription) {
+        var requestedAt = FederatedSubscriptionMetadata.instantOf(subscription, RECREATE_REQUESTED_AT);
+        if (requestedAt != null && requestedAt.plus(FederatedAccessProperties.SUBSCRIBE_REPLY_BOUND).isAfter(TimeProvider.instantNow())) {
+            throw new FederatedAccessRecreationInFlightException(subscription.getId());
+        }
+    }
+
+    // ponytail: read, write, read again: two nodes a few milliseconds apart can both pass; a conditional update closes it
+    private SubscriptionEntity recordInFlight(String subscriptionId) {
+        var current = subscriptionCrudService.get(subscriptionId);
+        refuseWhileInFlight(current);
+        // Another recreation can have ended since the first check: its access must not be recreated once more
+        if (
+            statusCrudService
+                .findBySubscriptionId(subscriptionId)
+                .filter(status -> recreatable(current, status))
+                .isEmpty()
+        ) {
+            throw refused(NOT_RECREATABLE_MESSAGE, current);
+        }
+        var requestedAt = String.valueOf(TimeProvider.instantNow().toEpochMilli());
+        subscriptionCrudService.update(FederatedSubscriptionMetadata.with(current, Map.of(RECREATE_REQUESTED_AT, requestedAt)));
+        var recorded = subscriptionCrudService.get(subscriptionId);
+        if (!requestedAt.equals(recorded.getMetadata().get(RECREATE_REQUESTED_AT))) {
+            throw new FederatedAccessRecreationInFlightException(subscriptionId);
+        }
+        return recorded;
     }
 
     /** Held only once every check of the recreation passed: a refusal says what to fix now, a hold waits for the brokers. */
@@ -205,18 +249,20 @@ public class RecreateFederatedAccessUseCase {
             subscription.getStatus() == SubscriptionEntity.Status.ACCEPTED &&
             status.status() == FederatedSubscriptionStatus.Status.NOT_FOUND &&
             !status.unknown() &&
-            WatchedAccessDomainService.recordedEntryOf(subscription).isPresent()
+            WatchedAccessDomainService.recordedEntryOf(subscription).filter(WatchedEntry::identityConfirmed).isPresent()
         );
     }
 
     /**
      * The agent's answer is merged into the stored metadata: the subscription values and the marks only APIM writes stay,
-     * except the hold marks, and a new identity replaces the recorded one. An answer without identity keeps the recorded one.
+     * except those of the hold and of this recreation, and a new identity replaces the recorded one. An answer without identity
+     * keeps the recorded one.
      */
     private SubscriptionEntity storeIdentity(SubscriptionEntity subscription, IntegrationSubscription integrationSubscription) {
         var current = subscriptionCrudService.get(subscription.getId());
         var metadata = new HashMap<String, String>(Optional.ofNullable(current.getMetadata()).orElse(Map.of()));
         metadata.keySet().removeAll(FederatedSubscriptionMetadata.HOLD_KEYS);
+        metadata.remove(RECREATE_REQUESTED_AT);
         var answer = Optional.ofNullable(integrationSubscription.metadataWithIdentity()).orElse(Map.of());
         if (answer.containsKey(METADATA_REGISTRATION_ID)) {
             metadata.keySet().removeAll(IntegrationSubscription.IDENTITY_METADATA_KEYS);

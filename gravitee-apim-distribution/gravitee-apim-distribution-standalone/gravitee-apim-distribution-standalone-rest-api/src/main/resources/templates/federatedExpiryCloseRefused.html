@@ -1,0 +1,12 @@
+<html>
+	<body style="text-align: center;">
+		<header>
+			<#include "header.html" />
+		</header>
+		<div style="margin-top: 50px; color: #424e5a;">
+			<h3>Hi,</h3>
+			<p>The subscription of application <code>${application.name?html}</code> to the plan <code>${plan.name?html}</code> of API <code>${api.name?html}</code> has reached its end date, but its close was refused: ${closeRefusalReason?html}.</p>
+			<p>The subscription stays accepted, and its access can still be live in Solace.</p>
+		</div>
+	</body>
+</html>

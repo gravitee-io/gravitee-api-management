@@ -62,7 +62,7 @@ class SendWatchedListUseCaseTest {
     private final IntegrationAgentInMemory integrationAgent = new IntegrationAgentInMemory();
     private final SubscriptionCrudServiceInMemory subscriptionCrudService = new SubscriptionCrudServiceInMemory();
     private final FederatedSubscriptionStatusCrudServiceInMemory statusCrudService = new FederatedSubscriptionStatusCrudServiceInMemory();
-    private final SendWatchedListUseCase useCase = new SendWatchedListUseCase(
+    private SendWatchedListUseCase useCase = new SendWatchedListUseCase(
         integrationCrudService,
         new WatchedAccessDomainService(apiQueryService, subscriptionQueryService, subscriptionCrudService, statusCrudService),
         integrationAgent
@@ -162,6 +162,84 @@ class SendWatchedListUseCaseTest {
     }
 
     @Test
+    void should_record_the_current_client_id_as_an_unconfirmed_identity_and_watch_it() {
+        givenAcceptedBeforeUpgrade(beforeUpgrade("old"));
+
+        useCase.execute(new Input(INTEGRATION_ID, null, false)).blockingGet();
+
+        assertThat(subscriptionCrudService.get("old").getMetadata()).containsExactlyInAnyOrderEntriesOf(
+            Map.of("a-value", "kept", "registrationId", "client-1", "accessRequestId", "old", "identityConfirmed", "false")
+        );
+        assertThat(integrationAgent.watchedLists(INTEGRATION_ID).getFirst()).containsExactly(
+            new WatchedEntry("old", "client-1", "old", false, false)
+        );
+    }
+
+    @Test
+    void should_record_the_identity_of_a_paused_subscription() {
+        givenAcceptedBeforeUpgrade(beforeUpgrade("paused").toBuilder().status(SubscriptionEntity.Status.PAUSED).build());
+
+        useCase.execute(new Input(INTEGRATION_ID, null, false)).blockingGet();
+
+        assertThat(integrationAgent.watchedLists(INTEGRATION_ID).getFirst()).containsExactly(
+            new WatchedEntry("paused", "client-1", "paused", false, false)
+        );
+    }
+
+    @Test
+    void should_keep_the_client_id_recorded_first_when_the_client_id_changes() {
+        givenAcceptedBeforeUpgrade(beforeUpgrade("old"));
+        useCase.execute(new Input(INTEGRATION_ID, null, false)).blockingGet();
+        subscriptionCrudService.update(subscriptionCrudService.get("old").toBuilder().clientId("client-2").build());
+
+        useCase.execute(new Input(INTEGRATION_ID, null, false)).blockingGet();
+
+        assertThat(integrationAgent.watchedLists(INTEGRATION_ID).getLast()).containsExactly(
+            new WatchedEntry("old", "client-1", "old", false, false)
+        );
+    }
+
+    @Test
+    void should_record_no_identity_while_held() {
+        givenAgentState(CONNECTED.organizationRead("org-2"));
+        givenAcceptedBeforeUpgrade(beforeUpgrade("old"));
+
+        useCase.execute(new Input(INTEGRATION_ID, null, false)).blockingGet();
+
+        assertThat(subscriptionCrudService.get("old").getMetadata()).containsOnlyKeys("a-value");
+    }
+
+    @Test
+    void should_record_no_identity_without_client_id_nor_on_an_mtls_or_inactive_subscription() {
+        givenAcceptedBeforeUpgrade(
+            beforeUpgrade("no-client-id").toBuilder().clientId(null).build(),
+            beforeUpgrade("blank-client-id").toBuilder().clientId(" ").build(),
+            beforeUpgrade("mtls").toBuilder().federatedMtlsCommonName("a-cn").build(),
+            beforeUpgrade("closed").toBuilder().status(SubscriptionEntity.Status.CLOSED).build(),
+            beforeUpgrade("pending").toBuilder().status(SubscriptionEntity.Status.PENDING).build()
+        );
+
+        useCase.execute(new Input(INTEGRATION_ID, null, false)).blockingGet();
+
+        assertThat(subscriptionCrudService.storage()).allSatisfy(subscription ->
+            assertThat(subscription.getMetadata()).containsOnlyKeys("a-value")
+        );
+        assertThat(integrationAgent.watchedLists(INTEGRATION_ID).getFirst()).isEmpty();
+    }
+
+    @Test
+    void should_keep_an_identity_confirmed_since_the_subscriptions_were_read() {
+        subscriptionQueryService.initWith(List.of(beforeUpgrade("old")));
+        subscriptionCrudService.initWith(List.of(confirmed("old", "api-1", "access-request-1")));
+
+        useCase.execute(new Input(INTEGRATION_ID, null, false)).blockingGet();
+
+        assertThat(subscriptionCrudService.get("old").getMetadata())
+            .containsEntry("registrationId", "registration-1")
+            .containsEntry("identityConfirmed", "true");
+    }
+
+    @Test
     void should_send_the_list_ordered_by_subscription() {
         subscriptionQueryService.initWith(
             List.of(confirmed("subscription-b", "api-1", "access-request-b"), confirmed("subscription-a", "api-1", "access-request-a"))
@@ -248,6 +326,93 @@ class SendWatchedListUseCaseTest {
         useCase.execute(new Input(INTEGRATION_ID, null, false)).blockingGet();
 
         assertThat(agentState().statusSyncFailure()).isNull();
+    }
+
+    @Test
+    void should_watch_a_close_made_with_an_old_agent_by_its_subscription_id() {
+        givenAcceptedBeforeUpgrade(
+            closed("old-agent", Map.of("closedWithOldAgent", "true", "closedWithOldAgentClientId", "client-0")),
+            closed("no-client-id", Map.of("closedWithOldAgent", "true"))
+        );
+
+        useCase.execute(new Input(INTEGRATION_ID, null, false)).blockingGet();
+
+        assertThat(integrationAgent.watchedLists(INTEGRATION_ID).getFirst()).containsExactly(
+            new WatchedEntry("no-client-id", null, "no-client-id", false, true),
+            new WatchedEntry("old-agent", "client-0", "old-agent", false, true)
+        );
+    }
+
+    @Test
+    void should_watch_a_close_in_gravitee_only_by_its_recorded_identity() {
+        givenAcceptedBeforeUpgrade(
+            closed(
+                "gravitee-only",
+                Map.of(
+                    "closedInGraviteeOnly",
+                    "true",
+                    "registrationId",
+                    "registration-1",
+                    "accessRequestId",
+                    "access-request-1",
+                    "identityConfirmed",
+                    "true"
+                )
+            )
+        );
+
+        useCase.execute(new Input(INTEGRATION_ID, null, false)).blockingGet();
+
+        assertThat(integrationAgent.watchedLists(INTEGRATION_ID).getFirst()).containsExactly(
+            new WatchedEntry("gravitee-only", "registration-1", "access-request-1", true, true)
+        );
+    }
+
+    @Test
+    void should_not_watch_a_close_confirmed_gone_nor_a_subscription_not_closed() {
+        givenAcceptedBeforeUpgrade(
+            closed("gone", Map.of("closedWithOldAgent", "true", "accessConfirmedGone", "true")),
+            closed("rejected", Map.of("closedInGraviteeOnly", "true")).toBuilder().status(SubscriptionEntity.Status.REJECTED).build()
+        );
+
+        useCase.execute(new Input(INTEGRATION_ID, null, false)).blockingGet();
+
+        assertThat(integrationAgent.watchedLists(INTEGRATION_ID).getFirst()).isEmpty();
+    }
+
+    @Test
+    void should_not_watch_a_close_whose_watch_was_dismissed() {
+        givenAcceptedBeforeUpgrade(
+            closed("in-gravitee-only", Map.of("closedInGraviteeOnly", "true", "watchDismissed", "true")),
+            closed("old-agent", Map.of("closedWithOldAgent", "true", "watchDismissed", "true"))
+        );
+
+        useCase.execute(new Input(INTEGRATION_ID, null, false)).blockingGet();
+
+        assertThat(integrationAgent.watchedLists(INTEGRATION_ID).getFirst()).isEmpty();
+    }
+
+    private static SubscriptionEntity closed(String id, Map<String, String> metadata) {
+        return beforeUpgrade(id).toBuilder().status(SubscriptionEntity.Status.CLOSED).metadata(metadata).build();
+    }
+
+    private void givenAcceptedBeforeUpgrade(SubscriptionEntity... subscriptions) {
+        subscriptionCrudService.initWith(List.of(subscriptions));
+        // The same store behind both services, as in production.
+        useCase = new SendWatchedListUseCase(
+            integrationCrudService,
+            new WatchedAccessDomainService(
+                apiQueryService,
+                new SubscriptionQueryServiceInMemory(subscriptionCrudService),
+                subscriptionCrudService,
+                statusCrudService
+            ),
+            integrationAgent
+        );
+    }
+
+    private static SubscriptionEntity beforeUpgrade(String id) {
+        return confirmed(id, "api-1", null).toBuilder().clientId("client-1").metadata(Map.of("a-value", "kept")).build();
     }
 
     private void givenAgentState(IntegrationAgentState state) {

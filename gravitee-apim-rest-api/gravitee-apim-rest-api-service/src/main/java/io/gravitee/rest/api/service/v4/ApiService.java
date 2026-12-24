@@ -15,6 +15,7 @@
  */
 package io.gravitee.rest.api.service.v4;
 
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.rest.api.model.common.Pageable;
 import io.gravitee.rest.api.model.common.Sortable;
@@ -52,8 +53,9 @@ public interface ApiService {
 
     /**
      * @param acknowledged the caller acknowledges that the access of some federated subscriptions may remain in the provider
+     * @return the deletion warning of the closed federated subscriptions, and the accesses to remove in the provider
      */
-    void delete(final ExecutionContext executionContext, final String apiId, boolean closePlans, boolean acknowledged);
+    DeletionWarning delete(final ExecutionContext executionContext, final String apiId, boolean closePlans, boolean acknowledged);
 
     Page<GenericApiEntity> findAll(
         final ExecutionContext executionContext,

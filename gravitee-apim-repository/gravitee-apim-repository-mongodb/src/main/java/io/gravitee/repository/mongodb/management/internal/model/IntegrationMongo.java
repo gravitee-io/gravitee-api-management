@@ -78,6 +78,7 @@ public class IntegrationMongo extends DeprecatedAuditable {
         private Date heldSince;
         private Date couldNotSyncSince;
         private List<SelfHostedDeclaration> selfHostedDeclarations;
+        private boolean tokenRefused;
         private long revision;
     }
 
@@ -104,6 +105,8 @@ public class IntegrationMongo extends DeprecatedAuditable {
         private String managementPort;
         private Date issueSince;
         private String msgVpnName;
+        private String basicAuthSource;
+        private Date basicAuthReadAt;
         /** Set on the one row that keeps a product with no broker. */
         private Boolean noBroker;
     }
