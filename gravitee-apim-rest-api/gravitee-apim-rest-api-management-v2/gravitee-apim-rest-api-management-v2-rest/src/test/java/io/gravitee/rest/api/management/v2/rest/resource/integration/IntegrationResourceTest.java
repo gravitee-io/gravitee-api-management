@@ -1816,6 +1816,7 @@ public class IntegrationResourceTest extends AbstractResourceTest {
         @AfterEach
         void tearDown() {
             auditCrudServiceInMemory.reset();
+            userCrudService.reset();
             reset(membershipService);
         }
 
@@ -1916,6 +1917,35 @@ public class IntegrationResourceTest extends AbstractResourceTest {
             assertThat(agentState.getSelfHostedDeclarations())
                 .extracting(IntegrationSelfHostedDeclaration::getMessagingServiceId, IntegrationSelfHostedDeclaration::getDroppedAt)
                 .containsExactlyInAnyOrder(tuple("ms-onprem", null), tuple("ms-cloud", droppedAt.atOffset(ZoneOffset.UTC)));
+        }
+
+        @Test
+        void should_name_the_admin_who_declared_a_broker_self_hosted() {
+            userCrudService.initWith(List.of(BaseUserEntity.builder().id("admin-1").firstname("Jane").lastname("Doe").build()));
+            var stored = integrationCrudServiceInMemory.findApiIntegrationById(INTEGRATION_ID).orElseThrow();
+            var state = stored.agentState();
+            for (var admin : List.of("admin-1", "deleted-admin")) {
+                state = state.withSelfHostedDeclaration(
+                    new io.gravitee.apim.core.integration.model.IntegrationAgentState.SelfHostedDeclaration(
+                        "ms-" + admin,
+                        admin,
+                        Instant.EPOCH,
+                        "accepted",
+                        null
+                    )
+                );
+            }
+            integrationCrudServiceInMemory.initWith(List.of(stored.withAgentState(state)));
+
+            var agentState = target
+                .request()
+                .get()
+                .readEntity(io.gravitee.rest.api.management.v2.rest.model.Integration.class)
+                .getAgentState();
+
+            assertThat(agentState.getSelfHostedDeclarations())
+                .extracting(IntegrationSelfHostedDeclaration::getDeclaredBy, IntegrationSelfHostedDeclaration::getDeclaredByName)
+                .containsExactlyInAnyOrder(tuple("admin-1", "Jane Doe"), tuple("deleted-admin", null));
         }
 
         @Test

@@ -6731,6 +6731,9 @@ components:
                 declaredBy:
                     type: string
                     description: The id of the environment admin who declared the broker
+                declaredByName:
+                    type: string
+                    description: The display name of that admin, only in a read of the integration and absent when it could not be read
                 declaredAt:
                     type: string
                     format: date-time

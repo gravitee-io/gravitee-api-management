@@ -272,7 +272,15 @@ public interface IntegrationMapper {
 
     default IntegrationAgentState mapAgentState(IntegrationView view, Integration integration) {
         var agentState = mapAgentState(integration);
-        return agentState != null ? agentState.statusSyncError(view.getStatusSyncError()) : null;
+        if (agentState == null) {
+            return null;
+        }
+        if (view.getDeclarantNames() != null) {
+            agentState
+                .getSelfHostedDeclarations()
+                .forEach(declaration -> declaration.setDeclaredByName(view.getDeclarantNames().get(declaration.getDeclaredBy())));
+        }
+        return agentState.statusSyncError(view.getStatusSyncError());
     }
 
     static IngestionPreviewResponse mapper(DiscoveryUseCase.Output preview) {

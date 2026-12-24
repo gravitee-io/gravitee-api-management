@@ -25,15 +25,20 @@ import io.gravitee.apim.core.federated_subscription_status.crud_service.Federate
 import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.exception.IntegrationNotFoundException;
 import io.gravitee.apim.core.integration.model.Integration;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState.SelfHostedDeclaration;
 import io.gravitee.apim.core.integration.model.IntegrationView;
 import io.gravitee.apim.core.integration.model.MtlsRegistrationPrefix;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.license.domain_service.LicenseDomainService;
 import io.gravitee.apim.core.membership.domain_service.IntegrationPrimaryOwnerDomainService;
+import io.gravitee.apim.core.user.crud_service.UserCrudService;
+import io.gravitee.apim.core.user.model.BaseUserEntity;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
@@ -54,6 +59,7 @@ public class GetIntegrationUseCase {
     private final IntegrationPrimaryOwnerDomainService integrationPrimaryOwnerDomainService;
     private final ApplicationQueryService applicationQueryService;
     private final FederatedSubscriptionStatusCrudService federatedSubscriptionStatusCrudService;
+    private final UserCrudService userCrudService;
 
     public Output execute(Input input) {
         var integrationId = input.integrationId();
@@ -101,6 +107,7 @@ public class GetIntegrationUseCase {
                         unavailable.add(IntegrationView.UnavailableFact.RESERVED_PREFIX_CLIENT_IDS);
                     }
                 }
+                view.setDeclarantNames(declarantNames(apiIntegration));
                 if (!unavailable.isEmpty()) {
                     view.setUnavailableFacts(unavailable);
                 }
@@ -108,6 +115,25 @@ public class GetIntegrationUseCase {
             }
             case Integration.A2aIntegration a2aIntegration -> new Output(new IntegrationView(a2aIntegration, primaryOwner));
         };
+    }
+
+    /** Without the names the declarations still show the user ids, so a failed read is only logged. */
+    private Map<String, String> declarantNames(Integration.ApiIntegration integration) {
+        var state = integration.agentState();
+        if (state == null || state.selfHostedDeclarations() == null) {
+            return null;
+        }
+        var userIds = state.selfHostedDeclarations().stream().map(SelfHostedDeclaration::declaredBy).toList();
+        try {
+            return userCrudService
+                .findBaseUsersByIds(userIds)
+                .stream()
+                .filter(user -> user.displayName() != null)
+                .collect(Collectors.toMap(BaseUserEntity::getId, BaseUserEntity::displayName));
+        } catch (RuntimeException e) {
+            log.warn("Unable to read who declared the self-hosted brokers of integration {}", integration.id(), e);
+            return null;
+        }
     }
 
     /**

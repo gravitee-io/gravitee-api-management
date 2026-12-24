@@ -18,6 +18,7 @@ package io.gravitee.apim.core.integration.model;
 import io.gravitee.apim.core.application.model.ApplicationClientId;
 import io.gravitee.apim.core.async_job.model.AsyncJob;
 import java.util.List;
+import java.util.Map;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -51,6 +52,9 @@ public class IntegrationView {
 
     /** Whether one watched access of the integration failed its last reads in a row, on a single read. */
     Boolean statusSyncError;
+
+    /** The display names of the admins who declared a broker self-hosted, by user id. Null when not read. */
+    Map<String, String> declarantNames;
 
     /** The facts of a single read that could not be read, each left null. Null when all were read. */
     List<UnavailableFact> unavailableFacts;
