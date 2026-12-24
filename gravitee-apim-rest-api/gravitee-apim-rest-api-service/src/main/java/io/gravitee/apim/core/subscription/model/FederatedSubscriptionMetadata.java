@@ -52,6 +52,12 @@ public final class FederatedSubscriptionMetadata {
     /** When the owners were told the approval is held for long. */
     public static final String HELD_NOTICE_SENT_AT = "heldNoticeSentAt";
 
+    /** The provider had already ended the access when it was first read after the upgrade: APIM never closes the subscription itself. */
+    public static final String ENDED_BEFORE_UPGRADE = "endedBeforeUpgrade";
+
+    /** The provider confirmed that nothing remains of an access closed in Gravitee only or with an old agent. */
+    public static final String ACCESS_CONFIRMED_GONE = "accessConfirmedGone";
+
     public static final Set<String> HOLD_KEYS = Set.of(HELD_REASON, HELD_SINCE, HELD_BY, HELD_NOTICE_SENT_AT);
 
     /** The keys that record what APIM did: never sent to an agent, never taken from one. */
@@ -66,7 +72,9 @@ public final class FederatedSubscriptionMetadata {
         HELD_REASON,
         HELD_SINCE,
         HELD_BY,
-        HELD_NOTICE_SENT_AT
+        HELD_NOTICE_SENT_AT,
+        ENDED_BEFORE_UPGRADE,
+        ACCESS_CONFIRMED_GONE
     );
 
     public static final Set<String> APIM_ONLY_KEYS;
@@ -81,6 +89,15 @@ public final class FederatedSubscriptionMetadata {
 
     public static boolean has(SubscriptionEntity subscription, String key) {
         return subscription.getMetadata() != null && subscription.getMetadata().get(key) != null;
+    }
+
+    /** Whether the subscription was closed without the provider confirming it, and its access was not confirmed gone since. */
+    public static boolean closedWithAccessLeft(SubscriptionEntity subscription) {
+        return (
+            subscription.getStatus() == SubscriptionEntity.Status.CLOSED &&
+            (has(subscription, CLOSED_IN_GRAVITEE_ONLY) || has(subscription, CLOSED_WITH_OLD_AGENT)) &&
+            !has(subscription, ACCESS_CONFIRMED_GONE)
+        );
     }
 
     /** When the mark says something happened, null without the mark; an unreadable value counts as long ago. */

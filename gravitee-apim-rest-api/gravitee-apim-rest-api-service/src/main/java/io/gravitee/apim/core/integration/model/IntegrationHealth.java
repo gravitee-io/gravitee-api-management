@@ -15,6 +15,7 @@
  */
 package io.gravitee.apim.core.integration.model;
 
+import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus.DeletionKind;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus.DeletionOutcome;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus.DeletionState;
@@ -39,6 +40,8 @@ import java.util.List;
  *     none of these lasts
  * @param plansNotFound the plans marked "Plan not found in the latest product version", by plan id
  * @param accessesLeftToRemove the accesses and registrations whose deletion in Event Portal is not done, by subscription id
+ * @param accessesToRemoveByHand the accesses of subscriptions closed without the provider confirming it, by subscription id:
+ *     only a person can remove them in Event Portal, and each stays until its access is released or confirmed gone
  * @param reservedCns the CNs reserved in the integration's recorded organization from this environment, by CN
  * @param reservedElsewhere how many CNs of that organization are reserved from other environments
  * @param unreadAccessRequests watched access requests whose last read failed, whatever the time since, none while the
@@ -58,6 +61,7 @@ public record IntegrationHealth(
     Instant couldNotSyncSince,
     List<PlanNotFound> plansNotFound,
     List<AccessLeftToRemove> accessesLeftToRemove,
+    List<AccessToRemoveByHand> accessesToRemoveByHand,
     List<ReservedCn> reservedCns,
     Integer reservedElsewhere,
     Stuck unreadAccessRequests,
@@ -88,6 +92,14 @@ public record IntegrationHealth(
         DeletionState state,
         DeletionOutcome lastOutcome,
         Instant listedAt
+    ) {}
+
+    /** @param lastKnownStatus the last state read, kept when a later read fails, absent before any read */
+    public record AccessToRemoveByHand(
+        String subscriptionId,
+        String accessRequestId,
+        FederatedSubscriptionStatus.Status lastKnownStatus,
+        Instant lastReadAt
     ) {}
 
     /** The holding application, absent for a caller who cannot read it. */

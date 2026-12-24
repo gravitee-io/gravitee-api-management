@@ -637,6 +637,26 @@ class FederatedSubscriptionsClosureDomainServiceTest {
     }
 
     @Test
+    void should_list_a_close_made_with_an_old_agent_until_its_access_is_confirmed_gone() {
+        givenSubscriptions(
+            aSubscription("old-agent", federatedApi.getId(), CLOSED, Map.of("closedWithOldAgent", "true")),
+            aSubscription("gone", federatedApi.getId(), CLOSED, Map.of("closedWithOldAgent", "true", "accessConfirmedGone", "true")),
+            aSubscription(
+                "gone-gravitee-only",
+                federatedApi.getId(),
+                CLOSED,
+                Map.of("closedInGraviteeOnly", "true", "accessConfirmedGone", "true")
+            )
+        );
+
+        assertThatThrownBy(() -> service.checkLeftoversAcknowledged(List.of("old-agent", "gone", "gone-gravitee-only"), false))
+            .isInstanceOf(ValidationDomainException.class)
+            .hasMessageContaining("closed with an old agent")
+            .hasMessageEndingWith("Access requests: old-agent (search the provider for this subscription id)");
+        assertThatCode(() -> service.checkLeftoversAcknowledged(List.of("gone", "gone-gravitee-only"), false)).doesNotThrowAnyException();
+    }
+
+    @Test
     void should_audit_the_acknowledged_leftovers_and_end_their_watch() {
         givenSubscriptions(
             aSubscription("closed-in-gravitee", federatedApi.getId(), CLOSED, Map.of("closedInGraviteeOnly", "true")),

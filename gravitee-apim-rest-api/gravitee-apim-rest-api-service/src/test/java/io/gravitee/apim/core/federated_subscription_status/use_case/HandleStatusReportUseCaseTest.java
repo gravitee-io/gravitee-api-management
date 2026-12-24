@@ -111,6 +111,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
@@ -516,6 +517,92 @@ class HandleStatusReportUseCaseTest {
             useCase.execute(report(item(SUBSCRIPTION_ID, ProviderState.LIVE, null)));
 
             assertThat(statusCrudService.storage()).isEmpty();
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = ProviderState.class, names = { "LIVE", "APPROVED", "PENDING_APPROVAL", "ERROR", "REJECTED", "REVOKED" })
+        void should_confirm_an_unconfirmed_identity_with_the_registration_found(ProviderState read) {
+            givenUnconfirmedIdentity(Map.of());
+
+            useCase.execute(report(new Item(SUBSCRIPTION_ID, "registration-found", ACCESS_REQUEST_ID, read, null)));
+
+            assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getMetadata())
+                .containsEntry("registrationId", "registration-found")
+                .containsEntry("accessRequestId", ACCESS_REQUEST_ID)
+                .containsEntry("identityConfirmed", "true");
+            assertThat(statusCrudService.storage()).hasSize(1);
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = ProviderState.class, names = { "NOT_FOUND", "READ_FAILED" })
+        void should_keep_an_identity_unconfirmed_until_its_access_is_found(ProviderState read) {
+            givenUnconfirmedIdentity(Map.of());
+
+            useCase.execute(report(item(SUBSCRIPTION_ID, read, null)));
+
+            assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getMetadata())
+                .containsEntry("registrationId", REGISTRATION_ID)
+                .containsEntry("identityConfirmed", "false");
+            assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getStatus()).isEqualTo(SubscriptionEntity.Status.ACCEPTED);
+            assertThat(statusCrudService.storage()).hasSize(1);
+        }
+
+        @Test
+        void should_ignore_another_access_request_of_an_unconfirmed_identity() {
+            givenUnconfirmedIdentity(Map.of());
+
+            useCase.execute(report(new Item(SUBSCRIPTION_ID, REGISTRATION_ID, "other-access-request", ProviderState.LIVE, null)));
+
+            assertThat(statusCrudService.storage()).isEmpty();
+        }
+
+        @Test
+        void should_not_complete_a_requested_close_on_an_unconfirmed_access_not_found() {
+            givenUnconfirmedIdentity(Map.of("closeRequestedAt", String.valueOf(NOW.minus(Duration.ofDays(2)).toEpochMilli())));
+
+            useCase.execute(report(item(SUBSCRIPTION_ID, ProviderState.NOT_FOUND, null)));
+
+            assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getStatus()).isEqualTo(SubscriptionEntity.Status.ACCEPTED);
+            assertThat(statusCrudService.storage().getFirst().status()).isEqualTo(FederatedSubscriptionStatus.Status.NOT_FOUND);
+        }
+
+        @ParameterizedTest
+        @CsvSource({ "REJECTED,REJECTED", "REVOKED,REVOKED" })
+        void should_never_close_an_access_found_ended_at_its_first_read_after_the_upgrade(
+            ProviderState read,
+            FederatedSubscriptionStatus.Status stored
+        ) {
+            givenUnconfirmedIdentity(Map.of());
+
+            useCase.execute(report(item(SUBSCRIPTION_ID, read, null)));
+            useCase.execute(report(item(SUBSCRIPTION_ID, read, null)));
+
+            assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getStatus()).isEqualTo(SubscriptionEntity.Status.ACCEPTED);
+            assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getMetadata()).containsEntry("endedBeforeUpgrade", "true");
+            assertThat(statusCrudService.storage())
+                .singleElement()
+                .satisfies(status -> {
+                    assertThat(status.status()).isEqualTo(stored);
+                    assertThat(status.closedByProvider()).isNull();
+                });
+        }
+
+        @Test
+        void should_close_an_access_revoked_after_it_was_found_live() {
+            givenUnconfirmedIdentity(Map.of());
+            useCase.execute(report(item(SUBSCRIPTION_ID, ProviderState.LIVE, null)));
+
+            useCase.execute(report(item(SUBSCRIPTION_ID, ProviderState.REVOKED, null)));
+
+            assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getStatus()).isEqualTo(SubscriptionEntity.Status.CLOSED);
+        }
+
+        private void givenUnconfirmedIdentity(Map<String, String> marks) {
+            var subscription = confirmed(SUBSCRIPTION_ID, "api-1", ACCESS_REQUEST_ID);
+            var metadata = new HashMap<>(subscription.getMetadata());
+            metadata.put("identityConfirmed", "false");
+            metadata.putAll(marks);
+            subscriptionCrudService.initWith(new ArrayList<>(List.of(subscription.toBuilder().metadata(metadata).build())));
         }
 
         @Test
@@ -977,6 +1064,29 @@ class HandleStatusReportUseCaseTest {
         }
 
         @Test
+        void should_notify_an_access_left_after_a_close_again_at_the_next_read_when_the_notice_failed() {
+            var failing = useCaseNotifyingWith(failingNotifications(1));
+            subscriptionCrudService.update(
+                subscriptionCrudService
+                    .get(SUBSCRIPTION_ID)
+                    .toBuilder()
+                    .status(SubscriptionEntity.Status.CLOSED)
+                    .metadata(Map.of("closedWithOldAgent", "true"))
+                    .build()
+            );
+            var left = new Item(SUBSCRIPTION_ID, "found-registration", SUBSCRIPTION_ID, ProviderState.LIVE, null);
+
+            failing.execute(report(left));
+            assertThat(accessIssues()).isEmpty();
+
+            failing.execute(report(left));
+            failing.execute(report(left));
+
+            assertThat(accessIssues()).hasSize(1);
+            assertThat(auditCrudService.storage()).extracting(AuditEntity::getEvent).containsExactly("SUBSCRIPTION_LIVE_ACCESS_ON_CLOSED");
+        }
+
+        @Test
         void should_apply_the_other_items_when_one_cannot_be_applied() {
             subscriptionCrudService.initWith(
                 new ArrayList<>(
@@ -1039,6 +1149,131 @@ class HandleStatusReportUseCaseTest {
             var metadata = new HashMap<>(subscription.getMetadata());
             metadata.put(CLOSE_REQUESTED_AT, value);
             subscriptionCrudService.update(subscription.toBuilder().metadata(metadata).build());
+        }
+    }
+
+    @Nested
+    class ClosedWithAccessLeft {
+
+        @ParameterizedTest
+        @CsvSource({ "LIVE,GRANTED", "APPROVED,APPROVED", "PENDING_APPROVAL,PENDING_APPROVAL", "ERROR,ERROR" })
+        void should_flag_audit_and_notify_once_an_access_found_after_a_close_with_an_old_agent(
+            ProviderState read,
+            FederatedSubscriptionStatus.Status stored
+        ) {
+            givenClosed(Map.of("closedWithOldAgent", "true"));
+
+            useCase.execute(report(found(read)));
+            useCase.execute(report(found(read)));
+
+            assertThat(statusCrudService.storage())
+                .singleElement()
+                .satisfies(status -> {
+                    assertThat(status.status()).isEqualTo(stored);
+                    assertThat(status.liveAccessOnClosedSince()).isEqualTo(Date.from(NOW));
+                    assertThat(status.integrationId()).isEqualTo(INTEGRATION_ID);
+                });
+            assertThat(accessIssues()).hasSize(1);
+            assertThat(auditCrudService.storage()).extracting(AuditEntity::getEvent).containsExactly("SUBSCRIPTION_LIVE_ACCESS_ON_CLOSED");
+            assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getStatus()).isEqualTo(SubscriptionEntity.Status.CLOSED);
+        }
+
+        @Test
+        void should_notify_an_access_found_after_a_close_whatever_was_notified_before_it() {
+            useCase.execute(report(item(SUBSCRIPTION_ID, ProviderState.ERROR, null)));
+            givenClosed(Map.of("closedWithOldAgent", "true"));
+
+            useCase.execute(report(found(ProviderState.LIVE)));
+
+            assertThat(accessIssues()).hasSize(2);
+        }
+
+        @Test
+        void should_store_the_last_state_of_an_access_already_flagged() {
+            givenClosed(Map.of("closedWithOldAgent", "true"));
+            useCase.execute(report(found(ProviderState.LIVE)));
+
+            useCase.execute(report(found(ProviderState.PENDING_APPROVAL)));
+
+            assertThat(statusCrudService.storage().getFirst().status()).isEqualTo(FederatedSubscriptionStatus.Status.PENDING_APPROVAL);
+        }
+
+        @Test
+        void should_flag_an_access_found_after_a_close_in_gravitee_only() {
+            var metadata = new HashMap<>(confirmed(SUBSCRIPTION_ID, "api-1", ACCESS_REQUEST_ID).getMetadata());
+            metadata.put("closedInGraviteeOnly", "true");
+            givenClosed(metadata);
+
+            useCase.execute(report(item(SUBSCRIPTION_ID, ProviderState.LIVE, null)));
+
+            assertThat(statusCrudService.storage().getFirst().liveAccessOnClosedSince()).isEqualTo(Date.from(NOW));
+        }
+
+        @ParameterizedTest
+        @CsvSource({ "REJECTED", "REVOKED" })
+        void should_clear_the_flag_and_keep_watching_an_access_ended_in_the_provider(ProviderState read) {
+            givenClosed(Map.of("closedWithOldAgent", "true"));
+            useCase.execute(report(found(ProviderState.LIVE)));
+
+            useCase.execute(report(found(read)));
+
+            assertThat(statusCrudService.storage().getFirst().liveAccessOnClosedSince()).isNull();
+            assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getMetadata()).doesNotContainKey("accessConfirmedGone");
+        }
+
+        @Test
+        void should_end_the_watch_once_the_access_is_not_found() {
+            givenClosed(Map.of("closedWithOldAgent", "true"));
+            useCase.execute(report(found(ProviderState.LIVE)));
+
+            useCase.execute(report(found(ProviderState.NOT_FOUND)));
+            useCase.execute(report(found(ProviderState.LIVE)));
+
+            assertThat(statusCrudService.storage().getFirst().liveAccessOnClosedSince()).isNull();
+            assertThat(statusCrudService.storage().getFirst().status()).isEqualTo(FederatedSubscriptionStatus.Status.NOT_FOUND);
+            assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getMetadata()).containsExactlyInAnyOrderEntriesOf(
+                Map.of("closedWithOldAgent", "true", "accessConfirmedGone", "true")
+            );
+            assertThat(accessIssues()).hasSize(1);
+        }
+
+        @Test
+        void should_keep_the_flag_on_a_failed_read() {
+            givenClosed(Map.of("closedWithOldAgent", "true"));
+            useCase.execute(report(found(ProviderState.LIVE)));
+
+            useCase.execute(report(found(ProviderState.READ_FAILED)));
+
+            assertThat(statusCrudService.storage().getFirst().liveAccessOnClosedSince()).isEqualTo(Date.from(NOW));
+            assertThat(statusCrudService.storage().getFirst().consecutiveReadFailures()).isEqualTo(1);
+            assertThat(subscriptionCrudService.get(SUBSCRIPTION_ID).getMetadata()).doesNotContainKey("accessConfirmedGone");
+        }
+
+        @Test
+        void should_ignore_another_access_request() {
+            givenClosed(Map.of("closedWithOldAgent", "true"));
+
+            useCase.execute(report(item(SUBSCRIPTION_ID, ProviderState.LIVE, null)));
+
+            assertThat(statusCrudService.storage()).isEmpty();
+        }
+
+        private Item found(ProviderState state) {
+            return new Item(SUBSCRIPTION_ID, "found-registration", SUBSCRIPTION_ID, state, null);
+        }
+
+        private void givenClosed(Map<String, String> metadata) {
+            subscriptionCrudService.initWith(
+                new ArrayList<>(
+                    List.of(
+                        confirmed(SUBSCRIPTION_ID, "api-1", ACCESS_REQUEST_ID)
+                            .toBuilder()
+                            .status(SubscriptionEntity.Status.CLOSED)
+                            .metadata(metadata)
+                            .build()
+                    )
+                )
+            );
         }
     }
 

@@ -25,10 +25,12 @@ import io.gravitee.apim.core.federated_subscription_status.domain_service.Leftov
 import io.gravitee.apim.core.federated_subscription_status.domain_service.WatchedAccessDomainService;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus.DeletionKind;
+import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus.Status;
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.IntegrationHealth;
 import io.gravitee.apim.core.integration.model.IntegrationHealth.AccessLeftToRemove;
+import io.gravitee.apim.core.integration.model.IntegrationHealth.AccessToRemoveByHand;
 import io.gravitee.apim.core.integration.model.IntegrationHealth.PlanNotFound;
 import io.gravitee.apim.core.integration.model.IntegrationHealth.ReservedCn;
 import io.gravitee.apim.core.integration.model.IntegrationHealth.Stuck;
@@ -83,7 +85,8 @@ public class IntegrationHealthDomainService {
 
     /**
      * Only the integration's existing APIs are read, so the subscriptions of deleted APIs are not counted. Closed subscriptions
-     * are read from the accesses the provider closed that are not deleted yet.
+     * are read from the accesses the provider closed that are not deleted yet, and from those closed without the provider
+     * confirming it.
      *
      * @param canReadApplication whether the caller may read the application of this id
      */
@@ -123,11 +126,18 @@ public class IntegrationHealthDomainService {
                 }
             }
         }
-        var liveOnClosed = statusCrudService
+        var closedByProvider = statusCrudService
             .findClosedByProviderNotDeleted(integration.id())
             .stream()
             .filter(status -> apiIds.contains(status.apiId()) && status.commonName() != null)
-            .filter(status -> status.deletionKind() != DeletionKind.REGISTRATION)
+            .filter(status -> status.deletionKind() != DeletionKind.REGISTRATION);
+        var closedWithAccessLeft = watchedAccessDomainService
+            .subscriptionsOf(integration)
+            .stream()
+            .filter(FederatedSubscriptionMetadata::closedWithAccessLeft)
+            .toList();
+        var closedStatuses = statusCrudService.findBySubscriptionIds(closedWithAccessLeft.stream().map(SubscriptionEntity::getId).toList());
+        var liveOnClosed = Stream.concat(closedByProvider, closedStatuses.stream())
             .map(status -> instant(status.liveAccessOnClosedSince()))
             .toList();
 
@@ -157,6 +167,7 @@ public class IntegrationHealthDomainService {
             oldest(Stream.concat(Stream.of(state.couldNotSyncSince()), statusSyncErrorSince(statuses.values()))),
             plansNotFound,
             accessesLeftToRemove,
+            accessesToRemoveByHand(closedWithAccessLeft, closedStatuses),
             reservations != null ? reservations.here() : null,
             reservations != null ? reservations.elsewhere() : null,
             unreadAccessRequests,
@@ -279,6 +290,29 @@ public class IntegrationHealthDomainService {
                     instant(status.deletionListedAt())
                 )
             )
+            .toList();
+    }
+
+    /** Every one not confirmed gone, read or not, except those the provider reports rejected or revoked: nothing is left to remove. */
+    private static List<AccessToRemoveByHand> accessesToRemoveByHand(
+        List<SubscriptionEntity> closedWithAccessLeft,
+        Collection<FederatedSubscriptionStatus> statuses
+    ) {
+        var statusById = statuses.stream().collect(Collectors.toMap(FederatedSubscriptionStatus::subscriptionId, Function.identity()));
+        return closedWithAccessLeft
+            .stream()
+            .flatMap(subscription -> WatchedAccessDomainService.watchedEntryOf(subscription).stream())
+            .sorted(Comparator.comparing(WatchedEntry::subscriptionId))
+            .map(entry -> {
+                var status = statusById.get(entry.subscriptionId());
+                return new AccessToRemoveByHand(
+                    entry.subscriptionId(),
+                    entry.accessRequestId(),
+                    status != null ? status.status() : null,
+                    status != null ? instant(status.lastReadAt()) : null
+                );
+            })
+            .filter(access -> access.lastKnownStatus() != Status.REJECTED && access.lastKnownStatus() != Status.REVOKED)
             .toList();
     }
 

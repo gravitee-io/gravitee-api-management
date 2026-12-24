@@ -105,6 +105,7 @@ class IntegrationMapperTest {
             null,
             null,
             null,
+            null,
             new Stuck(2, since),
             List.of(IntegrationHealth.UnavailableFact.values())
         );
@@ -114,6 +115,7 @@ class IntegrationMapperTest {
         assertThat(mapped.getUnavailableFacts()).containsExactly(IntegrationHealthUnavailableFact.values());
         assertThat(mapped.getPlansNotFound()).isNull();
         assertThat(mapped.getAccessesLeftToRemove()).isNull();
+        assertThat(mapped.getAccessesToRemoveByHand()).isNull();
         assertThat(mapped.getReservedCns()).isNull();
         assertThat(mapped.getReservedElsewhere()).isNull();
         assertThat(mapped.getUnreadAccessRequests().getCount()).isEqualTo(2);

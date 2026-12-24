@@ -64,7 +64,8 @@ public class FederatedSubscriptionsClosureDomainService {
     public static final String ACKNOWLEDGEMENT_REQUIRED = "subscription.acknowledgementRequired";
 
     static final String LEFTOVERS_WARNING =
-        "Access at the provider may remain for subscriptions closed in Gravitee only, closed by the provider and not released, " +
+        "Access at the provider may remain for subscriptions closed in Gravitee only, closed with an old agent, " +
+        "closed by the provider and not released, " +
         "whose deletion in the provider is not done yet, " +
         "or rejected after their subscribe was sent: " +
         "remove it there, then acknowledge";
@@ -261,7 +262,7 @@ public class FederatedSubscriptionsClosureDomainService {
 
     private static boolean isLeftover(SubscriptionEntity subscription) {
         return (
-            FederatedSubscriptionMetadata.has(subscription, FederatedSubscriptionMetadata.CLOSED_IN_GRAVITEE_ONLY) ||
+            FederatedSubscriptionMetadata.closedWithAccessLeft(subscription) ||
             // A pending one is rejected by the action that deletes it.
             ((subscription.getStatus() == SubscriptionEntity.Status.REJECTED ||
                     subscription.getStatus() == SubscriptionEntity.Status.PENDING) &&

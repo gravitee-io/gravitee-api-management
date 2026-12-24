@@ -51,6 +51,7 @@ import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.IntegrationHealth;
 import io.gravitee.apim.core.integration.model.IntegrationHealth.AccessLeftToRemove;
+import io.gravitee.apim.core.integration.model.IntegrationHealth.AccessToRemoveByHand;
 import io.gravitee.apim.core.integration.model.IntegrationHealth.PlanNotFound;
 import io.gravitee.apim.core.integration.model.IntegrationHealth.ReservedCn;
 import io.gravitee.apim.core.integration.model.IntegrationHealth.Stuck;
@@ -103,6 +104,7 @@ class IntegrationHealthDomainServiceTest {
         null,
         null,
         null,
+        List.of(),
         List.of(),
         List.of(),
         List.of(),
@@ -208,6 +210,7 @@ class IntegrationHealthDomainServiceTest {
                 List.of(),
                 List.of(),
                 List.of(),
+                List.of(),
                 0,
                 Stuck.NONE,
                 List.of()
@@ -279,6 +282,7 @@ class IntegrationHealthDomainServiceTest {
                 NOW,
                 null,
                 null,
+                List.of(),
                 List.of(),
                 List.of(),
                 List.of(),
@@ -729,6 +733,58 @@ class IntegrationHealthDomainServiceTest {
         var health = healthOf(IntegrationFixture.anApiIntegration());
 
         assertThat(health.liveAccessOnClosed()).isEqualTo(Stuck.NONE);
+    }
+
+    @Test
+    void should_count_a_live_access_left_by_an_unconfirmed_close_until_confirmed_gone() {
+        givenLeft("old-agent", Map.of("closedWithOldAgent", "true"));
+        withoutCn("old-agent");
+        givenLeft("gravitee-only", Map.of("closedInGraviteeOnly", "true"));
+        givenLeft("gone", Map.of("closedInGraviteeOnly", "true", "accessConfirmedGone", "true"));
+        givenSubscriptionsStored();
+
+        var health = healthOf(IntegrationFixture.anApiIntegration());
+
+        assertThat(health.liveAccessOnClosed()).isEqualTo(new Stuck(2, ago("PT2H")));
+    }
+
+    @Test
+    void should_list_the_accesses_only_a_person_can_remove_with_their_last_state() {
+        givenLeft("old-agent", Map.of("closedWithOldAgent", "true"));
+        withoutCn("old-agent");
+        givenLeft(
+            "gravitee-only",
+            Map.of("closedInGraviteeOnly", "true", "registrationId", "reg", "accessRequestId", "request", "identityConfirmed", "true")
+        );
+        givenSubscription("never-read", SubscriptionEntity.Status.CLOSED, Map.of("closedInGraviteeOnly", "true"));
+        givenLeft("gone", Map.of("closedInGraviteeOnly", "true", "accessConfirmedGone", "true"));
+        givenLeft("closed", Map.of());
+        for (var ended : List.of(Status.REJECTED, Status.REVOKED)) {
+            givenStatus(ended.name(), SubscriptionEntity.Status.CLOSED, read(ended, ago("PT2H")));
+            withMetadata(ended.name(), Map.of("closedWithOldAgent", "true"));
+        }
+        givenSubscriptionsStored();
+
+        var health = healthOf(IntegrationFixture.anApiIntegration());
+
+        assertThat(health.accessesToRemoveByHand()).containsExactly(
+            new AccessToRemoveByHand("gravitee-only", "request", Status.GRANTED, NOW),
+            new AccessToRemoveByHand("never-read", "never-read", null, null),
+            new AccessToRemoveByHand("old-agent", "old-agent", Status.GRANTED, NOW)
+        );
+    }
+
+    private void withMetadata(String id, Map<String, String> metadata) {
+        subscriptions.replaceAll(subscription ->
+            subscription.getId().equals(id) ? subscription.toBuilder().metadata(metadata).build() : subscription
+        );
+    }
+
+    private void givenLeft(String id, Map<String, String> metadata) {
+        givenSubscription(id, SubscriptionEntity.Status.CLOSED, metadata);
+        statuses.add(
+            read(Status.GRANTED, ago("PT2H")).toBuilder().subscriptionId(id).liveAccessOnClosedSince(Date.from(ago("PT2H"))).build()
+        );
     }
 
     private void givenRead(String id, SubscriptionEntity.Status subscriptionStatus, Status status, Instant since) {

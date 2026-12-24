@@ -72,6 +72,7 @@ import io.gravitee.rest.api.management.v2.rest.model.CnReservationReleaseRespons
 import io.gravitee.rest.api.management.v2.rest.model.CnReservationReleaseResponseHolder;
 import io.gravitee.rest.api.management.v2.rest.model.DeletedIngestedApisResponse;
 import io.gravitee.rest.api.management.v2.rest.model.FederatedAccessRequest;
+import io.gravitee.rest.api.management.v2.rest.model.FederatedAccessStatus;
 import io.gravitee.rest.api.management.v2.rest.model.IngestedApi;
 import io.gravitee.rest.api.management.v2.rest.model.IngestedApiNotDeleted;
 import io.gravitee.rest.api.management.v2.rest.model.IngestedApisResponse;
@@ -79,6 +80,7 @@ import io.gravitee.rest.api.management.v2.rest.model.IngestionPreviewResponse;
 import io.gravitee.rest.api.management.v2.rest.model.IngestionPreviewResponseApisInner;
 import io.gravitee.rest.api.management.v2.rest.model.Integration;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationAccessLeftToRemove;
+import io.gravitee.rest.api.management.v2.rest.model.IntegrationAccessToRemoveByHand;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationAgentState;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationBrokerCertificateOnlyIssue;
 import io.gravitee.rest.api.management.v2.rest.model.IntegrationHealth;
@@ -676,7 +678,13 @@ public class IntegrationResourceTest extends AbstractResourceTest {
             subscriptionCrudServiceInMemory.initWith(
                 List.of(
                     subscription.toBuilder().id("subscription-1").federatedMtlsCommonName("cn").build(),
-                    subscription.toBuilder().id("subscription-closed").status(SubscriptionEntity.Status.CLOSED).build()
+                    subscription.toBuilder().id("subscription-closed").status(SubscriptionEntity.Status.CLOSED).build(),
+                    subscription
+                        .toBuilder()
+                        .id("subscription-left")
+                        .status(SubscriptionEntity.Status.CLOSED)
+                        .metadata(Map.of("closedInGraviteeOnly", "true"))
+                        .build()
                 )
             );
             planCrudServiceInMemory.initWith(
@@ -706,6 +714,12 @@ public class IntegrationResourceTest extends AbstractResourceTest {
                         .deletionState(FederatedSubscriptionStatus.DeletionState.LISTED)
                         .deletionLastOutcome(FederatedSubscriptionStatus.DeletionOutcome.FAILED)
                         .deletionListedAt(Date.from(listedAt))
+                        .build(),
+                    FederatedSubscriptionStatus.builder()
+                        .subscriptionId("subscription-left")
+                        .integrationId(INTEGRATION_ID)
+                        .status(FederatedSubscriptionStatus.Status.GRANTED)
+                        .lastReadAt(Date.from(readAt))
                         .build()
                 )
             );
@@ -741,6 +755,15 @@ public class IntegrationResourceTest extends AbstractResourceTest {
                                 .state(IntegrationAccessLeftToRemove.StateEnum.LISTED)
                                 .lastOutcome(IntegrationAccessLeftToRemove.LastOutcomeEnum.FAILED)
                                 .listedAt(listedAt.atOffset(ZoneOffset.UTC))
+                        )
+                    )
+                    .accessesToRemoveByHand(
+                        List.of(
+                            new IntegrationAccessToRemoveByHand()
+                                .subscriptionId("subscription-left")
+                                .accessRequestId("subscription-left")
+                                .lastKnownStatus(FederatedAccessStatus.GRANTED)
+                                .lastReadAt(readAt.atOffset(ZoneOffset.UTC))
                         )
                     )
                     .reservedCns(List.of())

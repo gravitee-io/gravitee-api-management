@@ -35,6 +35,7 @@ import io.gravitee.apim.core.integration.crud_service.IntegrationCrudService;
 import io.gravitee.apim.core.integration.domain_service.CertificateOnlyAccessDomainService;
 import io.gravitee.apim.core.integration.exception.IntegrationNotFoundException;
 import io.gravitee.apim.core.integration.model.IntegrationSubscription;
+import io.gravitee.apim.core.integration.model.WatchedEntry;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.metadata.crud_service.MetadataCrudService;
 import io.gravitee.apim.core.plan.crud_service.PlanCrudService;
@@ -248,7 +249,7 @@ public class RecreateFederatedAccessUseCase {
             subscription.getStatus() == SubscriptionEntity.Status.ACCEPTED &&
             status.status() == FederatedSubscriptionStatus.Status.NOT_FOUND &&
             !status.unknown() &&
-            WatchedAccessDomainService.recordedEntryOf(subscription).isPresent()
+            WatchedAccessDomainService.recordedEntryOf(subscription).filter(WatchedEntry::identityConfirmed).isPresent()
         );
     }
 

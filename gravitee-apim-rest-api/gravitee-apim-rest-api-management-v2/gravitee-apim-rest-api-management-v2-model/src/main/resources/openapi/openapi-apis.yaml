@@ -6489,6 +6489,13 @@ components:
                     description: The access requests and app registrations left to remove at the provider
                     items:
                         $ref: "#/components/schemas/IntegrationAccessLeftToRemove"
+                accessesToRemoveByHand:
+                    type: array
+                    description: >-
+                        The access requests of subscriptions closed in Gravitee only or with an old agent. Only a person can remove them
+                        at the provider. Each is listed until its access is released or confirmed gone.
+                    items:
+                        $ref: "#/components/schemas/IntegrationAccessToRemoveByHand"
                 reservedCns:
                     type: array
                     description: >-
@@ -6561,6 +6568,21 @@ components:
                     type: string
                     format: date-time
                     description: When the agent was last asked to remove it
+        IntegrationAccessToRemoveByHand:
+            type: object
+            description: An access request that may remain at the provider after its subscription was closed. Read-only.
+            properties:
+                subscriptionId:
+                    type: string
+                accessRequestId:
+                    type: string
+                    description: The access request to search for at the provider
+                lastKnownStatus:
+                    $ref: "#/components/schemas/FederatedAccessStatus"
+                lastReadAt:
+                    type: string
+                    format: date-time
+                    description: When the provider was last read, absent before any read
         IntegrationReservedCn:
             type: object
             description: A certificate CN reserved in the integration's organization. Read-only.

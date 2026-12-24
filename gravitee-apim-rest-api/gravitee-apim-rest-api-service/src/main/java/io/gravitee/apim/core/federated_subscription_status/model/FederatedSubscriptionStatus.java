@@ -35,7 +35,7 @@ import lombok.Builder;
  * @param notifiedStatus the status the API owners were last notified of, null when none
  * @param closedByProvider {@link Status#REJECTED} or {@link Status#REVOKED} once that status closed the subscription
  * @param liveAccessOnClosedSince when the access was first read live or approved again after the provider closed the
- *     subscription, null otherwise
+ *     subscription, or found after a close the provider did not confirm, null otherwise
  * @param releasedAt when an API owner released the access of a subscription the provider closed
  * @param deletionState where the deletion asked stands, null when none is asked
  * @param deletionKind what the deletion asked removes, null when none is asked
