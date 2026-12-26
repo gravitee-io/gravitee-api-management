@@ -19,13 +19,13 @@ import * as path from 'path';
 const directive = (csp: string, name: string): string[] => {
   const found = csp
     .split(';')
-    .map(d => d.trim())
-    .find(d => d.startsWith(`${name} `));
+    .map((d) => d.trim())
+    .find((d) => d.startsWith(`${name} `));
   return found ? found.split(/\s+/).slice(1) : [];
 };
 
 describe('Console nginx CSP with Monaco 0.56', () => {
-  it.each(['default.conf', 'default.no-ipv6.conf'])('%s lets Monaco create blob: workers and load its data: font', file => {
+  it.each(['default.conf', 'default.no-ipv6.conf'])('%s lets Monaco create blob: workers and load its data: font', (file) => {
     const conf = fs.readFileSync(path.resolve(__dirname, '../docker/config', file), 'utf8');
     const csp = /Content-Security-Policy\s+"([^"]*)"/.exec(conf)?.[1] ?? '';
 
