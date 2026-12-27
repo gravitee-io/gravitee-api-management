@@ -13589,10 +13589,17 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@types/angular@npm:*, @types/angular@npm:1.8.9":
+"@types/angular@npm:*":
   version: 1.8.9
   resolution: "@types/angular@npm:1.8.9"
   checksum: 10c0/dc73b4b97616e5c59201c323b3d38af0316db200c67774d40a3a280c288d6545f54b8d98aa814386e14bd48bde6af876592b12910cd518d6079a96306ea191da
+  languageName: node
+  linkType: hard
+
+"@types/angular@npm:1.8.10":
+  version: 1.8.10
+  resolution: "@types/angular@npm:1.8.10"
+  checksum: 10c0/164fce054dd3bc9fe42144ad5448ef1cff93e77ef425f14d347af0cf6088d0ed3963cbcd3d5b0d6fc7823358309457418278c4cd7e14eb092464061e33cb8a41
   languageName: node
   linkType: hard
 
@@ -21837,7 +21844,7 @@ __metadata:
     "@testing-library/user-event": "npm:14.6.7"
     "@toast-ui/editor": "npm:3.2.2"
     "@toast-ui/editor-plugin-code-syntax-highlight": "npm:3.1.0"
-    "@types/angular": "npm:1.8.9"
+    "@types/angular": "npm:1.8.10"
     "@types/angular-material": "npm:1.1.78"
     "@types/angular-mocks": "npm:1.7.4"
     "@types/angular-sanitize": "npm:1.8.4"
