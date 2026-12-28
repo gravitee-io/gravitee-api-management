@@ -90,6 +90,10 @@ export async function succeed<T>(promise: Promise<ApiResponse<T>>, expectedStatu
   try {
     const response = await promise;
     expect(response.raw.status).toEqual(expectedStatus);
+    // A 204 has no body, but the SDK parses one when the operation also declares a response with content
+    if (response.raw.status === 204) {
+      return undefined;
+    }
     return await response.value();
   } catch (error) {
     const response = error.response ? error.response : error;
