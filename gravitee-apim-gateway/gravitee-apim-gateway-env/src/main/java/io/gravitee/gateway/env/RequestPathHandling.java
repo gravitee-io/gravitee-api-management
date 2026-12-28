@@ -23,6 +23,11 @@ package io.gravitee.gateway.env;
  * Left untouched, a request can be authorized as one API and, once a conforming upstream applies
  * RFC 3986 §5.2.4, delivered to another one's backend.
  *
+ * <p>{@link #REJECT} and {@link #NORMALIZE} both answer {@code 400} when the path has a malformed
+ * percent sequence, when decoding its encoded slashes once would form a dot segment, or when an
+ * encoded semicolon opens the parameters of a dot segment. Any other encoded slash or semicolon is
+ * forwarded unchanged.
+ *
  * @author GraviteeSource Team
  */
 public enum RequestPathHandling {
