@@ -33,6 +33,7 @@ import io.gravitee.gateway.reactive.core.context.interruption.InterruptionExcept
 import io.gravitee.gateway.reactive.core.context.interruption.InterruptionFailureException;
 import io.gravitee.gateway.reactive.core.context.interruption.InterruptionHelper;
 import io.gravitee.gateway.reactor.ReactableApi;
+import io.gravitee.resource.ai_model.api.ModelRequestTooLargeException;
 import io.reactivex.rxjava3.core.Completable;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.CustomLog;
@@ -200,9 +201,20 @@ public class GuardrailRunPolicy implements HttpPolicy {
                 if (InterruptionHelper.isInterruption(error) || InterruptionHelper.isInterruptionWithFailure(error)) {
                     return Completable.error(error);
                 }
-                ctx.withLogger(log).error("Guardrail '{}' failed on the {} phase, the call is refused", guardrail.getId(), phase, error);
+                logFailure(ctx, guardrail.getId(), phase, error);
                 return ctx.interruptWith(GuardrailFailures.of(error, phase, apiType));
             });
+    }
+
+    /** A content the model refuses for its size is an expected case, answered as such: no error, nor a stack trace. */
+    private static void logFailure(HttpPlainExecutionContext ctx, String guardrailId, Guardrail.Phase phase, Throwable error) {
+        if (error instanceof ModelRequestTooLargeException) {
+            ctx
+                .withLogger(log)
+                .warn("Guardrail '{}' cannot check the {} phase, the call is refused: {}", guardrailId, phase, error.getMessage());
+        } else {
+            ctx.withLogger(log).error("Guardrail '{}' failed on the {} phase, the call is refused", guardrailId, phase, error);
+        }
     }
 
     private static void once(AtomicBoolean reported, Runnable report) {
