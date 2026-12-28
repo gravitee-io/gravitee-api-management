@@ -24,13 +24,15 @@ import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The predicate exists so a caller can know, before dispatching, that the gateway will answer 400.
- * It restates a decision {@code DefaultHttpRequestDispatcher.dispatch} makes inline for speed, and
- * this class is what keeps the two readings from drifting apart — a drift that would fail open, by
- * letting a caller believe a request will be routed when it will not.
+ * It restates a decision {@code DefaultHttpRequestDispatcher.dispatch} makes, with
+ * {@code EncodedDotSegments.isPresentIn} answering for the encoded delimiters, and this class is what
+ * keeps the two readings from drifting apart — a drift that would fail open, by letting a caller
+ * believe a request will be routed when it will not.
  *
  * @author GraviteeSource Team
  */
@@ -41,6 +43,10 @@ class RequestPathRejectionTest {
     private static final String WITH_DOT_SEGMENTS = "/alpha/api/../../beta/api/echo";
     private static final String WITH_ENCODED_DOT_SEGMENTS = "/alpha/api/%2e%2e/%2e%2e/beta/api/echo";
     private static final String MALFORMED_PERCENT = "/alpha/api/%zz";
+    private static final String DOT_SEGMENT_AT_ENCODED_SLASH = "/alpha/api/..%2f..%2Fbeta/api/echo";
+    private static final String ENCODED_SLASH = "/alpha/api/files/a%2fb";
+    private static final String DOT_SEGMENT_WITH_ENCODED_PARAMETERS = "/alpha/api/..%3bv=1/beta";
+    private static final String ENCODED_SEMICOLON = "/alpha/api/files/a%3bv=1/b";
 
     private static RequestPathConfiguration configured(final RequestPathHandling handling) {
         return new RequestPathConfiguration(handling);
@@ -50,7 +56,16 @@ class RequestPathRejectionTest {
     class Under_raw {
 
         @ParameterizedTest
-        @ValueSource(strings = { CANONICAL, WITH_DOT_SEGMENTS, WITH_ENCODED_DOT_SEGMENTS, MALFORMED_PERCENT })
+        @ValueSource(
+            strings = {
+                CANONICAL,
+                WITH_DOT_SEGMENTS,
+                WITH_ENCODED_DOT_SEGMENTS,
+                MALFORMED_PERCENT,
+                DOT_SEGMENT_AT_ENCODED_SLASH,
+                DOT_SEGMENT_WITH_ENCODED_PARAMETERS,
+            }
+        )
         void should_never_reject_since_the_gateway_decides_nothing_about_the_path(final String path) {
             assertThat(RequestPathRejection.applies(configured(RequestPathHandling.RAW), path)).isFalse();
         }
@@ -89,6 +104,44 @@ class RequestPathRejectionTest {
     }
 
     @Nested
+    class Encoded_slashes {
+
+        @ParameterizedTest
+        @EnumSource(value = RequestPathHandling.class, names = { "REJECT", "NORMALIZE" })
+        void should_be_refused_when_decoding_them_forms_a_dot_segment(final RequestPathHandling handling) {
+            assertThat(RequestPathRejection.applies(configured(handling), DOT_SEGMENT_AT_ENCODED_SLASH)).isTrue();
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = RequestPathHandling.class, names = { "REJECT", "NORMALIZE" })
+        void should_be_refused_when_the_dot_segment_carries_encoded_path_parameters(final RequestPathHandling handling) {
+            assertThat(RequestPathRejection.applies(configured(handling), "/alpha/api/..%3bv=1%2fbeta")).isTrue();
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = RequestPathHandling.class, names = { "REJECT", "NORMALIZE" })
+        void should_be_let_through_otherwise(final RequestPathHandling handling) {
+            assertThat(RequestPathRejection.applies(configured(handling), ENCODED_SLASH)).isFalse();
+        }
+    }
+
+    @Nested
+    class Encoded_semicolons {
+
+        @ParameterizedTest
+        @EnumSource(value = RequestPathHandling.class, names = { "REJECT", "NORMALIZE" })
+        void should_be_refused_when_they_open_the_parameters_of_a_dot_segment(final RequestPathHandling handling) {
+            assertThat(RequestPathRejection.applies(configured(handling), DOT_SEGMENT_WITH_ENCODED_PARAMETERS)).isTrue();
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = RequestPathHandling.class, names = { "REJECT", "NORMALIZE" })
+        void should_be_let_through_otherwise(final RequestPathHandling handling) {
+            assertThat(RequestPathRejection.applies(configured(handling), ENCODED_SEMICOLON)).isFalse();
+        }
+    }
+
+    @Nested
     class Dot_segments_carrying_path_parameters {
 
         @Test
@@ -104,7 +157,7 @@ class RequestPathRejectionTest {
         }
     }
 }
-// The drift this predicate exists to prevent — between it and the copy inlined in
+// The drift this predicate exists to prevent — between it and the rule applied by
 // DefaultHttpRequestDispatcher.dispatch — is guarded by DefaultHttpRequestDispatcherTest, which
 // drives the dispatcher itself. Asserting the predicate against RequestPathNormalizer here would
 // only restate the predicate's own body.
