@@ -26,6 +26,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.gravitee.definition.model.guardrail.GuardrailRunPolicyConfiguration;
 import io.gravitee.definition.model.v4.Api;
 import io.gravitee.definition.model.v4.ApiType;
@@ -65,6 +69,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -458,6 +463,37 @@ class GuardrailRunPolicyTest {
             assertThat(failure.statusCode()).isEqualTo(503);
             assertThat(failure.message()).isEqualTo("A guardrail could not check this call");
             assertThat(failure.contentType()).isNull();
+        }
+
+        @Test
+        void should_warn_without_a_stack_trace_when_the_request_is_too_large() {
+            ILoggingEvent event = logOf(new ModelRequestTooLargeException("refused with the status 413"));
+
+            assertThat(event.getLevel()).isEqualTo(Level.WARN);
+            assertThat(event.getThrowableProxy()).isNull();
+            assertThat(event.getFormattedMessage()).contains(GUARDRAIL_ID, "refused with the status 413");
+        }
+
+        @Test
+        void should_log_an_error_with_its_stack_trace_when_the_model_is_down() {
+            ILoggingEvent event = logOf(new ModelInvokeException("down"));
+
+            assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+            assertThat(event.getThrowableProxy()).isNotNull();
+        }
+
+        private ILoggingEvent logOf(Throwable error) {
+            Logger logger = (Logger) LoggerFactory.getLogger(GuardrailRunPolicy.class);
+            var appender = new ListAppender<ILoggingEvent>();
+            appender.start();
+            logger.addAppender(appender);
+            try {
+                failureOnRequest(error);
+            } finally {
+                logger.detachAppender(appender);
+            }
+            assertThat(appender.list).hasSize(1);
+            return appender.list.getFirst();
         }
 
         private void callingApiOfType(ApiType type) {

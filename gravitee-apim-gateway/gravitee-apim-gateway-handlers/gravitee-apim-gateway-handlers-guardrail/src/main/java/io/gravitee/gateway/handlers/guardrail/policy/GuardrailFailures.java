@@ -28,7 +28,8 @@ import java.util.Locale;
 /**
  * What the client gets when a Guardrail fails without deciding: a status and a message telling a request it can change
  * from a Guardrail it can only try again, never the detail of the error. An LLM call gets it in the error format of the
- * OpenAI API, as the errors of the LLM proxy and the refusals of the guardrail policies.
+ * OpenAI API whatever the format it was made in, as the refusals of the guardrail policies: the LLM proxy writes its own
+ * errors in the format of the caller.
  *
  * @author GraviteeSource Team
  */
