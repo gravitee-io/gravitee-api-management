@@ -77,7 +77,7 @@
     <gravitee-policy-api.version>2.0.0</gravitee-policy-api.version>
     <gravitee-reporter-api.version>3.6.0</gravitee-reporter-api.version>
     <gravitee-resource-api.version>2.0.0</gravitee-resource-api.version>
-    <gravitee-resource-ai-model-api.version>3.0.0</gravitee-resource-ai-model-api.version>
+    <gravitee-resource-ai-model-api.version>3.1.0</gravitee-resource-ai-model-api.version>
     <gravitee-resource-auth-provider-api.version>2.0.0</gravitee-resource-auth-provider-api.version>
     <gravitee-resource-cache-provider-api.version>3.0.0</gravitee-resource-cache-provider-api.version>
     <gravitee-resource-content-provider-api.version>2.0.0</gravitee-resource-content-provider-api.version>

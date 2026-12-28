@@ -58,6 +58,10 @@
             <groupId>io.gravitee.reporter</groupId>
             <artifactId>gravitee-reporter-api</artifactId>
         </dependency>
+        <dependency>
+            <groupId>io.gravitee.resource</groupId>
+            <artifactId>gravitee-resource-ai-model-api</artifactId>
+        </dependency>
 
         <dependency>
             <groupId>io.gravitee.apim.gateway</groupId>
