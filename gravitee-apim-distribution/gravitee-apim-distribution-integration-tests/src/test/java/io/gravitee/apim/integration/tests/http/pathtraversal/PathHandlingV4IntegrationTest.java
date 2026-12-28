@@ -71,6 +71,10 @@ class PathHandlingV4IntegrationTest {
     private static final String TRAVERSAL = "/alpha/api/../../beta/api/echo";
     private static final String ENCODED_TRAVERSAL = "/alpha/api/%2e%2e/%2e%2e/beta/api/echo";
     private static final String REGULAR = "/alpha/api/echo";
+    private static final String DOT_SEGMENT_AT_ENCODED_SLASH = "/alpha/api/..%2f..%2Fbeta/api/echo";
+    private static final String ENCODED_SLASH = "/alpha/api/files/a%2fb";
+    private static final String DOT_SEGMENT_WITH_ENCODED_PARAMETERS = "/alpha/api/..%3bv=1/..%3Bv=1/beta/api/echo";
+    private static final String ENCODED_SEMICOLON = "/alpha/api/files/a%3bv=1/b";
 
     /** No dot segment in sight, only unreserved characters that §6.2.2.2 decodes anyway. */
     private static final String ENCODED_UNRESERVED = "/alpha/api/%41%42/%7Etilde";
@@ -150,6 +154,24 @@ class PathHandlingV4IntegrationTest {
         }
 
         @Test
+        void should_forward_a_dot_segment_carrying_encoded_path_parameters(HttpClient httpClient) throws InterruptedException {
+            wiremock.stubFor(get(anyUrl()).willReturn(ok("response from backend")));
+
+            assertStatus(httpClient, DOT_SEGMENT_WITH_ENCODED_PARAMETERS, 200);
+
+            assertThat(singleUpstreamRequestUrl()).isEqualTo(DOT_SEGMENT_WITH_ENCODED_PARAMETERS);
+        }
+
+        @Test
+        void should_forward_a_dot_segment_delimited_by_an_encoded_slash(HttpClient httpClient) throws InterruptedException {
+            wiremock.stubFor(get(anyUrl()).willReturn(ok("response from backend")));
+
+            assertStatus(httpClient, DOT_SEGMENT_AT_ENCODED_SLASH, 200);
+
+            assertThat(singleUpstreamRequestUrl()).isEqualTo(DOT_SEGMENT_AT_ENCODED_SLASH);
+        }
+
+        @Test
         void should_serve_a_regular_path(HttpClient httpClient) throws InterruptedException {
             wiremock.stubFor(get(anyUrl()).willReturn(ok("response from backend")));
 
@@ -186,6 +208,42 @@ class PathHandlingV4IntegrationTest {
         @Override
         public void configureGateway(GatewayConfigurationBuilder configurationBuilder) {
             configurationBuilder.set("http.pathHandling", "REJECT");
+        }
+
+        @Test
+        void should_refuse_a_dot_segment_delimited_by_an_encoded_slash(HttpClient httpClient) throws InterruptedException {
+            wiremock.stubFor(get(anyUrl()).willReturn(ok("response from backend")));
+
+            assertStatus(httpClient, DOT_SEGMENT_AT_ENCODED_SLASH, 400);
+
+            assertThat(wiremock.findAll(getRequestedFor(anyUrl()))).isEmpty();
+        }
+
+        @Test
+        void should_refuse_a_dot_segment_carrying_encoded_path_parameters(HttpClient httpClient) throws InterruptedException {
+            wiremock.stubFor(get(anyUrl()).willReturn(ok("response from backend")));
+
+            assertStatus(httpClient, DOT_SEGMENT_WITH_ENCODED_PARAMETERS, 400);
+
+            assertThat(wiremock.findAll(getRequestedFor(anyUrl()))).isEmpty();
+        }
+
+        @Test
+        void should_forward_any_other_encoded_semicolon_unchanged(HttpClient httpClient) throws InterruptedException {
+            wiremock.stubFor(get(anyUrl()).willReturn(ok("response from backend")));
+
+            assertStatus(httpClient, ENCODED_SEMICOLON, 200);
+
+            assertThat(singleUpstreamRequestUrl()).isEqualTo(ENCODED_SEMICOLON);
+        }
+
+        @Test
+        void should_forward_any_other_encoded_slash_unchanged(HttpClient httpClient) throws InterruptedException {
+            wiremock.stubFor(get(anyUrl()).willReturn(ok("response from backend")));
+
+            assertStatus(httpClient, ENCODED_SLASH, 200);
+
+            assertThat(singleUpstreamRequestUrl()).isEqualTo(ENCODED_SLASH);
         }
 
         @Test
@@ -239,6 +297,42 @@ class PathHandlingV4IntegrationTest {
         @Override
         public void configureGateway(GatewayConfigurationBuilder configurationBuilder) {
             configurationBuilder.set("http.pathHandling", "NORMALIZE");
+        }
+
+        @Test
+        void should_refuse_a_dot_segment_delimited_by_an_encoded_slash(HttpClient httpClient) throws InterruptedException {
+            wiremock.stubFor(get(anyUrl()).willReturn(ok("response from backend")));
+
+            assertStatus(httpClient, DOT_SEGMENT_AT_ENCODED_SLASH, 400);
+
+            assertThat(wiremock.findAll(getRequestedFor(anyUrl()))).isEmpty();
+        }
+
+        @Test
+        void should_refuse_a_dot_segment_carrying_encoded_path_parameters(HttpClient httpClient) throws InterruptedException {
+            wiremock.stubFor(get(anyUrl()).willReturn(ok("response from backend")));
+
+            assertStatus(httpClient, DOT_SEGMENT_WITH_ENCODED_PARAMETERS, 400);
+
+            assertThat(wiremock.findAll(getRequestedFor(anyUrl()))).isEmpty();
+        }
+
+        @Test
+        void should_forward_any_other_encoded_semicolon_unchanged(HttpClient httpClient) throws InterruptedException {
+            wiremock.stubFor(get(anyUrl()).willReturn(ok("response from backend")));
+
+            assertStatus(httpClient, ENCODED_SEMICOLON, 200);
+
+            assertThat(singleUpstreamRequestUrl()).isEqualTo(ENCODED_SEMICOLON);
+        }
+
+        @Test
+        void should_forward_any_other_encoded_slash_unchanged(HttpClient httpClient) throws InterruptedException {
+            wiremock.stubFor(get(anyUrl()).willReturn(ok("response from backend")));
+
+            assertStatus(httpClient, ENCODED_SLASH, 200);
+
+            assertThat(singleUpstreamRequestUrl()).isEqualTo(ENCODED_SLASH);
         }
 
         @Test
