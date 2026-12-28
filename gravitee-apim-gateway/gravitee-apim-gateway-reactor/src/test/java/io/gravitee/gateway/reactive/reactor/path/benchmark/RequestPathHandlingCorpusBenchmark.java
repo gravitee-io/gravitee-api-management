@@ -17,6 +17,7 @@ package io.gravitee.gateway.reactive.reactor.path.benchmark;
 
 import io.gravitee.common.http.RequestPathNormalizer;
 import io.gravitee.gateway.env.RequestPathHandling;
+import io.gravitee.gateway.reactive.reactor.path.EncodedDotSegments;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
 import org.openjdk.jmh.annotations.Benchmark;
@@ -118,6 +119,9 @@ public class RequestPathHandlingCorpusBenchmark {
 
         if (handling == RequestPathHandling.RAW) {
             return rawPath;
+        }
+        if (EncodedDotSegments.isPresentIn(rawPath)) {
+            return null;
         }
         if (!RequestPathNormalizer.needsNormalization(rawPath)) {
             return rawPath;

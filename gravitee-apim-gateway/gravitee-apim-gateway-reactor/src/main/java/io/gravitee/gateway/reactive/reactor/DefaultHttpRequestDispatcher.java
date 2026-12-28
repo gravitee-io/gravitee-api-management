@@ -52,6 +52,7 @@ import io.gravitee.gateway.reactive.core.tracing.TracingHook;
 import io.gravitee.gateway.reactive.http.vertx.ClientCloseClassifier;
 import io.gravitee.gateway.reactive.http.vertx.VertxHttpServerRequest;
 import io.gravitee.gateway.reactive.reactor.handler.HttpAcceptorResolver;
+import io.gravitee.gateway.reactive.reactor.path.EncodedDotSegments;
 import io.gravitee.gateway.reactive.reactor.processor.DefaultPlatformProcessorChainFactory;
 import io.gravitee.gateway.reactive.reactor.processor.NotFoundProcessorChainFactory;
 import io.gravitee.gateway.reactor.handler.HttpAcceptor;
@@ -178,9 +179,14 @@ public class DefaultHttpRequestDispatcher implements HttpRequestDispatcher {
         final String rawPath = httpServerRequest.path();
         log.debug("Dispatching request on host {} and path {}", host, rawPath);
 
-        // One scan answers what both active modes ask. REJECT needs nothing more: a path that is
-        // not in the form it claims to be is refused without ever being rewritten. NORMALIZE only
-        // pays for the resolution when there is something to resolve.
+        // Normalization keeps encoded delimiters as data, so a dot segment they form has to be looked for separately.
+        if (requestPathConfiguration.isEnabled() && EncodedDotSegments.isPresentIn(rawPath)) {
+            return handleRejectedPath(httpServerRequest, serverId, receivedAt, receivedAtNs);
+        }
+
+        // A second scan answers what both active modes ask of normalization. REJECT needs nothing
+        // more: a path that is not in the form it claims to be is refused without ever being
+        // rewritten. NORMALIZE only pays for the resolution when there is something to resolve.
         final boolean needsNormalization = requestPathConfiguration.isEnabled() && RequestPathNormalizer.needsNormalization(rawPath);
 
         final String normalizedPath;
