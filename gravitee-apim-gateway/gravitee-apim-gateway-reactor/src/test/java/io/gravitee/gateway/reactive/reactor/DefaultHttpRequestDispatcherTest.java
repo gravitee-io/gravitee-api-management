@@ -258,9 +258,11 @@ class DefaultHttpRequestDispatcherTest {
     /**
      * Which paths the dispatcher refuses, checked against an oracle rather than against itself.
      *
-     * <p>{@code dispatch} decides inline whether a path is refused, inside the single scan it
-     * already pays for. {@link RequestPathRejection#applies} states the same rule a second time,
-     * written independently and living in the test tree because nothing in production calls it.
+     * <p>{@code dispatch} decides whether a path is refused, and asks {@code EncodedDotSegments} about
+     * its encoded delimiters.
+     * {@link RequestPathRejection#applies} states the same rule
+     * a second time, written independently and living in the test tree because nothing in
+     * production calls it.
      * This drives the <b>dispatcher</b> over a table of modes and paths and asserts it refused
      * exactly what the oracle announces.
      *
@@ -286,6 +288,20 @@ class DefaultHttpRequestDispatcherTest {
                 "/alpha/api/%zz",
                 "/alpha/api/%+41",
                 "/alpha//api/echo",
+                "/alpha/api/..%2f..%2fbeta/api/echo",
+                "/alpha/api/%2E%2E%2Fbeta",
+                "/alpha/api/files%2f..",
+                "/alpha/api/..;v=1%2fbeta",
+                "/alpha/api/..%3bv=1%2fbeta",
+                "/alpha/api/files/a%3bv=1%2fb",
+                "/alpha/api/..%3bv=1/beta",
+                "/alpha/api/%2e%2e%3Bv=1/beta",
+                "/alpha/api/.%3b",
+                "/alpha/api/%2e%2e;v=1/beta",
+                "/alpha/api/files/a%3bv=1/b",
+                "/alpha/api/files/..a%3bv=1",
+                "/alpha/api/files/a%2fb",
+                "/alpha/api/files/a%2F..b",
                 "/",
                 // Request targets that are not origin-form paths. They must be dispatched, not
                 // refused, whatever the mode: OPTIONS * is legal and a null target is what an
