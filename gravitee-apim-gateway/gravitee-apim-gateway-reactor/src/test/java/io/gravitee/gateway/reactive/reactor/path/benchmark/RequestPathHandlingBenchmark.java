@@ -16,6 +16,7 @@
 package io.gravitee.gateway.reactive.reactor.path.benchmark;
 
 import io.gravitee.gateway.env.RequestPathHandling;
+import io.gravitee.gateway.reactive.reactor.path.EncodedDotSegments;
 import io.gravitee.gateway.reactive.reactor.path.RequestPathNormalizer;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -39,9 +40,11 @@ import org.openjdk.jmh.runner.options.OptionsBuilder;
  * What each value of {@code http.pathHandling} costs per request, by shape of path.
  *
  * <p>The measured method mirrors the decision {@code DefaultHttpRequestDispatcher} takes on every
- * request, before the acceptor is resolved: under {@code RAW} the path is handed over untouched,
- * under {@code REJECT} it is normalized and compared, under {@code NORMALIZE} the normalized value
- * is the one carried forward. Everything after that decision — acceptor resolution, plans, flows —
+ * request, before the acceptor is resolved. Under {@code RAW} the path is handed over untouched.
+ * Under {@code REJECT} and {@code NORMALIZE} its encoded delimiters are checked first. {@code REJECT}
+ * then refuses a path that is not in its normalized form, and {@code NORMALIZE} carries the
+ * normalized value forward.
+ * Everything after that decision — acceptor resolution, plans, flows —
  * is identical in all three and is deliberately out of the measurement.
  *
  * <p>{@code RAW} is the baseline: it never calls the normalizer, so its numbers are the cost of the
@@ -110,6 +113,9 @@ public class RequestPathHandlingBenchmark {
     public String path_handling_decision() {
         if (handling == RequestPathHandling.RAW) {
             return rawPath;
+        }
+        if (EncodedDotSegments.isPresentIn(rawPath)) {
+            return null;
         }
         if (!RequestPathNormalizer.needsNormalization(rawPath)) {
             return rawPath;
