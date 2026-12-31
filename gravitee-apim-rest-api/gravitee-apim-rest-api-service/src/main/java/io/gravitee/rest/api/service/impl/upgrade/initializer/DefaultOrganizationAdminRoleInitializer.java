@@ -16,7 +16,6 @@
 package io.gravitee.rest.api.service.impl.upgrade.initializer;
 
 import io.gravitee.rest.api.model.permissions.AiCatalogPermission;
-import io.gravitee.rest.api.model.permissions.AiHubPermission;
 import io.gravitee.rest.api.model.permissions.ClusterPermission;
 import io.gravitee.rest.api.model.permissions.EnvironmentPermission;
 import io.gravitee.rest.api.model.permissions.ExplorerPermission;
@@ -84,13 +83,6 @@ public class DefaultOrganizationAdminRoleInitializer extends OrganizationInitial
             SystemRole.PRIMARY_OWNER,
             RoleScope.EXPLORER,
             ExplorerPermission.values(),
-            executionContext.getOrganizationId()
-        );
-        roleService.createOrUpdateSystemRole(
-            executionContext,
-            SystemRole.PRIMARY_OWNER,
-            RoleScope.AI_HUB,
-            AiHubPermission.values(),
             executionContext.getOrganizationId()
         );
     }

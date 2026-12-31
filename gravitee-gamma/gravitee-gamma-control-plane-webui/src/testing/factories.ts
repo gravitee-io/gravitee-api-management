@@ -22,7 +22,6 @@ export const TEST_CONFIG: BootstrapConfig = {
     organizationId: 'test-org',
     gammaBaseURL: 'http://api.test/gamma',
     consoleUrl: 'http://console.test',
-    productLinksEnabled: true,
     identityProviders: [],
     localLoginEnabled: true,
     registrationEnabled: false,

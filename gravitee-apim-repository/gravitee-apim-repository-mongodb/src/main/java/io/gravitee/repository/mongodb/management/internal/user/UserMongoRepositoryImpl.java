@@ -65,19 +65,6 @@ public class UserMongoRepositoryImpl implements UserMongoRepositoryCustom {
             if (criteria.getOrganizationId() != null) {
                 query.addCriteria(where("organizationId").is(criteria.getOrganizationId()));
             }
-
-            if (criteria.getExcludedSources() != null && criteria.getExcludedSources().length > 0) {
-                query.addCriteria(where("source").nin((Object[]) criteria.getExcludedSources()));
-            }
-
-            if (criteria.getExcludedServiceAccountSource() != null) {
-                query.addCriteria(
-                    new Criteria().orOperator(
-                        where("isServiceAccount").ne(true),
-                        where("source").ne(criteria.getExcludedServiceAccountSource())
-                    )
-                );
-            }
         }
 
         /*

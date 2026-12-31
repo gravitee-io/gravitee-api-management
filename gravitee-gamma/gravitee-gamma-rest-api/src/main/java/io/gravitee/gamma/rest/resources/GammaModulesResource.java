@@ -16,7 +16,6 @@
 package io.gravitee.gamma.rest.resources;
 
 import io.gravitee.common.http.MediaType;
-import io.gravitee.node.api.license.LicenseManager;
 import io.gravitee.plugin.gamma.internal.GammaModuleDefinition;
 import io.gravitee.plugin.gamma.internal.GammaModuleService;
 import jakarta.inject.Inject;
@@ -41,16 +40,13 @@ public class GammaModulesResource {
     @Inject
     private GammaModuleService gammaModuleService;
 
-    @Inject
-    private LicenseManager licenseManager;
-
     @Context
     private ResourceContext resourceContext;
 
     @GET
     @Produces(MediaType.APPLICATION_JSON)
-    public List<GammaModuleDefinition> list(@PathParam("orgId") String organizationId) {
-        return gammaModuleService.list(licenseManager.getOrganizationLicenseOrPlatform(organizationId));
+    public List<GammaModuleDefinition> list() {
+        return gammaModuleService.list();
     }
 
     @GET

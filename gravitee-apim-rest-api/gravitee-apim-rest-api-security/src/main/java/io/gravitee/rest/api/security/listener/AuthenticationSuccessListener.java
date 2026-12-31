@@ -15,7 +15,6 @@
  */
 package io.gravitee.rest.api.security.listener;
 
-import io.gravitee.apim.core.user.exception.UserLimitReachedException;
 import io.gravitee.rest.api.idp.api.authentication.UserDetails;
 import io.gravitee.rest.api.model.MembershipMemberType;
 import io.gravitee.rest.api.model.MembershipReferenceType;
@@ -25,7 +24,6 @@ import io.gravitee.rest.api.model.UpdateUserEntity;
 import io.gravitee.rest.api.model.UserEntity;
 import io.gravitee.rest.api.model.permissions.RoleScope;
 import io.gravitee.rest.api.model.permissions.SystemRole;
-import io.gravitee.rest.api.security.authentication.UserLimitAuthenticationException;
 import io.gravitee.rest.api.service.MembershipService;
 import io.gravitee.rest.api.service.RoleService;
 import io.gravitee.rest.api.service.UserAccessGuard;
@@ -113,12 +111,7 @@ public class AuthenticationSuccessListener implements ApplicationListener<Authen
             if (event.getAuthentication().getAuthorities() == null || event.getAuthentication().getAuthorities().isEmpty()) {
                 addDefaultRole = true;
             }
-            UserEntity createdUser;
-            try {
-                createdUser = userService.create(GraviteeContext.getExecutionContext(), newUser, addDefaultRole);
-            } catch (UserLimitReachedException e) {
-                throw new UserLimitAuthenticationException(e);
-            }
+            UserEntity createdUser = userService.create(GraviteeContext.getExecutionContext(), newUser, addDefaultRole);
             // Principal username is the technical identifier of the user
             details.setUsername(createdUser.getId());
             details.setOrganizationId(createdUser.getOrganizationId());

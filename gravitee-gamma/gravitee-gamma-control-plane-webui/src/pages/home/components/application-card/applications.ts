@@ -30,7 +30,8 @@ export interface Application {
     };
     /**
      * Upsell content shown in the upgrade dialog. Present only for license-gated modules.
-     * The others (e.g. API Management, Platform) omit it: locked, their card has no upgrade action.
+     * Core modules that always ship with the installation (e.g. API Management, Platform) omit it
+     * and are therefore never rendered in the locked state.
      */
     readonly upgrade?: {
         readonly features: readonly string[];
@@ -46,11 +47,8 @@ export const REQUEST_ENTERPRISE_LICENSE_URL = 'https://gravitee.io/self-hosted-t
 
 type CardContent = Omit<Application, 'title' | 'moduleId' | 'Icon'>;
 
-/** AI Gateway has no card yet: what its card counts, and what it shows an organization without it, are still open. */
-const MODULE_WITHOUT_CARD = 'aihub';
-
 /** Keyed by module id so that adding a product to the catalog fails to compile until it has a card. */
-const CARD_CONTENT: Record<Exclude<ModuleId, typeof MODULE_WITHOUT_CARD>, CardContent> = {
+const CARD_CONTENT: Record<ModuleId, CardContent> = {
     apim: {
         description: 'Design, deploy, and manage your HTTP APIs with full lifecycle governance.',
         accent: 'primary',
@@ -117,21 +115,15 @@ const CARD_CONTENT: Record<Exclude<ModuleId, typeof MODULE_WITHOUT_CARD>, CardCo
 };
 
 /**
- * One card per catalog product that has one, in catalog order — the same order as the app switcher.
- * A card whose `moduleId` is absent from `GET /organizations/{orgId}/modules` renders locked.
+ * One card per catalog product, in catalog order — the same order as the app switcher.
+ * A license-gated card whose `moduleId` is absent from `GET /organizations/{orgId}/modules` renders locked.
  */
-export const APPLICATIONS: readonly Application[] = MODULE_CATALOG.flatMap(product =>
-    product.id === MODULE_WITHOUT_CARD
-        ? []
-        : [
-              {
-                  title: product.label,
-                  moduleId: product.id,
-                  Icon: MODULE_ICONS[product.id],
-                  ...CARD_CONTENT[product.id],
-              },
-          ],
-);
+export const APPLICATIONS: readonly Application[] = MODULE_CATALOG.map(product => ({
+    title: product.label,
+    moduleId: product.id,
+    Icon: MODULE_ICONS[product.id],
+    ...CARD_CONTENT[product.id],
+}));
 
 export function buildModulePath(envHrid: string, moduleId: ModuleId): string {
     return `/environments/${envHrid}/${moduleId}`;

@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { findModuleProduct, getModuleLabel, orderByCatalog } from './modules.catalog';
+import { getModuleLabel, orderByCatalog } from './modules.catalog';
 import type { GammaModule } from './modules.types';
 import { METRICS_CONFIGURATION_LOCATION } from '../../../../gamma-ui-shared/src/observability/metricsConfigurationLocation';
 
@@ -32,20 +32,6 @@ describe('orderByCatalog', () => {
         const backendOrder = ['zeta', 'apim', 'beta'].map(moduleWithId);
 
         expect(orderByCatalog(backendOrder).map(m => m.id)).toEqual(['apim', 'beta', 'zeta']);
-    });
-
-    it('should put AI Gateway first, before the other products', () => {
-        const backendOrder = ['apim', 'aim', 'aihub'].map(moduleWithId);
-
-        expect(orderByCatalog(backendOrder).map(m => m.id)).toEqual(['aihub', 'aim', 'apim']);
-    });
-});
-
-describe('findModuleProduct', () => {
-    it('should describe AI Gateway as a product of the catalog', () => {
-        expect(findModuleProduct('aihub')).toEqual(
-            expect.objectContaining({ label: 'AI Gateway', tagline: 'One endpoint for models and MCP tools, with access and budgets' }),
-        );
     });
 });
 

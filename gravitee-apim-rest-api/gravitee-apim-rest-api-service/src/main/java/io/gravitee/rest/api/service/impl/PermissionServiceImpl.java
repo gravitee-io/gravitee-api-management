@@ -55,8 +55,7 @@ public class PermissionServiceImpl extends AbstractService implements Permission
         Pair.of(RoleScope.CLUSTER, MembershipReferenceType.CLUSTER),
         Pair.of(RoleScope.AI_CATALOG, MembershipReferenceType.AI_CATALOG),
         Pair.of(RoleScope.EXPLORER, MembershipReferenceType.EXPLORER),
-        Pair.of(RoleScope.AI_WORKSPACE, MembershipReferenceType.API_PRODUCT),
-        Pair.of(RoleScope.AI_HUB, MembershipReferenceType.AI_HUB)
+        Pair.of(RoleScope.AI_WORKSPACE, MembershipReferenceType.API_PRODUCT)
     );
 
     @Autowired
@@ -170,7 +169,6 @@ public class PermissionServiceImpl extends AbstractService implements Permission
                 RolePermissionAction.UPDATE
             ) ||
             grants(permissions, AiWorkspacePermission.MEMBER, RolePermissionAction.CREATE, RolePermissionAction.UPDATE);
-            case AI_HUB -> grants(permissions, AiHubPermission.MEMBER, RolePermissionAction.CREATE, RolePermissionAction.UPDATE);
             case GROUP -> grants(permissions, GroupPermission.MEMBER, RolePermissionAction.CREATE, RolePermissionAction.UPDATE);
             default -> false;
         };

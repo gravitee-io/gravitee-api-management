@@ -15,20 +15,18 @@
  */
 import {
     GioAgentManagementIcon,
-    GioAiGatewayIcon,
     GioApiManagementIcon,
     GioAuthorizationIcon,
     GioDeveloperPortalIcon,
     GioEdgeManagementIcon,
     GioEventApiManagementIcon,
     GioHomeIcon,
-    GioIamIcon,
     GioPlatformIcon,
     GioProductizeIcon,
 } from '@gravitee/graphene-core/icons';
 import type { LucideIcon } from '@gravitee/graphene-core/icons';
 
-import type { ModuleId, ProductWithoutModuleId } from './modules.catalog';
+import type { ModuleId } from './modules.catalog';
 
 /**
  * Canonical mapping from module id to its product icon.
@@ -38,7 +36,6 @@ export const HOME_ICON = GioHomeIcon;
 
 /** Every catalog product must have an icon; lookups by an arbitrary module id may miss. */
 export const MODULE_ICONS: Record<ModuleId, LucideIcon> & Partial<Record<string, LucideIcon>> = {
-    aihub: GioAiGatewayIcon,
     aim: GioAgentManagementIcon,
     apim: GioApiManagementIcon,
     platform: GioPlatformIcon,
@@ -47,9 +44,4 @@ export const MODULE_ICONS: Record<ModuleId, LucideIcon> & Partial<Record<string,
     esm: GioEventApiManagementIcon,
     edge: GioEdgeManagementIcon,
     account: GioProductizeIcon,
-};
-
-/** Every product with no module must have an icon too: the app switcher offers them. */
-export const PRODUCT_WITHOUT_MODULE_ICONS: Record<ProductWithoutModuleId, LucideIcon> & Partial<Record<string, LucideIcon>> = {
-    iam: GioIamIcon,
 };

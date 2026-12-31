@@ -26,10 +26,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ch.qos.logback.classic.Level;
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
 import io.gravitee.definition.model.guardrail.GuardrailRunPolicyConfiguration;
 import io.gravitee.definition.model.v4.Api;
 import io.gravitee.definition.model.v4.ApiType;
@@ -46,12 +42,9 @@ import io.gravitee.gateway.reactive.api.context.http.HttpExecutionContext;
 import io.gravitee.gateway.reactive.core.context.interruption.InterruptionException;
 import io.gravitee.gateway.reactive.core.context.interruption.InterruptionFailureException;
 import io.gravitee.gateway.reactor.ReactableApi;
-import io.gravitee.resource.ai_model.api.ModelInvokeException;
-import io.gravitee.resource.ai_model.api.ModelRequestTooLargeException;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.observers.TestObserver;
 import io.reactivex.rxjava3.schedulers.TestScheduler;
-import io.vertx.core.json.JsonObject;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -69,7 +62,6 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.slf4j.LoggerFactory;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -100,12 +92,6 @@ class GuardrailRunPolicyTest {
     void setUp() {
         lenient().when(executionContext.getComponent(GuardrailRegistry.class)).thenReturn(guardrailRegistry);
         lenient().when(executionContext.getComponent(GuardrailDecisionReporter.class)).thenReturn(reporter);
-        lenient()
-            .when(executionContext.withLogger(any()))
-            .thenAnswer(invocation -> invocation.getArgument(0));
-        lenient()
-            .when(executionContext.interruptWith(any(ExecutionFailure.class)))
-            .thenAnswer(invocation -> Completable.error(new InterruptionFailureException(invocation.getArgument(0))));
         lenient().when(callingApi.getEnvironmentId()).thenReturn(ENVIRONMENT_ID);
         lenient().when(executionContext.getInternalAttribute(InternalContextAttributes.ATTR_INTERNAL_REACTABLE_API)).thenReturn(callingApi);
         lenient().when(guardrailReactor.reactableGuardrail()).thenReturn(guardrailFor(Guardrail.Phase.REQUEST, null));
@@ -297,17 +283,12 @@ class GuardrailRunPolicyTest {
         }
 
         @Test
-        void should_report_a_failure_as_one_and_not_as_a_denial_before_interrupting_the_call() {
+        void should_report_a_failure_and_keep_the_error_going() {
             IllegalStateException error = new IllegalStateException("resource down");
             when(guardrailReactor.execute(eq(executionContext), eq(cut), any())).thenReturn(Completable.error(error));
 
             cut.onRequest(executionContext).test().assertComplete();
-            endpointRequestAction().apply(executionContext).test().assertError(InterruptionFailureException.class);
-
-            InOrder order = inOrder(reporter, executionContext);
-            order.verify(reporter).failed(any(), any(), any(), any(), any(), any(), anyLong());
-            order.verify(executionContext).interruptWith(any(ExecutionFailure.class));
-            verify(reporter, never()).denied(any(), any(), any(), any(), any(), any(), anyLong());
+            endpointRequestAction().apply(executionContext).test().assertError(error);
 
             ArgumentCaptor<GuardrailVerdicts> verdicts = ArgumentCaptor.forClass(GuardrailVerdicts.class);
             verify(guardrailReactor).execute(eq(executionContext), eq(cut), verdicts.capture());
@@ -374,147 +355,11 @@ class GuardrailRunPolicyTest {
 
             cut.onRequest(executionContext).test().assertComplete();
             TestObserver<Void> run = endpointRequestAction().apply(executionContext).test();
-            run.assertError(InterruptionFailureException.class);
+            run.assertError(error);
             run.dispose();
 
             verify(reporter).failed(any(), any(), any(), any(), any(), any(), anyLong());
             verify(reporter, never()).cancelled(any(), any(), any(), any(), any(), anyLong());
-        }
-    }
-
-    @Nested
-    class Failure {
-
-        @BeforeEach
-        void setUp() {
-            when(guardrailRegistry.get(GUARDRAIL_ID, ENVIRONMENT_ID)).thenReturn(guardrailReactor);
-        }
-
-        @Test
-        void should_answer_413_when_the_model_refuses_the_request_for_its_size() {
-            callingApiOfType(ApiType.LLM_PROXY);
-
-            ExecutionFailure failure = failureOnRequest(new ModelRequestTooLargeException("refused with the status 413"));
-
-            assertThat(failure.statusCode()).isEqualTo(413);
-            assertThat(failure.key()).isEqualTo("GUARDRAIL_REQUEST_TOO_LARGE");
-            assertThat(failure.contentType()).isEqualTo("application/json");
-            assertThat(new JsonObject(failure.message())).isEqualTo(
-                new JsonObject(
-                    """
-                    { "error": { "message": "The request is too large to be checked by a guardrail",
-                        "type": "invalid_request_error", "code": "guardrail_request_too_large" } }"""
-                )
-            );
-            assertThat(failure.cause()).hasMessage("refused with the status 413");
-        }
-
-        @Test
-        void should_answer_503_when_the_model_gives_no_usable_answer() {
-            callingApiOfType(ApiType.LLM_PROXY);
-
-            ExecutionFailure failure = failureOnRequest(new ModelInvokeException("could not be reached: kev.internal"));
-
-            assertThat(failure.statusCode()).isEqualTo(503);
-            assertThat(failure.key()).isEqualTo("GUARDRAIL_UNAVAILABLE");
-            assertThat(new JsonObject(failure.message())).isEqualTo(
-                new JsonObject(
-                    """
-                    { "error": { "message": "A guardrail could not check this call",
-                        "type": "server_error", "code": "guardrail_unavailable" } }"""
-                )
-            );
-            assertThat(failure.cause()).hasMessage("could not be reached: kev.internal");
-        }
-
-        @Test
-        void should_answer_500_and_quote_nothing_of_an_unexpected_error() {
-            callingApiOfType(ApiType.LLM_PROXY);
-
-            ExecutionFailure failure = failureOnRequest(new IllegalStateException("cannot read 'my secret prompt'"));
-
-            assertThat(failure.statusCode()).isEqualTo(500);
-            assertThat(failure.key()).isEqualTo("GUARDRAIL_FAILED");
-            assertThat(new JsonObject(failure.message()).getJsonObject("error").getString("code")).isEqualTo("guardrail_failed");
-            assertThat(failure.message()).doesNotContain("my secret prompt");
-            assertThat(failure.cause()).hasMessage("IllegalStateException").hasNoCause();
-        }
-
-        @Test
-        void should_answer_503_when_it_is_the_answer_that_is_too_large() {
-            callingApiOfType(ApiType.LLM_PROXY);
-            when(guardrailReactor.reactableGuardrail()).thenReturn(guardrailFor(Guardrail.Phase.RESPONSE, null));
-            when(guardrailReactor.execute(eq(executionContext), eq(cut), any())).thenReturn(
-                Completable.error(new ModelRequestTooLargeException("too large"))
-            );
-
-            cut.onResponse(executionContext).test().assertComplete();
-            entrypointResponseAction().apply(executionContext).test().assertError(InterruptionFailureException.class);
-
-            assertThat(interruption().statusCode()).isEqualTo(503);
-        }
-
-        @Test
-        void should_leave_the_format_of_the_answer_to_the_gateway_for_an_api_that_is_not_an_llm_proxy() {
-            callingApiOfType(ApiType.PROXY);
-
-            ExecutionFailure failure = failureOnRequest(new ModelInvokeException("down"));
-
-            assertThat(failure.statusCode()).isEqualTo(503);
-            assertThat(failure.message()).isEqualTo("A guardrail could not check this call");
-            assertThat(failure.contentType()).isNull();
-        }
-
-        @Test
-        void should_warn_without_a_stack_trace_when_the_request_is_too_large() {
-            ILoggingEvent event = logOf(new ModelRequestTooLargeException("refused with the status 413"));
-
-            assertThat(event.getLevel()).isEqualTo(Level.WARN);
-            assertThat(event.getThrowableProxy()).isNull();
-            assertThat(event.getFormattedMessage()).contains(GUARDRAIL_ID, "refused with the status 413");
-        }
-
-        @Test
-        void should_log_an_error_with_its_stack_trace_when_the_model_is_down() {
-            ILoggingEvent event = logOf(new ModelInvokeException("down"));
-
-            assertThat(event.getLevel()).isEqualTo(Level.ERROR);
-            assertThat(event.getThrowableProxy()).isNotNull();
-        }
-
-        private ILoggingEvent logOf(Throwable error) {
-            Logger logger = (Logger) LoggerFactory.getLogger(GuardrailRunPolicy.class);
-            var appender = new ListAppender<ILoggingEvent>();
-            appender.start();
-            logger.addAppender(appender);
-            try {
-                failureOnRequest(error);
-            } finally {
-                logger.detachAppender(appender);
-            }
-            assertThat(appender.list).hasSize(1);
-            return appender.list.getFirst();
-        }
-
-        private void callingApiOfType(ApiType type) {
-            Api api = new Api();
-            api.setType(type);
-            when(executionContext.getComponent(Api.class)).thenReturn(api);
-        }
-
-        private ExecutionFailure failureOnRequest(Throwable error) {
-            when(guardrailReactor.execute(eq(executionContext), eq(cut), any())).thenReturn(Completable.error(error));
-
-            cut.onRequest(executionContext).test().assertComplete();
-            endpointRequestAction().apply(executionContext).test().assertError(InterruptionFailureException.class);
-
-            return interruption();
-        }
-
-        private ExecutionFailure interruption() {
-            ArgumentCaptor<ExecutionFailure> failure = ArgumentCaptor.forClass(ExecutionFailure.class);
-            verify(executionContext).interruptWith(failure.capture());
-            return failure.getValue();
         }
     }
 

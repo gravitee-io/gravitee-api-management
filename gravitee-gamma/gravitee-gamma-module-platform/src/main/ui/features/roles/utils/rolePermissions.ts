@@ -29,7 +29,6 @@ export const PERMISSION_ELIGIBLE_SCOPES: readonly PermissionEligibleScope[] = [
     'CLUSTER',
     'API_PRODUCT',
     'EXPLORER',
-    'AI_HUB',
 ];
 
 export function isPermissionEligibleScope(scope: RoleScope): scope is PermissionEligibleScope {

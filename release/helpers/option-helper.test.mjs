@@ -197,19 +197,11 @@ describe('getReleaseBranch', () => {
     process.exit = realExit;
   });
 
-  it('releases the aihub branch', () => {
-    stub({ _: ['aihub'] });
+  it('releases the branch of the line named on the command line', () => {
+    stub({ _: ['4.14'] });
 
-    assert.equal(getReleaseBranch(), 'aihub');
+    assert.equal(getReleaseBranch(), '4.14.x');
   });
-
-  for (const line of ['4.14', '4.15', '4.14.x', 'master', 'hotfix/4.14.0']) {
-    it(`refuses ${line}, which is released from its own branch`, () => {
-      stub({ _: [line] });
-
-      assert.throws(() => getReleaseBranch(), { message: 'exit 1' });
-    });
-  }
 
   it('refuses to guess when no line is named', () => {
     stub({});
@@ -218,14 +210,14 @@ describe('getReleaseBranch', () => {
   });
 
   it('refuses two lines at once', () => {
-    stub({ _: ['aihub', '4.14'] });
+    stub({ _: ['4.13', '4.14'] });
 
     assert.throws(() => getReleaseBranch(), { message: 'exit 1' });
   });
 
   for (const flag of ['version', 'branch']) {
     it(`refuses --${flag}, which no longer exists, rather than ignoring it`, () => {
-      stub({ _: ['aihub'], [flag]: '4.14.6' });
+      stub({ _: ['4.14'], [flag]: '4.14.6' });
 
       assert.throws(() => getReleaseBranch(), { message: 'exit 1' });
     });

@@ -18,11 +18,8 @@ package io.gravitee.apim.core.api.use_case;
 import static fixtures.core.model.RoleFixtures.apiPrimaryOwnerRoleId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
-import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import fixtures.core.model.ApiFixtures;
@@ -65,13 +62,11 @@ import io.gravitee.apim.core.exception.ValidationDomainException;
 import io.gravitee.apim.core.group.model.Group;
 import io.gravitee.apim.core.membership.domain_service.ApiPrimaryOwnerDomainService;
 import io.gravitee.apim.core.membership.domain_service.ApiPrimaryOwnerFactory;
-import io.gravitee.apim.core.membership.exception.NoPrimaryOwnerGroupForUserException;
 import io.gravitee.apim.core.membership.model.Membership;
 import io.gravitee.apim.core.membership.model.PrimaryOwnerEntity;
 import io.gravitee.apim.core.metadata.model.Metadata;
 import io.gravitee.apim.core.notification.model.config.NotificationConfig;
 import io.gravitee.apim.core.search.model.IndexableApi;
-import io.gravitee.apim.core.user.domain_service.ValidateUserInOrganizationDomainService;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.apim.core.workflow.model.Workflow;
 import io.gravitee.apim.infra.json.jackson.JacksonJsonDiffProcessor;
@@ -80,12 +75,10 @@ import io.gravitee.common.http.HttpMethod;
 import io.gravitee.common.utils.TimeProvider;
 import io.gravitee.definition.model.RequestValidation;
 import io.gravitee.definition.model.flow.Operator;
-import io.gravitee.definition.model.guardrail.GuardrailSteps;
 import io.gravitee.definition.model.v4.ApiType;
 import io.gravitee.definition.model.v4.flow.Flow;
 import io.gravitee.definition.model.v4.flow.selector.ConditionSelector;
 import io.gravitee.definition.model.v4.flow.selector.HttpSelector;
-import io.gravitee.definition.model.v4.flow.step.Step;
 import io.gravitee.definition.model.v4.listener.http.HttpListener;
 import io.gravitee.repository.management.model.Parameter;
 import io.gravitee.repository.management.model.ParameterReferenceType;
@@ -94,7 +87,6 @@ import io.gravitee.rest.api.model.settings.ApiPrimaryOwnerMode;
 import io.gravitee.rest.api.service.MetadataService;
 import io.gravitee.rest.api.service.common.UuidString;
 import io.gravitee.rest.api.service.exceptions.ApiAlreadyExistsException;
-import io.gravitee.rest.api.service.exceptions.UserNotFoundException;
 import io.gravitee.rest.api.service.impl.NotifierServiceImpl;
 import java.time.Clock;
 import java.time.Instant;
@@ -115,7 +107,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
 class CreateHttpApiUseCaseTest {
@@ -125,7 +116,6 @@ class CreateHttpApiUseCaseTest {
     private static final String ENVIRONMENT_ID = "environment-id";
     private static final String USER_ID = "user-id";
     private static final String GROUP_ID = "group-id";
-    private static final String OWNER_ID = "owner-id";
 
     private static final AuditInfo AUDIT_INFO = AuditInfoFixtures.anAuditInfo(ORGANIZATION_ID, ENVIRONMENT_ID, USER_ID);
 
@@ -201,13 +191,7 @@ class CreateHttpApiUseCaseTest {
             createCategoryApiDomainService,
             apiDefaultAlertsDomainService
         );
-        useCase = new CreateHttpApiUseCase(
-            validateApiDomainService,
-            apiPrimaryOwnerFactory,
-            createApiDomainService,
-            apiCrudService,
-            new ValidateUserInOrganizationDomainService(userCrudService)
-        );
+        useCase = new CreateHttpApiUseCase(validateApiDomainService, apiPrimaryOwnerFactory, createApiDomainService, apiCrudService);
 
         when(validateApiDomainService.validateAndSanitizeForCreation(any(), any(), any(), any())).thenAnswer(invocation ->
             invocation.getArgument(0)
@@ -461,49 +445,6 @@ class CreateHttpApiUseCaseTest {
     }
 
     @Test
-    void should_create_the_api_with_the_internal_flow_it_is_given() {
-        var step = Step.builder().policy("platform-policy").configuration("{}").build();
-        var internalFlow = Flow.builder().name("platform").enabled(true).request(List.of(step)).build();
-        var newApi = NewApiFixtures.aProxyApiV4().toBuilder().internalFlow(internalFlow).build();
-
-        var output = useCase.execute(new Input(newApi, AUDIT_INFO));
-
-        SoftAssertions.assertSoftly(soft -> {
-            soft.assertThat(output.api().getApiDefinitionHttpV4().getInternalFlow()).isEqualTo(internalFlow);
-            soft
-                .assertThat(apiCrudService.storage())
-                .singleElement()
-                .extracting(api -> api.getApiDefinitionHttpV4().getInternalFlow())
-                .isEqualTo(internalFlow);
-        });
-    }
-
-    @Test
-    void should_refuse_an_internal_flow_running_a_guardrail_and_create_nothing() {
-        // Given
-        var internalFlow = Flow.builder()
-            .name("platform")
-            .enabled(true)
-            .response(List.of(GuardrailSteps.of("guardrail-id", "Guardrail")))
-            .build();
-        var newApi = NewApiFixtures.aProxyApiV4().toBuilder().internalFlow(internalFlow).build();
-
-        // When
-        var thrown = catchThrowable(() -> useCase.execute(new Input(newApi, AUDIT_INFO)));
-
-        // Then
-        assertThat(thrown).isInstanceOf(ValidationDomainException.class).hasMessageContaining("Guardrail");
-        assertThat(apiCrudService.storage()).isEmpty();
-    }
-
-    @Test
-    void should_create_the_api_without_an_internal_flow_when_it_is_given_none() {
-        var output = useCase.execute(new Input(NewApiFixtures.aProxyApiV4(), AUDIT_INFO));
-
-        assertThat(output.api().getApiDefinitionHttpV4().getInternalFlow()).isNull();
-    }
-
-    @Test
     void should_reject_a_supplied_id_an_api_already_uses() {
         // Given
         apiCrudService.initWith(List.of(ApiFixtures.aProxyApiV4().toBuilder().id("existing-id").build()));
@@ -629,139 +570,6 @@ class CreateHttpApiUseCaseTest {
                 .updatedAt(INSTANT_NOW.atZone(ZoneId.systemDefault()))
                 .build()
         );
-    }
-
-    @ParameterizedTest
-    @EnumSource(value = ApiPrimaryOwnerMode.class, names = { "USER", "HYBRID" })
-    void should_make_the_given_user_primary_owner_when_user_or_hybrid_mode_is_enabled(ApiPrimaryOwnerMode mode) {
-        // Given
-        enableApiPrimaryOwnerMode(mode);
-        givenAnOwner(ORGANIZATION_ID, "ACTIVE");
-        var newApi = NewApiFixtures.aProxyApiV4();
-
-        // When
-        useCase.execute(new Input(newApi, AUDIT_INFO, OWNER_ID));
-
-        // Then
-        var owner = new PrimaryOwnerEntity(OWNER_ID, "john.smith@gravitee.io", "John Smith", PrimaryOwnerEntity.Type.USER);
-        SoftAssertions.assertSoftly(soft -> {
-            soft
-                .assertThat(membershipCrudService.storage())
-                .filteredOn(membership -> membership.getReferenceType() == Membership.ReferenceType.API)
-                .containsExactly(apiPrimaryOwnerMembership(OWNER_ID, Membership.Type.USER));
-            soft
-                .assertThat(indexer.storage())
-                .map(IndexableApi.class::cast)
-                .extracting(IndexableApi::getPrimaryOwner, indexed -> indexed.getDecodedMetadata().get("email-support"))
-                .containsExactly(tuple(owner, "john.smith@gravitee.io"));
-        });
-        verify(validateApiDomainService).validateAndSanitizeForCreation(any(), eq(owner), any(), any());
-    }
-
-    @Test
-    void should_make_a_group_the_given_user_is_a_plain_member_of_primary_owner_when_group_mode_is_enabled() {
-        // Given
-        enableApiPrimaryOwnerMode(ApiPrimaryOwnerMode.GROUP);
-        givenAnOwner(ORGANIZATION_ID, "ACTIVE");
-        givenExistingGroup(List.of(Group.builder().id(GROUP_ID).name("Group name").apiPrimaryOwner(USER_ID).build()));
-        givenExistingMemberships(
-            List.of(groupMembership(USER_ID, apiPrimaryOwnerRoleId(ORGANIZATION_ID)), groupMembership(OWNER_ID, "group-member-role-id"))
-        );
-        var newApi = NewApiFixtures.aProxyApiV4();
-
-        // When
-        useCase.execute(new Input(newApi, AUDIT_INFO, OWNER_ID));
-
-        // Then
-        assertThat(membershipCrudService.storage())
-            .filteredOn(membership -> membership.getReferenceType() == Membership.ReferenceType.API)
-            .containsExactly(apiPrimaryOwnerMembership(GROUP_ID, Membership.Type.GROUP));
-    }
-
-    @Test
-    void should_create_nothing_when_the_given_user_belongs_to_no_group_with_a_primary_owner_in_group_mode() {
-        // Given
-        enableApiPrimaryOwnerMode(ApiPrimaryOwnerMode.GROUP);
-        givenAnOwner(ORGANIZATION_ID, "ACTIVE");
-        givenExistingGroup(List.of(Group.builder().id(GROUP_ID).name("Group name").apiPrimaryOwner(USER_ID).build()));
-        givenExistingMemberships(List.of(groupMembership(USER_ID, apiPrimaryOwnerRoleId(ORGANIZATION_ID))));
-        var newApi = NewApiFixtures.aProxyApiV4();
-
-        // When
-        var throwable = catchThrowable(() -> useCase.execute(new Input(newApi, AUDIT_INFO, OWNER_ID)));
-
-        // Then
-        assertThat(throwable).isInstanceOf(NoPrimaryOwnerGroupForUserException.class);
-        assertThat(apiCrudService.storage()).isEmpty();
-        assertThat(membershipCrudService.storage())
-            .filteredOn(membership -> membership.getReferenceType() == Membership.ReferenceType.API)
-            .isEmpty();
-    }
-
-    @Test
-    void should_audit_the_creation_as_the_caller_when_another_user_is_made_primary_owner() {
-        // Given
-        givenAnOwner(ORGANIZATION_ID, "ACTIVE");
-        var newApi = NewApiFixtures.aProxyApiV4();
-
-        // When
-        useCase.execute(new Input(newApi, AUDIT_INFO, OWNER_ID));
-
-        // Then
-        assertThat(auditCrudService.storage())
-            .filteredOn(audit ->
-                List.of(ApiAuditEvent.API_CREATED.name(), MembershipAuditEvent.MEMBERSHIP_CREATED.name()).contains(audit.getEvent())
-            )
-            .extracting(AuditEntity::getEvent, AuditEntity::getUser, AuditEntity::getProperties)
-            .containsExactly(
-                tuple(ApiAuditEvent.API_CREATED.name(), USER_ID, Collections.emptyMap()),
-                tuple(MembershipAuditEvent.MEMBERSHIP_CREATED.name(), USER_ID, Map.of("USER", OWNER_ID))
-            );
-    }
-
-    @Test
-    void should_create_nothing_when_the_given_primary_owner_does_not_exist() {
-        // Given
-        var newApi = NewApiFixtures.aProxyApiV4();
-
-        // When
-        var throwable = catchThrowable(() -> useCase.execute(new Input(newApi, AUDIT_INFO, OWNER_ID)));
-
-        // Then
-        assertThat(throwable).isInstanceOf(UserNotFoundException.class);
-        assertThat(apiCrudService.storage()).isEmpty();
-        assertThat(membershipCrudService.storage()).isEmpty();
-    }
-
-    @Test
-    void should_create_nothing_when_the_given_primary_owner_belongs_to_another_organization() {
-        // Given
-        givenAnOwner("other-organization-id", "ACTIVE");
-        var newApi = NewApiFixtures.aProxyApiV4();
-
-        // When
-        var throwable = catchThrowable(() -> useCase.execute(new Input(newApi, AUDIT_INFO, OWNER_ID)));
-
-        // Then
-        assertThat(throwable).isInstanceOf(UserNotFoundException.class);
-        assertThat(apiCrudService.storage()).isEmpty();
-        assertThat(membershipCrudService.storage()).isEmpty();
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = { "ARCHIVED", "PENDING", "REJECTED" })
-    void should_create_nothing_when_the_given_primary_owner_is_not_active(String status) {
-        // Given
-        givenAnOwner(ORGANIZATION_ID, status);
-        var newApi = NewApiFixtures.aProxyApiV4();
-
-        // When
-        var throwable = catchThrowable(() -> useCase.execute(new Input(newApi, AUDIT_INFO, OWNER_ID)));
-
-        // Then
-        assertThat(throwable).isInstanceOf(UserNotFoundException.class);
-        assertThat(apiCrudService.storage()).isEmpty();
-        assertThat(membershipCrudService.storage()).isEmpty();
     }
 
     @Test
@@ -918,44 +726,6 @@ class CreateHttpApiUseCaseTest {
 
     private void givenExistingUsers(List<BaseUserEntity> users) {
         userCrudService.initWith(users);
-    }
-
-    private static Membership groupMembership(String userId, String roleId) {
-        return Membership.builder()
-            .id("membership-" + userId)
-            .referenceType(Membership.ReferenceType.GROUP)
-            .referenceId(GROUP_ID)
-            .memberType(Membership.Type.USER)
-            .memberId(userId)
-            .roleId(roleId)
-            .build();
-    }
-
-    private static Membership apiPrimaryOwnerMembership(String memberId, Membership.Type memberType) {
-        return Membership.builder()
-            .id("generated-id")
-            .roleId(apiPrimaryOwnerRoleId(ORGANIZATION_ID))
-            .memberId(memberId)
-            .memberType(memberType)
-            .referenceId("generated-id")
-            .referenceType(Membership.ReferenceType.API)
-            .source("system")
-            .createdAt(INSTANT_NOW.atZone(ZoneId.systemDefault()))
-            .updatedAt(INSTANT_NOW.atZone(ZoneId.systemDefault()))
-            .build();
-    }
-
-    private void givenAnOwner(String organizationId, String status) {
-        userCrudService.create(
-            BaseUserEntity.builder()
-                .id(OWNER_ID)
-                .organizationId(organizationId)
-                .status(status)
-                .firstname("John")
-                .lastname("Smith")
-                .email("john.smith@gravitee.io")
-                .build()
-        );
     }
 
     private void givenExistingMemberships(List<Membership> memberships) {

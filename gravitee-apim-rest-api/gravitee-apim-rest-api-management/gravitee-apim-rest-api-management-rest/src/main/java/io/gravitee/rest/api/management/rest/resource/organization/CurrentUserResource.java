@@ -31,7 +31,6 @@ import io.gravitee.repository.management.model.Group;
 import io.gravitee.rest.api.exception.InvalidImageException;
 import io.gravitee.rest.api.idp.api.authentication.UserDetailRole;
 import io.gravitee.rest.api.idp.api.authentication.UserDetails;
-import io.gravitee.rest.api.management.rest.model.LogoutEntity;
 import io.gravitee.rest.api.management.rest.model.TokenEntity;
 import io.gravitee.rest.api.management.rest.model.wrapper.TaskEntityPagedResult;
 import io.gravitee.rest.api.management.rest.resource.AbstractResource;
@@ -269,21 +268,15 @@ public class CurrentUserResource extends AbstractResource {
     }
 
     @DELETE
-    @Produces(MediaType.APPLICATION_JSON)
     @Operation(summary = "Delete the current logged user")
     @ApiResponse(responseCode = "204", description = "Current user successfully deleted")
-    @ApiResponse(
-        responseCode = "200",
-        description = "Current user successfully deleted, from a session opened from Gravitee Cloud",
-        content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = LogoutEntity.class))
-    )
     @ApiResponse(responseCode = "401", description = "Unauthorized")
     @ApiResponse(responseCode = "500", description = "Internal server error")
     public Response deleteCurrentUser() {
         if (isAuthenticated()) {
             userService.delete(GraviteeContext.getExecutionContext(), getAuthenticatedUser());
-            final String logoutUrl = endSession();
-            return logoutUrl == null ? Response.noContent().build() : ok(new LogoutEntity(logoutUrl)).build();
+            logoutCurrentUser();
+            return Response.noContent().build();
         } else {
             return status(Response.Status.UNAUTHORIZED).build();
         }
@@ -317,7 +310,7 @@ public class CurrentUserResource extends AbstractResource {
             throw new BadRequestException("Invalid image format : " + e.getMessage());
         }
 
-        // Only administrators change a user's status: a user archiving themselves would free a licensed seat yet keep access.
+        // Only administrators change a user's status.
         user.setStatus(null);
         return ok(userService.update(executionContext, userEntity.getId(), user)).build();
     }
@@ -455,28 +448,10 @@ public class CurrentUserResource extends AbstractResource {
 
     @POST
     @Path("/logout")
-    @Produces(MediaType.APPLICATION_JSON)
-    @Operation(
-        summary = "Logout",
-        description = "Ends the APIM session. A session opened from Gravitee Cloud gets the redirectUrl to end the Cloud session too."
-    )
-    @ApiResponse(
-        responseCode = "200",
-        description = "Session ended, with the redirectUrl for a session opened from Gravitee Cloud",
-        content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = LogoutEntity.class))
-    )
+    @Operation(summary = "Logout")
     public Response logoutCurrentUser() {
-        final String logoutUrl = endSession();
-        return logoutUrl == null ? ok().build() : ok(new LogoutEntity(logoutUrl)).build();
-    }
-
-    /** Clears the session cookie, and returns the page that ends the Gravitee Cloud session the APIM one came from, if any. */
-    private String endSession() {
         response.addCookie(cookieGenerator.generate(TokenAuthenticationFilter.AUTH_COOKIE_NAME, null));
-        final Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        return authentication != null && authentication.getPrincipal() instanceof UserDetails userDetails
-            ? userDetails.getLogoutUrl()
-            : null;
+        return ok().build();
     }
 
     @GET

@@ -1,4 +1,3 @@
 {
-    "gammaBaseURL": "$GAMMA_API_URL",
-    "productLinksEnabled": "$GAMMA_PRODUCT_LINKS_ENABLED"
+    "gammaBaseURL": "$GAMMA_API_URL"
 }

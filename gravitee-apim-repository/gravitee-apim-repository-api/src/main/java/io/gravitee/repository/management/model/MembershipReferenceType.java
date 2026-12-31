@@ -30,5 +30,4 @@ public enum MembershipReferenceType {
     CLUSTER,
     API_PRODUCT,
     EXPLORER,
-    AI_HUB,
 }
