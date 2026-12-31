@@ -20,6 +20,10 @@ parameters:
     type: boolean
     default: false
     description: "prepare_core_release only: release the distribution once the core is published"
+  allow_outdated_core:
+    type: boolean
+    default: false
+    description: "prepare_distribution_release only: release although the pinned core misses fixes of the branch"
   apim_version_path:
     type: string
     default: /home/circleci/project/pom.xml

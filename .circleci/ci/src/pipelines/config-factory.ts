@@ -39,6 +39,12 @@ export function initDynamicConfig(): Config {
     false,
     'prepare_core_release only: release the distribution once the core is published',
   );
+  dynamicConfig.defineParameter(
+    'allow_outdated_core',
+    'boolean',
+    false,
+    'prepare_distribution_release only: release although the pinned core misses fixes of the branch',
+  );
   dynamicConfig.defineParameter('apim_version_path', 'string', '/home/circleci/project/pom.xml', 'Path to pom.xml with APIM version');
 
   return dynamicConfig;
