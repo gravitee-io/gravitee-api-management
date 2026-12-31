@@ -13,7 +13,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { defineObservabilityFeatures, type DashboardCapabilities } from '@gravitee/gamma-lib-observability';
+import {
+    defineObservabilityFeatures,
+    type DashboardCapabilities,
+    type LogsExportConfig,
+    type ObservabilityFeatures,
+    type ObservabilityFeaturesConfig,
+} from '@gravitee/gamma-lib-observability';
 import { METRICS_CONFIGURATION_PATH } from '@gravitee/gamma-ui-shared/observability';
 
 import { observabilityTemplates } from './templates';
@@ -28,22 +34,38 @@ export const PERMISSIVE_CAPABILITIES: DashboardCapabilities = {
     'observability.traces.read': true,
 };
 
-export const observability = defineObservabilityFeatures({
-    // The plugin id (plugin.properties): scopes custom dashboards and tracing filters to APIM.
-    module: 'apim',
-    scopeApiTypes: ['HTTP_PROXY'],
-    features: {
-        dashboards: { enabled: true, templates: observabilityTemplates },
-        logs: {
-            enabled: true,
-            entityLinks: {
-                api: '/apim/apis/:apiId',
-                plan: '/apim/apis/:apiId/plans',
-                application: '/platform/applications/:applicationId',
+/** Column choices are kept per module: the modules of the shell share one origin, so one localStorage. */
+export const LOGS_COLUMNS_STORAGE_KEY = 'gravitee-apim-logs-columns';
+export const TRACES_COLUMNS_STORAGE_KEY = 'gravitee-apim-traces-columns';
+
+function apimObservabilityConfig(logsExport?: LogsExportConfig): ObservabilityFeaturesConfig {
+    return {
+        // The plugin id (plugin.properties): scopes custom dashboards and tracing filters to APIM.
+        module: 'apim',
+        scopeApiTypes: ['HTTP_PROXY'],
+        features: {
+            dashboards: { enabled: true, templates: observabilityTemplates },
+            logs: {
+                enabled: true,
+                columnVisibilityStorageKey: LOGS_COLUMNS_STORAGE_KEY,
+                entityLinks: {
+                    api: '/apim/apis/:apiId',
+                    plan: '/apim/apis/:apiId/plans',
+                    application: '/platform/applications/:applicationId',
+                },
+                ...(logsExport ? { export: logsExport } : {}),
             },
+            tracing: { enabled: true, columnVisibilityStorageKey: TRACES_COLUMNS_STORAGE_KEY },
+            settings: { enabled: true, readModeHint: SETTINGS_READ_MODE_HINT },
         },
-        tracing: { enabled: true },
-        settings: { enabled: true, readModeHint: SETTINGS_READ_MODE_HINT },
-    },
-    nav: { label: 'Observability' },
-});
+        nav: { label: 'Observability' },
+    };
+}
+
+/** The module's observability pages, for its navigation and breadcrumbs. */
+export const observability = defineObservabilityFeatures(apimObservabilityConfig());
+
+/** The same pages for one environment, with the logs export: `apim-logs-{environment hrid}-{timestamp}.csv`. */
+export function observabilityFor(environmentHrid: string): ObservabilityFeatures {
+    return defineObservabilityFeatures(apimObservabilityConfig({ fileNamePrefix: `apim-logs-${environmentHrid}` }));
+}

@@ -13,8 +13,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { getPrimaryHrid } from '@gravitee/gamma-ui-shared/environment';
+
 import { useEnvironmentStore } from './environment.store';
-import { getPrimaryHrid, useEnvHrid } from './environment.utils';
+import { useEnvHrid } from './environment.utils';
 
 /**
  * The environment of the address or, on a page above the environments, the one the session runs in: the last one

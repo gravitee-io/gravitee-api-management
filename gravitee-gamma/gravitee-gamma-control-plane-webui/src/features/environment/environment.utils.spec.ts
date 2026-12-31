@@ -13,7 +13,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { getPrimaryHrid, resolveEnvironmentFromSegment, shouldRewriteIdToHrid } from './environment.utils';
+import { getPrimaryHrid } from '@gravitee/gamma-ui-shared/environment';
+
+import { resolveEnvironmentFromSegment, shouldRewriteIdToHrid } from './environment.utils';
 import { buildEnvironment, TEST_ENVIRONMENTS } from '../../testing/factories';
 
 describe('environment.utils', () => {

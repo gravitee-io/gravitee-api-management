@@ -20,12 +20,13 @@ import type { ReactNode } from 'react';
 import { Suspense, useCallback, useEffect, useMemo } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 
+import { getPrimaryHrid } from '@gravitee/gamma-ui-shared/environment';
+
 import { ContentSkeleton } from './ContentSkeleton';
 import { ShellAppContextBar, type OtherProduct, type ShellApp } from './ShellAppContextBar';
 import { UserMenu } from './UserMenu';
 import { useAvatarCacheBust, useLogout, useUser } from '../../features/auth';
 import { useEnvironmentStore } from '../../features/environment/environment.store';
-import { getPrimaryHrid } from '../../features/environment/environment.utils';
 import { useCurrentEnvHrid } from '../../features/environment/useCurrentEnvHrid';
 import { useAiGatewayPlan, type AiGatewayPlan } from '../../features/license/ai-gateway-plan';
 import {

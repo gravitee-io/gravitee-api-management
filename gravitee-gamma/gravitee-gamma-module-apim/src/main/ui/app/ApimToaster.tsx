@@ -15,7 +15,10 @@
  */
 import { Toaster } from '@gravitee/graphene-core';
 
-/** APIM module toast host (standalone and federated). Mounted once in `AppRoutes`. */
+/**
+ * APIM module toast host for the standalone dev root only. Federated, the module's toasts render in the
+ * shell's single Toaster: a second one would draw and announce each toast twice and take Alt+T from it.
+ */
 export function ApimToaster() {
     return <Toaster position="bottom-right" richColors closeButton />;
 }
