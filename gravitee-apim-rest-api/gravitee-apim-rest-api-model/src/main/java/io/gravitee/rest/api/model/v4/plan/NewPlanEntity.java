@@ -52,6 +52,8 @@ public class NewPlanEntity {
      */
     private String crossId;
 
+    private String hrid;
+
     @Deprecated
     private String apiId;
 

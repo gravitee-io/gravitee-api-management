@@ -110,7 +110,7 @@ public class PageDuplicateServiceTest {
             List.of(page1, page2, page3)
         );
 
-        pageDuplicateService.duplicatePages(GraviteeContext.getExecutionContext(), API_ID, DUPLICATE_API_ID, USER_ID);
+        pageDuplicateService.duplicatePages(GraviteeContext.getExecutionContext(), API_ID, DUPLICATE_API_ID, USER_ID, true);
 
         verify(pageService, times(3)).createPage(any(), eq(DUPLICATE_API_ID), newPageCaptor.capture(), any());
 
@@ -143,7 +143,8 @@ public class PageDuplicateServiceTest {
             GraviteeContext.getExecutionContext(),
             API_ID,
             DUPLICATE_API_ID,
-            USER_ID
+            USER_ID,
+            true
         );
 
         String newIdPage1 = UuidString.generateForEnvironment(ENVIRONMENT_ID, DUPLICATE_API_ID, page1.getId());
@@ -155,5 +156,42 @@ public class PageDuplicateServiceTest {
             .containsEntry(page1.getId(), newIdPage1)
             .containsEntry(page2.getId(), newIdPage2)
             .containsEntry(page3.getId(), newIdPage3);
+    }
+
+    @Test
+    public void should_duplicate_pages_without_their_hrid_when_hrids_are_not_kept() {
+        givenPagesWithHrids();
+
+        pageDuplicateService.duplicatePages(GraviteeContext.getExecutionContext(), API_ID, DUPLICATE_API_ID, USER_ID, false);
+
+        verify(pageService, times(2)).createPage(any(), eq(DUPLICATE_API_ID), newPageCaptor.capture(), any());
+        assertThat(newPageCaptor.getAllValues()).extracting(NewPageEntity::getHrid).containsOnlyNulls();
+        String newParentId = UuidString.generateForEnvironment(ENVIRONMENT_ID, DUPLICATE_API_ID, "page-id");
+        assertThat(newPageCaptor.getAllValues()).extracting(NewPageEntity::getParentId).containsExactly(null, newParentId);
+    }
+
+    @Test
+    public void should_duplicate_pages_with_their_hrid_when_hrids_are_kept() {
+        givenPagesWithHrids();
+
+        pageDuplicateService.duplicatePages(GraviteeContext.getExecutionContext(), API_ID, DUPLICATE_API_ID, USER_ID, true);
+
+        verify(pageService, times(2)).createPage(any(), eq(DUPLICATE_API_ID), newPageCaptor.capture(), any());
+        assertThat(newPageCaptor.getAllValues()).extracting(NewPageEntity::getHrid).containsExactly("docs", "sub-docs");
+    }
+
+    private void givenPagesWithHrids() {
+        PageEntity page = aModelPage().toBuilder().id("page-id").hrid("docs").name("Docs").type("MARKDOWN").build();
+        PageEntity subPage = aModelPage()
+            .toBuilder()
+            .id("sub-page-id")
+            .hrid("sub-docs")
+            .name("Sub docs")
+            .type("MARKDOWN")
+            .parentId(page.getId())
+            .build();
+        when(pageService.search(GraviteeContext.getCurrentEnvironment(), new PageQuery.Builder().api(API_ID).build(), true)).thenReturn(
+            List.of(page, subPage)
+        );
     }
 }
