@@ -95,6 +95,7 @@
                             <supportingFilesToGenerate>JSON.java,RFC3339DateFormat.java,AbstractOpenApiSchema.java,ApiException.java
                             </supportingFilesToGenerate>
                             <configOptions>
+                                <hideGenerationTimestamp>true</hideGenerationTimestamp>
                                 <dateLibrary>java8</dateLibrary>
                                 <enumPropertyNaming>legacy</enumPropertyNaming>
                                 <useBeanValidation>true</useBeanValidation>

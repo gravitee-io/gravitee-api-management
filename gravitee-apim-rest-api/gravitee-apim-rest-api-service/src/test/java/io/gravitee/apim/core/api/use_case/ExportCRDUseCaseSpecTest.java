@@ -35,7 +35,7 @@ import org.junit.jupiter.api.Test;
  * @author GraviteeSource Team
  */
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
-class ExportApiCRDUseCaseTest {
+class ExportCRDUseCaseSpecTest {
 
     private final ApiCRDExportDomainServiceInMemory exportDomainService = new ApiCRDExportDomainServiceInMemory();
     private final ExportApiCRDUseCase useCase = new ExportApiCRDUseCase(exportDomainService);
