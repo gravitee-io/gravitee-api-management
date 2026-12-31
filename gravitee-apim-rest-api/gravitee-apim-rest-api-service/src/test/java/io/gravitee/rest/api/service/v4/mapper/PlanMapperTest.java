@@ -23,6 +23,7 @@ import io.gravitee.definition.model.v4.nativeapi.NativeFlow;
 import io.gravitee.definition.model.v4.plan.PlanMode;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.definition.model.v4.plan.PlanStatus;
+import io.gravitee.repository.management.model.Api;
 import io.gravitee.repository.management.model.Plan;
 import io.gravitee.rest.api.model.v4.nativeapi.NativePlanEntity;
 import io.gravitee.rest.api.model.v4.plan.GenericPlanEntity;
@@ -314,6 +315,26 @@ public class PlanMapperTest {
         NewPlanEntity newPlanEntity = planMapper.toNewPlanEntity(planEntity, true);
 
         assertNull(newPlanEntity.getCrossId());
+    }
+
+    @Test
+    public void toNewPlanEntity_should_keep_hrid() {
+        PlanEntity planEntity = buildTestPlanEntity();
+        planEntity.setHrid("plan-test");
+
+        NewPlanEntity newPlanEntity = planMapper.toNewPlanEntity(planEntity);
+
+        assertEquals("plan-test", newPlanEntity.getHrid());
+    }
+
+    @Test
+    public void toRepository_should_keep_hrid_of_new_plan() {
+        NewPlanEntity newPlanEntity = planMapper.toNewPlanEntity(buildTestPlanEntity());
+        newPlanEntity.setHrid("plan-test");
+
+        Plan plan = planMapper.toRepository(newPlanEntity, new Api());
+
+        assertEquals("plan-test", plan.getHrid());
     }
 
     private PlanEntity buildTestPlanEntity() {

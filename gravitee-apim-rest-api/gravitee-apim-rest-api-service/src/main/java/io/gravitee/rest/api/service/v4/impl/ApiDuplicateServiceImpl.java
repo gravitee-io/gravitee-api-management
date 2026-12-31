@@ -92,6 +92,7 @@ public class ApiDuplicateServiceImpl extends AbstractService implements ApiDupli
             .toBuilder()
             .id(null)
             .crossId(null)
+            .hrid(null)
             .primaryOwner(null)
             .name(
                 duplicateOptions.getName() == null || duplicateOptions.getName().isBlank()
@@ -121,7 +122,13 @@ public class ApiDuplicateServiceImpl extends AbstractService implements ApiDupli
             return Map.of();
         }
 
-        return pageDuplicateService.duplicatePages(executionContext, sourceApi.getId(), duplicate.getId(), getAuthenticatedUsername());
+        return pageDuplicateService.duplicatePages(
+            executionContext,
+            sourceApi.getId(),
+            duplicate.getId(),
+            getAuthenticatedUsername(),
+            false
+        );
     }
 
     private Set<PlanEntity> duplicatePlans(
@@ -141,6 +148,8 @@ public class ApiDuplicateServiceImpl extends AbstractService implements ApiDupli
                 planEntity.setApiId(duplicate.getId());
                 planEntity.setReferenceId(duplicate.getId());
                 planEntity.setId(UuidString.generateRandom());
+                planEntity.setHrid(null);
+                planEntity.setGeneralConditionsHrid(null);
                 if (planEntity.getGeneralConditions() != null) {
                     planEntity.setGeneralConditions(pagesIdMapping.get(planEntity.getGeneralConditions()));
                 }

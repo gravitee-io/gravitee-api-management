@@ -27,6 +27,7 @@ import static java.util.Map.entry;
 import static java.util.stream.Collectors.toSet;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -297,6 +298,37 @@ public class ApiDuplicateServiceImplTest {
     }
 
     @Test
+    void should_duplicate_api_without_its_hrid() {
+        sourceApi = sourceApi.toBuilder().hrid("source-api").build();
+
+        service.duplicate(GraviteeContext.getExecutionContext(), sourceApi, duplicateOptions);
+
+        var captor = ArgumentCaptor.forClass(ApiEntity.class);
+        verify(apiService).createWithImport(any(), captor.capture(), any());
+        Assertions.assertThat(captor.getValue().getHrid()).isNull();
+    }
+
+    @Test
+    void should_duplicate_plans_without_their_hrid() {
+        sourceApi = sourceApi
+            .toBuilder()
+            .plans(
+                sourceApi
+                    .getPlans()
+                    .stream()
+                    .map(plan -> plan.toBuilder().hrid("source-plan-" + plan.getId()).build())
+                    .collect(toSet())
+            )
+            .build();
+
+        service.duplicate(GraviteeContext.getExecutionContext(), sourceApi, duplicateOptions.withFilteredFields(List.of(PAGES, MEMBERS)));
+
+        var captor = ArgumentCaptor.forClass(PlanEntity.class);
+        verify(planService, times(sourceApi.getPlans().size())).createOrUpdatePlan(any(), captor.capture());
+        Assertions.assertThat(captor.getAllValues()).extracting(PlanEntity::getHrid).containsOnlyNulls();
+    }
+
+    @Test
     void should_override_version_if_provided() {
         ApiEntity duplicated = service.duplicate(
             GraviteeContext.getExecutionContext(),
@@ -340,14 +372,14 @@ public class ApiDuplicateServiceImplTest {
     void should_not_duplicate_pages_if_filtered() {
         service.duplicate(GraviteeContext.getExecutionContext(), sourceApi, duplicateOptions.withFilteredFields(List.of(PAGES, MEMBERS)));
 
-        verify(pageDuplicateService, never()).duplicatePages(any(), any(), any(), any());
+        verify(pageDuplicateService, never()).duplicatePages(any(), any(), any(), any(), anyBoolean());
     }
 
     @Test
     void should_duplicate_pages_if_not_filtered() {
         service.duplicate(GraviteeContext.getExecutionContext(), sourceApi, duplicateOptions.withFilteredFields(List.of(MEMBERS)));
 
-        verify(pageDuplicateService).duplicatePages(GraviteeContext.getExecutionContext(), API_ID, DUPLICATE_API_ID, USERNAME);
+        verify(pageDuplicateService).duplicatePages(GraviteeContext.getExecutionContext(), API_ID, DUPLICATE_API_ID, USERNAME, false);
     }
 
     @Test
@@ -403,7 +435,7 @@ public class ApiDuplicateServiceImplTest {
 
     @Test
     void should_duplicate_plans_and_update_general_conditions_page_id_when_pages_also_duplicated() {
-        when(pageDuplicateService.duplicatePages(any(), any(), any(), any())).thenReturn(
+        when(pageDuplicateService.duplicatePages(any(), any(), any(), any(), anyBoolean())).thenReturn(
             Map.ofEntries(entry("page-1", "dup-page-1"), entry("page-2", "dup-page-2"))
         );
 
@@ -435,6 +467,37 @@ public class ApiDuplicateServiceImplTest {
         );
 
         verify(planService, times(sourceApi.getPlans().size())).createOrUpdatePlan(any(), any());
+    }
+
+    @Test
+    void should_duplicate_plans_without_the_hrid_of_their_general_conditions_page() {
+        when(pageDuplicateService.duplicatePages(any(), any(), any(), any(), anyBoolean())).thenReturn(Map.of("page-1", "dup-page-1"));
+        PlanEntity keylessPlan = aKeylessPlanV4().toBuilder().generalConditions("page-1").generalConditionsHrid("docs").build();
+
+        service.duplicate(
+            GraviteeContext.getExecutionContext(),
+            sourceApi.withPlans(Set.of(keylessPlan)),
+            duplicateOptions.withFilteredFields(List.of(MEMBERS))
+        );
+
+        var captor = ArgumentCaptor.forClass(PlanEntity.class);
+        verify(planService).createOrUpdatePlan(any(), captor.capture());
+        Assertions.assertThat(captor.getValue().getGeneralConditionsHrid()).isNull();
+    }
+
+    @Test
+    void should_duplicate_plans_without_a_general_conditions_hrid_when_they_have_no_general_conditions_page() {
+        PlanEntity keylessPlan = aKeylessPlanV4().toBuilder().generalConditions(null).generalConditionsHrid("docs").build();
+
+        service.duplicate(
+            GraviteeContext.getExecutionContext(),
+            sourceApi.withPlans(Set.of(keylessPlan)),
+            duplicateOptions.withFilteredFields(List.of(PAGES, MEMBERS))
+        );
+
+        var captor = ArgumentCaptor.forClass(PlanEntity.class);
+        verify(planService).createOrUpdatePlan(any(), captor.capture());
+        Assertions.assertThat(captor.getValue().getGeneralConditionsHrid()).isNull();
     }
 
     @Test
