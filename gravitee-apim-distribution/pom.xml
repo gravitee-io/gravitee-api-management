@@ -59,6 +59,8 @@
         <revision>4.15.0</revision>
         <sha1 />
         <changelist>-SNAPSHOT</changelist>
+        <!-- Follows skip.validation, and can be set alone to keep the license check. -->
+        <skip.prettier>${skip.validation}</skip.prettier>
 
         <!--
             The APIM core this distribution assembles.
@@ -405,7 +407,7 @@
                             <goal>check</goal>
                         </goals>
                         <configuration>
-                            <skip>${skip.validation}</skip>
+                            <skip>${skip.prettier}</skip>
                             <inputGlobs>
                                 <inputGlob>src/{main,test}/**/*.java</inputGlob>
                                 <inputGlob>docker/**/docker-compose.yml</inputGlob>

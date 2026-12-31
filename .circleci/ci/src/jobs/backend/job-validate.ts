@@ -22,7 +22,11 @@ import { mavenParallelism } from '../../utils';
 
 export class ValidateJob {
   private static jobName = 'job-validate';
-  public static create(dynamicConfig: Config, environment: CircleCIEnvironment): Job {
+  /**
+   * @param checkAllFormatting whether prettier reads every Java file, which is most of what this job
+   * costs, or only the ones the branch changes. The license headers are always checked everywhere.
+   */
+  public static create(dynamicConfig: Config, environment: CircleCIEnvironment, checkAllFormatting: boolean): Job {
     const restoreMavenJobCacheCmd = RestoreMavenJobCacheCommand.get(environment);
     const saveMavenJobCacheCmd = SaveMavenJobCacheCommand.get();
     const notifyOnFailureCmd = NotifyOnFailureCommand.get(dynamicConfig, environment);
@@ -32,6 +36,10 @@ export class ValidateJob {
     dynamicConfig.addReusableCommand(notifyOnFailureCmd);
     dynamicConfig.addReusableCommand(azureArtifactsTokenCmd);
 
+    // A git ref can hold characters the shell would interpret, quotes included.
+    const baseRef = `'${environment.baseBranch.replace(/'/g, `'\\''`)}'`;
+    const skipPrettier = checkAllFormatting ? '' : ' -Dskip.prettier=true';
+
     const steps: Command[] = [
       new commands.Checkout(),
       new commands.workspace.Attach({ at: '.' }),
@@ -39,7 +47,7 @@ export class ValidateJob {
       new reusable.ReusedCommand(azureArtifactsTokenCmd),
       new commands.Run({
         name: 'Validate project',
-        command: `mvn -s ${config.maven.settingsFile} validate -Dgravitee.archrules.skip=true --no-transfer-progress -Pall-modules ${mavenParallelism('large')}`,
+        command: `mvn -s ${config.maven.settingsFile} validate -Dgravitee.archrules.skip=true${skipPrettier} --no-transfer-progress -Pall-modules ${mavenParallelism('large')}`,
       }),
       new commands.Run({
         // Its own reactor, so validated separately. The core version is left at whatever the pom
@@ -51,8 +59,16 @@ export class ValidateJob {
         // more: a branch whose code freeze left the pin behind would make every pull request here
         // rest on the snapshot repository not purging it. BX-383 is what closes that.
         name: 'Validate distribution',
-        command: `mvn -s ${config.maven.settingsFile} -f gravitee-apim-distribution/pom.xml validate -nsu -Dgravitee.archrules.skip=true --no-transfer-progress -Pintegration-tests-modules ${mavenParallelism('large')}`,
+        command: `mvn -s ${config.maven.settingsFile} -f gravitee-apim-distribution/pom.xml validate -nsu -Dgravitee.archrules.skip=true${skipPrettier} --no-transfer-progress -Pintegration-tests-modules ${mavenParallelism('large')}`,
       }),
+      ...(checkAllFormatting
+        ? []
+        : [
+            new commands.Run({
+              name: 'Check the format of the changed files',
+              command: `bash .circleci/scripts/check-changed-files-format.sh ${baseRef} -s ${config.maven.settingsFile}`,
+            }),
+          ]),
       new reusable.ReusedCommand(notifyOnFailureCmd),
       new reusable.ReusedCommand(saveMavenJobCacheCmd, { jobName: ValidateJob.jobName }),
     ];

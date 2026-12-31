@@ -26,6 +26,7 @@ import {
   shouldBuildPortal,
   shouldBuildPortalNext,
   shouldBuildWebuiLibs,
+  shouldCheckAllFormatting,
   shouldCheckGrapheneVersions,
   shouldTestDefinition,
   shouldTestGamma,
@@ -363,5 +364,47 @@ describe('repository matrices on pull requests', () => {
     it('is woken by a change to the matrix itself', () => {
       expect(shouldTestJdbcStrictPrimaryKey([matrixDefinition])).toBe(true);
     });
+  });
+});
+
+describe('shouldCheckAllFormatting', () => {
+  const java = 'gravitee-apim-gateway/gravitee-apim-gateway-core/src/main/java/io/gravitee/gateway/core/Gateway.java';
+  const distributionPom = 'gravitee-apim-distribution/pom.xml';
+
+  it('checks everything when nothing is compared, off a pull request', () => {
+    expect(shouldCheckAllFormatting([])).toBe(true);
+  });
+
+  it.each([java, 'gravitee-apim-gateway/pom.xml'])('checks the changed files alone when %s changed', (file) => {
+    expect(shouldCheckAllFormatting([file])).toBe(false);
+  });
+
+  it.each([
+    '.prettierrc',
+    '.prettierignore',
+    '.editorconfig',
+    'gravitee-apim-repository/gravitee-apim-repository-mongodb/src/main/java/io/gravitee/repository/mongodb/management/upgrade/upgrader/index/.prettierrc',
+    '.circleci/scripts/check-changed-files-format.sh',
+    '.circleci/ci/src/jobs/backend/job-validate.ts',
+    'pom.xml',
+    distributionPom,
+  ])('checks everything when %s changed', (file) => {
+    expect(shouldCheckAllFormatting([java, file])).toBe(true);
+  });
+
+  it('checks the changed files alone when the poms only bump other versions', () => {
+    expect(
+      shouldCheckAllFormatting(['pom.xml'], { changedVersionProperties: ['lucene.version'], changesOnlyVersionProperties: true }),
+    ).toBe(false);
+    expect(shouldCheckAllFormatting([distributionPom], { bumpedDistributionVersions: ['gravitee-policy-cache.version'] })).toBe(false);
+  });
+
+  it('checks everything when a pom bumps prettier', () => {
+    expect(
+      shouldCheckAllFormatting(['pom.xml'], {
+        changedVersionProperties: ['prettier-maven-plugin.version'],
+        changesOnlyVersionProperties: true,
+      }),
+    ).toBe(true);
   });
 });

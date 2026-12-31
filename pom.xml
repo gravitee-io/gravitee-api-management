@@ -188,6 +188,10 @@
     <os-maven-plugin.version>1.7.1</os-maven-plugin.version>
     <swagger-maven-plugin.version>>2.2.9</swagger-maven-plugin.version>
     <skip.validation>false</skip.validation>
+    <!-- Follows skip.validation, and can be set alone to keep the license check. -->
+    <skip.prettier>${skip.validation}</skip.prettier>
+    <!-- The files the `changed-files` execution of prettier checks, comma separated. -->
+    <prettier.changedFiles />
     <gravitee-plugin-common-configurations-maven-plugin.version>1.0.0</gravitee-plugin-common-configurations-maven-plugin.version>
 
     <!-- Versions of the plugins for the full distribution -->
@@ -313,7 +317,7 @@
         <artifactId>prettier-maven-plugin</artifactId>
         <configuration>
           <prettierJavaVersion>${prettier-maven-plugin.prettierJavaVersion}</prettierJavaVersion>
-          <skip>${skip.validation}</skip>
+          <skip>${skip.prettier}</skip>
           <inputGlobs>
             <inputGlob>src/{main,test}/**/*.java</inputGlob>
             <inputGlob>docker/**/docker-compose.yml</inputGlob>
@@ -325,6 +329,17 @@
             <goals>
               <goal>check</goal>
             </goals>
+          </execution>
+          <execution>
+            <!-- Bound to no phase: mvn -N prettier:check@changed-files -Dprettier.changedFiles=a,b -->
+            <id>changed-files</id>
+            <phase>none</phase>
+            <goals>
+              <goal>check</goal>
+            </goals>
+            <configuration>
+              <inputGlobs combine.self="override">${prettier.changedFiles}</inputGlobs>
+            </configuration>
           </execution>
         </executions>
       </plugin>

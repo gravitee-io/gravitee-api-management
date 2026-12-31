@@ -19,7 +19,13 @@ import { analysisJobFor, BACKEND_SUITES, suiteJobFor } from './analysed-projects
 import { checkGrapheneVersionsJob } from './check-graphene-versions-job';
 import { CircleCIEnvironment } from '../../pipelines';
 import { config } from '../../config';
-import { shouldBuildBackend, shouldBuildGammaUI, shouldCheckGrapheneVersions, shouldTestIntegrationTests } from './changed-files';
+import {
+  shouldBuildBackend,
+  shouldBuildGammaUI,
+  shouldCheckAllFormatting,
+  shouldCheckGrapheneVersions,
+  shouldTestIntegrationTests,
+} from './changed-files';
 import { expandedJobNames, REPOSITORY_MATRICES, repositoryTestJobFor } from './repository-matrices';
 
 /**
@@ -46,7 +52,11 @@ export function backendJobs(
   const setupJob = SetupJob.create(dynamicConfig);
   dynamicConfig.addJob(setupJob);
 
-  const validateBackendJob = ValidateJob.create(dynamicConfig, environment);
+  const validateBackendJob = ValidateJob.create(
+    dynamicConfig,
+    environment,
+    !filterJobs || shouldCheckAllFormatting(environment.changedFiles, environment),
+  );
   dynamicConfig.addJob(validateBackendJob);
 
   // On a filtered pull request no image is built from the distributions. Two jobs still read them:

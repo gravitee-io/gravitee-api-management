@@ -1,0 +1,363 @@
+# This file is generated from the TypeScript sources in .circleci/ci.
+# Do not edit it by hand — run `npm run generate` instead.
+
+version: 2.1
+setup: false
+parameters:
+  gio_action:
+    type: string
+    default: pull_requests
+    description: ""
+  dry_run:
+    type: boolean
+    default: true
+    description: Run in dry run mode?
+  graviteeio_version:
+    type: string
+    default: ""
+    description: Version of APIM to be used in docker images
+  with_distribution:
+    type: boolean
+    default: false
+    description: "prepare_core_release only: release the distribution once the core is published"
+  apim_version_path:
+    type: string
+    default: /home/circleci/project/pom.xml
+    description: Path to pom.xml with APIM version
+commands:
+  cmd-install-yarn:
+    steps:
+      - run:
+          name: Enable Corepack and Set Yarn Version
+          command: |-
+            corepack enable || sudo corepack enable
+                    yarn set version 4.1.1
+  cmd-restore-maven-job-cache:
+    parameters:
+      jobName:
+        type: string
+        default: ""
+        description: The job name
+    steps:
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-<< parameters.jobName >>-{{ .Branch }}-{{ checksum "pom.xml" }}
+            - gravitee-api-management-v16-<< parameters.jobName >>-{{ .Branch }}
+            - gravitee-api-management-v16-<< parameters.jobName >>-master-
+    description: Restore Maven cache for a dedicated job
+  cmd-save-maven-job-cache:
+    parameters:
+      jobName:
+        type: string
+        default: ""
+        description: The job name
+    steps:
+      - run:
+          name: Exclude all APIM artefacts from cache.
+          command: rm -rf ~/.m2/repository/io/gravitee/apim
+          when: always
+      - run:
+          name: Drop failed resolution markers from cache.
+          command: find ~/.m2 -name '*.lastUpdated' -delete
+          when: always
+      - save_cache:
+          key: gravitee-api-management-v16-<< parameters.jobName >>-{{ .Branch }}-{{ checksum "pom.xml" }}
+          paths:
+            - ~/.m2
+          when: always
+    description: Save Maven cache for a dedicated job
+  cmd-notify-on-failure:
+    steps:
+      - keeper/env-export:
+          secret-url: keeper://ZOz4db245GNaETVwmPBk8w/field/password
+          var-name: SLACK_ACCESS_TOKEN
+      - slack/notify:
+          channel: C02JENTV2AX
+          branch_pattern: master,[0-9]+\.[0-9]+\.x
+          event: fail
+          template: basic_fail_1
+  cmd-azure-artifacts-token:
+    steps:
+      - keeper/install
+      - run:
+          name: Get an Azure Artifacts token
+          environment:
+            KSM_AZURE_CLIENT_ID: keeper://UryantA7MvZe8fkWwcUt8g/field/login
+            KSM_AZURE_CLIENT_SECRET: keeper://UryantA7MvZe8fkWwcUt8g/field/password
+            KSM_AZURE_TENANT: keeper://UryantA7MvZe8fkWwcUt8g/custom_field/tenant
+          command: |-
+            TOKEN=$(bash .circleci/scripts/azure-artifacts-token.sh)
+            echo "export AZURE_ARTIFACTS_PAT='${TOKEN}'" >> "$BASH_ENV"
+    description: Get a short-lived Azure Artifacts token
+  cmd-install-jdk:
+    steps:
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-temurin-25
+      - run:
+          name: Install JDK 25
+          command: |-
+            JDK_HOME=/usr/lib/jvm/temurin-25
+            CACHE_DIR="${HOME}/.cache/temurin"
+            TARBALL="${CACHE_DIR}/temurin-25.tar.gz"
+
+            if java -version 2>&1 | head -1 | grep -q '"25\.'; then
+              # Still export JAVA_HOME, so both paths leave the environment in the same state.
+              RESOLVED_HOME="$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")"
+              echo "JDK 25 already installed at ${RESOLVED_HOME}"
+              echo "export JAVA_HOME=${RESOLVED_HOME}" >> "$BASH_ENV"
+              exit 0
+            fi
+
+            # x64 is hardcoded because MachineResourceClass models no Arm variant, so a
+            # machine job cannot run on Arm without widening that type first.
+            # Resolve the latest GA of the feature release rather than pinning a build number:
+            # patch drift inside a major is harmless here, a stale pin is not. The cache key
+            # holds a major, so a pipeline that restores the cache stays on one patch anyway.
+            mkdir -p "${CACHE_DIR}"
+
+            if [ -f "${TARBALL}" ]; then
+              echo "Reusing the cached Temurin 25 archive"
+            else
+              META="$(curl --retry 3 --retry-all-errors --retry-delay 5 -fsSL \
+                "https://api.adoptium.net/v3/assets/latest/25/hotspot?os=linux&architecture=x64&image_type=jdk")"
+              JDK_URL="$(echo "${META}" | jq -r '.[0].binary.package.link')"
+              JDK_SHA="$(echo "${META}" | jq -r '.[0].binary.package.checksum')"
+
+              echo "Downloading $(echo "${META}" | jq -r '.[0].version.semver')"
+              curl --retry 3 --retry-all-errors --retry-delay 5 -fsSL "${JDK_URL}" -o "${TARBALL}"
+              # HTTPS gives transport security, not artifact provenance: verify before extracting as root.
+              echo "${JDK_SHA}  ${TARBALL}" | sha256sum -c -
+            fi
+
+            echo "Replacing $(java -version 2>&1 | head -1)"
+            sudo mkdir -p "${JDK_HOME}"
+            sudo tar -xzf "${TARBALL}" -C "${JDK_HOME}" --strip-components=1 --no-same-owner
+
+            echo "export JAVA_HOME=${JDK_HOME}" >> "$BASH_ENV"
+            echo "export PATH=${JDK_HOME}/bin:\$PATH" >> "$BASH_ENV"
+            source "$BASH_ENV"
+
+            java -version
+      - save_cache:
+          key: gravitee-api-management-v16-temurin-25
+          paths:
+            - ~/.cache/temurin
+          when: on_success
+    description: Install the JDK on machine executors, which ship an older one
+jobs:
+  job-danger-js:
+    docker:
+      - image: cimg/node:24.22.1
+    resource_class: small
+    steps:
+      - checkout
+      - cmd-install-yarn
+      - keeper/env-export:
+          secret-url: keeper://TIlcGPFq4rN5GvgnZb9hng/field/password
+          var-name: DANGER_GITHUB_API_TOKEN
+      - run:
+          name: Run Danger JS
+          command: cd .circleci/danger && yarn install && yarn run danger
+  job-setup:
+    docker:
+      - image: cimg/base:stable
+    resource_class: small
+    steps:
+      - checkout
+      - keeper/install
+      - run:
+          name: Get the Maven settings
+          command: |-
+            ksm secret notation keeper://7CgijuGiFDSLynRJt1Dm9w/custom_field/xml_azure > .gravitee.settings.xml
+
+            # An empty or truncated file would only surface later, in another job, as an unreadable
+            # settings or a 401 blamed on the credentials.
+            if ! grep -q '</settings>' .gravitee.settings.xml; then
+              echo "The Maven settings read from Keeper are empty or truncated." >&2
+              exit 1
+            fi
+      - persist_to_workspace:
+          root: .
+          paths:
+            - .gravitee.settings.xml
+  job-validate:
+    docker:
+      - image: cimg/openjdk:25.0.3
+    resource_class: large
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - cmd-restore-maven-job-cache:
+          jobName: job-validate
+      - cmd-azure-artifacts-token
+      - run:
+          name: Validate project
+          command: mvn -s .gravitee.settings.xml validate -Dgravitee.archrules.skip=true -Dskip.prettier=true --no-transfer-progress -Pall-modules -T 8
+      - run:
+          name: Validate distribution
+          command: mvn -s .gravitee.settings.xml -f gravitee-apim-distribution/pom.xml validate -nsu -Dgravitee.archrules.skip=true -Dskip.prettier=true --no-transfer-progress -Pintegration-tests-modules -T 8
+      - run:
+          name: Check the format of the changed files
+          command: bash .circleci/scripts/check-changed-files-format.sh 'master' -s .gravitee.settings.xml
+      - cmd-notify-on-failure
+      - cmd-save-maven-job-cache:
+          jobName: job-validate
+  job-build:
+    docker:
+      - image: cimg/openjdk:25.0.3-node
+    resource_class: xlarge
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - cmd-restore-maven-job-cache:
+          jobName: job-build
+      - cmd-install-yarn
+      - cmd-azure-artifacts-token
+      - run:
+          name: Build distribution
+          command: mvn -s .gravitee.settings.xml -f gravitee-apim-distribution/pom.xml clean install --no-transfer-progress -nsu -DskipTests -Dskip.validation=true -Dgravitee.archrules.skip=false -T 8 -Dbundle=dev -Pintegration-tests-modules
+          environment:
+            MAVEN_OPTS: -Xmx2048m
+      - cmd-notify-on-failure
+      - save_cache:
+          paths:
+            - ~/.m2/repository/io/gravitee/apim
+            - ~/.m2/repository/io/gravitee/gamma
+          key: gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+          when: on_success
+      - cmd-save-maven-job-cache:
+          jobName: job-build
+      - persist_to_workspace:
+          root: ./
+          paths:
+            - ./gravitee-apim-distribution/gravitee-apim-distribution-standalone/gravitee-apim-distribution-standalone-rest-api/target/distribution
+            - ./gravitee-apim-distribution/gravitee-apim-distribution-standalone/gravitee-apim-distribution-standalone-gateway/target/distribution
+  job-check-graphene-versions:
+    docker:
+      - image: cimg/node:24.22.1
+    resource_class: small
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-check-graphene-versions-{{ checksum ".circleci/ci/package-lock.json" }}
+      - run:
+          name: Install CI project dependencies
+          command: npm ci --prefer-offline --no-audit --no-fund
+          working_directory: .circleci/ci
+      - save_cache:
+          paths:
+            - .circleci/ci/node_modules
+          key: gravitee-api-management-v16-check-graphene-versions-{{ checksum ".circleci/ci/package-lock.json" }}
+      - run:
+          name: Check graphene versions across bundled Gamma modules
+          command: npx ts-node src/graphene-versions/check.ts
+          working_directory: .circleci/ci
+      - cmd-notify-on-failure
+  job-test-integration:
+    machine:
+      image: ubuntu-2204:current
+      docker_layer_caching: false
+    resource_class: medium
+    steps:
+      - checkout
+      - cmd-install-jdk
+      - attach_workspace:
+          at: .
+      - cmd-restore-maven-job-cache:
+          jobName: job-test-integration
+      - cmd-azure-artifacts-token
+      - restore_cache:
+          keys:
+            - gravitee-api-management-v16-build-apim-{{ .Environment.CIRCLE_WORKFLOW_WORKSPACE_ID }}
+      - run:
+          name: Run tests
+          command: |-
+            cd gravitee-apim-distribution/gravitee-apim-distribution-integration-tests
+            # List all tests
+            circleci tests glob "src/test/java/**/*Test.java" | sed -e 's#^src/test/java/\(.*\)\.java#\1#' | tr "/" "." > all-tests
+
+            # List all tests to run on this executor
+            cat all-tests | circleci tests split --split-by=timings --timings-type=classname --time-default=10s > tests-to-run
+
+            # Compute exclusion list (use grep to invert the include list to an exclude list)
+            cat all-tests | grep -xvf tests-to-run > /tmp/ignore_list
+
+            # Add * add the end of each line of ignore_list to also exclude all inner classes
+            sed -i 's/$/*/' /tmp/ignore_list
+
+            # Display tests to run on this executor
+            echo "Following test files will run on this executor:"
+            cat tests-to-run
+
+            # Run tests with rerunFailingTestsCount=3 because some integration tests related to RabbitMQ or Websocket are randomly failing on the CI
+            mvn --fail-fast -s ../../.gravitee.settings.xml test --no-transfer-progress -nsu -Dskip.validation=true -Dgravitee.archrules.skip=true -Dsurefire.excludesFile=/tmp/ignore_list -Dsurefire.rerunFailingTestsCount=3 -Dsurefire.exitTimeout=300
+      - run:
+          name: Save test results
+          command: |-
+            mkdir -p ~/test-results/junit/
+            find . -type f -regex ".*/target/surefire-reports/.*xml" -exec cp {} ~/test-results/junit/ \;
+          when: always
+      - cmd-notify-on-failure
+      - cmd-save-maven-job-cache:
+          jobName: job-test-integration
+      - store_test_results:
+          path: ~/test-results
+    parallelism: 3
+  job-validate-workflow-status:
+    docker:
+      - image: cimg/base:stable
+    resource_class: small
+    steps:
+      - run:
+          name: Check workflow jobs
+          command: echo "Congratulations! If you can read this, everything is OK"
+workflows:
+  pull_requests:
+    jobs:
+      - job-danger-js:
+          name: Run Danger JS
+          context:
+            - cicd-orchestrator
+      - job-setup:
+          name: Setup
+          context:
+            - cicd-orchestrator
+      - job-validate:
+          name: Validate backend
+          context:
+            - cicd-orchestrator
+          requires:
+            - Setup
+      - job-build:
+          name: Build backend
+          context:
+            - cicd-orchestrator
+          requires:
+            - Validate backend
+      - job-check-graphene-versions:
+          name: Check graphene versions
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
+      - job-test-integration:
+          name: Integration tests
+          context:
+            - cicd-orchestrator
+          requires:
+            - Build backend
+      - job-validate-workflow-status:
+          name: Validate workflow status
+          requires:
+            - Build backend
+            - Check graphene versions
+            - Integration tests
+orbs:
+  keeper: gravitee-io/keeper@0.7.4
+  slack: circleci/slack@4.12.5

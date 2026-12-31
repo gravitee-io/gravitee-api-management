@@ -138,10 +138,13 @@ jobs:
       - cmd-azure-artifacts-token
       - run:
           name: Validate project
-          command: mvn -s .gravitee.settings.xml validate -Dgravitee.archrules.skip=true --no-transfer-progress -Pall-modules -T 8
+          command: mvn -s .gravitee.settings.xml validate -Dgravitee.archrules.skip=true -Dskip.prettier=true --no-transfer-progress -Pall-modules -T 8
       - run:
           name: Validate distribution
-          command: mvn -s .gravitee.settings.xml -f gravitee-apim-distribution/pom.xml validate -nsu -Dgravitee.archrules.skip=true --no-transfer-progress -Pintegration-tests-modules -T 8
+          command: mvn -s .gravitee.settings.xml -f gravitee-apim-distribution/pom.xml validate -nsu -Dgravitee.archrules.skip=true -Dskip.prettier=true --no-transfer-progress -Pintegration-tests-modules -T 8
+      - run:
+          name: Check the format of the changed files
+          command: bash .circleci/scripts/check-changed-files-format.sh 'master' -s .gravitee.settings.xml
       - cmd-notify-on-failure
       - cmd-save-maven-job-cache:
           jobName: job-validate
