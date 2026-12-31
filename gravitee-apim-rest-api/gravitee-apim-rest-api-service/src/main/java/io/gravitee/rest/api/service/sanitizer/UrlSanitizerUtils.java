@@ -17,9 +17,9 @@ package io.gravitee.rest.api.service.sanitizer;
 
 import io.gravitee.rest.api.service.exceptions.InvalidDataException;
 import io.gravitee.rest.api.service.exceptions.UrlForbiddenException;
-import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.URI;
+import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.CustomLog;
@@ -45,8 +45,16 @@ public class UrlSanitizerUtils {
     }
 
     public static void checkAllowed(String url, List<String> whitelist, boolean allowPrivate) {
+        if (url == null || url.isBlank()) {
+            throw new InvalidDataException("Url is invalid");
+        }
         checkUrlForbiddenCharacters(url);
         checkUriSyntax(url);
+        // A missing connection host is refused even when the URL is whitelisted or private destinations are allowed:
+        // the Management API HTTP clients cannot connect to that host.
+        if (connectionHost(url) == null) {
+            throw new UrlForbiddenException();
+        }
         if (whitelist != null && !whitelist.isEmpty()) {
             if (!isWhitelisted(url, whitelist)) {
                 throw new UrlForbiddenException();
@@ -64,12 +72,50 @@ public class UrlSanitizerUtils {
             );
     }
 
+    static final HostResolver SYSTEM_RESOLVER = InetAddress::getAllByName;
+
     public static boolean isPrivate(String url) {
+        return isPrivate(url, SYSTEM_RESOLVER);
+    }
+
+    static boolean isPrivate(String url, HostResolver hostResolver) {
         try {
-            return isPrivate(Inet6Address.getByName(URI.create(url).toURL().getHost()));
+            String host = connectionHost(url);
+            if (host == null) {
+                throw new InvalidDataException("Url [" + url + "] is invalid");
+            }
+            for (InetAddress address : hostResolver.resolve(host)) {
+                if (isPrivate(address)) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (InvalidDataException e) {
+            throw e;
         } catch (Exception e) {
             throw new InvalidDataException("Url [" + url + "] is invalid");
         }
+    }
+
+    /**
+     * Host the Management API HTTP clients connect to. {@link URI#getHost()} is null when the authority is not a
+     * server-based name, and those clients then fall back to their default host.
+     */
+    private static String connectionHost(String url) {
+        try {
+            String host = URI.create(url).getHost();
+            if (host == null || host.isBlank()) {
+                return null;
+            }
+            return host;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    @FunctionalInterface
+    interface HostResolver {
+        InetAddress[] resolve(String host) throws UnknownHostException;
     }
 
     static boolean isPrivate(InetAddress inetAddress) {

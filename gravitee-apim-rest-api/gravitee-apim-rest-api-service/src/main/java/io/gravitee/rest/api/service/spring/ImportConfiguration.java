@@ -30,7 +30,7 @@ import org.springframework.core.env.Environment;
 @Configuration
 public class ImportConfiguration implements InitializingBean {
 
-    @Value("${imports.allow-from-private:true}")
+    @Value("${imports.allow-from-private:false}")
     private boolean allowImportFromPrivate;
 
     private List<String> importWhitelist;
