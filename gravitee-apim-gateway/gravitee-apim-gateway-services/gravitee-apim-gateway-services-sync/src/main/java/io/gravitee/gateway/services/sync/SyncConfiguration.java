@@ -33,8 +33,8 @@ import io.gravitee.gateway.reactive.reactor.v4.subscription.SubscriptionDispatch
 import io.gravitee.gateway.services.sync.healthcheck.SyncProcessProbe;
 import io.gravitee.gateway.services.sync.process.common.deployer.ApiProductSubscriptionRefresher;
 import io.gravitee.gateway.services.sync.process.common.deployer.DeployerFactory;
+import io.gravitee.gateway.services.sync.process.common.deployer.NoOpSubscriptionDispatcher;
 import io.gravitee.gateway.services.sync.process.common.mapper.SubscriptionMapper;
-import io.gravitee.gateway.services.sync.process.deployer.NoOpSubscriptionDispatcher;
 import io.gravitee.gateway.services.sync.process.distributed.service.DistributedSyncService;
 import io.gravitee.gateway.services.sync.process.distributed.service.NoopDistributedSyncService;
 import io.gravitee.gateway.services.sync.process.distributed.spring.DistributedSyncDisabledCondition;

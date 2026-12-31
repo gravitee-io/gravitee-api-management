@@ -18,7 +18,7 @@ package io.gravitee.gateway.services.sync;
 import io.gravitee.common.component.Lifecycle;
 import io.gravitee.gateway.api.service.Subscription;
 import io.gravitee.gateway.reactive.reactor.v4.subscription.SubscriptionDispatcher;
-import io.gravitee.gateway.services.sync.process.deployer.NoOpSubscriptionDispatcher;
+import io.gravitee.gateway.services.sync.process.common.deployer.NoOpSubscriptionDispatcher;
 import io.gravitee.gateway.services.sync.process.repository.service.PlanService;
 import io.reactivex.rxjava3.core.Completable;
 import java.util.function.Supplier;
