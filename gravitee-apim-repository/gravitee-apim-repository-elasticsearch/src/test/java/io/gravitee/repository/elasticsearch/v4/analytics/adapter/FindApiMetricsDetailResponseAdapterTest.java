@@ -163,6 +163,28 @@ class FindApiMetricsDetailResponseAdapterTest extends AbstractAdapterTest {
         }
 
         @Test
+        void should_read_the_tenant_and_leave_an_absent_content_length_null() {
+            final SearchResponse searchResponse = buildSearchHit("api-proxy-v4-metrics-with-tenant-without-content-length.json");
+
+            var result = FindApiMetricsDetailResponseAdapter.adaptFirst(searchResponse).orElseThrow();
+
+            assertThat(result.getTenant()).isEqualTo("europe");
+            assertThat(result.getRequestContentLength()).isNull();
+            assertThat(result.getResponseContentLength()).isNull();
+        }
+
+        @Test
+        void should_leave_the_tenant_and_the_content_lengths_null_when_the_document_stores_null() {
+            final SearchResponse searchResponse = buildSearchHit("api-proxy-v4-metrics-with-null-tenant-and-content-length.json");
+
+            var result = FindApiMetricsDetailResponseAdapter.adaptFirst(searchResponse).orElseThrow();
+
+            assertThat(result.getTenant()).isNull();
+            assertThat(result.getRequestContentLength()).isNull();
+            assertThat(result.getResponseContentLength()).isNull();
+        }
+
+        @Test
         void should_read_the_custom_metrics_apart_from_the_additional_metrics() {
             final SearchResponse searchResponse = buildSearchHit("api-proxy-v4-metrics-with-custom-and-additional-metrics.json");
 

@@ -626,6 +626,21 @@ class AnalyticsEngineQueryServiceImplTest {
                 assertThat(apiMetricsDetail.getEndpoint()).isEqualTo("http://endpoint.example.com/foo");
             });
         }
+
+        @Test
+        void should_map_the_tenant_and_keep_an_absent_content_length_null() {
+            when(analyticsRepository.findApiMetricsDetail(any(QueryContext.class), any())).thenReturn(
+                Optional.of(ApiMetricsDetail.builder().apiId(API_ID).requestId(REQUEST_ID).tenant("europe").build())
+            );
+
+            var result = cut.findApiMetricsDetail(GraviteeContext.getExecutionContext(), API_ID, REQUEST_ID);
+
+            assertThat(result).hasValueSatisfying(apiMetricsDetail -> {
+                assertThat(apiMetricsDetail.getTenant()).isEqualTo("europe");
+                assertThat(apiMetricsDetail.getRequestContentLength()).isNull();
+                assertThat(apiMetricsDetail.getResponseContentLength()).isNull();
+            });
+        }
     }
 
     @Nested

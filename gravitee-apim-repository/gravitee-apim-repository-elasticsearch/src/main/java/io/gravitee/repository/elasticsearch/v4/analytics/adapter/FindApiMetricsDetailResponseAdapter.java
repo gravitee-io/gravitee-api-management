@@ -18,6 +18,7 @@ package io.gravitee.repository.elasticsearch.v4.analytics.adapter;
 import static io.gravitee.repository.elasticsearch.utils.JsonNodeUtils.asFlatTextMapOrNull;
 import static io.gravitee.repository.elasticsearch.utils.JsonNodeUtils.asIntOr;
 import static io.gravitee.repository.elasticsearch.utils.JsonNodeUtils.asLongOr;
+import static io.gravitee.repository.elasticsearch.utils.JsonNodeUtils.asLongOrNull;
 import static io.gravitee.repository.elasticsearch.utils.JsonNodeUtils.asMapOrNull;
 import static io.gravitee.repository.elasticsearch.utils.JsonNodeUtils.asTextOrNull;
 
@@ -62,10 +63,11 @@ public class FindApiMetricsDetailResponseAdapter {
             .planId(coalesceText(json, "plan-id", "plan"))
             .subscriptionId(coalesceText(json, "subscription-id", "subscription"))
             .gateway(asTextOrNull(json.get("gateway")))
+            .tenant(textOrNull(json.get(RequestV2MetricsV4Fields.TENANT)))
             .status(asIntOr(json.get("status"), 0))
             .uri(asTextOrNull(json.get("uri")))
-            .requestContentLength(asLongOr(json.get("request-content-length"), 0))
-            .responseContentLength(asLongOr(json.get("response-content-length"), 0))
+            .requestContentLength(asLongOrNull(json.get(RequestV2MetricsV4Fields.REQUEST_CONTENT_LENGTH)))
+            .responseContentLength(asLongOrNull(json.get(RequestV2MetricsV4Fields.RESPONSE_CONTENT_LENGTH)))
             .remoteAddress(asTextOrNull(json.get("remote-address")))
             .user(asTextOrNull(json.get("user")))
             .gatewayLatency(coalesceLong(json, "gateway-latency-ms", "proxy-latency"))
@@ -85,6 +87,14 @@ public class FindApiMetricsDetailResponseAdapter {
             .additionalMetrics(asMapOrNull(json.get("additional-metrics")))
             .customMetrics(asFlatTextMapOrNull(json.get(RequestV2MetricsV4Fields.CUSTOM), hitId))
             .build();
+    }
+
+    private static String textOrNull(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        var text = node.asText();
+        return text.isEmpty() ? null : text;
     }
 
     private static String coalesceText(JsonNode json, String v4Field, String v2Field) {

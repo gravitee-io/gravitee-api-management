@@ -251,6 +251,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
                 .subscriptionId(metrics.getSubscriptionId())
                 .applicationId(metrics.getApplicationId())
                 .gateway(metrics.getGateway())
+                .tenant(metrics.getTenant())
                 .remoteAddress(metrics.getRemoteAddress())
                 .user(displaysEndUser ? metrics.getUser() : null)
                 .requestContentLength(metrics.getRequestContentLength())

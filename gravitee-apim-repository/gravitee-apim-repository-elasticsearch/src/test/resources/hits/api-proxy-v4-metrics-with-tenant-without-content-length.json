@@ -1,0 +1,8 @@
+{
+  "api-id": "2ebe3deb-1859-4d5b-be3d-eb1859dd5b16",
+  "request-id": "39107cc9-b8bf-4f16-907c-c9b8bf8f16fb",
+  "gateway": "b504bb7b-8b6e-426f-84bb-7b8b6e626f3f",
+  "tenant": "europe",
+  "status": 200,
+  "uri": "/v4/echo"
+}

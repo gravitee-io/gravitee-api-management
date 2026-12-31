@@ -76,6 +76,8 @@ public record LogDetail(
     String gateway,
     String gatewayHostname,
     String gatewayIp,
+    /** Tenant the handling gateway was started with. Absent when that gateway has none. */
+    String tenant,
     String remoteAddress,
     String user,
     Long requestContentLength,

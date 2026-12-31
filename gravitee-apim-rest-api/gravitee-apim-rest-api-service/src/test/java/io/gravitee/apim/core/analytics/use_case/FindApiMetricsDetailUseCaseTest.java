@@ -135,8 +135,8 @@ class FindApiMetricsDetailUseCaseTest {
         var host = "request.host.example.com";
         var uri = "/example/api";
         var status = 200;
-        var requestContentLength = 100;
-        var responseContentLength = 200;
+        var requestContentLength = 100L;
+        var responseContentLength = 200L;
         var gatewayLatency = 300;
         var gatewayResponseTime = 400;
         var endpointResponseTime = 100;
@@ -290,6 +290,22 @@ class FindApiMetricsDetailUseCaseTest {
                 Map.entry(NativeApiMetricKeys.PRINCIPAL, "User:alice")
             )
         );
+    }
+
+    @Test
+    void should_report_zero_when_the_metrics_detail_has_no_content_length() {
+        applicationCrudServiceInMemory.initWith(List.of(BaseApplicationEntity.builder().id(APP_ID).name("app-name").build()));
+        planCrudServiceInMemory.initWith(
+            List.of(fixtures.core.model.PlanFixtures.aPlanHttpV4().toBuilder().id(PLAN_ID).name("plan-name").build())
+        );
+        fakeAnalyticsQueryService.apiMetricsDetail = ApiMetricsDetail.builder().apiId(API_ID).requestId(REQUEST_ID).build();
+
+        var result = useCase.execute(GraviteeContext.getExecutionContext(), new FindApiMetricsDetailUseCase.Input(API_ID, REQUEST_ID));
+
+        assertThat(result.apiMetricsDetail()).hasValueSatisfying(apiMetricsDetail -> {
+            assertThat(apiMetricsDetail.getRequestContentLength()).isZero();
+            assertThat(apiMetricsDetail.getResponseContentLength()).isZero();
+        });
     }
 
     private static ApiMetricsDetail aNativeConnectionMetricsDetail() {

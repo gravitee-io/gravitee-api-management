@@ -1405,7 +1405,7 @@ class AnalyticsElasticsearchRepositoryTest extends AbstractElasticsearchReposito
                     .hasFieldOrPropertyWithValue("gateway", "2c99d50d-d318-42d3-99d5-0dd31862d3d2")
                     .hasFieldOrPropertyWithValue("uri", "/jgi-message-logs-kafka/")
                     .hasFieldOrPropertyWithValue("status", 404)
-                    .hasFieldOrPropertyWithValue("requestContentLength", 0L)
+                    .hasFieldOrPropertyWithValue("requestContentLength", null)
                     .hasFieldOrPropertyWithValue("responseContentLength", 41L)
                     .hasFieldOrPropertyWithValue("remoteAddress", "127.0.0.1")
                     .hasFieldOrPropertyWithValue("method", HttpMethod.GET)
