@@ -90,6 +90,7 @@ public class ApplicationsResourceTest extends AbstractResourceTest {
         void setUp() {
             target = rootTarget().path("/_import/crd");
             applicationCrudService.reset();
+            applicationCRDDomainService.reset();
             reset(applicationRepository);
             reset(parameterService);
             when(
@@ -361,6 +362,38 @@ public class ApplicationsResourceTest extends AbstractResourceTest {
 
                 soft.assertThat(applicationCrudService.storage()).isEmpty();
             });
+        }
+
+        @Test
+        void should_return_an_id_already_used_error_in_status_without_saving_if_dry_run() {
+            givenAnApplicationOfAnotherEnvironment("app-id");
+
+            var crdStatus = doImport("/crd/application/simple-app-with-client-id.json", true);
+
+            SoftAssertions.assertSoftly(soft -> {
+                soft.assertThat(crdStatus.getErrors().severe()).containsExactly("Application id [app-id] cannot be used.");
+                soft.assertThat(applicationCRDDomainService.storage()).isEmpty();
+            });
+        }
+
+        @Test
+        void should_return_400_without_saving_when_the_id_is_already_used() {
+            givenAnApplicationOfAnotherEnvironment("app-id");
+
+            try (var response = target.request().put(Entity.json(readJSON("/crd/application/simple-app-with-client-id.json")))) {
+                SoftAssertions.assertSoftly(soft -> {
+                    soft.assertThat(response.getStatus()).isEqualTo(400);
+                    soft.assertThat(response.readEntity(String.class)).contains("Application id [app-id] cannot be used.");
+                    soft.assertThat(applicationCRDDomainService.storage()).isEmpty();
+                });
+            }
+        }
+
+        private void givenAnApplicationOfAnotherEnvironment(String id) {
+            var application = new BaseApplicationEntity();
+            application.setId(id);
+            application.setEnvironmentId("environment-2");
+            applicationCrudService.initWith(List.of(application));
         }
 
         private ApplicationCRDStatus doImport(String crdResource, boolean dryRun) {

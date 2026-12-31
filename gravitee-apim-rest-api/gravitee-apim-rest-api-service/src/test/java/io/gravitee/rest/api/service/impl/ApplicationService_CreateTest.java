@@ -16,6 +16,7 @@
 package io.gravitee.rest.api.service.impl;
 
 import static io.gravitee.repository.management.model.Application.METADATA_CLIENT_ID;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
@@ -44,20 +45,29 @@ import io.gravitee.repository.management.model.ApplicationStatus;
 import io.gravitee.repository.management.model.ApplicationType;
 import io.gravitee.rest.api.model.ApplicationEntity;
 import io.gravitee.rest.api.model.GroupEntity;
+import io.gravitee.rest.api.model.MembershipMemberType;
+import io.gravitee.rest.api.model.MembershipReferenceType;
 import io.gravitee.rest.api.model.NewApplicationEntity;
 import io.gravitee.rest.api.model.UserEntity;
 import io.gravitee.rest.api.model.application.ApplicationSettings;
 import io.gravitee.rest.api.model.application.OAuthClientSettings;
 import io.gravitee.rest.api.model.application.SimpleApplicationSettings;
 import io.gravitee.rest.api.model.application.TlsSettings;
+import io.gravitee.rest.api.model.clientcertificate.CreateClientCertificate;
 import io.gravitee.rest.api.model.configuration.application.ApplicationGrantTypeEntity;
 import io.gravitee.rest.api.model.configuration.application.ApplicationTypeEntity;
 import io.gravitee.rest.api.model.parameters.Key;
 import io.gravitee.rest.api.model.parameters.ParameterReferenceType;
+import io.gravitee.rest.api.model.permissions.RoleScope;
+import io.gravitee.rest.api.model.permissions.SystemRole;
+import io.gravitee.rest.api.service.ApiKeyService;
+import io.gravitee.rest.api.service.ApplicationAlertService;
 import io.gravitee.rest.api.service.AuditService;
+import io.gravitee.rest.api.service.GenericNotificationConfigService;
 import io.gravitee.rest.api.service.GroupService;
 import io.gravitee.rest.api.service.MembershipService;
 import io.gravitee.rest.api.service.ParameterService;
+import io.gravitee.rest.api.service.SubscriptionService;
 import io.gravitee.rest.api.service.UserService;
 import io.gravitee.rest.api.service.common.ExecutionContext;
 import io.gravitee.rest.api.service.common.GraviteeContext;
@@ -73,6 +83,7 @@ import io.gravitee.rest.api.service.exceptions.ClientCertificateEmptyException;
 import io.gravitee.rest.api.service.exceptions.ClientCertificateInvalidException;
 import io.gravitee.rest.api.service.exceptions.ClientIdAlreadyExistsException;
 import io.gravitee.rest.api.service.exceptions.InvalidApplicationApiKeyModeException;
+import io.gravitee.rest.api.service.exceptions.TechnicalManagementException;
 import io.gravitee.rest.api.service.impl.configuration.application.registration.client.register.ClientRegistrationResponse;
 import java.util.Arrays;
 import java.util.Collections;
@@ -80,6 +91,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import lombok.SneakyThrows;
 import org.assertj.core.api.Assertions;
@@ -143,6 +155,18 @@ public class ApplicationService_CreateTest {
 
     @Mock
     private ClientCertificateCrudService clientCertificateCrudService;
+
+    @Mock
+    private SubscriptionService subscriptionService;
+
+    @Mock
+    private ApiKeyService apiKeyService;
+
+    @Mock
+    private ApplicationAlertService applicationAlertService;
+
+    @Mock
+    private GenericNotificationConfigService genericNotificationConfigService;
 
     @Mock
     private ClientCertificateValidationDomainService clientCertificateValidationDomainService;
@@ -785,5 +809,110 @@ public class ApplicationService_CreateTest {
                 );
         }
         verify(applicationRepository, never()).create(any());
+    }
+
+    @Test
+    public void should_not_store_certificates_when_the_application_insert_fails() throws TechnicalException {
+        when(newApplication.getSettings()).thenReturn(settingsWithCertificates("cert-1", "cert-2"));
+        when(newApplication.getName()).thenReturn(APPLICATION_NAME);
+        when(groupService.findByEvent(eq(GraviteeContext.getCurrentEnvironment()), any())).thenReturn(Collections.emptySet());
+        when(applicationConverter.toApplication(any(NewApplicationEntity.class))).thenCallRealMethod();
+        when(applicationRepository.create(any())).thenThrow(new TechnicalException("insert failed"));
+
+        ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        assertThatThrownBy(() -> applicationService.create(executionContext, newApplication, USER_NAME)).isInstanceOf(
+            TechnicalManagementException.class
+        );
+        verify(applicationRepository).create(any());
+        verify(clientCertificateCrudService, never()).create(any(), any());
+    }
+
+    @Test
+    public void should_not_insert_the_application_when_a_certificate_is_invalid() throws TechnicalException {
+        when(newApplication.getSettings()).thenReturn(settingsWithCertificates("cert-1", "cert-2"));
+        when(newApplication.getName()).thenReturn(APPLICATION_NAME);
+        when(groupService.findByEvent(eq(GraviteeContext.getCurrentEnvironment()), any())).thenReturn(Collections.emptySet());
+        when(applicationConverter.toApplication(any(NewApplicationEntity.class))).thenCallRealMethod();
+        when(clientCertificateValidationDomainService.validateForCreation(any(), any()))
+            .thenReturn(VALID_CERT_INFO)
+            .thenThrow(new ClientCertificateAuthorityException());
+
+        ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        assertThatThrownBy(() -> applicationService.create(executionContext, newApplication, USER_NAME)).isInstanceOf(
+            ClientCertificateAuthorityException.class
+        );
+        verify(applicationRepository, never()).create(any());
+        verify(clientCertificateCrudService, never()).create(any(), any());
+    }
+
+    @Test
+    public void should_keep_an_application_created_with_a_given_id_when_storing_a_certificate_fails() throws TechnicalException {
+        var storeFailure = givenAnApplicationWhoseSecondCertificateIsNotStored();
+        when(newApplication.getId()).thenReturn("app-id");
+
+        ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        assertThatThrownBy(() -> applicationService.create(executionContext, newApplication, USER_NAME)).isSameAs(storeFailure);
+        verify(membershipService).addRoleToMemberOnReference(
+            executionContext,
+            new MembershipService.MembershipReference(MembershipReferenceType.APPLICATION, "app-id"),
+            new MembershipService.MembershipMember(USER_NAME, null, MembershipMemberType.USER),
+            new MembershipService.MembershipRole(RoleScope.APPLICATION, SystemRole.PRIMARY_OWNER.name())
+        );
+        verify(applicationRepository, never()).update(any());
+        verify(clientCertificateCrudService, never()).deleteByApplicationId(any());
+    }
+
+    @Test
+    public void should_archive_an_application_created_with_a_generated_id_when_storing_a_certificate_fails() throws TechnicalException {
+        var storeFailure = givenAnApplicationWhoseSecondCertificateIsNotStored();
+        when(applicationRepository.findById("app-id")).thenReturn(Optional.of(application));
+
+        ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        assertThatThrownBy(() -> applicationService.create(executionContext, newApplication, USER_NAME)).isSameAs(storeFailure);
+        verify(application).setStatus(ApplicationStatus.ARCHIVED);
+        verify(applicationRepository).update(application);
+        verify(clientCertificateCrudService).deleteByApplicationId("app-id");
+    }
+
+    @Test
+    public void should_return_the_storage_error_when_the_application_cannot_be_archived() throws TechnicalException {
+        var storeFailure = givenAnApplicationWhoseSecondCertificateIsNotStored();
+        var archiveFailure = new TechnicalException("archive failed");
+        when(applicationRepository.findById("app-id")).thenThrow(archiveFailure);
+
+        ExecutionContext executionContext = GraviteeContext.getExecutionContext();
+        assertThatThrownBy(() -> applicationService.create(executionContext, newApplication, USER_NAME))
+            .isSameAs(storeFailure)
+            .satisfies(error -> assertThat(error.getSuppressed()).singleElement().extracting(Throwable::getCause).isSameAs(archiveFailure));
+    }
+
+    private TechnicalManagementException givenAnApplicationWhoseSecondCertificateIsNotStored() throws TechnicalException {
+        when(newApplication.getSettings()).thenReturn(settingsWithCertificates("cert-1", "cert-2"));
+        when(newApplication.getName()).thenReturn(APPLICATION_NAME);
+        when(groupService.findByEvent(eq(GraviteeContext.getCurrentEnvironment()), any())).thenReturn(Collections.emptySet());
+        when(applicationConverter.toApplication(any(NewApplicationEntity.class))).thenCallRealMethod();
+        when(application.getId()).thenReturn("app-id");
+        when(applicationRepository.create(any())).thenReturn(application);
+        when(userService.findById(GraviteeContext.getExecutionContext(), USER_NAME)).thenReturn(mock(UserEntity.class));
+        var storeFailure = new TechnicalManagementException("certificate not stored");
+        when(clientCertificateCrudService.create(eq("app-id"), any())).thenReturn(null).thenThrow(storeFailure);
+        return storeFailure;
+    }
+
+    private static ApplicationSettings settingsWithCertificates(String... certificateNames) {
+        ApplicationSettings settings = new ApplicationSettings();
+        SimpleApplicationSettings clientSettings = new SimpleApplicationSettings();
+        clientSettings.setClientId(CLIENT_ID);
+        settings.setApp(clientSettings);
+        settings.setTls(
+            TlsSettings.builder()
+                .clientCertificates(
+                    Arrays.stream(certificateNames)
+                        .map(name -> new CreateClientCertificate(name, null, null, VALID_PEM))
+                        .toList()
+                )
+                .build()
+        );
+        return settings;
     }
 }
