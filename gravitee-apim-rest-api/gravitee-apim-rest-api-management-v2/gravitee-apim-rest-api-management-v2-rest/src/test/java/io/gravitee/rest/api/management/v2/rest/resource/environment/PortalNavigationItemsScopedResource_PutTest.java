@@ -15,7 +15,7 @@
  */
 package io.gravitee.rest.api.management.v2.rest.resource.environment;
 
-class PortalNavigationItemsScopedResource_PutTest extends PortalNavigationItemResource_PutTest {
+class PortalNavigationItemsScopedResource_PutTest extends PortalNavigationItemsResource_PutTest {
 
     @Override
     protected String contextPath() {

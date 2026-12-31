@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.gravitee.gateway.services.sync.process.deployer;
+package io.gravitee.gateway.services.sync.process.common.deployer;
 
 import io.gravitee.common.component.Lifecycle;
 import io.gravitee.gateway.api.service.Subscription;

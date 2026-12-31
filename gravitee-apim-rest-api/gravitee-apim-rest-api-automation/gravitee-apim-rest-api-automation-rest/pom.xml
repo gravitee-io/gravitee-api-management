@@ -232,6 +232,7 @@
                     <supportingFilesToGenerate>JSON.java,RFC3339DateFormat.java,AbstractOpenApiSchema.java,ApiException.java</supportingFilesToGenerate>
                     <reservedWordsMappings>configuration=configuration</reservedWordsMappings>
                     <configOptions>
+                        <hideGenerationTimestamp>true</hideGenerationTimestamp>
                         <dateLibrary>java8</dateLibrary>
                         <enumPropertyNaming>legacy</enumPropertyNaming>
                         <useBeanValidation>true</useBeanValidation>

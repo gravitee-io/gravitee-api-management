@@ -104,6 +104,7 @@
 					<reservedWordsMappings>configuration=configuration</reservedWordsMappings>
                     <importMappings>Interval=io.gravitee.rest.api.management.v2.rest.model.analytics.engine.CustomInterval</importMappings>
 					<configOptions>
+						<hideGenerationTimestamp>true</hideGenerationTimestamp>
 						<dateLibrary>java8</dateLibrary>
                         <enumPropertyNaming>legacy</enumPropertyNaming>
 						<useBeanValidation>true</useBeanValidation>

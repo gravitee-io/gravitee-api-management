@@ -209,6 +209,7 @@
                     <generateSupportingFiles>true</generateSupportingFiles>
                     <supportingFilesToGenerate>JSON.java,RFC3339DateFormat.java,AbstractOpenApiSchema.java,ApiException.java</supportingFilesToGenerate>
                     <configOptions>
+                        <hideGenerationTimestamp>true</hideGenerationTimestamp>
                         <dateLibrary>java8</dateLibrary>
                         <useBeanValidation>true</useBeanValidation>
                     </configOptions>
