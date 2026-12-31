@@ -706,6 +706,91 @@ class ObservabilityLogsDataPortAdapterTest {
             adapter.searchLogs(ORG, ENV, query);
 
             assertThat(captureSearchFilters().endpoint()).isEqualTo("https://backend.example.com");
+            assertThat(captureSearchFilters().uri()).isNull();
+        }
+
+        @Test
+        void should_translate_one_consumer_address_as_a_dimension() {
+            stubEmptySearchResult();
+            var query = queryWith(new FilterCondition("CONSUMER_IP", FilterOperator.EQ, List.of("10.0.0.8")));
+
+            adapter.searchLogs(ORG, ENV, query);
+
+            assertThat(captureSearchFilters().dimensions()).containsExactly(
+                new SearchLogsFilters.DimensionCondition(
+                    "CONSUMER_IP",
+                    SearchLogsFilters.DimensionCondition.Operator.EQ,
+                    List.of("10.0.0.8")
+                )
+            );
+            assertThat(captureSearchFilters().uri()).isNull();
+            assertThat(captureSearchFilters().endpoint()).isNull();
+        }
+
+        @Test
+        void should_translate_several_consumer_addresses_as_one_dimension() {
+            stubEmptySearchResult();
+            var query = queryWith(new FilterCondition("CONSUMER_IP", FilterOperator.IN, List.of("10.0.0.8", "10.0.0.9")));
+
+            adapter.searchLogs(ORG, ENV, query);
+
+            assertThat(captureSearchFilters().dimensions()).containsExactly(
+                new SearchLogsFilters.DimensionCondition(
+                    "CONSUMER_IP",
+                    SearchLogsFilters.DimensionCondition.Operator.IN,
+                    List.of("10.0.0.8", "10.0.0.9")
+                )
+            );
+            assertThat(captureSearchFilters().uri()).isNull();
+            assertThat(captureSearchFilters().endpoint()).isNull();
+        }
+
+        @Test
+        void should_translate_an_http_path_as_an_exact_dimension() {
+            stubEmptySearchResult();
+            var query = queryWith(new FilterCondition("HTTP_PATH", FilterOperator.EQ, List.of("/orders")));
+
+            adapter.searchLogs(ORG, ENV, query);
+
+            assertThat(captureSearchFilters().dimensions()).containsExactly(
+                new SearchLogsFilters.DimensionCondition("HTTP_PATH", SearchLogsFilters.DimensionCondition.Operator.EQ, List.of("/orders"))
+            );
+            assertThat(captureSearchFilters().uri()).isNull();
+            assertThat(captureSearchFilters().endpoint()).isNull();
+        }
+
+        @Test
+        void should_translate_the_other_dashboard_dimensions() {
+            stubEmptySearchResult();
+            var query = queryWith(
+                new FilterCondition("HOST", FilterOperator.EQ, List.of("api.example.com")),
+                new FilterCondition("HTTP_PATH_MAPPING", FilterOperator.IN, List.of("/orders/:id")),
+                new FilterCondition("GEO_IP_COUNTRY", FilterOperator.EQ, List.of("FR")),
+                new FilterCondition("GEO_IP_REGION", FilterOperator.EQ, List.of("IDF")),
+                new FilterCondition("GEO_IP_CITY", FilterOperator.EQ, List.of("Paris")),
+                new FilterCondition("GEO_IP_CONTINENT", FilterOperator.EQ, List.of("EU")),
+                new FilterCondition("HTTP_USER_AGENT_OS_NAME", FilterOperator.EQ, List.of("Linux")),
+                new FilterCondition("HTTP_USER_AGENT_DEVICE", FilterOperator.EQ, List.of("Other")),
+                new FilterCondition("GATEWAY", FilterOperator.EQ, List.of("gw-1"))
+            );
+
+            adapter.searchLogs(ORG, ENV, query);
+
+            assertThat(captureSearchFilters().uri()).isNull();
+            assertThat(captureSearchFilters().endpoint()).isNull();
+            assertThat(captureSearchFilters().dimensions())
+                .extracting(SearchLogsFilters.DimensionCondition::name)
+                .containsExactly(
+                    "HOST",
+                    "HTTP_PATH_MAPPING",
+                    "GEO_IP_COUNTRY",
+                    "GEO_IP_REGION",
+                    "GEO_IP_CITY",
+                    "GEO_IP_CONTINENT",
+                    "HTTP_USER_AGENT_OS_NAME",
+                    "HTTP_USER_AGENT_DEVICE",
+                    "GATEWAY"
+                );
         }
 
         @Test
@@ -727,6 +812,103 @@ class ObservabilityLogsDataPortAdapterTest {
 
             assertThat(captureSearchFilters().endpoint()).isEqualTo("https://backend.example.com");
         }
+
+        @Test
+        void should_reject_a_blank_dimension_the_way_payload_does() {
+            var query = queryWith(new FilterCondition("CONSUMER_IP", FilterOperator.EQ, List.of("   ")));
+
+            assertThatThrownBy(() -> adapter.searchLogs(ORG, ENV, query))
+                .isInstanceOf(UnsupportedObservabilityFilterException.class)
+                .hasMessageContaining("non-blank");
+            verifyNoInteractions(connectionLogsCrudService);
+        }
+
+        @Test
+        void should_reject_a_consumer_ip_that_is_not_an_address() {
+            var query = queryWith(new FilterCondition("CONSUMER_IP", FilterOperator.EQ, List.of("10.0.0")));
+
+            assertThatThrownBy(() -> adapter.searchLogs(ORG, ENV, query))
+                .isInstanceOf(UnsupportedObservabilityFilterException.class)
+                .hasMessageContaining("is not an IP address")
+                .extracting(ex -> ((UnsupportedObservabilityFilterException) ex).getTechnicalCode())
+                .isEqualTo("observability.filter.invalid_ip_address");
+            verifyNoInteractions(connectionLogsCrudService);
+        }
+
+        @Test
+        void should_translate_an_ipv6_consumer_address_as_a_dimension() {
+            stubEmptySearchResult();
+            var query = queryWith(new FilterCondition("CONSUMER_IP", FilterOperator.EQ, List.of("2001:db8::1")));
+
+            adapter.searchLogs(ORG, ENV, query);
+
+            assertThat(captureSearchFilters().dimensions()).containsExactly(
+                new SearchLogsFilters.DimensionCondition(
+                    "CONSUMER_IP",
+                    SearchLogsFilters.DimensionCondition.Operator.EQ,
+                    List.of("2001:db8::1")
+                )
+            );
+        }
+
+        @Test
+        void should_reject_a_zone_suffixed_consumer_ip() {
+            var query = queryWith(new FilterCondition("CONSUMER_IP", FilterOperator.EQ, List.of("fe80::1%eth0")));
+
+            assertThatThrownBy(() -> adapter.searchLogs(ORG, ENV, query))
+                .isInstanceOf(UnsupportedObservabilityFilterException.class)
+                .extracting(ex -> ((UnsupportedObservabilityFilterException) ex).getTechnicalCode())
+                .isEqualTo("observability.filter.invalid_ip_address");
+            verifyNoInteractions(connectionLogsCrudService);
+        }
+
+        @Test
+        void should_keep_a_dimension_value_when_a_blank_value_comes_first() {
+            stubEmptySearchResult();
+            var query = queryWith(new FilterCondition("CONSUMER_IP", FilterOperator.EQ, List.of("", "10.0.0.8")));
+
+            adapter.searchLogs(ORG, ENV, query);
+
+            assertThat(captureSearchFilters().dimensions()).containsExactly(
+                new SearchLogsFilters.DimensionCondition(
+                    "CONSUMER_IP",
+                    SearchLogsFilters.DimensionCondition.Operator.EQ,
+                    List.of("10.0.0.8")
+                )
+            );
+        }
+
+        @Test
+        void should_drop_blank_values_from_an_in_dimension() {
+            stubEmptySearchResult();
+            var query = queryWith(new FilterCondition("HOST", FilterOperator.IN, List.of("", "api.example.com", "   ")));
+
+            adapter.searchLogs(ORG, ENV, query);
+
+            assertThat(captureSearchFilters().dimensions()).containsExactly(
+                new SearchLogsFilters.DimensionCondition(
+                    "HOST",
+                    SearchLogsFilters.DimensionCondition.Operator.IN,
+                    List.of("api.example.com")
+                )
+            );
+        }
+    }
+
+    /**
+     * {@link ObservabilityLogsDataPortAdapter#LOG_DIMENSIONS} must stay aligned with the catalog.
+     * A missing switch arm is caught by {@link #every_connection_logs_filter_should_change_the_search_filters},
+     * which fails when a LOGS filter neither changes {@code SearchLogsFilters} nor refuses.
+     */
+    @Test
+    void log_dimension_allowlist_should_stay_on_logs_in_the_catalog() {
+        SoftAssertions softly = new SoftAssertions();
+        for (String name : ObservabilityLogsDataPortAdapter.LOG_DIMENSIONS) {
+            var filter = StaticFilters.valueOf(name);
+            softly.assertThat(filter.toSpec().signals()).as("%s must stay on logs", name).contains(Signal.LOGS, Signal.ANALYTICS);
+        }
+        softly.assertThat(ObservabilityLogsDataPortAdapter.LOG_DIMENSIONS).doesNotContain("ZONE");
+        softly.assertAll();
     }
 
     /**
@@ -1297,6 +1479,7 @@ class ObservabilityLogsDataPortAdapterTest {
             case HTTP_STATUS -> "200";
             case HTTP_GATEWAY_RESPONSE_TIME -> "10";
             case ENDPOINT -> "https://backend.example.com";
+            case CONSUMER_IP -> "10.0.0.8";
             default -> "sample";
         };
     }

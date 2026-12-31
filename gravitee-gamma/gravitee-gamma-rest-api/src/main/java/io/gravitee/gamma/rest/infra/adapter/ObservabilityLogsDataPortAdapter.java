@@ -64,6 +64,7 @@ import io.gravitee.gamma.rest.core.observability.logs.model.MessageLog;
 import io.gravitee.gamma.rest.core.observability.logs.model.MessageLogsPage;
 import io.gravitee.gamma.rest.core.observability.logs.port.service_provider.ObservabilityLogsDataPort;
 import io.gravitee.repository.analytics.engine.api.query.HttpStatusCodeGroups;
+import io.gravitee.repository.log.v4.model.connection.IpAddressLiterals;
 import io.gravitee.repository.log.v4.model.connection.NativeApiMetricKeys;
 import io.gravitee.repository.log.v4.model.connection.NativeFailureOriginRules;
 import io.gravitee.rest.api.model.BaseApplicationEntity;
@@ -116,6 +117,25 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
      * ({@code ConnectionLogAdapter.MCP_PROXY_METHOD_KEY}), repeated here so the detail agrees with its row.
      */
     private static final String MCP_PROXY_METHOD_KEY = "keyword_mcp-proxy_method";
+
+    /**
+     * Dashboard dimensions the logs search matches exactly, on the same field the analytics search reads.
+     * The name is carried through; this module does not resolve it to a document field.
+     */
+    /** Visible for tests that pin this allowlist against the catalog. */
+    static final Set<String> LOG_DIMENSIONS = Set.of(
+        StaticFilters.CONSUMER_IP.filterName(),
+        StaticFilters.HTTP_PATH.filterName(),
+        StaticFilters.HTTP_PATH_MAPPING.filterName(),
+        StaticFilters.HOST.filterName(),
+        StaticFilters.GEO_IP_COUNTRY.filterName(),
+        StaticFilters.GEO_IP_REGION.filterName(),
+        StaticFilters.GEO_IP_CITY.filterName(),
+        StaticFilters.GEO_IP_CONTINENT.filterName(),
+        StaticFilters.HTTP_USER_AGENT_OS_NAME.filterName(),
+        StaticFilters.HTTP_USER_AGENT_DEVICE.filterName(),
+        StaticFilters.GATEWAY.filterName()
+    );
 
     /**
      * Inclusive HTTP status bounds, sourced from the unified catalog ({@link StaticFilters#HTTP_STATUS})
@@ -447,6 +467,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
         Set<String> nativePrincipals = new HashSet<>();
         String uri = null;
         String endpoint = null;
+        List<SearchLogsFilters.DimensionCondition> dimensions = new ArrayList<>();
         List<Range> responseTimeRanges = new ArrayList<>();
         var responseTimeAccumulator = new NumericRangeAccumulator<Long>("HTTP_GATEWAY_RESPONSE_TIME");
         List<SearchLogsFilters.AdditionalMetricCondition> additionalMetrics = new ArrayList<>();
@@ -513,7 +534,13 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
                         .findFirst()
                         .orElse(null);
                 }
-                default -> additionalMetrics.add(toAdditionalMetricCondition(condition, values));
+                default -> {
+                    if (LOG_DIMENSIONS.contains(condition.name())) {
+                        dimensions.add(toDimensionCondition(condition, values));
+                    } else {
+                        additionalMetrics.add(toAdditionalMetricCondition(condition, values));
+                    }
+                }
             }
         }
 
@@ -557,11 +584,42 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
         builder.tenants(tenants);
         builder.uri(uri);
         builder.endpoint(endpoint);
+        builder.dimensions(dimensions);
         builder.bodyText(bodyText);
         builder.responseTimeRanges(responseTimeRanges);
         builder.additionalMetrics(additionalMetrics);
 
         return builder.build();
+    }
+
+    private static SearchLogsFilters.DimensionCondition toDimensionCondition(FilterCondition condition, List<String> values) {
+        if (values.isEmpty()) {
+            throw UnsupportedObservabilityFilterException.blankValue(condition.name());
+        }
+        if (values.stream().allMatch(value -> value == null || value.isBlank())) {
+            throw UnsupportedObservabilityFilterException.blankValue(condition.name());
+        }
+        var nonBlank = values
+            .stream()
+            .filter(value -> value != null && !value.isBlank())
+            .toList();
+        if (StaticFilters.CONSUMER_IP.filterName().equals(condition.name())) {
+            nonBlank
+                .stream()
+                .filter(value -> !IpAddressLiterals.isLiteral(value))
+                .findFirst()
+                .ifPresent(value -> {
+                    throw UnsupportedObservabilityFilterException.invalidIpAddress(condition.name(), value);
+                });
+        }
+        var operator = switch (condition.operator()) {
+            case EQ -> SearchLogsFilters.DimensionCondition.Operator.EQ;
+            case IN -> SearchLogsFilters.DimensionCondition.Operator.IN;
+            default -> throw new IllegalStateException(
+                "Operator " + condition.operator() + " should have been rejected by filter validation"
+            );
+        };
+        return new SearchLogsFilters.DimensionCondition(condition.name(), operator, nonBlank);
     }
 
     private SearchLogsFilters.AdditionalMetricCondition toAdditionalMetricCondition(FilterCondition condition, List<String> values) {

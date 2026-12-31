@@ -39,18 +39,18 @@ import java.util.Set;
  * gateway response time is {@code HTTP_GATEWAY_RESPONSE_TIME} (not the logs-side {@code RESPONSE_TIME})
  * and the MCP method is {@code MCP_PROXY_METHOD} (not {@code MCP_METHOD}).
  *
- * <p>Request-path filtering is <b>two filters, one per signal</b>, because they read two different
- * fields: {@link #HTTP_PATH} is ANALYTICS and reads {@code path-info}, the path after the context path
- * without the query string; {@link #URI} is LOGS and reads {@code uri}, the whole request target. A concrete URI
- * is a poor analytics dimension anyway — the query string splits every path into many buckets. {@link #URI} matches
- * by prefix: in its value {@code *} matches any sequence, {@code ?} any single character and {@code \} escapes the
+ * <p>Request-path filtering is two filters, because they read two different fields. {@link #HTTP_PATH} is on
+ * logs and analytics and reads {@code path-info}, the path after the context path without the query string,
+ * matched exactly. {@link #URI} is logs only and reads {@code uri}, the whole request target. A concrete URI is a
+ * poor analytics dimension anyway — the query string splits every path into many buckets. {@link #URI} matches by
+ * prefix: in its value {@code *} matches any sequence, {@code ?} any single character and {@code \} escapes the
  * next one. {@link #ENDPOINT} is also a prefix, but a literal one: {@code *}, {@code ?} and {@code \} are ordinary
  * characters. A path or a query matches both the form without a port and the default-port form
  * dynamic routing stores, and a fragment is ignored. A host copied with only the default port also
  * matches the bare host exactly. It is offered for HTTP proxy only.
- * {@link #HTTP_PATH_MAPPING} is ANALYTICS and reads {@code mapped-path}, the path-mapping template the
- * gateway writes for a request that matched a mapping and passed security: a request that matched none, or was
- * rejected by security (401, 403), has no value.
+ * {@link #HTTP_PATH_MAPPING} is on logs and analytics and reads {@code mapped-path}, the path-mapping
+ * template the gateway writes for a request that matched a mapping and passed security: a request that
+ * matched none, or was rejected by security (401, 403), has no value.
  *
  * <p>Operators advertised here are restricted to what the v4 analytics/logs engines actually
  * translate today: {@code EQ, IN} for KEYWORD/ENUM and for the identifier-shaped STRING filters
@@ -81,7 +81,7 @@ public enum StaticFilters {
     // scoping this to HTTP left the filter unlistable there — its values endpoint answers "filter not
     // found", so the picker on an LLM dashboard came back empty.
     API_PRODUCT("API Product", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.LOGS_ANALYTICS, Defs.HTTP_LLM_MCP_A2A),
-    GATEWAY("Gateway", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.ANALYTICS, Defs.HTTP_CONNECTION_KINDS_EDGE),
+    GATEWAY("Gateway", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.LOGS_ANALYTICS, Defs.HTTP_CONNECTION_KINDS_EDGE),
     TENANT("Tenant", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.LOGS_ANALYTICS, Defs.GATEWAY_TYPES),
     ZONE("Zone", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.ANALYTICS, Defs.HTTP_CONNECTION_KINDS_EDGE),
 
@@ -110,16 +110,14 @@ public enum StaticFilters {
         Defs.LOGS_ANALYTICS,
         Defs.HTTP_CONNECTION_KINDS
     ),
-    // Two fields, two names, one signal each — see the class javadoc. Advertising one of them on
-    // both signals would make the same filter match the path on a dashboard and the full request URI
-    // in the logs.
-    HTTP_PATH("HTTP Path", FilterType.STRING, Defs.EQ_ONLY, null, null, Defs.ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
+    // Exact path after the context path, on logs and analytics. URI stays logs-only: it is the whole request target.
+    HTTP_PATH("HTTP Path", FilterType.STRING, Defs.EQ_ONLY, null, null, Defs.LOGS_ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
     // AuthZ APIs write mapped-path too, but the engine ignores it on the AuthZ decision metrics and empties the operation/search ones.
-    HTTP_PATH_MAPPING("Path mapping", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
+    HTTP_PATH_MAPPING("Path mapping", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.LOGS_ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
     URI("Request URI", FilterType.STRING, Defs.STARTS_WITH_ONLY, null, null, Defs.LOGS, Defs.HTTP_CONNECTION_KINDS),
     // Absolute backend URI. HTTP proxy only until the other connectors are confirmed to record it.
     ENDPOINT("Endpoint", FilterType.STRING, Defs.STARTS_WITH_ONLY, null, null, Defs.LOGS, Defs.HTTP_PROXY),
-    HOST("Host", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
+    HOST("Host", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.LOGS_ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
     HTTP_GATEWAY_RESPONSE_TIME(
         "Gateway Response Time",
         FilterType.NUMBER,
@@ -141,14 +139,22 @@ public enum StaticFilters {
     ),
     HTTP_REQUEST_CONTENT_LENGTH("Request Size", FilterType.NUMBER, Defs.NUMBER_OPS, null, null, Defs.ANALYTICS, Defs.HTTP_LLM_MCP_A2A),
     HTTP_RESPONSE_CONTENT_LENGTH("Response Size", FilterType.NUMBER, Defs.NUMBER_OPS, null, null, Defs.ANALYTICS, Defs.HTTP_LLM_MCP_A2A),
-    GEO_IP_COUNTRY("Country", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
-    GEO_IP_REGION("Region", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
-    GEO_IP_CITY("City", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
-    GEO_IP_CONTINENT("Continent", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
-    CONSUMER_IP("Consumer IP", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
+    GEO_IP_COUNTRY("Country", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.LOGS_ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
+    GEO_IP_REGION("Region", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.LOGS_ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
+    GEO_IP_CITY("City", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.LOGS_ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
+    GEO_IP_CONTINENT("Continent", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.LOGS_ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
+    CONSUMER_IP("Consumer IP", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.LOGS_ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
     USER("End user", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.LOGS_ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
-    HTTP_USER_AGENT_OS_NAME("User Agent OS", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
-    HTTP_USER_AGENT_DEVICE("User Agent Device", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
+    HTTP_USER_AGENT_OS_NAME("User Agent OS", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.LOGS_ANALYTICS, Defs.HTTP_CONNECTION_KINDS),
+    HTTP_USER_AGENT_DEVICE(
+        "User Agent Device",
+        FilterType.KEYWORD,
+        Defs.EQ_IN,
+        null,
+        null,
+        Defs.LOGS_ANALYTICS,
+        Defs.HTTP_CONNECTION_KINDS
+    ),
     // The analytics engine has no error-key dimension; the platform catalog serves it for logs only.
     ERROR_KEY("Error Key", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.LOGS, Defs.HTTP_CONNECTION_KINDS_NATIVE),
     REQUEST_ID("Request ID", FilterType.KEYWORD, Defs.EQ_IN, null, null, Defs.LOGS, Defs.REQUEST_BEARING_KINDS),

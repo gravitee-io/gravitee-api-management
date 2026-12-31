@@ -90,6 +90,13 @@ public class UnsupportedObservabilityFilterException extends ValidationDomainExc
         );
     }
 
+    public static UnsupportedObservabilityFilterException invalidIpAddress(String filterName, String value) {
+        return new UnsupportedObservabilityFilterException(
+            "Value '" + value + "' is not an IP address, as filter '" + filterName + "' requires",
+            "observability.filter.invalid_ip_address"
+        );
+    }
+
     public static UnsupportedObservabilityFilterException invalidArity(String filterName, String operator, List<String> values) {
         return new UnsupportedObservabilityFilterException(
             "Operator '" +

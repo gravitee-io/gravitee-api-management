@@ -58,7 +58,8 @@ public record SearchLogsFilters(
     Set<String> tenants,
     EntrypointScope entrypointScope,
     TrafficScope trafficScope,
-    List<AdditionalMetricCondition> additionalMetrics
+    List<AdditionalMetricCondition> additionalMetrics,
+    List<DimensionCondition> dimensions
 ) {
     /**
      * An inclusive HTTP status code range bound for {@code HTTP_STATUS GTE/LTE}.
@@ -118,6 +119,23 @@ public record SearchLogsFilters(
             IN,
             GTE,
             LTE,
+        }
+    }
+
+    /**
+     * A built-in request dimension, by the catalog name the analytics search already resolves
+     * ({@code CONSUMER_IP}, {@code HTTP_PATH}, {@code HOST}, …). Values are matched exactly.
+     */
+    public record DimensionCondition(String name, Operator operator, List<String> values) {
+        public DimensionCondition {
+            Objects.requireNonNull(name, "A dimension condition needs a name");
+            Objects.requireNonNull(operator, "A dimension condition needs an operator");
+            values = List.copyOf(Objects.requireNonNull(values, "A dimension condition needs values"));
+        }
+
+        public enum Operator {
+            EQ,
+            IN,
         }
     }
 }
