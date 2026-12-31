@@ -40,6 +40,7 @@ public record SearchLogsFilters(
     List<Range> responseTimeRanges,
     String uri,
     String endpoint,
+    EndpointPresence endpointPresence,
     String bodyText,
     Set<String> errorKeys,
     Set<String> apiProductIds,
@@ -60,6 +61,12 @@ public record SearchLogsFilters(
     TrafficScope trafficScope,
     List<AdditionalMetricCondition> additionalMetrics
 ) {
+    /** Whether the backend URI field is present. A prefix uses {@link #endpoint} instead. */
+    public enum EndpointPresence {
+        EXISTS,
+        NOT_EXISTS,
+    }
+
     /**
      * An inclusive HTTP status code range bound for {@code HTTP_STATUS GTE/LTE}.
      */

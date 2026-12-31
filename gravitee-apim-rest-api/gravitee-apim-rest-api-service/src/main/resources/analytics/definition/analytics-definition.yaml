@@ -76,6 +76,7 @@ spec:
               - HTTP_GATEWAY_LATENCY
               - HTTP_GATEWAY_RESPONSE_TIME
               - HOST
+              - ENDPOINT
               - GEO_IP_COUNTRY
               - GEO_IP_REGION
               - GEO_IP_CITY
@@ -149,6 +150,7 @@ spec:
               - HTTP_GATEWAY_LATENCY
               - HTTP_GATEWAY_RESPONSE_TIME
               - HOST
+              - ENDPOINT
               - GEO_IP_COUNTRY
               - GEO_IP_REGION
               - GEO_IP_CITY
@@ -225,6 +227,7 @@ spec:
               - HTTP_GATEWAY_LATENCY
               - HTTP_GATEWAY_RESPONSE_TIME
               - HOST
+              - ENDPOINT
               - GEO_IP_COUNTRY
               - GEO_IP_REGION
               - GEO_IP_CITY
@@ -301,6 +304,7 @@ spec:
               - HTTP_GATEWAY_LATENCY
               - HTTP_GATEWAY_RESPONSE_TIME
               - HOST
+              - ENDPOINT
               - GEO_IP_COUNTRY
               - GEO_IP_REGION
               - GEO_IP_CITY
@@ -377,6 +381,7 @@ spec:
               - HTTP_GATEWAY_LATENCY
               - HTTP_GATEWAY_RESPONSE_TIME
               - HOST
+              - ENDPOINT
               - GEO_IP_COUNTRY
               - GEO_IP_REGION
               - GEO_IP_CITY
@@ -448,6 +453,7 @@ spec:
               - HTTP_GATEWAY_LATENCY
               - HTTP_GATEWAY_RESPONSE_TIME
               - HOST
+              - ENDPOINT
               - GEO_IP_COUNTRY
               - GEO_IP_REGION
               - GEO_IP_CITY
@@ -524,6 +530,7 @@ spec:
               - HTTP_GATEWAY_LATENCY
               - HTTP_GATEWAY_RESPONSE_TIME
               - HOST
+              - ENDPOINT
               - GEO_IP_COUNTRY
               - GEO_IP_REGION
               - GEO_IP_CITY
@@ -587,6 +594,7 @@ spec:
               - HTTP_GATEWAY_LATENCY
               - HTTP_GATEWAY_RESPONSE_TIME
               - HOST
+              - ENDPOINT
               - GEO_IP_COUNTRY
               - GEO_IP_REGION
               - GEO_IP_CITY
@@ -644,6 +652,7 @@ spec:
               - HTTP_GATEWAY_LATENCY
               - HTTP_GATEWAY_RESPONSE_TIME
               - HOST
+              - ENDPOINT
               - GEO_IP_COUNTRY
               - GEO_IP_REGION
               - GEO_IP_CITY
@@ -702,6 +711,7 @@ spec:
               - HTTP_GATEWAY_LATENCY
               - HTTP_GATEWAY_RESPONSE_TIME
               - HOST
+              - ENDPOINT
               - GEO_IP_COUNTRY
               - GEO_IP_REGION
               - GEO_IP_CITY
@@ -760,6 +770,7 @@ spec:
               - HTTP_GATEWAY_LATENCY
               - HTTP_GATEWAY_RESPONSE_TIME
               - HOST
+              - ENDPOINT
               - GEO_IP_COUNTRY
               - GEO_IP_REGION
               - GEO_IP_CITY
@@ -818,6 +829,7 @@ spec:
               - HTTP_GATEWAY_LATENCY
               - HTTP_GATEWAY_RESPONSE_TIME
               - HOST
+              - ENDPOINT
               - GEO_IP_COUNTRY
               - GEO_IP_REGION
               - GEO_IP_CITY
@@ -876,6 +888,7 @@ spec:
               - HTTP_GATEWAY_LATENCY
               - HTTP_GATEWAY_RESPONSE_TIME
               - HOST
+              - ENDPOINT
               - GEO_IP_COUNTRY
               - GEO_IP_REGION
               - GEO_IP_CITY
@@ -1055,6 +1068,7 @@ spec:
               - HTTP_GATEWAY_LATENCY
               - HTTP_GATEWAY_RESPONSE_TIME
               - HOST
+              - ENDPOINT
               - GEO_IP_COUNTRY
               - GEO_IP_REGION
               - GEO_IP_CITY
@@ -1928,6 +1942,27 @@ spec:
           type: STRING
           operators:
               - STARTS_WITH
+
+        # ANALYTICS only here. Logs advertise the same name from the Gamma catalog. The value is the
+        # absolute backend URI, matched as typed. A path or a query matches both the form without a
+        # port and the default-port form dynamic routing stores. Message APIs do not store it, so a
+        # NOT_EXISTS match also includes every message connection unless the query already scopes API
+        # type. Not a facet: a backend URI splits into too many buckets. EXISTS and NOT_EXISTS take no
+        # value. The match is case-sensitive.
+        - name: ENDPOINT
+          label: Endpoint
+          signals:
+              - ANALYTICS
+          type: STRING
+          operators:
+              - STARTS_WITH
+              - EXISTS
+              - NOT_EXISTS
+          apis:
+              - HTTP_PROXY
+              - LLM
+              - MCP
+              - A2A
 
         # IN as well as EQ: `ENTRYPOINT IN [...]` is the default scoping Gamma injects on every query.
         - name: ENTRYPOINT

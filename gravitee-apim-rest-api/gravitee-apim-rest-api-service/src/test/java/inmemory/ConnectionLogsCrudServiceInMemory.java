@@ -367,6 +367,12 @@ public class ConnectionLogsCrudServiceInMemory implements ConnectionLogsCrudServ
 
         // The request URI is a wildcard pattern with a leading slash; this value is a literal prefix,
         // plus an exact bare host when the typed value is only the default port.
+        // A presence check and a prefix are both applied, the same way an analytics query ANDs them.
+        if (logsFilters.endpointPresence() == SearchLogsFilters.EndpointPresence.EXISTS) {
+            predicate = predicate.and(connectionLog -> connectionLog.getEndpoint() != null);
+        } else if (logsFilters.endpointPresence() == SearchLogsFilters.EndpointPresence.NOT_EXISTS) {
+            predicate = predicate.and(connectionLog -> connectionLog.getEndpoint() == null);
+        }
         var endpointMatch = MetricsQuery.Filter.builder().endpoint(logsFilters.endpoint()).build().endpointMatch();
         if (endpointMatch.applies()) {
             predicate = predicate.and(connectionLog -> matchesEndpoint(connectionLog.getEndpoint(), endpointMatch));

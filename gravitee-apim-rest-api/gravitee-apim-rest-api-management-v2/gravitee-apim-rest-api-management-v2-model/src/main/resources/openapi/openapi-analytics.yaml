@@ -1603,6 +1603,7 @@ components:
                 - NATIVE_TOPIC
                 - NATIVE_OPERATION
                 - URI
+                - ENDPOINT
                 - ENTRYPOINT
                 - AUTHZ_DECISION
                 - AUTHZ_OPERATION
@@ -1678,6 +1679,7 @@ components:
                 - NATIVE_TOPIC
                 - NATIVE_OPERATION
                 - URI
+                - ENDPOINT
                 - ENTRYPOINT
                 - AUTHZ_DECISION
                 - AUTHZ_OPERATION
@@ -1700,6 +1702,8 @@ components:
                 - GTE
                 - CONTAINS
                 - STARTS_WITH
+                - EXISTS
+                - NOT_EXISTS
             description: Filter operator
 
         MeasureName:
@@ -2560,6 +2564,8 @@ components:
                     EQ: "#/components/schemas/StringFilter"
                     CONTAINS: "#/components/schemas/StringFilter"
                     STARTS_WITH: "#/components/schemas/StringFilter"
+                    EXISTS: "#/components/schemas/StringFilter"
+                    NOT_EXISTS: "#/components/schemas/StringFilter"
                     LTE: "#/components/schemas/NumberFilter"
                     GTE: "#/components/schemas/NumberFilter"
                     IN: "#/components/schemas/ArrayFilter"
@@ -2581,8 +2587,9 @@ components:
                     type: string
                     nullable: true
                     description: |
-                        Filter value (string for EQ). `null` only on a `USER` or `NATIVE_PRINCIPAL` condition of a stored dashboard returned
-                        while the organization setting `logging.user.displayed` is off: the end-user identity is masked.
+                        Filter value (string for EQ). `null` on `EXISTS` and `NOT_EXISTS`, which take no value, and on a
+                        `USER` or `NATIVE_PRINCIPAL` condition of a stored dashboard returned while the organization
+                        setting `logging.user.displayed` is off: the end-user identity is masked.
             example: { name: "API", operator: "EQ", value: "api-id" }
 
         NumberFilter:

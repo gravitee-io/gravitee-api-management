@@ -447,6 +447,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
         Set<String> nativePrincipals = new HashSet<>();
         String uri = null;
         String endpoint = null;
+        SearchLogsFilters.EndpointPresence endpointPresence = null;
         List<Range> responseTimeRanges = new ArrayList<>();
         var responseTimeAccumulator = new NumericRangeAccumulator<Long>("HTTP_GATEWAY_RESPONSE_TIME");
         List<SearchLogsFilters.AdditionalMetricCondition> additionalMetrics = new ArrayList<>();
@@ -471,14 +472,23 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
                     if (!values.isEmpty()) uri = values.getFirst();
                 }
                 case "ENDPOINT" -> {
-                    if (values.isEmpty() || values.stream().allMatch(value -> value == null || value.isBlank())) {
-                        throw UnsupportedObservabilityFilterException.blankValue("ENDPOINT");
+                    switch (condition.operator()) {
+                        case STARTS_WITH -> {
+                            endpoint = values
+                                .stream()
+                                .filter(value -> value != null && !value.isBlank())
+                                .findFirst()
+                                .orElse(null);
+                            if (endpoint == null) {
+                                throw UnsupportedObservabilityFilterException.blankValue("ENDPOINT");
+                            }
+                        }
+                        case EXISTS -> endpointPresence = SearchLogsFilters.EndpointPresence.EXISTS;
+                        case NOT_EXISTS -> endpointPresence = SearchLogsFilters.EndpointPresence.NOT_EXISTS;
+                        default -> throw new IllegalStateException(
+                            "Operator " + condition.operator() + " should have been rejected by filter validation"
+                        );
                     }
-                    endpoint = values
-                        .stream()
-                        .filter(v -> v != null && !v.isBlank())
-                        .findFirst()
-                        .orElse(null);
                 }
                 case "HTTP_GATEWAY_RESPONSE_TIME" -> {
                     if (!values.isEmpty()) {
@@ -557,6 +567,7 @@ public class ObservabilityLogsDataPortAdapter implements ObservabilityLogsDataPo
         builder.tenants(tenants);
         builder.uri(uri);
         builder.endpoint(endpoint);
+        builder.endpointPresence(endpointPresence);
         builder.bodyText(bodyText);
         builder.responseTimeRanges(responseTimeRanges);
         builder.additionalMetrics(additionalMetrics);

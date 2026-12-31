@@ -290,6 +290,7 @@ class ConnectionLogsCrudServiceImpl implements ConnectionLogsCrudService {
             .transactionIds(searchLogsFilters.transactionIds())
             .uri(searchLogsFilters.uri())
             .endpoint(searchLogsFilters.endpoint())
+            .endpointPresence(toEndpointPresence(searchLogsFilters.endpointPresence()))
             .responseTimeRanges(ConnectionLogAdapter.INSTANCE.convert(searchLogsFilters.responseTimeRanges()))
             .errorKeys(searchLogsFilters.errorKeys())
             .users(searchLogsFilters.users())
@@ -306,6 +307,10 @@ class ConnectionLogsCrudServiceImpl implements ConnectionLogsCrudService {
             .failureOrigins(searchLogsFilters.failureOrigins())
             .tenants(searchLogsFilters.tenants())
             .additionalMetrics(ConnectionLogAdapter.INSTANCE.convertAdditionalMetrics(searchLogsFilters.additionalMetrics()));
+    }
+
+    private static MetricsQuery.Filter.EndpointPresence toEndpointPresence(SearchLogsFilters.EndpointPresence presence) {
+        return presence == null ? null : MetricsQuery.Filter.EndpointPresence.valueOf(presence.name());
     }
 
     /**

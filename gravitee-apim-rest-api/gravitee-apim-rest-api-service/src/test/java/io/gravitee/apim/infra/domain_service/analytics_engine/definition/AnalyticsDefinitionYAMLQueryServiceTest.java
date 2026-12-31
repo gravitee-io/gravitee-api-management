@@ -416,6 +416,32 @@ class AnalyticsDefinitionYAMLQueryServiceTest {
             ).isEmpty();
         }
 
+        @ParameterizedTest
+        @EnumSource(
+            value = MetricSpec.Name.class,
+            names = {
+                "HTTP_REQUESTS",
+                "HTTP_ERRORS",
+                "HTTP_ERROR_RATE",
+                "HTTP_REQUEST_CONTENT_LENGTH",
+                "HTTP_RESPONSE_CONTENT_LENGTH",
+                "HTTP_ENDPOINT_RESPONSE_TIME",
+                "HTTP_GATEWAY_RESPONSE_TIME",
+                "HTTP_GATEWAY_LATENCY",
+                "LLM_PROMPT_TOKEN_SENT",
+                "LLM_PROMPT_TOKEN_RECEIVED",
+                "LLM_PROMPT_TOKEN_SENT_COST",
+                "LLM_PROMPT_TOKEN_RECEIVED_COST",
+                "LLM_PROMPT_TOTAL_TOKEN",
+                "LLM_PROMPT_TOKEN_TOTAL_COST",
+            }
+        )
+        void should_offer_endpoint_on_http_and_llm_metrics(MetricSpec.Name metric) {
+            var filterNames = new AnalyticsDefinitionYAMLQueryService().getFilters(metric).stream().map(FilterSpec::name).toList();
+
+            assertThat(filterNames).contains(FilterSpec.Name.ENDPOINT);
+        }
+
         /**
          * The same loss one level up: a name the engines evaluate but the catalog does not describe is advertised
          * to no signal and cannot list values, which is how the observability Entrypoint picker broke while the

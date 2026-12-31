@@ -149,6 +149,23 @@ class GetObservabilityFilterDefinitionsUseCaseTest {
         assertThat(names).doesNotContain("PAYLOAD", "ENDPOINT");
     }
 
+    @Test
+    void should_offer_an_endpoint_prefix_on_logs_for_proxy_and_agent_kinds() {
+        for (var apiType : List.of(ApiType.HTTP_PROXY, ApiType.LLM, ApiType.MCP, ApiType.A2A)) {
+            var endpoint = useCase
+                .execute(
+                    new GetObservabilityFilterDefinitionsUseCase.Input(ORGANIZATION, ENVIRONMENT, Set.of(Signal.LOGS), Set.of(apiType))
+                )
+                .filters()
+                .stream()
+                .filter(spec -> spec.name().equals("ENDPOINT"))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("ENDPOINT missing for " + apiType));
+
+            assertThat(endpoint.operators()).as("operators for %s", apiType).contains(FilterOperator.STARTS_WITH);
+        }
+    }
+
     @Nested
     class EndUser {
 

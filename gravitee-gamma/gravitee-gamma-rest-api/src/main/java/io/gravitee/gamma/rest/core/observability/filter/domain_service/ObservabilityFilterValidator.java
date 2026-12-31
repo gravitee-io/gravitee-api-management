@@ -62,6 +62,7 @@ import lombok.RequiredArgsConstructor;
 public class ObservabilityFilterValidator {
 
     private static final Set<FilterOperator> MULTI_VALUE_OPERATORS = EnumSet.of(FilterOperator.IN, FilterOperator.NOT_IN);
+    private static final Set<FilterOperator> VALUE_LESS_OPERATORS = EnumSet.of(FilterOperator.EXISTS, FilterOperator.NOT_EXISTS);
     private static final Set<FilterOperator> CLOSED_RANGE = EnumSet.of(FilterOperator.GTE, FilterOperator.LTE);
     private static final Set<String> BOOLEAN_VALUES = Set.of("true", "false");
 
@@ -74,9 +75,12 @@ public class ObservabilityFilterValidator {
         Map<String, FilterSpec> specsByName = specsByName();
         for (FilterCondition condition : conditions) {
             FilterSpec spec = applicableSpec(condition, signal, specsByName);
+            if (VALUE_LESS_OPERATORS.contains(condition.operator())) {
+                refuseValueOnValueLessOperator(condition);
+                continue;
+            }
             // No value narrows nothing, and every translator downstream skips a clause it cannot
-            // build: the caller would get the unfiltered set back under an active filter chip. Holds
-            // for every type, since every advertised operator takes at least one value.
+            // build: the caller would get the unfiltered set back under an active filter chip.
             if (condition.values() == null || condition.values().isEmpty()) {
                 throw UnsupportedObservabilityFilterException.blankValue(condition.name());
             }
@@ -102,11 +106,21 @@ public class ObservabilityFilterValidator {
         Map<String, FilterSpec> specsByName = specsByName();
         for (FilterCondition condition : conditions) {
             FilterSpec spec = applicableSpec(condition, Signal.ANALYTICS, specsByName);
+            if (VALUE_LESS_OPERATORS.contains(condition.operator())) {
+                refuseValueOnValueLessOperator(condition);
+                continue;
+            }
             if (condition.values() != null && !condition.values().isEmpty()) {
                 validateValues(condition, spec);
             }
         }
         validateOneFilterPerField(conditions);
+    }
+
+    private static void refuseValueOnValueLessOperator(FilterCondition condition) {
+        if (condition.values() != null && !condition.values().isEmpty()) {
+            throw UnsupportedObservabilityFilterException.unexpectedValue(condition.name(), condition.operator().name());
+        }
     }
 
     /**

@@ -194,7 +194,36 @@ class FilterAdapterOutcomeTest {
             case HTTP_STATUS_CODE_GROUP -> new Filter(name, Filter.Operator.EQ, "2XX");
             case HTTP_METHOD -> new Filter(name, Filter.Operator.EQ, "GET");
             case TRAFFIC_SCOPE -> new Filter(name, Filter.Operator.IN, new TrafficScope(Set.of("api"), Set.of("mcp")));
+            case ENDPOINT -> new Filter(name, Filter.Operator.STARTS_WITH, "https://backend.example.com");
             default -> new Filter(name, Filter.Operator.EQ, "value");
         };
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("endpointOperators")
+    void should_apply_each_endpoint_operator_on_the_http_path(Filter.Operator operator) {
+        var filter = switch (operator) {
+            case STARTS_WITH -> new Filter(Filter.Name.ENDPOINT, operator, "https://backend.example.com");
+            case EXISTS, NOT_EXISTS -> new Filter(Filter.Name.ENDPOINT, operator, null);
+            default -> throw new IllegalArgumentException(operator.name());
+        };
+        var without = PHASES.get(AnalyticsSearchPath.HTTP).getFirst().apply(query(List.of()));
+        var with = PHASES.get(AnalyticsSearchPath.HTTP).getFirst().apply(query(List.of(filter)));
+        assertThat(with).isNotEqualTo(without);
+        assertThat(FilterAdapter.outcome(AnalyticsSearchPath.HTTP, Filter.Name.ENDPOINT)).isEqualTo(FilterOutcome.APPLIED);
+        // Time range stays at index 0; the endpoint clause is the second filter.
+        var clause = with.getJsonObject(1);
+        switch (operator) {
+            case STARTS_WITH -> assertThat(clause.getJsonObject("prefix").getString("endpoint")).isEqualTo("https://backend.example.com");
+            case EXISTS -> assertThat(clause.getJsonObject("exists").getString("field")).isEqualTo("endpoint");
+            case NOT_EXISTS -> assertThat(
+                clause.getJsonObject("bool").getJsonArray("must_not").getJsonObject(0).getJsonObject("exists").getString("field")
+            ).isEqualTo("endpoint");
+            default -> throw new IllegalArgumentException(operator.name());
+        }
+    }
+
+    static Stream<Filter.Operator> endpointOperators() {
+        return Stream.of(Filter.Operator.STARTS_WITH, Filter.Operator.EXISTS, Filter.Operator.NOT_EXISTS);
     }
 }

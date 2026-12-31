@@ -440,6 +440,39 @@ class ObservabilityAnalyticsDataPortAdapterTest {
         }
 
         @Test
+        void should_hand_endpoint_exists_to_the_engine_with_no_value() {
+            when(computeMeasuresUseCase.executeForApis(any(), any(), any())).thenReturn(
+                new ComputeMeasuresUseCase.Output(new MeasuresResponse(List.of()))
+            );
+            var scope = new PreparedScope(
+                SCOPE.from(),
+                SCOPE.to(),
+                List.of(
+                    new FilterCondition("ENDPOINT", FilterOperator.EXISTS, List.of()),
+                    new FilterCondition("ENDPOINT", FilterOperator.STARTS_WITH, List.of("https://backend.example.com"))
+                ),
+                Set.of("api-1")
+            );
+
+            adapter.computeMeasures(measuresQuery(scope, new AnalyticsMetricQuery(null, "HTTP_REQUESTS", List.of("COUNT"), List.of())));
+
+            var captor = ArgumentCaptor.forClass(MeasuresRequest.class);
+            verify(computeMeasuresUseCase).executeForApis(any(), captor.capture(), any());
+            assertThat(captor.getValue().filters())
+                .filteredOn(filter -> filter.name() == FilterSpec.Name.ENDPOINT)
+                .satisfiesExactly(
+                    exists -> {
+                        assertThat(exists.operator()).isEqualTo(io.gravitee.apim.core.observability.model.FilterOperator.EXISTS);
+                        assertThat(exists.value()).isNull();
+                    },
+                    prefix -> {
+                        assertThat(prefix.operator()).isEqualTo(io.gravitee.apim.core.observability.model.FilterOperator.STARTS_WITH);
+                        assertThat(prefix.value()).isEqualTo("https://backend.example.com");
+                    }
+                );
+        }
+
+        @Test
         void should_hand_the_traffic_scope_to_the_engine_with_every_readable_api_authorized() {
             when(computeMeasuresUseCase.executeForApis(any(), any(), any())).thenReturn(
                 new ComputeMeasuresUseCase.Output(new MeasuresResponse(List.of()))

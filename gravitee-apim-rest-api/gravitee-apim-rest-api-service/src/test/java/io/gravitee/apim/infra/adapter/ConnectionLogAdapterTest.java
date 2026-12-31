@@ -23,6 +23,7 @@ import io.gravitee.repository.log.v4.model.connection.Metrics;
 import io.gravitee.rest.api.model.analytics.SearchLogsFilters.AdditionalMetricCondition;
 import io.gravitee.rest.api.model.v4.log.connection.BaseConnectionLog;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -147,8 +148,13 @@ class ConnectionLogAdapterTest {
 
     @Test
     void should_give_every_repository_operator_an_additional_metric_counterpart() {
+        // A prefix and a presence check match the endpoint field. They are not operators of an additional metric.
+        var endpointOnly = EnumSet.of(Filter.Operator.STARTS_WITH, Filter.Operator.EXISTS, Filter.Operator.NOT_EXISTS);
         assertThat(Arrays.stream(AdditionalMetricCondition.Operator.values()).map(Enum::name)).containsExactlyInAnyOrderElementsOf(
-            Arrays.stream(Filter.Operator.values()).map(Enum::name).toList()
+            Arrays.stream(Filter.Operator.values())
+                .filter(operator -> !endpointOnly.contains(operator))
+                .map(Enum::name)
+                .toList()
         );
     }
 }
