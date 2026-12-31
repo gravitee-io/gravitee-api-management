@@ -17,6 +17,7 @@ package io.gravitee.apim.infra.adapter;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
+import static org.assertj.core.api.Assertions.tuple;
 
 import fixtures.core.model.ApiFixtures;
 import io.gravitee.apim.core.integration.model.Integration;
@@ -28,6 +29,8 @@ import io.gravitee.integration.api.model.Metadata;
 import io.gravitee.integration.api.model.Plan;
 import io.gravitee.integration.api.model.PlanSecurityType;
 import io.gravitee.repository.management.model.integration.IntegrationAgentState;
+import java.time.Instant;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -85,6 +88,56 @@ class IntegrationAdapterTest {
         assertThat(integration.agentState().productPlanSettings()).containsExactly(
             entry("evtapiprod-7qx2l", new ProductPlanSetting(List.of(IntegrationApi.PlanType.OAUTH2), ProductPlanSetting.Source.UNKNOWN))
         );
+    }
+
+    @Test
+    void should_store_and_read_back_where_and_when_the_basic_authentication_of_a_broker_was_read() {
+        var readAt = Instant.parse("2026-12-23T10:00:00Z");
+        var state = io.gravitee.apim.core.integration.model.IntegrationAgentState.initial().withBrokers(
+            Map.of(
+                "product-1",
+                List.of(
+                    new io.gravitee.apim.core.integration.model.IntegrationAgentState.Broker(
+                        "ms-1",
+                        "cs-1",
+                        "EXISTS",
+                        "DISABLED",
+                        null,
+                        null,
+                        "vpn-a",
+                        "BROKER",
+                        readAt
+                    ),
+                    new io.gravitee.apim.core.integration.model.IntegrationAgentState.Broker(
+                        "ms-2",
+                        "cs-2",
+                        "EXISTS",
+                        "DISABLED",
+                        null,
+                        null,
+                        null
+                    )
+                )
+            )
+        );
+
+        var stored = io.gravitee.repository.management.model.Integration.builder()
+            .id("integration-id")
+            .provider("solace")
+            .groups(Set.of())
+            .agentState(IntegrationAdapter.INSTANCE.toRepository(state))
+            .build();
+
+        assertThat(stored.getAgentState().getBrokers().get("product-1"))
+            .extracting(IntegrationAgentState.Broker::getBasicAuthSource, IntegrationAgentState.Broker::getBasicAuthReadAt)
+            .containsExactly(tuple("BROKER", Date.from(readAt)), tuple(null, null));
+        var readBack = (Integration.ApiIntegration) IntegrationAdapter.INSTANCE.toEntity(stored);
+        assertThat(readBack.agentState().brokersOf("product-1"))
+            .extracting(
+                io.gravitee.apim.core.integration.model.IntegrationAgentState.Broker::basicAuthSource,
+                io.gravitee.apim.core.integration.model.IntegrationAgentState.Broker::basicAuthReadAt
+            )
+            .containsExactly(tuple("BROKER", readAt), tuple(null, null));
     }
 
     @Test

@@ -15,6 +15,7 @@
  */
 package io.gravitee.integration.controller.command.status;
 
+import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.federated_subscription_status.domain_service.ClosedByProviderAccessDomainService;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.federated_subscription_status.use_case.HandleStatusReportUseCase;
@@ -22,6 +23,7 @@ import io.gravitee.apim.core.federated_subscription_status.use_case.ListAccessDe
 import io.gravitee.apim.core.federated_subscription_status.use_case.RetryHeldApprovalsUseCase;
 import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.ProductPlanSetting;
+import io.gravitee.apim.core.subscription.use_case.CloseExpiredSubscriptionsUseCase;
 import io.gravitee.apim.infra.adapter.IntegrationAdapter;
 import io.gravitee.exchange.api.command.CommandHandler;
 import io.gravitee.integration.api.command.IntegrationCommandType;
@@ -60,6 +62,7 @@ public class StatusReportCommandHandler implements CommandHandler<StatusReportCo
     private final ListAccessDeletionsUseCase listAccessDeletionsUseCase;
     private final WatchedListSender watchedListSender;
     private final RetryHeldApprovalsUseCase retryHeldApprovalsUseCase;
+    private final CloseExpiredSubscriptionsUseCase closeExpiredSubscriptionsUseCase;
     private final IntegrationCommandContext integrationCommandContext;
     private final Scheduler scheduler;
 
@@ -78,7 +81,7 @@ public class StatusReportCommandHandler implements CommandHandler<StatusReportCo
                     scheduler
                 ).map(listCurrent -> {
                     var reply = reply(command, integrationId, output, listCurrent);
-                    retryHeldApprovalsAfter(integrationId, output);
+                    retryAfter(integrationId, output);
                     return reply;
                 })
             )
@@ -90,17 +93,23 @@ public class StatusReportCommandHandler implements CommandHandler<StatusReportCo
             });
     }
 
-    /** Off the reply's time-out: each retry waits for the agent's answer to its own subscribe command. */
-    private void retryHeldApprovalsAfter(String integrationId, HandleStatusReportUseCase.Output output) {
+    /** Off the reply's time-out: each call waits for the agent's answer to its own command. */
+    private void retryAfter(String integrationId, HandleStatusReportUseCase.Output output) {
         if (integrationId == null || output.refusal() != null) {
             return;
         }
-        var input = new RetryHeldApprovalsUseCase.Input(integrationId, integrationCommandContext.getOrganizationId());
+        var retry = new RetryHeldApprovalsUseCase.Input(integrationId, integrationCommandContext.getOrganizationId());
+        inBackground(integrationId, "make the held federated mTLS approvals again", () -> retryHeldApprovalsUseCase.execute(retry));
+        var close = new CloseExpiredSubscriptionsUseCase.Input(AuditActor.builder().userId("system").build(), integrationId);
+        inBackground(integrationId, "close the expired subscriptions", () -> closeExpiredSubscriptionsUseCase.execute(close));
+    }
+
+    private void inBackground(String integrationId, String what, Runnable work) {
         scheduler.scheduleDirect(() -> {
             try {
-                retryHeldApprovalsUseCase.execute(input);
+                work.run();
             } catch (RuntimeException e) {
-                log.warn("Failed to make the held federated mTLS approvals of integration [{}] again", integrationId, e);
+                log.warn("Failed to {} for integration [{}]", what, integrationId, e);
             }
         });
     }

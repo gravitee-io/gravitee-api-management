@@ -17,7 +17,6 @@ package io.gravitee.rest.api.portal.rest.resource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -34,6 +33,7 @@ import io.gravitee.rest.api.service.exceptions.ClientCertificateNotFoundExceptio
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
 import java.util.Date;
+import java.util.Optional;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -121,7 +121,9 @@ public class PortalApplicationClientCertificateResourceTest extends AbstractReso
 
     @Test
     public void should_delete_client_certificate() {
-        doNothing().when(deleteClientCertificateUseCase).execute(any(DeleteClientCertificateUseCase.Input.class));
+        when(deleteClientCertificateUseCase.execute(any(DeleteClientCertificateUseCase.Input.class))).thenReturn(
+            new DeleteClientCertificateUseCase.Output(Optional.empty())
+        );
 
         final Response response = target().request().delete();
 

@@ -301,6 +301,42 @@ class IntegrationAgentStateTest {
         }
 
         @Test
+        void should_report_a_refused_token_until_an_organization_read_is_accepted() {
+            var connected = IntegrationAgentState.initial().connected(UPGRADED, "org-1");
+
+            var refused = connected.tokenRefusedOnOrganizationRead();
+
+            assertThat(connected.tokenRefused()).isFalse();
+            assertThat(refused.tokenRefused()).isTrue();
+            assertThat(refused.organizationUnreadable()).isTrue();
+            assertThat(refused.organizationRead(null).tokenRefused()).isTrue();
+            assertThat(refused.connected(UPGRADED, null).tokenRefused()).isTrue();
+            assertThat(refused.connected(Set.of(), null).tokenRefused()).isTrue();
+            assertThat(refused.organizationRead("org-1").tokenRefused()).isFalse();
+            assertThat(refused.organizationRead("org-2").tokenRefused()).isFalse();
+            assertThat(refused.connected(UPGRADED, "org-1").tokenRefused()).isFalse();
+        }
+
+        @Test
+        void should_not_report_a_refused_token_on_another_failed_read() {
+            var state = IntegrationAgentState.initial().connected(UPGRADED, "org-1").organizationRead(null);
+
+            assertThat(state.organizationUnreadable()).isTrue();
+            assertThat(state.tokenRefused()).isFalse();
+        }
+
+        @Test
+        void should_keep_a_refused_token_through_every_other_change_of_the_state() {
+            var refused = IntegrationAgentState.initial().connected(UPGRADED, "org-1").tokenRefusedOnOrganizationRead();
+
+            assertThat(refused.withBrokers(Map.of("product-1", List.of(BROKER))).tokenRefused()).isTrue();
+            assertThat(refused.withProductPlanSettings(Map.of()).tokenRefused()).isTrue();
+            assertThat(refused.withStatusSyncFailure("failure").tokenRefused()).isTrue();
+            assertThat(refused.streaksFrom(refused, Instant.EPOCH).tokenRefused()).isTrue();
+            assertThat(refused.withoutSelfHostedDeclaration("ms-1").tokenRefused()).isTrue();
+        }
+
+        @Test
         void should_record_the_first_organization_read_and_hold_on_another_one() {
             var first = new IntegrationAgentState(UPGRADED, true, null, null, null).organizationRead("org-1");
             var other = first.organizationRead("org-2");
@@ -444,6 +480,24 @@ class IntegrationAgentStateTest {
 
             assertThat(first.brokersOf("product-1")).extracting(IntegrationAgentState.Broker::msgVpnName).containsExactly("vpn-a");
             assertThat(renamed.brokersOf("product-1")).extracting(IntegrationAgentState.Broker::msgVpnName).containsExactly("vpn-b");
+        }
+
+        @Test
+        void should_store_where_and_when_the_basic_authentication_of_each_broker_was_read() {
+            var readAt = Instant.parse("2026-12-23T10:00:00Z");
+            var state = IntegrationAgentState.initial().withBrokers(
+                Map.of(
+                    "product-1",
+                    List.of(
+                        new IntegrationAgentState.Broker("ms-1", "cs-1", "EXISTS", "ENABLED", null, null, "vpn-a", "BROKER", readAt),
+                        new IntegrationAgentState.Broker(null, "cs-2", "EXISTS", "ENABLED", null, null, null, "MISSION_CONTROL", readAt)
+                    )
+                )
+            );
+
+            assertThat(state.brokersOf("product-1"))
+                .extracting(IntegrationAgentState.Broker::basicAuthSource, IntegrationAgentState.Broker::basicAuthReadAt)
+                .containsExactly(tuple("BROKER", readAt), tuple("MISSION_CONTROL", readAt));
         }
 
         @Test

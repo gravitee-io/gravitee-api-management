@@ -443,6 +443,12 @@ paths:
                 User must have API_DEFINITION[DELETE] permission.
             operationId: deleteApi
             responses:
+                "200":
+                    description: API successfully deleted, with what Solace may delete or what remains to remove in the provider
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/DeletionWarningResponse"
                 "204":
                     description: API successfully deleted
                 default:
@@ -1945,6 +1951,28 @@ paths:
                                 $ref: "#/components/schemas/IntegrationIngestionResponse"
                 default:
                     $ref: "#/components/responses/Error"
+    /environments/{envId}/integrations/{integrationId}/watched-accesses/{subscriptionId}/_dismiss:
+        parameters:
+            - $ref: "#/components/parameters/envIdParam"
+            - $ref: "#/components/parameters/integrationIdParam"
+            - $ref: "#/components/parameters/subscriptionIdParam"
+        post:
+            tags:
+                - Integrations
+            summary: Stop watching an access that may remain at the provider
+            description: |-
+                Ends the watch of the access of a subscription closed without the provider confirming it, while the provider
+                has not confirmed where the access lives. The access is no longer read nor listed in
+                `accessesToRemoveByHand`. Nothing is deleted at the provider.
+
+                Only an administrator of the environment can dismiss it. Refused with a 400 for any other subscription, or
+                one already dismissed.
+            operationId: dismissIntegrationWatchedAccess
+            responses:
+                "204":
+                    description: Watch dismissed
+                default:
+                    $ref: "#/components/responses/Error"
     /environments/{envId}/integrations/{integrationId}/cn-reservations/_release:
         parameters:
             - $ref: "#/components/parameters/envIdParam"
@@ -2091,9 +2119,10 @@ paths:
                 Gravitee only, closed by the provider and not released, with a deletion in the provider not done yet, or
                 rejected after its subscribe was sent), the call is refused unless `acknowledged` is true.
 
-                With `closeInGraviteeOnly`, an environment admin closes in Gravitee only the federated subscriptions whose
-                close the provider cannot confirm, for example when the integration agent is offline; `acknowledged` must
-                then be true, or the call is refused with the list of the access requests that may remain in the provider.
+                With `closeInGraviteeOnly`, a user who also has the ENVIRONMENT_FEDERATED_SUBSCRIPTION[UPDATE] permission
+                closes in Gravitee only the federated subscriptions whose close the provider cannot confirm, for example when the
+                integration agent is offline; `acknowledged` must then be true, or the call is refused with the list of the access
+                requests that may remain in the provider.
             operationId: deleteIngestedApis
             parameters:
                 - name: closeInGraviteeOnly
@@ -2131,9 +2160,9 @@ paths:
                 Archive an application and close its subscriptions. The call is refused, nothing closed, while the provider
                 cannot confirm the close of one of its federated subscriptions.
 
-                With `closeInGraviteeOnly`, an environment admin closes in Gravitee only the federated subscriptions whose
-                close the provider cannot confirm; `acknowledged` must then be true, or the call is refused with the list
-                of the access requests that may remain in the provider.
+                With `closeInGraviteeOnly`, a user who also has the ENVIRONMENT_FEDERATED_SUBSCRIPTION[UPDATE] permission
+                closes in Gravitee only the federated subscriptions whose close the provider cannot confirm; `acknowledged` must
+                then be true, or the call is refused with the list of the access requests that may remain in the provider.
 
                 User must have APPLICATION_DEFINITION[DELETE] permission.
             operationId: archiveApplication
@@ -2582,6 +2611,37 @@ paths:
                                 $ref: "#/components/schemas/Subscription"
                 default:
                     $ref: "#/components/responses/Error"
+    /environments/{envId}/apis/{apiId}/subscriptions/{subscriptionId}/_dismiss-upgrade-flag:
+        parameters:
+            - $ref: "#/components/parameters/envIdParam"
+            - $ref: "#/components/parameters/apiIdParam"
+            - $ref: "#/components/parameters/subscriptionIdParam"
+        post:
+            tags:
+                - API Subscriptions
+            summary: Dismiss the flag of a federated API subscription ended by the provider before the upgrade
+            description: |-
+                Dismiss `endedBeforeUpgrade` on an accepted or paused subscription. The subscription keeps its status, still
+                shows the provider's one, and is still never closed automatically. The reason is kept in the audit log.
+                Refused with a 400 without a reason, or for a subscription without the flag.
+
+                User must have the API_SUBSCRIPTION[UPDATE] permission.
+            operationId: dismissApiSubscriptionUpgradeFlag
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/DismissUpgradeFlag"
+            responses:
+                "200":
+                    description: Flag dismissed
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Subscription"
+                default:
+                    $ref: "#/components/responses/Error"
     /environments/{envId}/apis/{apiId}/subscriptions/{subscriptionId}/_recreate:
         parameters:
             - $ref: "#/components/parameters/envIdParam"
@@ -2598,8 +2658,8 @@ paths:
                 access request is recorded on the subscription, and its status is shown at the next status sync.
 
                 Refused with a 400, before anything is sent, for any other subscription, while the integration is held or
-                the agent is downgraded or not connected. When Solace fails, the subscription is unchanged and the 400
-                carries Solace's error.
+                the agent is downgraded or not connected, and while a recreation already sent waits for the agent's answer.
+                When Solace fails, the subscription is unchanged and the 400 carries Solace's error.
 
                 User must have the API_SUBSCRIPTION[UPDATE] permission.
             operationId: recreateApiSubscriptionAccess
@@ -2635,7 +2695,7 @@ paths:
                 Without `acknowledged: true` nothing changes: the answer carries the warning and the access requests to remove
                 in the provider. With it, the subscription is closed, labelled and audited, and the access requests stay watched.
 
-                User must be an environment administrator and have the API_SUBSCRIPTION[UPDATE] permission.
+                User must have the API_SUBSCRIPTION[UPDATE] and ENVIRONMENT_FEDERATED_SUBSCRIPTION[UPDATE] permissions.
             operationId: closeApiSubscriptionInGraviteeOnly
             requestBody:
                 content:
@@ -6421,6 +6481,21 @@ components:
                     type: integer
                     format: int32
                     description: How many applications have an OAuth2 client id starting with the prefix reserved for the mTLS app registrations (Solace only), counting the ones the caller cannot read too.
+                unavailableFacts:
+                    type: array
+                    description: |-
+                        The facts of the integration that could not be read for this answer, which leaves them out
+                        (single integration read only). Absent when all were read. Read-only.
+                    items:
+                        $ref: "#/components/schemas/IntegrationUnavailableFact"
+        IntegrationUnavailableFact:
+            type: string
+            description: |-
+                STATUS_SYNC_ERROR for agentState.statusSyncError, RESERVED_PREFIX_CLIENT_IDS for reservedPrefixClientIds and
+                reservedPrefixClientIdCount.
+            enum:
+                - STATUS_SYNC_ERROR
+                - RESERVED_PREFIX_CLIENT_IDS
 
         IntegrationHealth:
             type: object
@@ -6441,6 +6516,8 @@ components:
                 heldApprovals:
                     $ref: "#/components/schemas/IntegrationStuckSubscriptions"
                 liveAccessOnClosed:
+                    $ref: "#/components/schemas/IntegrationStuckSubscriptions"
+                expiredStillLive:
                     $ref: "#/components/schemas/IntegrationStuckSubscriptions"
                 oldestSuccessfulRead:
                     type: string
@@ -6468,6 +6545,13 @@ components:
                     description: The access requests and app registrations left to remove at the provider
                     items:
                         $ref: "#/components/schemas/IntegrationAccessLeftToRemove"
+                accessesToRemoveByHand:
+                    type: array
+                    description: >-
+                        The access requests of subscriptions closed in Gravitee only or with an old agent. Only a person can remove them
+                        at the provider. Each is listed until its access is released or confirmed gone.
+                    items:
+                        $ref: "#/components/schemas/IntegrationAccessToRemoveByHand"
                 reservedCns:
                     type: array
                     description: >-
@@ -6478,6 +6562,28 @@ components:
                 reservedElsewhere:
                     type: integer
                     description: How many certificate CNs of the integration's organization are reserved from other environments.
+                unreadAccessRequests:
+                    description: |-
+                        The watched access requests whose last status read failed, whatever the time since. Counts none while
+                        the integration is held, as nothing is read then.
+                    allOf:
+                        - $ref: "#/components/schemas/IntegrationStuckSubscriptions"
+                unavailableFacts:
+                    type: array
+                    description: |-
+                        The facts that could not be read for this answer, which leaves them out. Empty when all were read.
+                    items:
+                        $ref: "#/components/schemas/IntegrationHealthUnavailableFact"
+        IntegrationHealthUnavailableFact:
+            type: string
+            description: |-
+                PLANS_NOT_FOUND for plansNotFound, ACCESSES_LEFT_TO_REMOVE for accessesLeftToRemove, RESERVED_CNS for
+                reservedCns and reservedElsewhere, UNREAD_ACCESS_REQUESTS for unreadAccessRequests.
+            enum:
+                - PLANS_NOT_FOUND
+                - ACCESSES_LEFT_TO_REMOVE
+                - RESERVED_CNS
+                - UNREAD_ACCESS_REQUESTS
         IntegrationPlanNotFound:
             type: object
             description: A federated plan the provider no longer finds. Read-only.
@@ -6518,6 +6624,26 @@ components:
                     type: string
                     format: date-time
                     description: When the agent was last asked to remove it
+        IntegrationAccessToRemoveByHand:
+            type: object
+            description: An access request that may remain at the provider after its subscription was closed. Read-only.
+            properties:
+                subscriptionId:
+                    type: string
+                accessRequestId:
+                    type: string
+                    description: The access request to search for at the provider
+                lastKnownStatus:
+                    $ref: "#/components/schemas/FederatedAccessStatus"
+                lastReadAt:
+                    type: string
+                    format: date-time
+                    description: When the provider was last read, absent before any read
+                identityConfirmed:
+                    type: boolean
+                    description: |-
+                        Whether the provider confirmed where the access lives. While it did not, an administrator of the
+                        environment can dismiss the watch of the access.
         IntegrationReservedCn:
             type: object
             description: A certificate CN reserved in the integration's organization. Read-only.
@@ -6533,8 +6659,9 @@ components:
         IntegrationStuckSubscriptions:
             type: object
             description: >-
-                Subscriptions in one state past its threshold. error, unknown, approvalOverdue, heldApprovals and liveAccessOnClosed
-                count after one hour (approvalOverdue after one hour past the approval wait bound), notFound after 24 hours.
+                Subscriptions in one state past its threshold. error, unknown, approvalOverdue, heldApprovals, liveAccessOnClosed and
+                expiredStillLive (accepted, past their end date, and their close was refused) count after one hour (approvalOverdue
+                after one hour past the approval wait bound), notFound after 24 hours.
             properties:
                 count:
                     type: integer
@@ -6591,12 +6718,22 @@ components:
                 agentDowngraded:
                     type: boolean
                     description: Whether an agent that once reported recorded identities connected without them
+                tokenRefused:
+                    type: boolean
+                    description: Whether Solace refused the agent's token on a read of the organization, until such a read is accepted
                 statusSyncError:
                     type: boolean
                     description: Whether a watched federated subscription failed its last three status reads in a row (single integration read only)
                 statusSyncFailure:
                     type: string
                     description: Why the status sync of the current agent connection could not start, absent when it started
+                defaultPlanTypes:
+                    type: array
+                    description: |-
+                        The plan types the agent publishes for a product without its own setting, as last reported. Absent
+                        when the agent reported no such product.
+                    items:
+                        $ref: "#/components/schemas/PlanSecurityType"
                 certificateOnlyAccess:
                     type: array
                     description: Per provider product the agent read brokers for, whether only certificates let clients in
@@ -6631,6 +6768,40 @@ components:
                     description: The brokers of the product that are not confirmed
                     items:
                         $ref: "#/components/schemas/IntegrationBrokerCertificateOnlyIssue"
+                brokerReads:
+                    type: array
+                    description: The last read of basic authentication on each broker of the product that resolves in Solace Cloud
+                    items:
+                        $ref: "#/components/schemas/BrokerBasicAuthenticationRead"
+        BrokerBasicAuthenticationRead:
+            type: object
+            description: The last read of the basic authentication setting of a broker's Message VPN. Read-only.
+            properties:
+                messagingServiceId:
+                    type: string
+                msgVpnName:
+                    type: string
+                    description: The broker's Message VPN, absent when no read of the broker returned it
+                basicAuthentication:
+                    type: string
+                    description: Absent when the last read failed
+                    enum:
+                        - ENABLED
+                        - DISABLED
+                source:
+                    type: string
+                    description: Where the agent read the value, absent when the read failed or the agent does not report it
+                    enum:
+                        - BROKER
+                        - MISSION_CONTROL
+                message:
+                    type: string
+                    description: Set on a value read from Mission Control
+                    example: Mission Control value, can be several hours behind the broker
+                readAt:
+                    type: string
+                    format: date-time
+                    description: When the agent read the value, absent when the read failed or the agent does not report it
         SelfHostedBrokerDeclaration:
             type: object
             properties:
@@ -6647,6 +6818,9 @@ components:
                 declaredBy:
                     type: string
                     description: The id of the environment admin who declared the broker
+                declaredByName:
+                    type: string
+                    description: The display name of that admin, only in a read of the integration and absent when it could not be read
                 declaredAt:
                     type: string
                     format: date-time
@@ -7602,8 +7776,8 @@ components:
         DeletionWarning:
             type: object
             description: |-
-                Set on the answer of a close or a release of a federated mTLS subscription, of an application archive or of a
-                plan delete, when Solace may delete the broker username equal to the application's certificate CN. A warning
+                Set on the answer of a close or a release of a federated mTLS subscription, of an application archive, or of the
+                delete of a plan, an API or the APIs of an integration, when Solace may delete the broker username equal to the application's certificate CN. A warning
                 computed from what Gravitee knows, not a promise: brokers Gravitee does not resolve are not named.
             properties:
                 messageVpns:
@@ -7621,6 +7795,21 @@ components:
             properties:
                 deletionWarning:
                     $ref: "#/components/schemas/DeletionWarning"
+                accessRequestsToRemove:
+                    type: array
+                    description: |-
+                        The access requests that may remain in the provider, as computed when the action ran: to remove there.
+                    items:
+                        $ref: "#/components/schemas/FederatedAccessRequest"
+        IngestedApiNotDeleted:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                reason:
+                    type: string
         Subscription:
             allOf:
                 - $ref: "#/components/schemas/BaseSubscription"
@@ -7722,6 +7911,24 @@ components:
                           description: |-
                               The certificate CN of a federated mTLS subscription: the one it was created with, which is the
                               Solace client username once Solace confirmed it. Read-only.
+                      federatedMtlsCommonNameConfirmed:
+                          type: boolean
+                          description: |-
+                              On a federated mTLS subscription, whether Solace confirmed the access created with
+                              federatedMtlsCommonName as client username. Absent on other subscriptions. Read-only.
+                      unavailableFacts:
+                          type: array
+                          description: |-
+                              The facts of the subscription that could not be read for this answer, which leaves them out.
+                              Empty when all were read: a fact left out then has no value. Read-only.
+                          items:
+                              $ref: "#/components/schemas/SubscriptionUnavailableFact"
+                      endedBeforeUpgrade:
+                          type: boolean
+                          description: |-
+                              True on an accepted or paused subscription whose access the provider had already rejected or revoked
+                              when it was first read after the upgrade, until the flag is dismissed. Absent otherwise. Such a
+                              subscription is never closed automatically. Read-only.
                       providerAccess:
                           $ref: "#/components/schemas/SubscriptionFederatedAccess"
                       federatedCertificates:
@@ -7733,6 +7940,35 @@ components:
                               $ref: "#/components/schemas/SubscriptionFederatedCertificate"
                       approvalHold:
                           $ref: "#/components/schemas/SubscriptionApprovalHold"
+                      approvalBrokers:
+                          type: array
+                          description: |-
+                              On a federated mTLS subscription read alone, pending or accepted with its access NOT_FOUND: the
+                              brokers where its approval or recreation provisions the client username, with the last read of
+                              their basic authentication. Brokers that do not resolve in Solace Cloud are not named. Read-only.
+                          items:
+                              $ref: "#/components/schemas/BrokerBasicAuthenticationRead"
+        DismissUpgradeFlag:
+            type: object
+            properties:
+                reason:
+                    type: string
+                    maxLength: 1000
+                    description: Why the flag is dismissed, kept in the audit log
+            required:
+                - reason
+        SubscriptionUnavailableFact:
+            type: string
+            description: |-
+                PROVIDER_ACCESS for providerAccess, FEDERATED_CERTIFICATES for federatedCertificates, APPROVAL_HOLD for
+                approvalHold, CERTIFICATE_FLAG for certificateFlag, APPROVAL_BROKERS for approvalBrokers,
+                also when no broker of the plan's product resolves in Solace Cloud.
+            enum:
+                - PROVIDER_ACCESS
+                - FEDERATED_CERTIFICATES
+                - APPROVAL_HOLD
+                - CERTIFICATE_FLAG
+                - APPROVAL_BROKERS
         SubscriptionApprovalHold:
             type: object
             description: |-
@@ -11657,6 +11893,22 @@ components:
                             errors:
                                 description: "Number of errors encountered during deletion process"
                                 type: number
+                            skippedApis:
+                                type: array
+                                items:
+                                    $ref: "#/components/schemas/IngestedApiNotDeleted"
+                            failedApis:
+                                type: array
+                                items:
+                                    $ref: "#/components/schemas/IngestedApiNotDeleted"
+                            deletionWarning:
+                                $ref: "#/components/schemas/DeletionWarning"
+                            accessRequestsToRemove:
+                                type: array
+                                description: |-
+                                    The access requests that may remain in the provider, as computed when the action ran: to remove there.
+                                items:
+                                    $ref: "#/components/schemas/FederatedAccessRequest"
 
         GroupsResponse:
             description: Page of Groups

@@ -65,6 +65,7 @@ import io.gravitee.rest.api.exception.InvalidImageException;
 import io.gravitee.rest.api.management.v2.rest.mapper.ApiCRDMapper;
 import io.gravitee.rest.api.management.v2.rest.mapper.ApiMapper;
 import io.gravitee.rest.api.management.v2.rest.mapper.ApplicationMapper;
+import io.gravitee.rest.api.management.v2.rest.mapper.DeletionWarningMapper;
 import io.gravitee.rest.api.management.v2.rest.mapper.DuplicateApiMapper;
 import io.gravitee.rest.api.management.v2.rest.mapper.ImportExportApiMapper;
 import io.gravitee.rest.api.management.v2.rest.mapper.PromotionMapper;
@@ -759,9 +760,7 @@ public class ApiResource extends AbstractResource {
         @QueryParam("closePlans") boolean closePlans,
         @QueryParam("acknowledged") boolean acknowledged
     ) {
-        apiServiceV4.delete(GraviteeContext.getExecutionContext(), apiId, closePlans, acknowledged);
-
-        return Response.noContent().build();
+        return DeletionWarningMapper.answer(apiServiceV4.delete(GraviteeContext.getExecutionContext(), apiId, closePlans, acknowledged));
     }
 
     @POST

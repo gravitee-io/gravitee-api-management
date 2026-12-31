@@ -23,6 +23,7 @@ import io.gravitee.rest.api.management.v2.rest.model.Subscription;
 import io.gravitee.rest.api.management.v2.rest.model.SubscriptionFederatedAccess;
 import io.gravitee.rest.api.management.v2.rest.model.SubscriptionFederatedCertificate;
 import io.gravitee.rest.api.management.v2.rest.model.SubscriptionStatus;
+import io.gravitee.rest.api.management.v2.rest.model.SubscriptionUnavailableFact;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -45,6 +46,21 @@ public final class FederatedSubscriptionAccessMapper {
         var certificates = output.certificates().get(subscription.getId());
         if (certificates != null) {
             subscription.setFederatedCertificates(certificates.stream().map(FederatedSubscriptionAccessMapper::certificate).toList());
+        } else {
+            certificatesUnavailable(subscription);
+        }
+    }
+
+    /** Says that nothing of the federated access could be read. */
+    public static void unavailable(Subscription subscription) {
+        subscription.addUnavailableFactsItem(SubscriptionUnavailableFact.PROVIDER_ACCESS);
+        certificatesUnavailable(subscription);
+    }
+
+    /** Only an mTLS subscription has certificates to show. */
+    private static void certificatesUnavailable(Subscription subscription) {
+        if (subscription.getFederatedMtlsCommonName() != null) {
+            subscription.addUnavailableFactsItem(SubscriptionUnavailableFact.FEDERATED_CERTIFICATES);
         }
     }
 

@@ -21,6 +21,7 @@ import io.gravitee.apim.core.application_certificate.use_case.UpdateClientCertif
 import io.gravitee.common.http.MediaType;
 import io.gravitee.rest.api.management.rest.mapper.ClientCertificateMapper;
 import io.gravitee.rest.api.model.clientcertificate.ClientCertificate;
+import io.gravitee.rest.api.model.clientcertificate.DeleteCertificateResponse;
 import io.gravitee.rest.api.model.clientcertificate.UpdateClientCertificate;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.model.permissions.RolePermissionAction;
@@ -113,12 +114,21 @@ public class ApplicationClientCertificateResource extends AbstractResource {
         summary = "Delete a client certificate",
         description = "User must have the APPLICATION_DEFINITION[DELETE] permission to use this service"
     )
+    @ApiResponse(
+        responseCode = "200",
+        description = "Client certificate successfully deleted, with a warning",
+        content = @Content(mediaType = MediaType.APPLICATION_JSON, schema = @Schema(implementation = DeleteCertificateResponse.class))
+    )
     @ApiResponse(responseCode = "204", description = "Client certificate successfully deleted")
     @ApiResponse(responseCode = "404", description = "Client certificate not found")
     @ApiResponse(responseCode = "500", description = "Internal server error")
     @Permissions({ @Permission(value = RolePermission.APPLICATION_DEFINITION, acls = RolePermissionAction.DELETE) })
     public Response deleteApplicationClientCertificate() {
-        deleteClientCertificateUseCase.execute(new DeleteClientCertificateUseCase.Input(certId));
-        return Response.noContent().build();
+        return deleteClientCertificateUseCase
+            .execute(new DeleteClientCertificateUseCase.Input(certId))
+            .warning()
+            .map(warning -> Response.ok(new DeleteCertificateResponse(warning)))
+            .orElseGet(Response::noContent)
+            .build();
     }
 }

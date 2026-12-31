@@ -20,17 +20,21 @@ import static io.gravitee.common.http.HttpStatusCode.NO_CONTENT_204;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.gravitee.apim.core.exception.ValidationDomainException;
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
+import io.gravitee.apim.core.subscription.model.FederatedAccessRequest;
 import io.gravitee.common.http.HttpStatusCode;
+import io.gravitee.rest.api.management.v2.rest.model.DeletionWarningResponse;
 import io.gravitee.rest.api.model.permissions.RolePermission;
 import io.gravitee.rest.api.service.common.GraviteeContext;
 import io.gravitee.rest.api.service.exceptions.ApiNotFoundException;
+import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 public class ApiResource_DeleteTest extends ApiResourceTest {
@@ -44,7 +48,6 @@ public class ApiResource_DeleteTest extends ApiResourceTest {
 
     @Test
     public void shouldDeleteApi() {
-        doNothing().when(apiServiceV4).delete(GraviteeContext.getExecutionContext(), API, false, false);
         final Response response = rootTarget(API).request().delete();
 
         assertEquals(NO_CONTENT_204, response.getStatus());
@@ -56,6 +59,37 @@ public class ApiResource_DeleteTest extends ApiResourceTest {
 
         assertEquals(NO_CONTENT_204, response.getStatus());
         verify(apiServiceV4).delete(GraviteeContext.getExecutionContext(), API, true, true);
+    }
+
+    @Test
+    public void should_answer_the_deletion_warning_and_the_accesses_to_remove_of_the_deletion() {
+        when(apiServiceV4.delete(GraviteeContext.getExecutionContext(), API, true, true)).thenReturn(
+            new DeletionWarning(
+                List.of("vpn-a"),
+                true,
+                List.of(new FederatedAccessRequest("subscription-1", "registration-1", "access-request-1", true))
+            )
+        );
+
+        final Response response = rootTarget(API)
+            .queryParam("closePlans", true)
+            .queryParam("acknowledged", true)
+            .request(MediaType.APPLICATION_JSON_TYPE)
+            .delete();
+
+        assertEquals(HttpStatusCode.OK_200, response.getStatus());
+        var answer = response.readEntity(DeletionWarningResponse.class);
+        assertEquals(List.of("vpn-a"), answer.getDeletionWarning().getMessageVpns());
+        assertEquals(
+            List.of(
+                new io.gravitee.rest.api.management.v2.rest.model.FederatedAccessRequest()
+                    .subscriptionId("subscription-1")
+                    .registrationId("registration-1")
+                    .accessRequestId("access-request-1")
+                    .identityConfirmed(true)
+            ),
+            answer.getAccessRequestsToRemove()
+        );
     }
 
     @Test

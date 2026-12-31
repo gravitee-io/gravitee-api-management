@@ -36,6 +36,8 @@ public final class FederatedSubscriptionMetadata {
     public static final String SUBSCRIBE_COMMAND_SENT_AT = "subscribeCommandSentAt";
     /** The provider organization the subscribe command was sent to. */
     public static final String SUBSCRIBE_COMMAND_ORGANIZATION_ID = "subscribeCommandOrganizationId";
+    /** When a recreation of the access was sent to the agent and its answer is not known yet. */
+    public static final String RECREATE_REQUESTED_AT = "recreateRequestedAt";
     /** The close was made in Gravitee only: what the subscription created in the provider may remain. */
     public static final String CLOSED_IN_GRAVITEE_ONLY = "closedInGraviteeOnly";
     /** The close went to an agent that predates recorded identities. */
@@ -50,6 +52,24 @@ public final class FederatedSubscriptionMetadata {
     /** When the owners were told the approval is held for long. */
     public static final String HELD_NOTICE_SENT_AT = "heldNoticeSentAt";
 
+    /** The provider had already ended the access when it was first read after the upgrade: APIM never closes the subscription itself. */
+    public static final String ENDED_BEFORE_UPGRADE = "endedBeforeUpgrade";
+
+    /** The API owner dismissed the flag; the subscription is still never closed by APIM itself. */
+    public static final String ENDED_BEFORE_UPGRADE_DISMISSED = "endedBeforeUpgradeDismissed";
+
+    /** An environment administrator ended the watch on the access of a closed subscription; what it left in the provider remains. */
+    public static final String WATCH_DISMISSED = "watchDismissed";
+
+    /** The provider confirmed that nothing remains of an access closed in Gravitee only or with an old agent. */
+    public static final String ACCESS_CONFIRMED_GONE = "accessConfirmedGone";
+
+    /** When the provider side first refused the close of a subscription past its end date. */
+    public static final String EXPIRED_CLOSE_REFUSED_SINCE = "expiredCloseRefusedSince";
+
+    /** Why the last such close was refused. */
+    public static final String EXPIRED_CLOSE_REFUSAL = "expiredCloseRefusal";
+
     public static final Set<String> HOLD_KEYS = Set.of(HELD_REASON, HELD_SINCE, HELD_BY, HELD_NOTICE_SENT_AT);
 
     /** The keys that record what APIM did: never sent to an agent, never taken from one. */
@@ -57,13 +77,20 @@ public final class FederatedSubscriptionMetadata {
         CLOSE_REQUESTED_AT,
         SUBSCRIBE_COMMAND_SENT_AT,
         SUBSCRIBE_COMMAND_ORGANIZATION_ID,
+        RECREATE_REQUESTED_AT,
         CLOSED_IN_GRAVITEE_ONLY,
         CLOSED_WITH_OLD_AGENT,
         CLOSED_WITH_OLD_AGENT_CLIENT_ID,
         HELD_REASON,
         HELD_SINCE,
         HELD_BY,
-        HELD_NOTICE_SENT_AT
+        HELD_NOTICE_SENT_AT,
+        ENDED_BEFORE_UPGRADE,
+        ENDED_BEFORE_UPGRADE_DISMISSED,
+        WATCH_DISMISSED,
+        ACCESS_CONFIRMED_GONE,
+        EXPIRED_CLOSE_REFUSED_SINCE,
+        EXPIRED_CLOSE_REFUSAL
     );
 
     public static final Set<String> APIM_ONLY_KEYS;
@@ -78,6 +105,20 @@ public final class FederatedSubscriptionMetadata {
 
     public static boolean has(SubscriptionEntity subscription, String key) {
         return subscription.getMetadata() != null && subscription.getMetadata().get(key) != null;
+    }
+
+    /** Whether the subscription was closed without the provider confirming it, and its access was not confirmed gone since. */
+    public static boolean closedWithAccessLeft(SubscriptionEntity subscription) {
+        return (
+            subscription.getStatus() == SubscriptionEntity.Status.CLOSED &&
+            (has(subscription, CLOSED_IN_GRAVITEE_ONLY) || has(subscription, CLOSED_WITH_OLD_AGENT)) &&
+            !has(subscription, ACCESS_CONFIRMED_GONE)
+        );
+    }
+
+    /** Whether that access is still watched: nobody dismissed it. */
+    public static boolean closedAndWatched(SubscriptionEntity subscription) {
+        return closedWithAccessLeft(subscription) && !has(subscription, WATCH_DISMISSED);
     }
 
     /** When the mark says something happened, null without the mark; an unreadable value counts as long ago. */
@@ -143,6 +184,26 @@ public final class FederatedSubscriptionMetadata {
             .map(since -> Instant.ofEpochMilli(Long.parseLong(since)));
     }
 
+    /** What an application owner may read: why an approval is held or a close refused stays with the API owners. */
+    public static Map<String, String> forApplicationOwners(Map<String, String> metadata) {
+        var result = withoutHold(metadata);
+        if (result != null) {
+            result.remove(EXPIRED_CLOSE_REFUSAL);
+        }
+        return result;
+    }
+
+    /**
+     * When the close of a subscription past its end date was first refused, null when it was not. A refusal older than the end
+     * date is about an earlier end date, moved since.
+     */
+    public static Instant expiredCloseRefusedSince(SubscriptionEntity subscription) {
+        var since = instantOf(subscription, EXPIRED_CLOSE_REFUSED_SINCE);
+        return since != null && subscription.getEndingAt() != null && !since.isBefore(subscription.getEndingAt().toInstant())
+            ? since
+            : null;
+    }
+
     /** The metadata without the hold, or null when there is none. */
     public static Map<String, String> withoutHold(Map<String, String> metadata) {
         if (metadata == null) {
@@ -151,6 +212,11 @@ public final class FederatedSubscriptionMetadata {
         var result = new HashMap<>(metadata);
         result.keySet().removeAll(HOLD_KEYS);
         return result;
+    }
+
+    /** A closed subscription no longer waits for the close of its expiry. */
+    public static SubscriptionEntity withoutExpiredCloseRefusal(SubscriptionEntity subscription) {
+        return without(without(subscription, EXPIRED_CLOSE_REFUSED_SINCE), EXPIRED_CLOSE_REFUSAL);
     }
 
     public static SubscriptionEntity without(SubscriptionEntity subscription, String key) {

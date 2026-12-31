@@ -87,7 +87,6 @@ import org.springframework.util.CollectionUtils;
 public abstract class AbstractResource {
 
     public static final String ORGANIZATION_ADMIN = RoleScope.ORGANIZATION.name() + ':' + SystemRole.ADMIN.name();
-    public static final String ENVIRONMENT_ADMIN = RoleScope.ENVIRONMENT.name() + ':' + SystemRole.ADMIN.name();
 
     @Context
     protected SecurityContext securityContext;
@@ -136,15 +135,18 @@ public abstract class AbstractResource {
     }
 
     protected boolean isAdmin() {
-        return isUserInRole(ORGANIZATION_ADMIN);
+        return securityContext.isUserInRole(ORGANIZATION_ADMIN);
     }
 
-    protected boolean isEnvironmentAdmin() {
-        return isAdmin() || isUserInRole(ENVIRONMENT_ADMIN);
-    }
-
-    private boolean isUserInRole(String role) {
-        return securityContext.isUserInRole(role);
+    /** Closing in Gravitee only leaves the access in the provider: it takes its own permission on top of the action's. */
+    protected boolean canCloseInGraviteeOnly() {
+        var executionContext = GraviteeContext.getExecutionContext();
+        return hasPermission(
+            executionContext,
+            RolePermission.ENVIRONMENT_FEDERATED_SUBSCRIPTION,
+            executionContext.getEnvironmentId(),
+            RolePermissionAction.UPDATE
+        );
     }
 
     protected boolean hasPermission(final ExecutionContext executionContext, RolePermission permission, RolePermissionAction... acls) {

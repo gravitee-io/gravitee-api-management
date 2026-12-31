@@ -44,6 +44,7 @@ public class IntegrationAgentState {
     private Date heldSince;
     private Date couldNotSyncSince;
     private List<SelfHostedDeclaration> selfHostedDeclarations;
+    private boolean tokenRefused;
 
     /**
      * Incremented by every write of the state, see {@code IntegrationRepository#updateAgentState}.
@@ -74,6 +75,8 @@ public class IntegrationAgentState {
         private String managementPort;
         private Date issueSince;
         private String msgVpnName;
+        private String basicAuthSource;
+        private Date basicAuthReadAt;
     }
 
     @NoArgsConstructor

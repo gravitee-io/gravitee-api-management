@@ -36,6 +36,7 @@ import io.gravitee.apim.core.audit.model.AuditInfo;
 import io.gravitee.apim.core.flow.crud_service.FlowCrudService;
 import io.gravitee.apim.core.portal_page.domain_service.ApiDocumentationCleanupDomainService;
 import io.gravitee.apim.core.subscription.domain_service.FederatedSubscriptionsClosureDomainService;
+import io.gravitee.apim.core.subscription.model.DeletionWarning;
 import io.gravitee.apim.core.subscription_form.domain_service.RemoveApiFromSubscriptionFormDomainService;
 import io.gravitee.common.data.domain.Page;
 import io.gravitee.definition.model.DefinitionContext;
@@ -667,18 +668,11 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
 
     /**
      * Refused as a whole, nothing closed, while the provider cannot confirm one of the closes, or while a subscription's
-     * access may remain in the provider without the caller's acknowledgement. Returns the leftovers, whose watch ends
-     * once the API is deleted.
+     * access may remain in the provider without the caller's acknowledgement.
      */
-    private List<io.gravitee.apim.core.subscription.model.SubscriptionEntity> closeFederatedSubscriptions(
-        Collection<SubscriptionEntity> subscriptions,
-        boolean acknowledged,
-        AuditInfo auditInfo
-    ) {
-        var subscriptionIds = subscriptions.stream().map(SubscriptionEntity::getId).toList();
+    private DeletionWarning closeFederatedSubscriptions(List<String> subscriptionIds, boolean acknowledged, AuditInfo auditInfo) {
         federatedSubscriptionsClosureDomainService.checkLeftoversAcknowledged(subscriptionIds, acknowledged);
-        federatedSubscriptionsClosureDomainService.closeAll(subscriptionIds, auditInfo);
-        return federatedSubscriptionsClosureDomainService.leftovers(subscriptionIds);
+        return federatedSubscriptionsClosureDomainService.closeAll(subscriptionIds, auditInfo);
     }
 
     /**
@@ -689,7 +683,7 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
      * @param closePlans
      */
     @Override
-    public void delete(ExecutionContext executionContext, String apiId, boolean closePlans, boolean acknowledged) {
+    public DeletionWarning delete(ExecutionContext executionContext, String apiId, boolean closePlans, boolean acknowledged) {
         try {
             log.debug("Delete API {}", apiId);
 
@@ -722,9 +716,12 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
                 .environmentId(executionContext.getEnvironmentId())
                 .actor(getAuthenticatedUserAsAuditActor())
                 .build();
-            List<io.gravitee.apim.core.subscription.model.SubscriptionEntity> leftovers = api.getDefinitionVersion() ==
-                DefinitionVersion.FEDERATED
-                ? closeFederatedSubscriptions(subscriptions, acknowledged, auditInfo)
+            boolean federated = api.getDefinitionVersion() == DefinitionVersion.FEDERATED;
+            var subscriptionIds = subscriptions.stream().map(SubscriptionEntity::getId).toList();
+            var warning = federated ? closeFederatedSubscriptions(subscriptionIds, acknowledged, auditInfo) : DeletionWarning.NONE;
+            // Their watch ends once the API is deleted.
+            List<io.gravitee.apim.core.subscription.model.SubscriptionEntity> leftovers = federated
+                ? federatedSubscriptionsClosureDomainService.leftovers(subscriptionIds)
                 : List.of();
             if (closePlans) {
                 plans
@@ -823,6 +820,7 @@ public class ApiServiceImpl extends AbstractService implements ApiService {
             apiMetadataService.deleteAllByApi(executionContext, apiId);
 
             scoringReportRepository.deleteByApi(apiId);
+            return warning.and(DeletionWarning.toRemove(leftovers));
         } catch (TechnicalException ex) {
             throw new TechnicalManagementException("An error occurs while trying to delete API " + apiId, ex);
         }

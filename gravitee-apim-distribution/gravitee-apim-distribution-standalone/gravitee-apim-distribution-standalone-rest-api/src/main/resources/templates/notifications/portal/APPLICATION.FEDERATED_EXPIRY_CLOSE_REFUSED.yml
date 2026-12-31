@@ -1,0 +1,5 @@
+title: |
+  [${api.name}] Expired subscription not closed
+message: |
+  The subscription of application "${application.name}" to the plan "${plan.name}" has reached its end date, but its close was refused: ${closeRefusalReason}.
+  The subscription stays accepted, and its access can still be live in Solace.

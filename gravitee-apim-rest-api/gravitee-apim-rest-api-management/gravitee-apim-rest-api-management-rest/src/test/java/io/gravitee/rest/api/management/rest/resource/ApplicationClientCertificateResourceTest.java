@@ -17,12 +17,13 @@ package io.gravitee.rest.api.management.rest.resource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import io.gravitee.apim.core.application_certificate.model.ClientCertificate;
 import io.gravitee.apim.core.application_certificate.use_case.DeleteClientCertificateUseCase;
 import io.gravitee.apim.core.application_certificate.use_case.GetClientCertificateUseCase;
@@ -33,6 +34,7 @@ import io.gravitee.rest.api.service.exceptions.ClientCertificateNotFoundExceptio
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
 import java.util.Date;
+import java.util.Optional;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -132,12 +134,28 @@ public class ApplicationClientCertificateResourceTest extends AbstractResourceTe
 
     @Test
     public void should_delete_client_certificate() {
-        doNothing().when(deleteClientCertificateUseCase).execute(any(DeleteClientCertificateUseCase.Input.class));
+        when(deleteClientCertificateUseCase.execute(any(DeleteClientCertificateUseCase.Input.class))).thenReturn(
+            new DeleteClientCertificateUseCase.Output(Optional.empty())
+        );
 
         final Response response = envTarget().request().delete();
 
         assertThat(response.getStatus()).isEqualTo(HttpStatusCode.NO_CONTENT_204);
         verify(deleteClientCertificateUseCase).execute(any(DeleteClientCertificateUseCase.Input.class));
+    }
+
+    @Test
+    public void should_return_the_warning_of_a_deletion() {
+        when(deleteClientCertificateUseCase.execute(any(DeleteClientCertificateUseCase.Input.class))).thenReturn(
+            new DeleteClientCertificateUseCase.Output(Optional.of("The broker still accepts the deleted certificate"))
+        );
+
+        final Response response = envTarget().request().delete();
+
+        assertThat(response.getStatus()).isEqualTo(HttpStatusCode.OK_200);
+        assertThat(response.readEntity(JsonNode.class)).isEqualTo(
+            JsonNodeFactory.instance.objectNode().put("warning", "The broker still accepts the deleted certificate")
+        );
     }
 
     @Test

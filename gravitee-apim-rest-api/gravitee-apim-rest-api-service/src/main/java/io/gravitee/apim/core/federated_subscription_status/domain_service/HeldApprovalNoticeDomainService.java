@@ -20,22 +20,12 @@ import static io.gravitee.apim.core.subscription.model.FederatedSubscriptionMeta
 
 import io.gravitee.apim.core.DomainService;
 import io.gravitee.apim.core.api.model.Api;
-import io.gravitee.apim.core.membership.domain_service.ApiPrimaryOwnerDomainService;
-import io.gravitee.apim.core.membership.domain_service.ApplicationPrimaryOwnerDomainService;
-import io.gravitee.apim.core.membership.exception.ApiPrimaryOwnerNotFoundException;
-import io.gravitee.apim.core.membership.model.PrimaryOwnerEntity;
-import io.gravitee.apim.core.notification.domain_service.TriggerNotificationDomainService;
-import io.gravitee.apim.core.notification.model.Recipient;
 import io.gravitee.apim.core.notification.model.hook.FederatedMtlsApprovalHeldApiHookContext;
 import io.gravitee.apim.core.notification.model.hook.FederatedMtlsApprovalHeldApplicationHookContext;
 import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
 import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
-import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.common.utils.TimeProvider;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
-import lombok.CustomLog;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -43,7 +33,6 @@ import lombok.RequiredArgsConstructor;
  * delay.
  */
 @DomainService
-@CustomLog
 @RequiredArgsConstructor
 public class HeldApprovalNoticeDomainService {
 
@@ -52,9 +41,7 @@ public class HeldApprovalNoticeDomainService {
 
     private final SubscriptionCrudService subscriptionCrudService;
     private final FederatedAccessProperties federatedAccessProperties;
-    private final TriggerNotificationDomainService triggerNotificationDomainService;
-    private final ApiPrimaryOwnerDomainService apiPrimaryOwnerDomainService;
-    private final ApplicationPrimaryOwnerDomainService applicationPrimaryOwnerDomainService;
+    private final FederatedOwnersNoticeDomainService federatedOwnersNoticeDomainService;
 
     public void noticeIfHeldForLong(String organizationId, Api api, String subscriptionId) {
         var current = subscriptionCrudService.get(subscriptionId);
@@ -70,79 +57,23 @@ public class HeldApprovalNoticeDomainService {
         subscriptionCrudService.update(
             FederatedSubscriptionMetadata.with(current, Map.of(HELD_NOTICE_SENT_AT, String.valueOf(now.toEpochMilli())))
         );
-        var apiOwnerTold = tellApiOwner(organizationId, api, current);
-        tellApplicationOwner(organizationId, api, current, apiOwnerTold);
-    }
-
-    private boolean tellApiOwner(String organizationId, Api api, SubscriptionEntity held) {
-        try {
-            triggerNotificationDomainService.triggerApiNotificationToPrimaryOwner(
-                organizationId,
-                api.getEnvironmentId(),
-                new FederatedMtlsApprovalHeldApiHookContext(
-                    api.getId(),
-                    held.getApplicationId(),
-                    held.getPlanId(),
-                    held.getId(),
-                    held.getMetadata().get(HELD_REASON)
-                )
-            );
-            return true;
-        } catch (RuntimeException e) {
-            log.warn("Failed to tell the API owner that the federated mTLS approval of subscription {} is held", held.getId(), e);
-            return false;
-        }
-    }
-
-    private void tellApplicationOwner(String organizationId, Api api, SubscriptionEntity held, boolean apiOwnerTold) {
-        try {
-            var applicationOwner = applicationPrimaryOwnerDomainService.getApplicationPrimaryOwner(organizationId, held.getApplicationId());
-            triggerNotificationDomainService.triggerApplicationNotification(
-                organizationId,
-                api.getEnvironmentId(),
-                new FederatedMtlsApprovalHeldApplicationHookContext(
-                    held.getApplicationId(),
-                    api.getId(),
-                    held.getPlanId(),
-                    held.getId(),
-                    APPLICATION_OWNER_HOLD_REASON
-                ),
-                applicationOwnerRecipients(organizationId, api, applicationOwner, apiOwnerTold)
-            );
-        } catch (RuntimeException e) {
-            log.warn("Failed to tell the application owner that the federated mTLS approval of subscription {} is held", held.getId(), e);
-        }
-    }
-
-    /**
-     * Email and portal notice, like the API owner. Once per person: an application owner already told as the API owner, at
-     * the same address, is not told again. A group owner gets the email only: a portal notice goes to a user.
-     */
-    private List<Recipient> applicationOwnerRecipients(
-        String organizationId,
-        Api api,
-        PrimaryOwnerEntity applicationOwner,
-        boolean apiOwnerTold
-    ) {
-        var email = applicationOwner.email();
-        if (apiOwnerTold && email != null && email.equalsIgnoreCase(apiOwnerEmail(organizationId, api))) {
-            return List.of();
-        }
-        var recipients = new ArrayList<Recipient>();
-        if (email != null && !email.isBlank()) {
-            recipients.add(Recipient.email(email));
-        }
-        if (applicationOwner.type() == PrimaryOwnerEntity.Type.USER) {
-            recipients.add(Recipient.portalUser(applicationOwner.id()));
-        }
-        return recipients;
-    }
-
-    private String apiOwnerEmail(String organizationId, Api api) {
-        try {
-            return apiPrimaryOwnerDomainService.getApiPrimaryOwner(organizationId, api.getId()).email();
-        } catch (ApiPrimaryOwnerNotFoundException e) {
-            return null;
-        }
+        federatedOwnersNoticeDomainService.tell(
+            organizationId,
+            api,
+            new FederatedMtlsApprovalHeldApiHookContext(
+                api.getId(),
+                current.getApplicationId(),
+                current.getPlanId(),
+                current.getId(),
+                current.getMetadata().get(HELD_REASON)
+            ),
+            new FederatedMtlsApprovalHeldApplicationHookContext(
+                current.getApplicationId(),
+                api.getId(),
+                current.getPlanId(),
+                current.getId(),
+                APPLICATION_OWNER_HOLD_REASON
+            )
+        );
     }
 }

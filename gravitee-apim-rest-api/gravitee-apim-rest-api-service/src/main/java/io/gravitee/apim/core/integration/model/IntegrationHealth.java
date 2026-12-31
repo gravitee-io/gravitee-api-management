@@ -15,6 +15,7 @@
  */
 package io.gravitee.apim.core.integration.model;
 
+import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus.DeletionKind;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus.DeletionOutcome;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus.DeletionState;
@@ -32,6 +33,7 @@ import java.util.List;
  * @param heldApprovals pending, accepted or paused, their approval or recreation held because certificate-only access is not
  *     confirmed, for more than one hour
  * @param liveAccessOnClosed closed, their access read live for more than one hour
+ * @param expiredStillLive accepted, their end date passed and their close first refused more than one hour ago
  * @param oldestSuccessfulRead the oldest last successful status read of the accepted and paused ones, absent while the
  *     integration is held, as nothing is read then
  * @param heldSince when the integration became held, absent while it is not
@@ -39,8 +41,13 @@ import java.util.List;
  *     none of these lasts
  * @param plansNotFound the plans marked "Plan not found in the latest product version", by plan id
  * @param accessesLeftToRemove the accesses and registrations whose deletion in Event Portal is not done, by subscription id
+ * @param accessesToRemoveByHand the accesses of subscriptions closed without the provider confirming it, by subscription id:
+ *     only a person can remove them in Event Portal, and each stays until its access is released or confirmed gone
  * @param reservedCns the CNs reserved in the integration's recorded organization from this environment, by CN
  * @param reservedElsewhere how many CNs of that organization are reserved from other environments
+ * @param unreadAccessRequests watched access requests whose last read failed, whatever the time since, none while the
+ *     integration is held, as nothing is read then
+ * @param unavailableFacts the facts that could not be read, each left null
  */
 public record IntegrationHealth(
     int federatedMtlsSubscriptions,
@@ -50,14 +57,25 @@ public record IntegrationHealth(
     Stuck approvalOverdue,
     Stuck heldApprovals,
     Stuck liveAccessOnClosed,
+    Stuck expiredStillLive,
     Instant oldestSuccessfulRead,
     Instant heldSince,
     Instant couldNotSyncSince,
     List<PlanNotFound> plansNotFound,
     List<AccessLeftToRemove> accessesLeftToRemove,
+    List<AccessToRemoveByHand> accessesToRemoveByHand,
     List<ReservedCn> reservedCns,
-    int reservedElsewhere
+    Integer reservedElsewhere,
+    Stuck unreadAccessRequests,
+    List<UnavailableFact> unavailableFacts
 ) {
+    public enum UnavailableFact {
+        PLANS_NOT_FOUND,
+        ACCESSES_LEFT_TO_REMOVE,
+        RESERVED_CNS,
+        UNREAD_ACCESS_REQUESTS,
+    }
+
     /**
      * @param count how many subscriptions are stuck
      * @param oldestSince when the oldest one entered the state, absent when none is stuck
@@ -76,6 +94,18 @@ public record IntegrationHealth(
         DeletionState state,
         DeletionOutcome lastOutcome,
         Instant listedAt
+    ) {}
+
+    /**
+     * @param lastKnownStatus the last state read, kept when a later read fails, absent before any read
+     * @param identityConfirmed whether the provider confirmed where the access lives: while it did not, the watch can be dismissed
+     */
+    public record AccessToRemoveByHand(
+        String subscriptionId,
+        String accessRequestId,
+        FederatedSubscriptionStatus.Status lastKnownStatus,
+        Instant lastReadAt,
+        boolean identityConfirmed
     ) {}
 
     /** The holding application, absent for a caller who cannot read it. */

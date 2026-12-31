@@ -223,7 +223,9 @@ public class ApplicationSubscriptionsResource extends AbstractResource {
         // Why an approval is held names the provider's brokers: it stays with the API owners
         subscriptions
             .getContent()
-            .forEach(subscription -> subscription.setMetadata(FederatedSubscriptionMetadata.withoutHold(subscription.getMetadata())));
+            .forEach(subscription ->
+                subscription.setMetadata(FederatedSubscriptionMetadata.forApplicationOwners(subscription.getMetadata()))
+            );
 
         SubscriptionEntityPageResult result = new SubscriptionEntityPageResult(subscriptions, pageable.getSize());
         SubscriptionMetadataQuery subscriptionMetadataQuery = new SubscriptionMetadataQuery(

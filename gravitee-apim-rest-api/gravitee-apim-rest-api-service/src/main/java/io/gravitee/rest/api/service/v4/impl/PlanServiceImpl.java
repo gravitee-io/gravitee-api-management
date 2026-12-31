@@ -573,7 +573,7 @@ public class PlanServiceImpl extends AbstractService implements PlanService {
 
             var warning = DeletionWarning.NONE;
             if (isNotFoundAtProvider(plan)) {
-                deleteEndedSubscriptions(executionContext, planId, acknowledged);
+                warning = deleteEndedSubscriptions(executionContext, planId, acknowledged);
             } else if (plan.getSecurity() != Plan.PlanSecurityType.KEY_LESS) {
                 var subscriptions = subscriptionService.findByPlan(executionContext, planId);
                 if ((plan.getStatus() == Plan.Status.PUBLISHED || plan.getStatus() == Plan.Status.DEPRECATED) && !subscriptions.isEmpty()) {
@@ -630,18 +630,17 @@ public class PlanServiceImpl extends AbstractService implements PlanService {
      * those are deleted with it. Subscriptions whose access may remain in the provider, including the accesses the provider
      * closed, need the caller's acknowledgement: their status is deleted with them, so the agent would never delete them.
      */
-    private void deleteEndedSubscriptions(ExecutionContext executionContext, String planId, boolean acknowledged) {
+    private DeletionWarning deleteEndedSubscriptions(ExecutionContext executionContext, String planId, boolean acknowledged) {
         var subscriptions = subscriptionService.findByPlan(executionContext, planId);
         if (subscriptions.stream().anyMatch(subscription -> !ENDED_SUBSCRIPTION_STATUSES.contains(subscription.getStatus()))) {
             throw new PlanWithSubscriptionsException(planId);
         }
         var subscriptionIds = subscriptions.stream().map(SubscriptionEntity::getId).toList();
         federatedSubscriptionsClosureDomainService.checkLeftoversAcknowledged(subscriptionIds, acknowledged);
-        federatedSubscriptionsClosureDomainService.endWatchedLeftovers(
-            federatedSubscriptionsClosureDomainService.leftovers(subscriptionIds),
-            auditInfo(executionContext)
-        );
+        var leftovers = federatedSubscriptionsClosureDomainService.leftovers(subscriptionIds);
+        federatedSubscriptionsClosureDomainService.endWatchedLeftovers(leftovers, auditInfo(executionContext));
         subscriptionIds.forEach(subscriptionId -> subscriptionService.delete(executionContext, subscriptionId));
+        return DeletionWarning.toRemove(leftovers);
     }
 
     private AuditInfo auditInfo(ExecutionContext executionContext) {

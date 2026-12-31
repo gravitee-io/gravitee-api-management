@@ -505,6 +505,78 @@ class FederatedMtlsCertificateRulesDomainServiceImplTest {
     }
 
     @Nested
+    class DeletionWarning {
+
+        private final ClientCertificate deleted = cert("old", "consumer_alpha", null, null);
+        private final ClientCertificate renewed = cert("new", "consumer_alpha", null, null);
+
+        @Test
+        void should_warn_that_the_broker_still_accepts_a_certificate_whose_cn_stays_active() {
+            for (var status : List.of(
+                SubscriptionEntity.Status.PENDING,
+                SubscriptionEntity.Status.ACCEPTED,
+                SubscriptionEntity.Status.PAUSED
+            )) {
+                givenSubscriptions(subscription(FEDERATED_MTLS_PLAN, status, "consumer_alpha"));
+                clientCertificateCrudService.initWith(List.of(deleted, renewed));
+
+                assertThat(service.deletionWarning(deleted))
+                    .as("subscription %s", status)
+                    .hasValue(
+                        "The broker still accepts the deleted certificate 'old': the certificate 'new' stays active with the same CN " +
+                            "'consumer_alpha', and the broker only sees the CN. To block the deleted certificate, close the subscription, " +
+                            "or revoke the certificate at its CA with OCSP checking on the broker."
+                    );
+            }
+        }
+
+        @Test
+        void should_not_warn_when_no_other_active_certificate_has_the_cn() {
+            givenAcceptedSubscription();
+            clientCertificateCrudService.initWith(
+                List.of(
+                    deleted,
+                    cert("other-cn", "consumer-beta", null, null),
+                    cert("scheduled", "consumer_alpha", days(10), null),
+                    cert("ended", "consumer_alpha", null, days(-1))
+                )
+            );
+
+            assertThat(service.deletionWarning(deleted)).isEmpty();
+        }
+
+        @Test
+        void should_not_warn_when_the_deleted_certificate_is_past_its_x509_expiry() {
+            givenAcceptedSubscription();
+            clientCertificateCrudService.initWith(List.of(deleted, renewed));
+
+            assertThat(service.deletionWarning(x509(deleted, days(-1)))).isEmpty();
+            assertThat(service.deletionWarning(x509(deleted, days(1)))).isPresent();
+        }
+
+        @Test
+        void should_not_warn_without_a_federated_mtls_subscription() {
+            givenSubscriptions(subscription(GATEWAY_MTLS_PLAN, SubscriptionEntity.Status.ACCEPTED, null));
+            clientCertificateCrudService.initWith(List.of(deleted, renewed));
+
+            assertThat(service.deletionWarning(deleted)).isEmpty();
+        }
+
+        @Test
+        void should_not_fail_when_the_warning_cannot_be_computed() {
+            when(subscriptionQueryService.findActiveByApplicationIdAndPlanSecurityTypes(any(), any())).thenThrow(
+                new IllegalStateException("database down")
+            );
+
+            assertThat(service.deletionWarning(deleted)).isEmpty();
+        }
+
+        private void givenAcceptedSubscription() {
+            givenSubscriptions(subscription(FEDERATED_MTLS_PLAN, SubscriptionEntity.Status.ACCEPTED, "consumer_alpha"));
+        }
+    }
+
+    @Nested
     class CertificateFlag {
 
         @Test
@@ -622,6 +694,30 @@ class FederatedMtlsCertificateRulesDomainServiceImplTest {
                 .certificateFlag(FEDERATED_MTLS_PLAN, APPLICATION_ID);
 
             assertThat(failingService.subscriptionCertificateFlag("sub", "ACCEPTED", FEDERATED_MTLS_PLAN, APPLICATION_ID)).isEmpty();
+        }
+
+        @Test
+        void should_tell_the_caller_when_the_flag_cannot_be_computed() {
+            var failingService = org.mockito.Mockito.spy(service);
+            org.mockito.Mockito.doThrow(new IllegalStateException("certificates unavailable"))
+                .when(failingService)
+                .certificateFlag(FEDERATED_MTLS_PLAN, APPLICATION_ID);
+            var unavailable = new java.util.concurrent.atomic.AtomicBoolean();
+
+            failingService.subscriptionCertificateFlag("sub", "ACCEPTED", FEDERATED_MTLS_PLAN, APPLICATION_ID, () -> unavailable.set(true));
+
+            assertThat(unavailable).isTrue();
+        }
+
+        @Test
+        void should_not_say_the_flag_is_unavailable_when_there_is_none() {
+            var unavailable = new java.util.concurrent.atomic.AtomicBoolean();
+
+            assertThat(
+                service.subscriptionCertificateFlag("sub", "ACCEPTED", GATEWAY_MTLS_PLAN, APPLICATION_ID, () -> unavailable.set(true))
+            ).isEmpty();
+
+            assertThat(unavailable).isFalse();
         }
     }
 

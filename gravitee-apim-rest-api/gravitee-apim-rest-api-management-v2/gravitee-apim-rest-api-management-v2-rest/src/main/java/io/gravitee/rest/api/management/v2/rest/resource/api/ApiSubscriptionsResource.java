@@ -21,6 +21,7 @@ import io.gravitee.apim.core.api_key.use_case.RevokeApiSubscriptionApiKeyUseCase
 import io.gravitee.apim.core.application_certificate.domain_service.FederatedMtlsCertificateRulesDomainService;
 import io.gravitee.apim.core.audit.model.AuditActor;
 import io.gravitee.apim.core.audit.model.AuditInfo;
+import io.gravitee.apim.core.federated_subscription_status.use_case.DismissUpgradeFlagUseCase;
 import io.gravitee.apim.core.federated_subscription_status.use_case.GetFederatedSubscriptionAccessUseCase;
 import io.gravitee.apim.core.federated_subscription_status.use_case.RecreateFederatedAccessUseCase;
 import io.gravitee.apim.core.federated_subscription_status.use_case.ReleaseFederatedAccessUseCase;
@@ -43,6 +44,7 @@ import io.gravitee.rest.api.management.v2.rest.mapper.*;
 import io.gravitee.rest.api.management.v2.rest.mapper.DeletionWarningMapper;
 import io.gravitee.rest.api.management.v2.rest.mapper.FederatedSubscriptionAccessMapper;
 import io.gravitee.rest.api.management.v2.rest.model.*;
+import io.gravitee.rest.api.management.v2.rest.model.DismissUpgradeFlag;
 import io.gravitee.rest.api.management.v2.rest.model.Error;
 import io.gravitee.rest.api.management.v2.rest.pagination.PaginationInfo;
 import io.gravitee.rest.api.management.v2.rest.resource.AbstractResource;
@@ -129,6 +131,9 @@ public class ApiSubscriptionsResource extends AbstractResource {
 
     @Inject
     private CloseInGraviteeOnlyUseCase closeInGraviteeOnlyUseCase;
+
+    @Inject
+    private DismissUpgradeFlagUseCase dismissUpgradeFlagUseCase;
 
     @Inject
     private ReleaseFederatedAccessUseCase releaseFederatedAccessUseCase;
@@ -401,15 +406,16 @@ public class ApiSubscriptionsResource extends AbstractResource {
         }
 
         final Subscription subscription = subscriptionMapper.map(subscriptionEntity);
-        subscription.setCertificateFlag(certificateFlag(subscriptionEntity));
+        subscription.setCertificateFlag(certificateFlag(subscription, subscriptionEntity));
         showFederatedAccess(List.of(subscription), List.of(subscriptionEntity));
         showApprovalHold(subscription);
+        showApprovalBrokers(subscription);
         expandData(subscription, expands);
 
         return Response.ok(subscription).build();
     }
 
-    /** A read that fails shows the subscriptions without their federated access, as for the certificate flag. */
+    /** A read that fails shows the subscriptions without their federated access, and says so. */
     private void showFederatedAccess(List<Subscription> subscriptions, Collection<SubscriptionEntity> subscriptionEntities) {
         showFederatedAccess(
             subscriptions,
@@ -441,6 +447,7 @@ public class ApiSubscriptionsResource extends AbstractResource {
             output = getFederatedSubscriptionAccessUseCase.execute(new GetFederatedSubscriptionAccessUseCase.Input(read));
         } catch (RuntimeException e) {
             log.warn("Federated access of the subscriptions of API {} not shown: {}", apiId, e.getMessage());
+            subscriptions.forEach(FederatedSubscriptionAccessMapper::unavailable);
             return;
         }
         subscriptions.forEach(subscription -> FederatedSubscriptionAccessMapper.fill(subscription, output));
@@ -464,7 +471,7 @@ public class ApiSubscriptionsResource extends AbstractResource {
         return subscription;
     }
 
-    /** A read that fails shows the subscription without its approval hold, as for its federated access. */
+    /** A read that fails shows the subscription without its approval hold, and says so. */
     private void showApprovalHold(Subscription subscription) {
         var metadata = subscription.getMetadata();
         var pendingOrAccepted =
@@ -490,16 +497,44 @@ public class ApiSubscriptionsResource extends AbstractResource {
             );
         } catch (RuntimeException e) {
             log.warn("Approval hold of subscription {} of API {} not shown: {}", subscription.getId(), apiId, e.getMessage());
+            subscription.addUnavailableFactsItem(SubscriptionUnavailableFact.APPROVAL_HOLD);
         }
     }
 
-    private SubscriptionCertificateFlag certificateFlag(SubscriptionEntity subscriptionEntity) {
+    /** The brokers to check before approving; none known, or a read that fails, shows none and says so. */
+    private void showApprovalBrokers(Subscription subscription) {
+        // An access not found can be recreated: Solace then creates the client username on these brokers
+        var notFound =
+            subscription.getStatus() == SubscriptionStatus.ACCEPTED &&
+            subscription.getProviderAccess() != null &&
+            subscription.getProviderAccess().getStatus() == FederatedAccessStatus.NOT_FOUND;
+        if (subscription.getStatus() != SubscriptionStatus.PENDING && !notFound) {
+            return;
+        }
+        try {
+            certificateOnlyAccessDomainService
+                .resolvedBrokers(subscription.getPlan().getId())
+                .ifPresent(brokers -> {
+                    if (brokers.isEmpty()) {
+                        subscription.addUnavailableFactsItem(SubscriptionUnavailableFact.APPROVAL_BROKERS);
+                    } else {
+                        subscription.setApprovalBrokers(IntegrationMapper.mapBrokerReads(brokers));
+                    }
+                });
+        } catch (RuntimeException e) {
+            log.warn("Brokers of subscription {} of API {} not shown: {}", subscription.getId(), apiId, e.getMessage());
+            subscription.addUnavailableFactsItem(SubscriptionUnavailableFact.APPROVAL_BROKERS);
+        }
+    }
+
+    private SubscriptionCertificateFlag certificateFlag(Subscription subscription, SubscriptionEntity subscriptionEntity) {
         return federatedMtlsCertificateRulesDomainService
             .subscriptionCertificateFlag(
                 subscriptionEntity.getId(),
                 String.valueOf(subscriptionEntity.getStatus()),
                 subscriptionEntity.getPlan(),
-                subscriptionEntity.getApplication()
+                subscriptionEntity.getApplication(),
+                () -> subscription.addUnavailableFactsItem(SubscriptionUnavailableFact.CERTIFICATE_FLAG)
             )
             .map(flag ->
                 new SubscriptionCertificateFlag()
@@ -681,6 +716,26 @@ public class ApiSubscriptionsResource extends AbstractResource {
     }
 
     @POST
+    @Path("/{subscriptionId}/_dismiss-upgrade-flag")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    @Permissions({ @Permission(value = RolePermission.API_SUBSCRIPTION, acls = { RolePermissionAction.UPDATE }) })
+    public Response dismissApiSubscriptionUpgradeFlag(
+        @PathParam("subscriptionId") String subscriptionId,
+        @Valid @NotNull DismissUpgradeFlag dismissUpgradeFlag
+    ) {
+        requireCanManageApi(apiId);
+        var subscription = dismissUpgradeFlagUseCase
+            .execute(new DismissUpgradeFlagUseCase.Input(apiId, subscriptionId, dismissUpgradeFlag.getReason(), getAuditInfo()))
+            .subscription();
+        return withFederatedAccess(
+            subscriptionMapper.map(subscription),
+            subscription.getApplicationId(),
+            subscription.getFederatedMtlsCommonName()
+        );
+    }
+
+    @POST
     @Path("/{subscriptionId}/_recreate")
     @Produces(MediaType.APPLICATION_JSON)
     @Permissions({ @Permission(value = RolePermission.API_SUBSCRIPTION, acls = { RolePermissionAction.UPDATE }) })
@@ -707,7 +762,7 @@ public class ApiSubscriptionsResource extends AbstractResource {
         @PathParam("subscriptionId") String subscriptionId,
         CloseSubscriptionInGraviteeOnly closeSubscriptionInGraviteeOnly
     ) {
-        if (!isEnvironmentAdmin()) {
+        if (!canCloseInGraviteeOnly()) {
             throw new ForbiddenAccessException();
         }
         final ExecutionContext executionContext = GraviteeContext.getExecutionContext();
@@ -734,19 +789,7 @@ public class ApiSubscriptionsResource extends AbstractResource {
             new SubscriptionClosedInGraviteeOnly()
                 .closed(result.closed())
                 .warning(result.warning())
-                .accessRequests(
-                    result
-                        .accessRequests()
-                        .stream()
-                        .map(accessRequest ->
-                            new FederatedAccessRequest()
-                                .subscriptionId(accessRequest.subscriptionId())
-                                .registrationId(accessRequest.registrationId())
-                                .accessRequestId(accessRequest.accessRequestId())
-                                .identityConfirmed(accessRequest.identityConfirmed())
-                        )
-                        .toList()
-                )
+                .accessRequests(DeletionWarningMapper.mapAccessRequests(result.accessRequests()))
                 .subscription(subscriptionMapper.map(result.subscription()))
         ).build();
     }

@@ -60,7 +60,9 @@ class RecordIntegrationAgentConnectionUseCaseTest {
         useCase.execute(input("org-b"));
         useCase.execute(input("org-a"));
 
-        assertThat(agentState()).isEqualTo(new IntegrationAgentState(IDENTITY, true, "org-b", "org-a", null, null, null, NOW, null, null));
+        assertThat(agentState()).isEqualTo(
+            new IntegrationAgentState(IDENTITY, true, "org-b", "org-a", null, null, null, NOW, null, null, false)
+        );
         assertThat(agentState().held()).isTrue();
     }
 

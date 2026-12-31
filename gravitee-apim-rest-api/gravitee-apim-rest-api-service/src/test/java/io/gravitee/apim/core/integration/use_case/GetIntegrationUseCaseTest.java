@@ -19,6 +19,7 @@ import static fixtures.core.model.RoleFixtures.integrationPrimaryOwnerRoleId;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatExceptionOfType;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import fixtures.core.model.AsyncJobFixture;
@@ -37,11 +38,14 @@ import inmemory.MembershipQueryServiceInMemory;
 import inmemory.RoleQueryServiceInMemory;
 import inmemory.UserCrudServiceInMemory;
 import io.gravitee.apim.core.application.model.ApplicationClientId;
+import io.gravitee.apim.core.application.query_service.ApplicationQueryService;
 import io.gravitee.apim.core.async_job.model.AsyncJob;
 import io.gravitee.apim.core.exception.NotAllowedDomainException;
+import io.gravitee.apim.core.federated_subscription_status.crud_service.FederatedSubscriptionStatusCrudService;
 import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscriptionStatus;
 import io.gravitee.apim.core.integration.exception.IntegrationNotFoundException;
 import io.gravitee.apim.core.integration.model.Integration;
+import io.gravitee.apim.core.integration.model.IntegrationAgentState;
 import io.gravitee.apim.core.integration.model.IntegrationView;
 import io.gravitee.apim.core.integration.service_provider.IntegrationAgent;
 import io.gravitee.apim.core.integration.use_case.GetIntegrationUseCase.ApplicationVisibility;
@@ -49,6 +53,7 @@ import io.gravitee.apim.core.integration.use_case.GetIntegrationUseCase.Input;
 import io.gravitee.apim.core.license.domain_service.LicenseDomainService;
 import io.gravitee.apim.core.membership.domain_service.IntegrationPrimaryOwnerDomainService;
 import io.gravitee.apim.core.membership.model.Membership;
+import io.gravitee.apim.core.user.crud_service.UserCrudService;
 import io.gravitee.apim.core.user.model.BaseUserEntity;
 import io.gravitee.node.api.license.LicenseManager;
 import io.gravitee.rest.api.model.ApplicationEntity;
@@ -58,6 +63,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.assertj.core.api.Assertions;
@@ -97,21 +103,7 @@ class GetIntegrationUseCaseTest {
 
     @BeforeEach
     void setUp() {
-        var integrationPrimaryOwnerDomainService = new IntegrationPrimaryOwnerDomainService(
-            membershipCrudServiceInMemory,
-            roleQueryServiceInMemory,
-            membershipQueryService,
-            userCrudService
-        );
-        usecase = new GetIntegrationUseCase(
-            integrationCrudServiceInMemory,
-            asyncJobQueryService,
-            new LicenseDomainService(licenseCrudService, licenseManager),
-            integrationAgent,
-            integrationPrimaryOwnerDomainService,
-            applicationQueryService,
-            federatedSubscriptionStatusCrudService
-        );
+        usecase = usecaseReading(applicationQueryService, federatedSubscriptionStatusCrudService);
         var integration = List.<Integration>of(IntegrationFixture.anApiIntegration().withId(INTEGRATION_ID));
         integrationCrudServiceInMemory.initWith(integration);
         federatedSubscriptionStatusCrudService.initWith(List.of());
@@ -133,6 +125,32 @@ class GetIntegrationUseCaseTest {
         );
 
         when(licenseManager.getOrganizationLicenseOrPlatform(ORGANIZATION_ID)).thenReturn(LicenseFixtures.anEnterpriseLicense());
+    }
+
+    private GetIntegrationUseCase usecaseReading(ApplicationQueryService applications, FederatedSubscriptionStatusCrudService statuses) {
+        return usecaseReading(applications, statuses, userCrudService);
+    }
+
+    private GetIntegrationUseCase usecaseReading(
+        ApplicationQueryService applications,
+        FederatedSubscriptionStatusCrudService statuses,
+        UserCrudService users
+    ) {
+        return new GetIntegrationUseCase(
+            integrationCrudServiceInMemory,
+            asyncJobQueryService,
+            new LicenseDomainService(licenseCrudService, licenseManager),
+            integrationAgent,
+            new IntegrationPrimaryOwnerDomainService(
+                membershipCrudServiceInMemory,
+                roleQueryServiceInMemory,
+                membershipQueryService,
+                userCrudService
+            ),
+            applications,
+            statuses,
+            users
+        );
     }
 
     @AfterEach
@@ -321,6 +339,99 @@ class GetIntegrationUseCaseTest {
 
         assertThat(output.integration().getReservedPrefixClientIds()).isEqualTo(List.of());
         assertThat(output.integration().getReservedPrefixClientIdCount()).isZero();
+    }
+
+    @Test
+    void should_say_which_facts_could_not_be_read_and_give_the_integration() {
+        givenASolaceIntegration();
+        var statuses = mock(FederatedSubscriptionStatusCrudService.class);
+        when(statuses.hasStatusSyncError(INTEGRATION_ID)).thenThrow(new IllegalStateException("no database"));
+        var applications = mock(ApplicationQueryService.class);
+        when(applications.findByClientIdPrefix(ENV_ID, "gravitee-mtls-")).thenThrow(new IllegalStateException("no database"));
+
+        var view = usecaseReading(applications, statuses)
+            .execute(new Input(INTEGRATION_ID, ORGANIZATION_ID, ENV_ID, true, ApplicationVisibility.ALL))
+            .integration();
+
+        assertThat(view.getUnavailableFacts()).isEqualTo(
+            List.of(IntegrationView.UnavailableFact.STATUS_SYNC_ERROR, IntegrationView.UnavailableFact.RESERVED_PREFIX_CLIENT_IDS)
+        );
+        assertThat(view.getStatusSyncError()).isNull();
+        assertThat(view.getReservedPrefixClientIds()).isNull();
+        assertThat(view.getReservedPrefixClientIdCount()).isNull();
+        assertThat(view.getAgentStatus()).isEqualTo(IntegrationView.AgentStatus.CONNECTED);
+    }
+
+    @Test
+    void should_give_no_count_when_the_caller_applications_cannot_be_read() {
+        givenASolaceIntegration();
+        applicationQueryService.initWith(List.of(application("app-1", "Legacy app", ENV_ID, "gravitee-mtls-legacy")));
+        ApplicationVisibility failing = ApplicationVisibility.only(() -> {
+            throw new IllegalStateException("no database");
+        });
+
+        var view = usecase.execute(new Input(INTEGRATION_ID, ORGANIZATION_ID, ENV_ID, true, failing)).integration();
+
+        assertThat(view.getUnavailableFacts()).isEqualTo(List.of(IntegrationView.UnavailableFact.RESERVED_PREFIX_CLIENT_IDS));
+        assertThat(view.getReservedPrefixClientIdCount()).isNull();
+        assertThat(view.getStatusSyncError()).isFalse();
+    }
+
+    @Test
+    void should_name_no_unavailable_fact_when_all_were_read() {
+        givenASolaceIntegration();
+
+        var view = usecase.execute(new Input(INTEGRATION_ID, ORGANIZATION_ID, ENV_ID, true, ApplicationVisibility.ALL)).integration();
+
+        assertThat(view.getUnavailableFacts()).isNull();
+    }
+
+    @Test
+    void should_name_the_admins_who_declared_a_broker_self_hosted() {
+        givenExistingUsers(List.of(BaseUserEntity.builder().id("nameless-user").build()));
+        givenBrokersDeclaredBy(USER_ID, "nameless-user", "deleted-user");
+
+        var view = usecase.execute(new Input(INTEGRATION_ID, ORGANIZATION_ID, ENV_ID)).integration();
+
+        assertThat(view.getDeclarantNames()).isEqualTo(Map.of(USER_ID, "Jane Doe"));
+    }
+
+    @Test
+    void should_give_the_integration_when_the_declaring_admins_cannot_be_read() {
+        givenBrokersDeclaredBy(USER_ID);
+        var users = mock(UserCrudService.class);
+        when(users.findBaseUsersByIds(List.of(USER_ID))).thenThrow(new IllegalStateException("no database"));
+
+        var view = usecaseReading(applicationQueryService, federatedSubscriptionStatusCrudService, users)
+            .execute(new Input(INTEGRATION_ID, ORGANIZATION_ID, ENV_ID))
+            .integration();
+
+        assertThat(view.getDeclarantNames()).isNull();
+        assertThat(view.getIntegration().id()).isEqualTo(INTEGRATION_ID);
+    }
+
+    @Test
+    void should_not_read_users_when_no_broker_is_declared_self_hosted() {
+        givenBrokersDeclaredBy();
+        var users = mock(UserCrudService.class);
+
+        usecaseReading(applicationQueryService, federatedSubscriptionStatusCrudService, users).execute(
+            new Input(INTEGRATION_ID, ORGANIZATION_ID, ENV_ID)
+        );
+
+        verifyNoInteractions(users);
+    }
+
+    private void givenBrokersDeclaredBy(String... userIds) {
+        var state = IntegrationAgentState.initial();
+        for (var userId : userIds) {
+            state = state.withSelfHostedDeclaration(
+                new IntegrationAgentState.SelfHostedDeclaration("ms-" + userId, userId, Instant.EPOCH, "accepted", null)
+            );
+        }
+        integrationCrudServiceInMemory.initWith(
+            List.of(IntegrationFixture.anApiIntegration().withId(INTEGRATION_ID).withAgentState(state))
+        );
     }
 
     private void givenASolaceIntegration() {

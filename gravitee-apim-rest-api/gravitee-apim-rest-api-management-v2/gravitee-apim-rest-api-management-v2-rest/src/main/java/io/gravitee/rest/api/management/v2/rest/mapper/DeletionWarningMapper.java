@@ -17,9 +17,11 @@ package io.gravitee.rest.api.management.v2.rest.mapper;
 
 import io.gravitee.apim.core.subscription.model.DeletionWarning;
 import io.gravitee.rest.api.management.v2.rest.model.DeletionWarningResponse;
+import io.gravitee.rest.api.management.v2.rest.model.FederatedAccessRequest;
 import jakarta.ws.rs.core.Response;
+import java.util.List;
 
-/** The deletion warning of a close, release, plan delete or application archive, as the Management API answers it. */
+/** The deletion warning of a close, release, plan or API delete, or application archive, as the Management API answers it. */
 public final class DeletionWarningMapper {
 
     private DeletionWarningMapper() {}
@@ -35,9 +37,30 @@ public final class DeletionWarningMapper {
             .message(warning.message());
     }
 
-    /** 200 with the warning when there is one, 204 otherwise. */
+    public static List<FederatedAccessRequest> mapAccessRequests(
+        List<io.gravitee.apim.core.subscription.model.FederatedAccessRequest> accessRequests
+    ) {
+        return accessRequests
+            .stream()
+            .map(accessRequest ->
+                new FederatedAccessRequest()
+                    .subscriptionId(accessRequest.subscriptionId())
+                    .registrationId(accessRequest.registrationId())
+                    .accessRequestId(accessRequest.accessRequestId())
+                    .identityConfirmed(accessRequest.identityConfirmed())
+            )
+            .toList();
+    }
+
+    /** 200 with the warning and the accesses to remove when there are some, 204 otherwise. */
     public static Response answer(DeletionWarning warning) {
-        var mapped = map(warning);
-        return mapped == null ? Response.noContent().build() : Response.ok(new DeletionWarningResponse().deletionWarning(mapped)).build();
+        if (warning == null || (!warning.present() && warning.accessRequestsToRemove().isEmpty())) {
+            return Response.noContent().build();
+        }
+        return Response.ok(
+            new DeletionWarningResponse()
+                .deletionWarning(map(warning))
+                .accessRequestsToRemove(mapAccessRequests(warning.accessRequestsToRemove()))
+        ).build();
     }
 }

@@ -30,6 +30,7 @@ import io.gravitee.apim.core.subscription.service_provider.FederatedSubscribeLef
 import io.gravitee.rest.api.service.exceptions.SubscriptionNotFoundException;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -55,7 +56,11 @@ public class CloseInGraviteeOnlyUseCase {
 
     public Output execute(Input input) {
         var subscription = subscriptionCrudService.get(input.subscriptionId());
-        if (subscription.getReferenceType() != SubscriptionReferenceType.API || !input.apiId().equals(subscription.getReferenceId())) {
+        if (
+            subscription.getReferenceType() != SubscriptionReferenceType.API ||
+            !input.apiId().equals(subscription.getReferenceId()) ||
+            !Objects.equals(apiCrudService.get(input.apiId()).getEnvironmentId(), input.auditInfo().environmentId())
+        ) {
             throw new SubscriptionNotFoundException(input.subscriptionId());
         }
         if (

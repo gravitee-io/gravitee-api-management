@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
@@ -343,13 +344,17 @@ class IntegrationCrudServiceImplTest {
                                 "ENABLED",
                                 "REACHABLE",
                                 ISSUE_SINCE,
-                                "vpn-1"
+                                "vpn-1",
+                                null,
+                                null
                             ),
                             new io.gravitee.repository.management.model.integration.IntegrationAgentState.Broker(
                                 "ms-2",
                                 "cs-2",
                                 "EXISTS",
                                 "DISABLED",
+                                null,
+                                null,
                                 null,
                                 null,
                                 null
@@ -389,6 +394,26 @@ class IntegrationCrudServiceImplTest {
 
         @Test
         @SneakyThrows
+        void should_write_and_read_back_a_refused_token() {
+            var stored = storedState(1, null).toBuilder().tokenRefused(true).build();
+            when(integrationRepository.findByIntegrationId(INTEGRATION_ID))
+                .thenReturn(Optional.of(stored(storedState(1, null))))
+                .thenReturn(Optional.of(stored(stored)));
+            when(integrationRepository.updateAgentState(any(), anyLong(), any(), any())).thenReturn(true);
+
+            service.updateAgentState(INTEGRATION_ID, IntegrationAgentState::tokenRefusedOnOrganizationRead);
+            var readBack = new AtomicReference<IntegrationAgentState>();
+            service.updateAgentState(INTEGRATION_ID, state -> {
+                readBack.set(state);
+                return state;
+            });
+
+            verify(integrationRepository).updateAgentState(any(), anyLong(), any(), argThat(written -> written.isTokenRefused()));
+            assertThat(readBack.get().tokenRefused()).isTrue();
+        }
+
+        @Test
+        @SneakyThrows
         void should_write_the_brokers_and_the_status_sync_failure() {
             TimeProvider.overrideClock(Clock.fixed(ISSUE_SINCE.toInstant(), ZoneOffset.UTC));
             when(integrationRepository.findByIntegrationId(INTEGRATION_ID)).thenReturn(Optional.of(stored(storedState(1, null))));
@@ -418,7 +443,9 @@ class IntegrationCrudServiceImplTest {
                             "ENABLED",
                             "REACHABLE",
                             ISSUE_SINCE,
-                            "vpn-1"
+                            "vpn-1",
+                            null,
+                            null
                         )
                     )
                 )

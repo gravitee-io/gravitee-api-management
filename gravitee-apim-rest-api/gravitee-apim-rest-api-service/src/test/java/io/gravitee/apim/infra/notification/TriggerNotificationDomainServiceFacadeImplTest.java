@@ -607,7 +607,9 @@ public class TriggerNotificationDomainServiceFacadeImplTest {
                         HookContextEntry.CERTIFICATE_ONLY_HOLD_REASON,
                         "certificate-only access is not confirmed",
                         HookContextEntry.CERTIFICATE_ONLY_HOLD_ISSUES,
-                        "NOT_RESOLVED"
+                        "NOT_RESOLVED",
+                        HookContextEntry.CLOSE_REFUSAL_REASON,
+                        "the agent is not connected"
                     ),
                     ApiHook.FEDERATED_CERTIFICATE_ONLY_NOT_CONFIRMED
                 )
@@ -621,7 +623,8 @@ public class TriggerNotificationDomainServiceFacadeImplTest {
             );
             assertThat(paramsCaptor.getValue())
                 .containsEntry("certificateOnlyHoldReason", "certificate-only access is not confirmed")
-                .containsEntry("certificateOnlyHoldIssues", "NOT_RESOLVED");
+                .containsEntry("certificateOnlyHoldIssues", "NOT_RESOLVED")
+                .containsEntry("closeRefusalReason", "the agent is not connected");
         }
 
         @Test

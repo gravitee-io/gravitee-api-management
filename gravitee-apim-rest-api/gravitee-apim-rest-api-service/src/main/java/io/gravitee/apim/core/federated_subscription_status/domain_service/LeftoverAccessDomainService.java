@@ -347,15 +347,15 @@ public class LeftoverAccessDomainService {
 
     /**
      * Whether the subscription may still hold an access on its registration: it is not closed (a failed approval included), its
-     * close was not confirmed by the provider, or the access the provider closed is still watched or its deletion not done.
+     * close was not confirmed by the provider nor its access confirmed gone since, or the access the provider
+     * closed is still watched or its deletion not done.
      */
     private static boolean mayHoldAccess(SubscriptionEntity subscription, FederatedSubscriptionStatus status) {
         if (subscription.getStatus() != SubscriptionEntity.Status.CLOSED) {
             return true;
         }
         return (
-            FederatedSubscriptionMetadata.has(subscription, FederatedSubscriptionMetadata.CLOSED_IN_GRAVITEE_ONLY) ||
-            FederatedSubscriptionMetadata.has(subscription, FederatedSubscriptionMetadata.CLOSED_WITH_OLD_AGENT) ||
+            FederatedSubscriptionMetadata.closedWithAccessLeft(subscription) ||
             FederatedSubscriptionMetadata.has(subscription, FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT) ||
             accessLeftInProvider(status)
         );

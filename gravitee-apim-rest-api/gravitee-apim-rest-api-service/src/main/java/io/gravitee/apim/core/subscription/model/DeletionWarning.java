@@ -15,6 +15,7 @@
  */
 package io.gravitee.apim.core.subscription.model;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -22,12 +23,22 @@ import java.util.stream.Stream;
  * Message VPNs where ending an mTLS access request removes the application's last one, so Solace may delete the broker
  * username equal to the certificate CN there. A warning computed from Gravitee's records, not a promise of what Solace does.
  */
-public record DeletionWarning(List<String> messageVpns, boolean computed) {
+public record DeletionWarning(List<String> messageVpns, boolean computed, List<FederatedAccessRequest> accessRequestsToRemove) {
     public static final DeletionWarning NONE = new DeletionWarning(List.of(), true);
     public static final DeletionWarning NOT_COMPUTED = new DeletionWarning(List.of(), false);
 
     private static final String PREFIX = "Solace may delete the broker username equal to the application's certificate CN";
 
+    public DeletionWarning(List<String> messageVpns, boolean computed) {
+        this(messageVpns, computed, List.of());
+    }
+
+    /** No warning on the username, but the accesses of these subscriptions may remain: to remove in the provider. */
+    public static DeletionWarning toRemove(Collection<SubscriptionEntity> leftovers) {
+        return new DeletionWarning(List.of(), true, leftovers.stream().map(FederatedAccessRequest::of).toList());
+    }
+
+    /** Whether Solace may delete the broker username; the accesses to remove are read on their own. */
     public boolean present() {
         return !computed || !messageVpns.isEmpty();
     }
@@ -51,7 +62,8 @@ public record DeletionWarning(List<String> messageVpns, boolean computed) {
     public DeletionWarning and(DeletionWarning other) {
         return new DeletionWarning(
             Stream.concat(messageVpns.stream(), other.messageVpns.stream()).distinct().sorted().toList(),
-            computed && other.computed
+            computed && other.computed,
+            Stream.concat(accessRequestsToRemove.stream(), other.accessRequestsToRemove.stream()).distinct().toList()
         );
     }
 }

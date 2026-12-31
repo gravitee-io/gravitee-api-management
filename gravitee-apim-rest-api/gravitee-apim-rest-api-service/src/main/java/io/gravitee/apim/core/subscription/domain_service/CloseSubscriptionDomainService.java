@@ -218,7 +218,7 @@ public class CloseSubscriptionDomainService {
         if (solaceNotFoundQueryService.isNotFound(subscriptionEntity)) {
             createAudit(
                 subscriptionEntity,
-                new AuditedCloseRefusal(subscriptionEntity, NOT_FOUND_REASON),
+                new AuditedCloseRefusal(subscriptionEntity, NOT_FOUND_REASON, null),
                 auditInfo,
                 SubscriptionAuditEvent.SUBSCRIPTION_CLOSE_REFUSED
             );
@@ -234,7 +234,7 @@ public class CloseSubscriptionDomainService {
         try {
             integrationAgent.unsubscribe(integrationId, federatedApi, requested).blockingAwait();
         } catch (RuntimeException e) {
-            throw refuseClose(requested, subscriptionEntity, integrationId, e, auditInfo);
+            throw refuseClose(requested, subscriptionEntity, integrationId, e, warning, auditInfo);
         }
         var closed = FederatedSubscriptionMetadata.without(requested, FederatedSubscriptionMetadata.CLOSE_REQUESTED_AT).close();
         if (integrationAgent.closesWithOldAgent(integrationId)) {
@@ -251,6 +251,7 @@ public class CloseSubscriptionDomainService {
         SubscriptionEntity beforeRequest,
         String integrationId,
         RuntimeException failure,
+        DeletionWarning warning,
         AuditInfo auditInfo
     ) {
         var reason = refusalReason(failure.getMessage());
@@ -271,7 +272,12 @@ public class CloseSubscriptionDomainService {
                     )
             );
         }
-        createAudit(requested, new AuditedCloseRefusal(stored, reason), auditInfo, SubscriptionAuditEvent.SUBSCRIPTION_CLOSE_REFUSED);
+        createAudit(
+            requested,
+            new AuditedCloseRefusal(stored, reason, warning.present() ? warning : null),
+            auditInfo,
+            SubscriptionAuditEvent.SUBSCRIPTION_CLOSE_REFUSED
+        );
         return new FederatedCloseRefusedException(requested.getId(), reason);
     }
 
@@ -408,7 +414,7 @@ public class CloseSubscriptionDomainService {
         SubscriptionAuditEvent event,
         DeletionWarning warning
     ) {
-        var closedSubscriptionEntity = subscriptionCrudService.update(closed);
+        var closedSubscriptionEntity = subscriptionCrudService.update(FederatedSubscriptionMetadata.withoutExpiredCloseRefusal(closed));
 
         triggerNotifications(closedSubscriptionEntity, auditInfo);
 
@@ -432,8 +438,11 @@ public class CloseSubscriptionDomainService {
     /** The audited value of a close that may delete the broker username on Message VPNs. */
     record AuditedClose(@JsonUnwrapped SubscriptionEntity subscription, DeletionWarning deletionWarning) {}
 
-    /** The audited value of a refused close: the subscription as stored, and why the agent did not confirm. */
-    record AuditedCloseRefusal(@JsonUnwrapped SubscriptionEntity subscription, String closeRefusal) {}
+    /**
+     * The audited value of a refused close: the subscription as stored, why the agent did not confirm, and the warning of
+     * the attempt when a request was made and the close may delete the broker username.
+     */
+    record AuditedCloseRefusal(@JsonUnwrapped SubscriptionEntity subscription, String closeRefusal, DeletionWarning deletionWarning) {}
 
     /**
      * The close may have missed an access request created under an earlier client id: kept so it can be searched for once

@@ -99,7 +99,16 @@ class SubscriptionsResourceTest extends AbstractResourceTest {
     void should_not_return_why_an_approval_is_held() {
         SubscriptionEntity held = aSubscription("held-subscription", "DEFAULT");
         held.setMetadata(
-            Map.of(FederatedSubscriptionMetadata.HELD_REASON, "broker-a", FederatedSubscriptionMetadata.HELD_SINCE, "1", "other", "kept")
+            Map.of(
+                FederatedSubscriptionMetadata.HELD_REASON,
+                "broker-a",
+                FederatedSubscriptionMetadata.HELD_SINCE,
+                "1",
+                "expiredCloseRefusal",
+                "agent offline",
+                "other",
+                "kept"
+            )
         );
         when(subscriptionService.findByApplicationAndPlan(any(ExecutionContext.class), isNull(), isNull())).thenReturn(List.of(held));
         ApplicationEntity application = new ApplicationEntity();
@@ -115,6 +124,7 @@ class SubscriptionsResourceTest extends AbstractResourceTest {
         assertThat(response.getStatus()).isEqualTo(OK_200);
         JsonNode metadata = response.readEntity(JsonNode.class).get(0).get("metadata");
         assertThat(metadata.has(FederatedSubscriptionMetadata.HELD_REASON)).isFalse();
+        assertThat(metadata.has("expiredCloseRefusal")).isFalse();
         assertThat(metadata.has(FederatedSubscriptionMetadata.HELD_SINCE)).isFalse();
         assertThat(metadata.get("other").asText()).isEqualTo("kept");
     }

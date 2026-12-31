@@ -17,12 +17,18 @@ package io.gravitee.rest.api.management.v2.rest.resource.integration;
 
 import static assertions.MAPIAssertions.assertThat;
 import static io.gravitee.common.http.HttpStatusCode.FORBIDDEN_403;
+import static io.gravitee.common.http.HttpStatusCode.OK_200;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
 
 import fixtures.core.model.ApiFixtures;
 import fixtures.core.model.IntegrationFixture;
 import inmemory.ApiCrudServiceInMemory;
 import inmemory.IntegrationCrudServiceInMemory;
 import io.gravitee.rest.api.management.v2.rest.resource.api.AbstractNonAdminApiResourceTest;
+import io.gravitee.rest.api.model.permissions.RolePermission;
+import io.gravitee.rest.api.model.permissions.RolePermissionAction;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -48,13 +54,31 @@ class IntegrationResource_DeleteIngestedApisNonAdminTest extends AbstractNonAdmi
     }
 
     @Test
-    void should_refuse_closing_in_gravitee_only_to_a_caller_who_is_not_an_environment_administrator() {
+    void should_refuse_closing_in_gravitee_only_without_the_federated_subscription_permission() {
+        when(
+            permissionService.hasPermission(
+                any(),
+                eq(RolePermission.ENVIRONMENT_FEDERATED_SUBSCRIPTION),
+                eq(ENVIRONMENT),
+                eq(RolePermissionAction.UPDATE)
+            )
+        ).thenReturn(false);
         integrationCrudServiceInMemory.initWith(List.of(IntegrationFixture.anApiIntegration(ENVIRONMENT)));
-        apiCrudServiceInMemory.initWith(List.of(ApiFixtures.aFederatedApi()));
+        apiCrudServiceInMemory.initWith(List.of(ApiFixtures.aFederatedApi().toBuilder().environmentId(ENVIRONMENT).build()));
 
         var response = rootTarget().queryParam("closeInGraviteeOnly", true).queryParam("acknowledged", true).request().delete();
 
         assertThat(response).hasStatus(FORBIDDEN_403);
         assertThat(apiCrudServiceInMemory.storage()).hasSize(1);
+        assertThat(rootTarget().request().delete()).hasStatus(OK_200);
+    }
+
+    @Test
+    void should_close_in_gravitee_only_with_the_federated_subscription_permission() {
+        integrationCrudServiceInMemory.initWith(List.of(IntegrationFixture.anApiIntegration(ENVIRONMENT)));
+
+        var response = rootTarget().queryParam("closeInGraviteeOnly", true).queryParam("acknowledged", true).request().delete();
+
+        assertThat(response).hasStatus(OK_200);
     }
 }

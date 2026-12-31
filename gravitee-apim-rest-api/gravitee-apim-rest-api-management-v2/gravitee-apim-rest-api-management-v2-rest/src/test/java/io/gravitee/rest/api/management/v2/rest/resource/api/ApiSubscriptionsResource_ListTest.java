@@ -39,6 +39,7 @@ import io.gravitee.rest.api.management.v2.rest.model.FederatedAccessStatus;
 import io.gravitee.rest.api.management.v2.rest.model.Links;
 import io.gravitee.rest.api.management.v2.rest.model.Pagination;
 import io.gravitee.rest.api.management.v2.rest.model.Subscription;
+import io.gravitee.rest.api.management.v2.rest.model.SubscriptionUnavailableFact;
 import io.gravitee.rest.api.management.v2.rest.model.SubscriptionsResponse;
 import io.gravitee.rest.api.model.SubscriptionEntity;
 import io.gravitee.rest.api.model.SubscriptionStatus;
@@ -172,7 +173,7 @@ public class ApiSubscriptionsResource_ListTest extends AbstractApiSubscriptionsR
                 1
             )
         );
-        when(federatedMtlsCertificateRulesDomainService.subscriptionCertificateFlag(any(), any(), any(), any())).thenReturn(
+        when(federatedMtlsCertificateRulesDomainService.subscriptionCertificateFlag(any(), any(), any(), any(), any())).thenReturn(
             Optional.of(new FederatedMtlsCertificateFlag(FederatedMtlsCertificateFlag.Type.NO_VALID_CERTIFICATE, null))
         );
 
@@ -264,6 +265,31 @@ public class ApiSubscriptionsResource_ListTest extends AbstractApiSubscriptionsR
         assertEquals(FederatedAccessStatus.UNKNOWN, data.get(0).getProviderAccess().getStatus());
         assertEquals(FederatedAccessStatus.NOT_FOUND, data.get(0).getProviderAccess().getLastKnownStatus());
         assertNull(data.get(1).getProviderAccess());
+    }
+
+    @Test
+    public void should_say_on_each_subscription_listed_that_its_solace_access_cannot_be_read() {
+        when(subscriptionService.search(any(), any(), any(), eq(false), eq(false))).thenReturn(
+            new Page<>(
+                List.of(
+                    SubscriptionFixtures.aSubscriptionEntity().toBuilder().id("mtls").federatedMtlsCommonName("consumer_alpha").build(),
+                    SubscriptionFixtures.aSubscriptionEntity().toBuilder().id("oauth2").build()
+                ),
+                1,
+                10,
+                2
+            )
+        );
+        federatedSubscriptionStatusCrudService.failReads();
+
+        var data = rootTarget().request().get().readEntity(SubscriptionsResponse.class).getData();
+
+        assertNull(data.get(0).getProviderAccess());
+        assertEquals(
+            List.of(SubscriptionUnavailableFact.PROVIDER_ACCESS, SubscriptionUnavailableFact.FEDERATED_CERTIFICATES),
+            data.get(0).getUnavailableFacts()
+        );
+        assertEquals(List.of(SubscriptionUnavailableFact.PROVIDER_ACCESS), data.get(1).getUnavailableFacts());
     }
 
     @Test

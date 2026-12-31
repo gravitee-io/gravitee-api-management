@@ -29,6 +29,7 @@ import io.gravitee.apim.core.integration.use_case.CheckIntegrationUseCase;
 import io.gravitee.apim.core.integration.use_case.IngestFederatedApisUseCase;
 import io.gravitee.apim.core.integration.use_case.RecordIntegrationAgentConnectionUseCase;
 import io.gravitee.apim.core.license.domain_service.LicenseDomainService;
+import io.gravitee.apim.core.subscription.use_case.CloseExpiredSubscriptionsUseCase;
 import io.gravitee.apim.core.user.crud_service.UserCrudService;
 import io.gravitee.apim.infra.integration.IntegrationAgentCapabilities;
 import io.gravitee.exchange.api.configuration.IdentifyConfiguration;
@@ -88,7 +89,8 @@ public class IntegrationControllerConfiguration {
         final @Lazy HandleStatusReportUseCase handleStatusReportUseCase,
         final @Lazy SendWatchedListUseCase sendWatchedListUseCase,
         final @Lazy ListAccessDeletionsUseCase listAccessDeletionsUseCase,
-        final @Lazy RetryHeldApprovalsUseCase retryHeldApprovalsUseCase
+        final @Lazy RetryHeldApprovalsUseCase retryHeldApprovalsUseCase,
+        final @Lazy CloseExpiredSubscriptionsUseCase closeExpiredSubscriptionsUseCase
     ) {
         return new IntegrationControllerCommandHandlerFactory(
             checkIntegrationUseCase,
@@ -99,6 +101,7 @@ public class IntegrationControllerConfiguration {
             sendWatchedListUseCase,
             listAccessDeletionsUseCase,
             retryHeldApprovalsUseCase,
+            closeExpiredSubscriptionsUseCase,
             Schedulers.io()
         );
     }

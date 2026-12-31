@@ -260,6 +260,25 @@ class CertificateOnlyAccessDomainServiceTest {
         assertThat(service.holdReason("unknown")).isEqualTo(Optional.empty());
     }
 
+    @Test
+    void should_name_the_brokers_of_an_mtls_plan_that_resolve_whatever_their_basic_auth() {
+        var readFailed = new IntegrationAgentState.Broker("ms-2", "cloud-2", "READ_FAILED", null, null, null, "vpn-2");
+        var unresolved = new IntegrationAgentState.Broker("ms-3", null, null, null, null, null, null);
+        givenBrokers(Map.of(PRODUCT_ID, List.of(DISABLED, readFailed, unresolved)));
+
+        assertThat(service.resolvedBrokers(MTLS_PLAN).orElseThrow())
+            .extracting(IntegrationAgentState.Broker::messagingServiceId)
+            .containsExactly("ms-1", "ms-2");
+    }
+
+    @Test
+    void should_name_no_broker_for_a_plan_that_is_not_a_federated_mtls_one() {
+        givenBrokers(Map.of(PRODUCT_ID, List.of(DISABLED)));
+
+        assertThat(service.resolvedBrokers(OAUTH_PLAN)).isEmpty();
+        assertThat(service.resolvedBrokers("unknown")).isEmpty();
+    }
+
     private void givenBrokers(Map<String, List<IntegrationAgentState.Broker>> brokers) {
         integrationCrudService.reset();
         integrationCrudService.initWith(

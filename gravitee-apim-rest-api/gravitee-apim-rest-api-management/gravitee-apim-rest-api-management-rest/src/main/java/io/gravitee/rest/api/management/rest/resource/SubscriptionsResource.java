@@ -102,7 +102,7 @@ public class SubscriptionsResource extends AbstractResource {
         subscription.setReason(subscriptionEntity.getReason());
         subscription.setStatus(subscriptionEntity.getStatus());
         // Why an approval is held names the provider's brokers: it stays with the API owners
-        subscription.setMetadata(FederatedSubscriptionMetadata.withoutHold(subscriptionEntity.getMetadata()));
+        subscription.setMetadata(FederatedSubscriptionMetadata.forApplicationOwners(subscriptionEntity.getMetadata()));
         subscription.setReferenceId(subscriptionEntity.getReferenceId());
         subscription.setReferenceType(subscriptionEntity.getReferenceType());
 

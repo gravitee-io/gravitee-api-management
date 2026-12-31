@@ -49,11 +49,13 @@ import io.gravitee.definition.model.DefinitionVersion;
 import io.gravitee.definition.model.federation.FederatedPlan;
 import io.gravitee.definition.model.v4.plan.PlanSecurity;
 import io.gravitee.repository.management.model.ApplicationType;
+import io.gravitee.rest.api.management.v2.rest.model.BrokerBasicAuthenticationRead;
 import io.gravitee.rest.api.management.v2.rest.model.Error;
 import io.gravitee.rest.api.management.v2.rest.model.FederatedAccessStatus;
 import io.gravitee.rest.api.management.v2.rest.model.PlanSecurityType;
 import io.gravitee.rest.api.management.v2.rest.model.Subscription;
 import io.gravitee.rest.api.management.v2.rest.model.SubscriptionCertificateFlag;
+import io.gravitee.rest.api.management.v2.rest.model.SubscriptionUnavailableFact;
 import io.gravitee.rest.api.model.SubscriptionEntity;
 import io.gravitee.rest.api.model.SubscriptionStatus;
 import io.gravitee.rest.api.model.application.ApplicationSettings;
@@ -221,6 +223,170 @@ public class ApiSubscriptionsResource_GetTest extends AbstractApiSubscriptionsRe
         assertTrue(brokers.isEmpty());
     }
 
+    @Test
+    public void should_show_the_brokers_to_check_before_approving_a_pending_mtls_subscription() {
+        givenHeldProduct();
+        var integration = integrationCrudService.findApiIntegrationById("integration-id").orElseThrow();
+        var readAt = Instant.parse("2026-12-23T10:00:00Z");
+        integrationCrudService.initWith(
+            List.of(
+                integration.withAgentState(
+                    IntegrationAgentState.initial().withBrokers(
+                        Map.of(
+                            "product-1",
+                            List.of(
+                                new IntegrationAgentState.Broker(
+                                    "ms-1",
+                                    "cs-1",
+                                    "EXISTS",
+                                    "DISABLED",
+                                    null,
+                                    null,
+                                    "vpn-1",
+                                    "BROKER",
+                                    readAt
+                                ),
+                                new IntegrationAgentState.Broker(
+                                    "ms-2",
+                                    "cs-2",
+                                    "EXISTS",
+                                    "ENABLED",
+                                    null,
+                                    null,
+                                    "vpn-2",
+                                    "MISSION_CONTROL",
+                                    readAt
+                                ),
+                                new IntegrationAgentState.Broker("ms-3", "cs-3", "READ_FAILED", null, null, null, "", "UNKNOWN", null),
+                                new IntegrationAgentState.Broker("ms-onprem", null, null, null, null, null, null)
+                            )
+                        )
+                    )
+                )
+            )
+        );
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(pendingSubscription());
+
+        var subscription = rootTarget().request().get().readEntity(Subscription.class);
+
+        assertThat(subscription.getUnavailableFacts()).isEmpty();
+        assertThat(subscription.getApprovalBrokers()).containsExactly(
+            new BrokerBasicAuthenticationRead()
+                .messagingServiceId("ms-1")
+                .msgVpnName("vpn-1")
+                .basicAuthentication(BrokerBasicAuthenticationRead.BasicAuthenticationEnum.DISABLED)
+                .source(BrokerBasicAuthenticationRead.SourceEnum.BROKER)
+                .readAt(readAt.atOffset(ZoneOffset.UTC)),
+            new BrokerBasicAuthenticationRead()
+                .messagingServiceId("ms-2")
+                .msgVpnName("vpn-2")
+                .basicAuthentication(BrokerBasicAuthenticationRead.BasicAuthenticationEnum.ENABLED)
+                .source(BrokerBasicAuthenticationRead.SourceEnum.MISSION_CONTROL)
+                .message("Mission Control value, can be several hours behind the broker")
+                .readAt(readAt.atOffset(ZoneOffset.UTC)),
+            new BrokerBasicAuthenticationRead().messagingServiceId("ms-3")
+        );
+    }
+
+    @Test
+    public void should_show_the_brokers_of_an_accepted_mtls_subscription_not_found_in_solace() {
+        givenHeldProduct();
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(heldSubscription(SubscriptionStatus.ACCEPTED));
+        givenProviderStatus(FederatedSubscriptionStatus.Status.NOT_FOUND);
+
+        assertThat(rootTarget().request().get().readEntity(Subscription.class).getApprovalBrokers())
+            .extracting(BrokerBasicAuthenticationRead::getMessagingServiceId)
+            .containsExactly("ms-1");
+    }
+
+    @Test
+    public void should_show_no_broker_of_a_closed_mtls_subscription_not_found_in_solace() {
+        givenHeldProduct();
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(heldSubscription(SubscriptionStatus.CLOSED));
+        givenProviderStatus(FederatedSubscriptionStatus.Status.NOT_FOUND);
+
+        var subscription = rootTarget().request().get().readEntity(Subscription.class);
+
+        assertEquals(FederatedAccessStatus.NOT_FOUND, subscription.getProviderAccess().getStatus());
+        assertThat(subscription.getApprovalBrokers()).isEmpty();
+    }
+
+    @Test
+    public void should_show_no_broker_of_an_accepted_mtls_subscription_found_in_solace() {
+        givenHeldProduct();
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(heldSubscription(SubscriptionStatus.ACCEPTED));
+        givenProviderStatus(FederatedSubscriptionStatus.Status.GRANTED);
+
+        var subscription = rootTarget().request().get().readEntity(Subscription.class);
+
+        assertThat(subscription.getApprovalBrokers()).isEmpty();
+        assertThat(subscription.getUnavailableFacts()).doesNotContain(SubscriptionUnavailableFact.APPROVAL_BROKERS);
+    }
+
+    @Test
+    public void should_show_the_brokers_of_a_held_subscription_only_while_it_is_pending() {
+        givenHeldProduct();
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(
+            heldSubscription(SubscriptionStatus.PENDING),
+            heldSubscription(SubscriptionStatus.ACCEPTED)
+        );
+
+        assertThat(rootTarget().request().get().readEntity(Subscription.class).getApprovalBrokers())
+            .extracting(BrokerBasicAuthenticationRead::getMessagingServiceId)
+            .containsExactly("ms-1");
+        assertThat(rootTarget().request().get().readEntity(Subscription.class).getApprovalBrokers()).isEmpty();
+    }
+
+    @Test
+    public void should_say_that_the_brokers_of_a_pending_mtls_subscription_are_not_known() {
+        givenHeldProduct();
+        var integration = integrationCrudService.findApiIntegrationById("integration-id").orElseThrow();
+        integrationCrudService.initWith(List.of(integration.withAgentState(IntegrationAgentState.initial())));
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(pendingSubscription());
+
+        var subscription = rootTarget().request().get().readEntity(Subscription.class);
+
+        assertThat(subscription.getApprovalBrokers()).isEmpty();
+        assertThat(subscription.getUnavailableFacts()).containsExactly(SubscriptionUnavailableFact.APPROVAL_BROKERS);
+    }
+
+    @Test
+    public void should_still_return_a_pending_subscription_when_reading_its_brokers_fails() {
+        givenHeldProduct();
+        // A stored integration that cannot be read makes the lookup throw
+        integrationCrudService.initWith(java.util.Collections.singletonList(null));
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(pendingSubscription());
+
+        var response = rootTarget().request().get();
+
+        assertEquals(200, response.getStatus());
+        var subscription = response.readEntity(Subscription.class);
+        assertThat(subscription.getApprovalBrokers()).isEmpty();
+        assertThat(subscription.getUnavailableFacts()).containsExactly(SubscriptionUnavailableFact.APPROVAL_BROKERS);
+    }
+
+    @Test
+    public void should_say_nothing_of_brokers_on_a_pending_subscription_of_another_type() {
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(pendingSubscription());
+
+        var subscription = rootTarget().request().get().readEntity(Subscription.class);
+
+        assertThat(subscription.getApprovalBrokers()).isEmpty();
+        assertThat(subscription.getUnavailableFacts()).isEmpty();
+    }
+
+    private static SubscriptionEntity pendingSubscription() {
+        return SubscriptionFixtures.aSubscriptionEntity()
+            .toBuilder()
+            .id(SUBSCRIPTION)
+            .api(API)
+            .plan(PLAN)
+            .application(APPLICATION)
+            .status(SubscriptionStatus.PENDING)
+            .metadata(Map.of())
+            .build();
+    }
+
     private SubscriptionEntity heldSubscription(SubscriptionStatus status) {
         return SubscriptionFixtures.aSubscriptionEntity()
             .toBuilder()
@@ -231,6 +397,12 @@ public class ApiSubscriptionsResource_GetTest extends AbstractApiSubscriptionsRe
             .status(status)
             .metadata(Map.of("heldReason", "certificate-only access is not confirmed", "heldSince", "1000", "heldBy", "approver"))
             .build();
+    }
+
+    private void givenProviderStatus(FederatedSubscriptionStatus.Status status) {
+        federatedSubscriptionStatusCrudService.initWith(
+            List.of(FederatedSubscriptionStatus.builder().subscriptionId(SUBSCRIPTION).status(status).lastReadAt(new Date(1_000)).build())
+        );
     }
 
     private void givenHeldProduct() {
@@ -308,6 +480,7 @@ public class ApiSubscriptionsResource_GetTest extends AbstractApiSubscriptionsRe
         assertNotNull(subscription.getProviderAccess());
         assertEquals(FederatedAccessStatus.PENDING_APPROVAL, subscription.getProviderAccess().getStatus());
         assertEquals(readAt.toInstant(), subscription.getProviderAccess().getLastReadAt().toInstant());
+        assertThat(subscription.getUnavailableFacts()).isNullOrEmpty();
         assertEquals("CN=Example CA", subscription.getFederatedCertificates().getFirst().getIssuer());
         assertEquals(readAt.toInstant(), subscription.getFederatedCertificates().getFirst().getNotAfter().toInstant());
     }
@@ -357,6 +530,53 @@ public class ApiSubscriptionsResource_GetTest extends AbstractApiSubscriptionsRe
         var subscription = response.readEntity(Subscription.class);
         assertEquals(SUBSCRIPTION, subscription.getId());
         assertNull(subscription.getProviderAccess());
+        assertThat(subscription.getUnavailableFacts()).containsExactly(
+            SubscriptionUnavailableFact.PROVIDER_ACCESS,
+            SubscriptionUnavailableFact.FEDERATED_CERTIFICATES
+        );
+    }
+
+    @Test
+    public void should_say_whether_solace_confirmed_the_client_username() {
+        var pending = SubscriptionFixtures.aSubscriptionEntity()
+            .toBuilder()
+            .id(SUBSCRIPTION)
+            .api(API)
+            .plan(PLAN)
+            .application(APPLICATION)
+            .status(SubscriptionStatus.PENDING)
+            .federatedMtlsCommonName("consumer_alpha")
+            .metadata(Map.of())
+            .build();
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(
+            pending,
+            pending.toBuilder().status(SubscriptionStatus.ACCEPTED).metadata(Map.of("identityConfirmed", "true")).build(),
+            pending.toBuilder().federatedMtlsCommonName(null).metadata(Map.of("identityConfirmed", "true")).build()
+        );
+
+        assertEquals(false, rootTarget().request().get().readEntity(Subscription.class).getFederatedMtlsCommonNameConfirmed());
+        assertEquals(true, rootTarget().request().get().readEntity(Subscription.class).getFederatedMtlsCommonNameConfirmed());
+        assertNull(rootTarget().request().get().readEntity(Subscription.class).getFederatedMtlsCommonNameConfirmed());
+    }
+
+    @Test
+    public void should_say_that_the_approval_hold_cannot_be_read() {
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(
+            SubscriptionFixtures.aSubscriptionEntity()
+                .toBuilder()
+                .id(SUBSCRIPTION)
+                .api(API)
+                .plan(PLAN)
+                .application(APPLICATION)
+                .status(SubscriptionStatus.PENDING)
+                .metadata(Map.of("heldReason", "certificate-only access is not confirmed", "heldSince", "not a time"))
+                .build()
+        );
+
+        var subscription = rootTarget().request().get().readEntity(Subscription.class);
+
+        assertNull(subscription.getApprovalHold());
+        assertThat(subscription.getUnavailableFacts()).containsExactly(SubscriptionUnavailableFact.APPROVAL_HOLD);
     }
 
     @Test
@@ -392,6 +612,7 @@ public class ApiSubscriptionsResource_GetTest extends AbstractApiSubscriptionsRe
         assertEquals(SUBSCRIPTION, subscription.getId());
         assertEquals(FederatedAccessStatus.GRANTED, subscription.getProviderAccess().getStatus());
         assertThat(subscription.getFederatedCertificates()).isNullOrEmpty();
+        assertThat(subscription.getUnavailableFacts()).containsExactly(SubscriptionUnavailableFact.FEDERATED_CERTIFICATES);
     }
 
     @Test
@@ -408,7 +629,13 @@ public class ApiSubscriptionsResource_GetTest extends AbstractApiSubscriptionsRe
                 .build()
         );
         when(
-            federatedMtlsCertificateRulesDomainService.subscriptionCertificateFlag(SUBSCRIPTION, "ACCEPTED", PLAN, APPLICATION)
+            federatedMtlsCertificateRulesDomainService.subscriptionCertificateFlag(
+                eq(SUBSCRIPTION),
+                eq("ACCEPTED"),
+                eq(PLAN),
+                eq(APPLICATION),
+                any()
+            )
         ).thenReturn(
             Optional.of(
                 new FederatedMtlsCertificateFlag(
@@ -439,7 +666,13 @@ public class ApiSubscriptionsResource_GetTest extends AbstractApiSubscriptionsRe
                 .build()
         );
         when(
-            federatedMtlsCertificateRulesDomainService.subscriptionCertificateFlag(SUBSCRIPTION, "ACCEPTED", PLAN, APPLICATION)
+            federatedMtlsCertificateRulesDomainService.subscriptionCertificateFlag(
+                eq(SUBSCRIPTION),
+                eq("ACCEPTED"),
+                eq(PLAN),
+                eq(APPLICATION),
+                any()
+            )
         ).thenReturn(Optional.of(new FederatedMtlsCertificateFlag(FederatedMtlsCertificateFlag.Type.NO_VALID_CERTIFICATE, null)));
 
         final Response response = rootTarget().request().get();
@@ -448,6 +681,39 @@ public class ApiSubscriptionsResource_GetTest extends AbstractApiSubscriptionsRe
         var flag = response.readEntity(Subscription.class).getCertificateFlag();
         assertEquals(SubscriptionCertificateFlag.TypeEnum.NO_VALID_CERTIFICATE, flag.getType());
         assertNull(flag.getBrokerAcceptsUntil());
+    }
+
+    @Test
+    public void should_say_that_the_certificate_flag_cannot_be_read() {
+        when(subscriptionService.findById(SUBSCRIPTION)).thenReturn(
+            SubscriptionFixtures.aSubscriptionEntity()
+                .toBuilder()
+                .id(SUBSCRIPTION)
+                .api(API)
+                .plan(PLAN)
+                .application(APPLICATION)
+                .status(SubscriptionStatus.ACCEPTED)
+                .build()
+        );
+        when(
+            federatedMtlsCertificateRulesDomainService.subscriptionCertificateFlag(
+                eq(SUBSCRIPTION),
+                eq("ACCEPTED"),
+                eq(PLAN),
+                eq(APPLICATION),
+                any()
+            )
+        ).thenAnswer(invocation -> {
+            invocation.<Runnable>getArgument(4).run();
+            return Optional.empty();
+        });
+
+        final Response response = rootTarget().request().get();
+        assertEquals(OK_200, response.getStatus());
+
+        var subscription = response.readEntity(Subscription.class);
+        assertNull(subscription.getCertificateFlag());
+        assertThat(subscription.getUnavailableFacts()).containsExactly(SubscriptionUnavailableFact.CERTIFICATE_FLAG);
     }
 
     @Test

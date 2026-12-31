@@ -119,7 +119,7 @@ public class ApplicationsResource extends AbstractResource {
         var executionContext = GraviteeContext.getExecutionContext();
         // Throws when the application belongs to another environment.
         applicationCrudService.findById(applicationId, executionContext.getEnvironmentId());
-        if (closeInGraviteeOnly && !isEnvironmentAdmin()) {
+        if (closeInGraviteeOnly && !canCloseInGraviteeOnly()) {
             throw new ForbiddenAccessException();
         }
         return DeletionWarningMapper.answer(applicationService.archive(executionContext, applicationId, closeInGraviteeOnly, acknowledged));

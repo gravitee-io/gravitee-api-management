@@ -112,7 +112,9 @@ public interface IntegrationAdapter {
                     broker.basicAuth(),
                     broker.managementPort(),
                     broker.issueSince() != null ? Date.from(broker.issueSince()) : null,
-                    broker.msgVpnName()
+                    broker.msgVpnName(),
+                    broker.basicAuthSource(),
+                    broker.basicAuthReadAt() != null ? Date.from(broker.basicAuthReadAt()) : null
                 )
             );
         }
@@ -128,7 +130,9 @@ public interface IntegrationAdapter {
                     broker.getBasicAuth(),
                     broker.getManagementPort(),
                     broker.getIssueSince() != null ? broker.getIssueSince().toInstant() : null,
-                    broker.getMsgVpnName()
+                    broker.getMsgVpnName(),
+                    broker.getBasicAuthSource(),
+                    broker.getBasicAuthReadAt() != null ? broker.getBasicAuthReadAt().toInstant() : null
                 )
             );
         }

@@ -26,6 +26,11 @@ public enum ApplicationHook implements Hook {
     SUBSCRIPTION_PAUSED("Subscription Paused", "Triggered when a Subscription is paused.", "SUBSCRIPTION"),
     SUBSCRIPTION_RESUMED("Subscription Resumed", "Triggered when a Subscription is resumed.", "SUBSCRIPTION"),
     SUBSCRIPTION_REJECTED("Subscription Rejected", "Triggered when a Subscription is rejected.", "SUBSCRIPTION"),
+    FEDERATED_EXPIRY_CLOSE_REFUSED(
+        "Close of an expired federated subscription refused",
+        "Triggered when a federated subscription reached its end date and the provider side did not confirm the close.",
+        "SUBSCRIPTION"
+    ),
     FEDERATED_MTLS_APPROVAL_HELD(
         "Federated mTLS approval held",
         "Triggered when the approval of a federated mTLS subscription has been held for long because certificate-only access is not confirmed.",

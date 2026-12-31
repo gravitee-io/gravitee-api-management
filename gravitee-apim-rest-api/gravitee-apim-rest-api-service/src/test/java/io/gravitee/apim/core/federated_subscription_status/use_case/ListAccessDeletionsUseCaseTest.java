@@ -233,6 +233,20 @@ class ListAccessDeletionsUseCaseTest {
             assertThat(list()).isEmpty();
         }
 
+        @Test
+        void should_not_list_the_registration_while_a_closed_subscription_whose_watch_was_dismissed_may_hold_an_access() {
+            var closed = withMetadata(
+                LeftoverFixtures.closedMtls("closed", NOW.minusSeconds(120)),
+                LeftoverFixtures.MTLS_REGISTRATION_ID,
+                "closedInGraviteeOnly"
+            );
+            closed.getMetadata().put("watchDismissed", "true");
+            givenSubscriptions(LeftoverFixtures.failedApproval("failed", NOW.minusSeconds(60)), closed);
+            givenStatus(asked("failed", DeletionKind.REGISTRATION));
+
+            assertThat(list()).isEmpty();
+        }
+
         @ParameterizedTest
         @ValueSource(strings = { "closedInGraviteeOnly", "closedWithOldAgent", "closeRequestedAt" })
         void should_not_list_the_registration_a_failed_approval_left_while_a_closed_subscription_may_hold_an_access_there(String mark) {
@@ -243,6 +257,21 @@ class ListAccessDeletionsUseCaseTest {
             givenStatus(asked("failed", DeletionKind.REGISTRATION));
 
             assertThat(list()).isEmpty();
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = { "closedInGraviteeOnly", "closedWithOldAgent" })
+        void should_list_the_registration_once_the_access_of_the_closed_subscription_is_confirmed_gone(String mark) {
+            var closed = withMetadata(
+                LeftoverFixtures.closedMtls("closed", NOW.minusSeconds(120)),
+                LeftoverFixtures.MTLS_REGISTRATION_ID,
+                mark
+            );
+            closed.getMetadata().put("accessConfirmedGone", "true");
+            givenSubscriptions(LeftoverFixtures.failedApproval("failed", NOW.minusSeconds(60)), closed);
+            givenStatus(asked("failed", DeletionKind.REGISTRATION));
+
+            assertThat(list()).extracting(Deletion::kind).containsExactly(DeletionKind.REGISTRATION);
         }
 
         @Test

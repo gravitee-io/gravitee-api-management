@@ -174,7 +174,7 @@ public final class FederatedMtlsCertificateRules {
         var x509Valid = certificates
             .stream()
             .filter(c -> recordedCommonName == null || sameCommonName(cn(c), recordedCommonName))
-            .filter(c -> c.certificateExpiration() == null || c.certificateExpiration().toInstant().isAfter(now))
+            .filter(c -> !isPastX509Expiry(c, now))
             .toList();
         if (x509Valid.isEmpty()) {
             return Optional.of(new FederatedMtlsCertificateFlag(FederatedMtlsCertificateFlag.Type.NO_VALID_CERTIFICATE, null));
@@ -213,6 +213,31 @@ public final class FederatedMtlsCertificateRules {
             );
         }
         return Optional.empty();
+    }
+
+    /**
+     * The warning for the deletion of a certificate while another active one has the same CN: the broker only sees the
+     * CN, so it keeps accepting the deleted certificate until its X.509 expiry.
+     */
+    public static Optional<String> deletionWarning(ClientCertificate deleted, Collection<ClientCertificate> certificates, Instant now) {
+        if (isPastX509Expiry(deleted, now)) {
+            return Optional.empty();
+        }
+        return certificates
+            .stream()
+            .filter(c -> !c.id().equals(deleted.id()))
+            .filter(c -> isActive(c, now) && sameCommonName(cn(c), cn(deleted)))
+            .findFirst()
+            .map(c ->
+                String.format(
+                    "The broker still accepts the deleted certificate '%s': the certificate '%s' stays active with the same CN '%s', " +
+                        "and the broker only sees the CN. To block the deleted certificate, close the subscription, or revoke the " +
+                        "certificate at its CA with OCSP checking on the broker.",
+                    deleted.name(),
+                    c.name(),
+                    cn(deleted)
+                )
+            );
     }
 
     private static String otherCommonNameViolation(ClientCertificate certificate, String applicationCommonName) {
@@ -263,6 +288,10 @@ public final class FederatedMtlsCertificateRules {
 
     private static String cn(ClientCertificate certificate) {
         return commonName(certificate.subject()).orElse(null);
+    }
+
+    private static boolean isPastX509Expiry(ClientCertificate certificate, Instant now) {
+        return certificate.certificateExpiration() != null && !certificate.certificateExpiration().toInstant().isAfter(now);
     }
 
     private static ClientCertificateStatus status(ClientCertificate certificate, Instant now) {

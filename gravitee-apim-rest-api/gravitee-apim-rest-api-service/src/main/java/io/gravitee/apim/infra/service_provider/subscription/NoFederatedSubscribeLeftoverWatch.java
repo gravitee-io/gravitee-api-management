@@ -38,7 +38,7 @@ public class NoFederatedSubscribeLeftoverWatch implements FederatedSubscribeLeft
 
     @Override
     public void watchClosedInGraviteeOnly(SubscriptionEntity closed) {
-        log.debug("Subscription {} was closed in Gravitee only; it is not watched yet", closed.getId());
+        log.debug("Subscription {} was closed in Gravitee only; it is watched until its access is confirmed gone", closed.getId());
     }
 
     @Override

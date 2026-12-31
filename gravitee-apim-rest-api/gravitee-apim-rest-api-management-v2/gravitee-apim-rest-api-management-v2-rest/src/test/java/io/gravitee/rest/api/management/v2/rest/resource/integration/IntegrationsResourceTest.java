@@ -358,6 +358,7 @@ public class IntegrationsResourceTest extends AbstractResourceTest {
                         .held(false)
                         .agentUpgradeRequired(false)
                         .agentDowngraded(false)
+                        .tokenRefused(false)
                 );
         }
 

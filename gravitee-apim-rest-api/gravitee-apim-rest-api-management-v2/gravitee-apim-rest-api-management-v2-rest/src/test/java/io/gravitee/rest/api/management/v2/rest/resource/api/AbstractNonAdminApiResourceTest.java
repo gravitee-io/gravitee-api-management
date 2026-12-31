@@ -55,11 +55,6 @@ public abstract class AbstractNonAdminApiResourceTest extends ApiResourceTest {
         );
     }
 
-    /** The system roles the caller has, none by default. */
-    protected boolean hasRole(String role) {
-        return false;
-    }
-
     private SecurityContext nonAdminSecurityContext() {
         return new SecurityContext() {
             @Override
@@ -73,7 +68,7 @@ public abstract class AbstractNonAdminApiResourceTest extends ApiResourceTest {
 
             @Override
             public boolean isUserInRole(String role) {
-                return hasRole(role);
+                return false;
             }
 
             @Override

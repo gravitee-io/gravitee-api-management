@@ -29,6 +29,7 @@ import io.gravitee.apim.core.federated_subscription_status.model.FederatedSubscr
 import io.gravitee.apim.core.integration.model.Integration;
 import io.gravitee.apim.core.integration.model.WatchedEntry;
 import io.gravitee.apim.core.subscription.crud_service.SubscriptionCrudService;
+import io.gravitee.apim.core.subscription.model.FederatedSubscriptionMetadata;
 import io.gravitee.apim.core.subscription.model.SubscriptionEntity;
 import io.gravitee.apim.core.subscription.model.SubscriptionReferenceType;
 import io.gravitee.apim.core.subscription.query_service.SubscriptionQueryService;
@@ -46,8 +47,8 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * The accesses an integration's agent reads at each status sync: the accepted and paused subscriptions of the integration's APIs
- * whose identity the provider confirmed, the subscriptions the provider closed whose access is not released, and the failed
- * approvals still watched.
+ * with a recorded identity, the subscriptions the provider closed whose access is not released, those closed in Gravitee only or
+ * with an old agent until their access is confirmed gone, and the failed approvals still watched.
  */
 @DomainService
 @RequiredArgsConstructor
@@ -75,6 +76,48 @@ public class WatchedAccessDomainService {
         return Stream.concat(active, closedByProvider(integration).stream())
             .sorted(Comparator.comparing(WatchedEntry::subscriptionId))
             .toList();
+    }
+
+    /**
+     * Records on each accepted or paused subscription without an identity the one it was created with: its current client id and
+     * its own id. Written once, so a client id changed later is never used, and unconfirmed until a read finds the access.
+     * Nothing is recorded while the integration is held.
+     */
+    public void recordIdentities(Integration.ApiIntegration integration) {
+        if (integration.agentStateOrInitial().held()) {
+            return;
+        }
+        subscriptionsOf(integration)
+            .stream()
+            .filter(WatchedAccessDomainService::withoutIdentity)
+            // Read again: its identity may have been recorded since
+            .flatMap(subscription -> find(subscription.getId()).stream())
+            .filter(WatchedAccessDomainService::withoutIdentity)
+            .forEach(subscription ->
+                subscriptionCrudService.update(
+                    FederatedSubscriptionMetadata.with(
+                        subscription,
+                        Map.of(
+                            METADATA_REGISTRATION_ID,
+                            subscription.getClientId(),
+                            METADATA_ACCESS_REQUEST_ID,
+                            subscription.getId(),
+                            METADATA_IDENTITY_CONFIRMED,
+                            "false"
+                        )
+                    )
+                )
+            );
+    }
+
+    private static boolean withoutIdentity(SubscriptionEntity subscription) {
+        return (
+            (subscription.isAccepted() || subscription.isPaused()) &&
+            subscription.getFederatedMtlsCommonName() == null &&
+            subscription.getClientId() != null &&
+            !subscription.getClientId().isBlank() &&
+            !FederatedSubscriptionMetadata.has(subscription, METADATA_IDENTITY_CONFIRMED)
+        );
     }
 
     /** Every subscription of the integration's APIs, whatever its status. */
@@ -121,24 +164,47 @@ public class WatchedAccessDomainService {
     }
 
     /**
-     * The entry of an accepted or paused subscription with a confirmed identity. The access request defaults to the subscription
-     * id, the id the provider gives an access request created without one.
+     * The entry of an accepted or paused subscription with a recorded identity, or of one closed without the provider confirming
+     * it, until its access is confirmed gone or its watch is dismissed. The access request defaults to the subscription id, the id the provider gives an
+     * access request created without one.
      */
     public static Optional<WatchedEntry> watchedEntryOf(SubscriptionEntity subscription) {
         if (!(subscription.isAccepted() || subscription.isPaused())) {
-            return Optional.empty();
+            return FederatedSubscriptionMetadata.closedAndWatched(subscription)
+                ? Optional.of(closedEntryOf(subscription))
+                : Optional.empty();
         }
         return recordedEntryOf(subscription);
     }
 
-    /** The entry of the access recorded on a subscription whose identity the provider confirmed, whatever its status. */
+    /** Without a recorded identity, the access is looked up by its access request, which has the subscription id. */
+    private static WatchedEntry closedEntryOf(SubscriptionEntity subscription) {
+        return recordedEntryOf(subscription)
+            .map(entry ->
+                new WatchedEntry(entry.subscriptionId(), entry.registrationId(), entry.accessRequestId(), entry.identityConfirmed(), true)
+            )
+            .orElseGet(() ->
+                new WatchedEntry(
+                    subscription.getId(),
+                    subscription.getMetadata().get(FederatedSubscriptionMetadata.CLOSED_WITH_OLD_AGENT_CLIENT_ID),
+                    subscription.getId(),
+                    false,
+                    true
+                )
+            );
+    }
+
+    /** The entry of the access recorded on a subscription, confirmed by the provider or not, whatever the subscription's status. */
     public static Optional<WatchedEntry> recordedEntryOf(SubscriptionEntity subscription) {
         Map<String, String> metadata = subscription.getMetadata();
         if (metadata == null) {
             return Optional.empty();
         }
         var registrationId = metadata.get(METADATA_REGISTRATION_ID);
-        if (!"true".equals(metadata.get(METADATA_IDENTITY_CONFIRMED)) || registrationId == null || registrationId.isBlank()) {
+        var confirmed = "true".equals(metadata.get(METADATA_IDENTITY_CONFIRMED));
+        if (
+            !(confirmed || "false".equals(metadata.get(METADATA_IDENTITY_CONFIRMED))) || registrationId == null || registrationId.isBlank()
+        ) {
             return Optional.empty();
         }
         var accessRequestId = metadata.get(METADATA_ACCESS_REQUEST_ID);
@@ -147,14 +213,20 @@ public class WatchedAccessDomainService {
                 subscription.getId(),
                 registrationId,
                 accessRequestId != null && !accessRequestId.isBlank() ? accessRequestId : subscription.getId(),
-                true,
+                confirmed,
                 false
             )
         );
     }
 
-    /** Whether a status the agent read is for the access recorded on the subscription. */
+    /**
+     * Whether a status the agent read is for the access recorded on the subscription. An unconfirmed one is looked up by its
+     * access request, which may be under another registration.
+     */
     public static boolean readsRecordedAccess(WatchedEntry recorded, String registrationId, String accessRequestId) {
-        return Objects.equals(recorded.registrationId(), registrationId) && Objects.equals(recorded.accessRequestId(), accessRequestId);
+        return (
+            (!recorded.identityConfirmed() || Objects.equals(recorded.registrationId(), registrationId)) &&
+            Objects.equals(recorded.accessRequestId(), accessRequestId)
+        );
     }
 }
