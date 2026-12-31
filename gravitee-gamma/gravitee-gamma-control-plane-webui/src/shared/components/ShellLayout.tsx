@@ -14,36 +14,28 @@
  * limitations under the License.
  */
 import { useToHref } from '@gravitee/gamma-modules-sdk/routing';
-import { AppLayout, AppSidebar, ContentHeader, LayoutSlotsProvider, useLayoutSlots } from '@gravitee/graphene-core';
+import { AppContextBar, AppLayout, AppSidebar, ContentHeader, LayoutSlotsProvider, useLayoutSlots } from '@gravitee/graphene-core';
 import { Globe } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Suspense, useCallback, useEffect, useMemo } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 
 import { ContentSkeleton } from './ContentSkeleton';
-import { ShellAppContextBar, type OtherProduct, type ShellApp } from './ShellAppContextBar';
 import { UserMenu } from './UserMenu';
 import { useAvatarCacheBust, useLogout, useUser } from '../../features/auth';
 import { useEnvironmentStore } from '../../features/environment/environment.store';
 import { getPrimaryHrid } from '../../features/environment/environment.utils';
 import { useCurrentEnvHrid } from '../../features/environment/useCurrentEnvHrid';
-import { useAiGatewayPlan, type AiGatewayPlan } from '../../features/license/ai-gateway-plan';
 import {
     PORTALS_MODULE_ID,
     HOME_ICON,
     MODULE_ICONS,
-    PRODUCT_WITHOUT_MODULE_ICONS,
     buildPortalNextEditorUrl,
     findModuleProduct,
-    AI_GATEWAY_MODULE_ID,
-    findProductsToOffer,
-    findProductsToOfferWithAiGateway,
     getModuleLabel,
     isAccountModule,
     modulePath,
     orderByCatalog,
-    replaceUtmSource,
-    useModulesStore,
     type GammaModule,
 } from '../../features/modules';
 import { currentUserAvatarUrl } from '../../pages/my-account/myAccount.mapping';
@@ -63,7 +55,7 @@ const hostAppDefinition = {
 };
 
 function moduleIcon(moduleId: string): ReactNode {
-    const Icon = MODULE_ICONS[moduleId] ?? PRODUCT_WITHOUT_MODULE_ICONS[moduleId];
+    const Icon = MODULE_ICONS[moduleId];
     return Icon ? <Icon className="size-5" /> : <Globe size={20} />;
 }
 
@@ -72,11 +64,7 @@ function appPath(appKey: string, envHrid: string, modules: readonly GammaModule[
     return module ? modulePath(module, envHrid) : `/environments/${envHrid}/home`;
 }
 
-function buildAppDefinitions(
-    modules: readonly GammaModule[],
-    appHref: (appKey: string) => string | undefined,
-    aiGatewayPlan: AiGatewayPlan | undefined,
-): ShellApp[] {
+function buildAppDefinitions(modules: readonly GammaModule[], appHref: (appKey: string) => string | undefined) {
     const accountModule = modules.find(isAccountModule);
     // Home is environment-scoped: next to the account module it is one more app of the grid.
     const pinnedAccountModule = accountModule
@@ -101,25 +89,9 @@ function buildAppDefinitions(
                 description: product?.tagline ?? m.name,
                 icon: moduleIcon(m.id),
                 href: appHref(m.id),
-                plan: m.id === AI_GATEWAY_MODULE_ID ? aiGatewayPlan : undefined,
             };
         }),
     ];
-}
-
-function buildOtherProducts(
-    modules: readonly GammaModule[],
-    activeAppKey: string,
-    aiGatewayPlan: AiGatewayPlan | undefined,
-): OtherProduct[] {
-    const products = aiGatewayPlan ? findProductsToOfferWithAiGateway(modules) : findProductsToOffer(modules);
-    return products.map(product => ({
-        key: product.id,
-        label: product.label,
-        description: product.tagline,
-        icon: moduleIcon(product.id),
-        overviewUrl: replaceUtmSource(product.overviewUrl, activeAppKey),
-    }));
 }
 
 function resolveActiveAppKey(pathname: string, envHrid: string, modules: readonly GammaModule[]): string {
@@ -182,32 +154,20 @@ function ShellLayoutInner({ modules }: { readonly modules: readonly GammaModule[
 
     const environments = useEnvironmentStore(s => s.environments);
     const envHrid = useCurrentEnvHrid();
-    const moduleListStatus = useModulesStore(s => s.listStatus);
 
-    const aiGatewayPlan = useAiGatewayPlan();
     const toHref = useToHref();
     const consoleUrl = config?.consoleUrl;
     const apps = useMemo(
         () =>
-            buildAppDefinitions(
-                modules,
-                appKey => {
-                    if (appKey === PORTALS_MODULE_ID) {
-                        return consoleUrl ? buildPortalNextEditorUrl(consoleUrl, envHrid) : undefined;
-                    }
-                    return toHref(appPath(appKey, envHrid, modules));
-                },
-                aiGatewayPlan,
-            ),
-        [consoleUrl, modules, toHref, envHrid, aiGatewayPlan],
+            buildAppDefinitions(modules, appKey => {
+                if (appKey === PORTALS_MODULE_ID) {
+                    return consoleUrl ? buildPortalNextEditorUrl(consoleUrl, envHrid) : undefined;
+                }
+                return toHref(appPath(appKey, envHrid, modules));
+            }),
+        [consoleUrl, modules, toHref, envHrid],
     );
     const activeAppKey = useMemo(() => resolveActiveAppKey(pathname, envHrid, modules), [pathname, envHrid, modules]);
-    const productLinksEnabled = config?.productLinksEnabled === true;
-    // Until the list is read, no product can be said to be missing: the menu lists the modules it has, as before.
-    const otherProducts = useMemo(
-        () => (productLinksEnabled && moduleListStatus === 'loaded' ? buildOtherProducts(modules, activeAppKey, aiGatewayPlan) : []),
-        [productLinksEnabled, moduleListStatus, modules, activeAppKey, aiGatewayPlan],
-    );
     const isAccountScoped = modules.some(m => m.id === activeAppKey && isAccountModule(m));
 
     // Home is the host, not a product: its pages are titled by their breadcrumbs alone.
@@ -272,11 +232,8 @@ function ShellLayoutInner({ modules }: { readonly modules: readonly GammaModule[
             subheader={
                 <ContentHeader
                     appContext={
-                        <ShellAppContextBar
+                        <AppContextBar
                             apps={apps}
-                            // With AI Gateway alone, the logo opens it and the menu lists products only.
-                            unlistedAppKey={aiGatewayPlan ? GAMMA_APP_KEY : undefined}
-                            otherProducts={otherProducts}
                             activeAppKey={activeAppKey}
                             onAppChange={handleAppChange}
                             environments={isAccountScoped ? undefined : envItems}

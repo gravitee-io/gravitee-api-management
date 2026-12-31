@@ -33,7 +33,6 @@ import static org.mockito.internal.util.collections.Sets.newSet;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.Options;
-import io.gravitee.apim.core.user.domain_service.UserLimitDomainService;
 import io.gravitee.repository.management.api.ClientRegistrationProviderRepository;
 import io.gravitee.repository.management.api.UserRepository;
 import io.gravitee.repository.management.model.ClientRegistrationProvider;
@@ -104,9 +103,6 @@ public class PersistedClaimsToDcrInjectionTest {
 
     @InjectMocks
     private UserServiceImpl userService = new UserServiceImpl();
-
-    @Mock
-    private UserLimitDomainService userLimitDomainService;
 
     @Mock
     private UserAccessGuard userAccessGuard;

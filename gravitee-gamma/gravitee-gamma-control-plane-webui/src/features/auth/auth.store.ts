@@ -20,7 +20,6 @@ import { devtools } from 'zustand/middleware';
 import { licenseService } from '@gravitee/gamma-modules-sdk';
 
 import type { CurrentUser, SocialIdentityProvider } from './auth.types';
-import { leaveTo } from './leaveTo';
 import { normalizeCurrentUser } from './normalizeCurrentUser';
 import { OpenIdScopeFilteringStateStore } from './openIdScopeFilteringStateStore';
 import { isPlatformUnavailable, managementApi } from '../../shared/api/api-client';
@@ -110,8 +109,7 @@ interface AuthState {
     initialize: () => Promise<void>;
     login: (username: string, password: string) => Promise<void>;
     loginWithProvider: (providerId: string, redirectUrl: string) => Promise<void>;
-    /** @param cloudLogoutUrl the page that ends the Gravitee Cloud session, when the APIM session is already gone */
-    logout: (cloudLogoutUrl?: string) => Promise<void>;
+    logout: () => Promise<void>;
     refreshCurrentUser: () => Promise<CurrentUser>;
     applySessionUser: (user: CurrentUser) => void;
 }
@@ -174,12 +172,9 @@ export const useAuthStore = create<AuthState>()(
                 await manager.signinRedirect({ state: redirectUrl });
             },
 
-            logout: async (cloudLogoutUrl?: string) => {
+            logout: async () => {
                 sessionEpoch += 1;
-                // A session opened from Gravitee Cloud comes with the page that ends the Cloud session too
-                const logoutResponse = await managementApi
-                    .post<{ redirectUrl?: string } | undefined>('/user/logout')
-                    .catch(() => undefined);
+                await managementApi.post<void>('/user/logout').catch(() => {});
 
                 const providerIdSelected = localStorage.getItem(USER_PROVIDER_ID_SELECTED);
                 if (providerIdSelected) {
@@ -192,23 +187,9 @@ export const useAuthStore = create<AuthState>()(
 
                 localStorage.removeItem(USER_PROVIDER_ID_SELECTED);
                 localStorage.removeItem('XSRF-TOKEN');
-
-                const forgetUser = () => {
-                    set({ user: null, avatarCacheBust: 0 });
-                    useEnvironmentStore.getState().reset();
-                    licenseService.setLicense(null);
-                };
-
-                const redirectUrl = logoutResponse?.redirectUrl ?? cloudLogoutUrl;
-                if (redirectUrl) {
-                    // Forgetting the user now would render the login page until the browser leaves. Once it has left,
-                    // the page may still be kept for Back, so it must not keep the signed-out user's console.
-                    window.addEventListener('pagehide', forgetUser, { once: true });
-                    leaveTo(redirectUrl);
-                    return;
-                }
-
-                forgetUser();
+                set({ user: null, avatarCacheBust: 0 });
+                useEnvironmentStore.getState().reset();
+                licenseService.setLicense(null);
             },
 
             refreshCurrentUser: async () => {

@@ -24,7 +24,7 @@ import {
   TriggerSaasDockerImagesJob,
 } from '../../jobs';
 import { CircleCIEnvironment } from '../../pipelines';
-import { isAihubBranch, triggersSaasDockerImages } from '../../utils';
+import { triggersSaasDockerImages } from '../../utils';
 import { config } from '../../config';
 
 /**
@@ -94,16 +94,11 @@ export function publishAndDeployJobs(dynamicConfig: Config, environment: CircleC
       context: config.jobContext,
       requires: ['Build backend'],
     }),
-    // aihub has no namespace on the cluster: its environment is the SaaS one.
-    ...(isAihubBranch(environment.branch)
-      ? []
-      : [
-          new workflow.WorkflowJob(deployOnAzureJob, {
-            name: 'Deploy on Azure cluster',
-            context: config.jobContext,
-            requires: environmentImages,
-          }),
-        ]),
+    new workflow.WorkflowJob(deployOnAzureJob, {
+      name: 'Deploy on Azure cluster',
+      context: config.jobContext,
+      requires: environmentImages,
+    }),
     ...(deployOnNextGenIntegrationJob
       ? [
           new workflow.WorkflowJob(deployOnNextGenIntegrationJob, {

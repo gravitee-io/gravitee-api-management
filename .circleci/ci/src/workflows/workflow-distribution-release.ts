@@ -37,7 +37,7 @@ import {
   UploadReleaseJob,
 } from '../jobs';
 import { CircleCIEnvironment } from '../pipelines';
-import { DISTRIBUTION_TAG_FILTER, isAihubBranch, triggersSaasDockerImages } from '../utils';
+import { DISTRIBUTION_TAG_FILTER, triggersSaasDockerImages } from '../utils';
 import { config } from '../config';
 
 export class DistributionReleaseWorkflow {
@@ -143,7 +143,6 @@ export class DistributionReleaseWorkflow {
       ...(triggerSaas ? ['Trigger SaaS Chainguard Docker images creation'] : chainguardImages),
     ];
 
-    const skipApiDocsIngestion = isAihubBranch(environment.branch);
     const triggerApimApiDocsPipelineJob = TriggerApimApiDocsPipelineJob.create(environment);
     dynamicConfig.addJob(triggerApimApiDocsPipelineJob);
 
@@ -371,19 +370,14 @@ export class DistributionReleaseWorkflow {
         : []),
 
       // Trigger gravitee-apim-api-docs ingestion (fire-and-forget; the docs
-      // pipeline resolves the jars from the Azure feed on its side). The AI Hub pre-releases are a
-      // 4.14 under a 4.15 number: the docs site would list them beside the real 4.15 line.
-      ...(skipApiDocsIngestion
-        ? []
-        : [
-            new workflow.WorkflowJob(triggerApimApiDocsPipelineJob, {
-              context: [...config.jobContext, 'keeper-orb-publishing'],
-              name: 'Trigger APIM API docs ingestion',
-              // Not the core's publication, which is another lane's now: the docs pipeline resolves
-              // the jars from the feed itself, so it only has to be told once this release is real.
-              requires: afterImagesPublished,
-            }),
-          ]),
+      // pipeline resolves the jars from the Azure feed on its side).
+      new workflow.WorkflowJob(triggerApimApiDocsPipelineJob, {
+        context: [...config.jobContext, 'keeper-orb-publishing'],
+        name: 'Trigger APIM API docs ingestion',
+        // Not the core's publication, which is another lane's now: the docs pipeline resolves
+        // the jars from the feed itself, so it only has to be told once this release is real.
+        requires: afterImagesPublished,
+      }),
 
       // Release Helm chart
       new workflow.WorkflowJob(releaseHelmJob, {
@@ -392,19 +386,15 @@ export class DistributionReleaseWorkflow {
         requires: afterImagesPublished,
       }),
 
-      // Create Release note pull request. The AI Hub pre-releases have no release notes of their own.
-      ...(isAihubBranch(environment.branch)
-        ? []
-        : [
-            new workflow.WorkflowJob(releaseNoteApimJob, {
-              context: config.jobContext,
-              name: 'Create release note pull request',
-              requires: [
-                'Release Helm Chart',
-                `Build and push RPM packages for APIM ${environment.graviteeioVersion}${environment.isDryRun ? ' - Dry Run' : ''}`,
-              ],
-            }),
-          ]),
+      // Create Release note pull request
+      new workflow.WorkflowJob(releaseNoteApimJob, {
+        context: config.jobContext,
+        name: 'Create release note pull request',
+        requires: [
+          'Release Helm Chart',
+          `Build and push RPM packages for APIM ${environment.graviteeioVersion}${environment.isDryRun ? ' - Dry Run' : ''}`,
+        ],
+      }),
 
       // Notify APIM team
       new workflow.WorkflowJob(slackAnnouncementJob, {
@@ -414,7 +404,7 @@ export class DistributionReleaseWorkflow {
         thread: 'release-completed',
         requires: [
           'Release Helm Chart',
-          ...(skipApiDocsIngestion ? [] : ['Trigger APIM API docs ingestion']),
+          'Trigger APIM API docs ingestion',
           `Build and push RPM packages for APIM ${environment.graviteeioVersion}${environment.isDryRun ? ' - Dry Run' : ''}`,
           ...(environment.isDryRun ? [] : [uploadDistributionResourcesJobName]),
         ],

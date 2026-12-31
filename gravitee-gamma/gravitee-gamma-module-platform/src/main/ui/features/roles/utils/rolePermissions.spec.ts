@@ -90,7 +90,6 @@ describe('isPermissionEligibleScope', () => {
         expect(isPermissionEligibleScope('API')).toBe(true);
         expect(isPermissionEligibleScope('ORGANIZATION')).toBe(true);
         expect(isPermissionEligibleScope('EXPLORER')).toBe(true);
-        expect(isPermissionEligibleScope('AI_HUB')).toBe(true);
     });
 
     it('rejects AI_WORKSPACE', () => {

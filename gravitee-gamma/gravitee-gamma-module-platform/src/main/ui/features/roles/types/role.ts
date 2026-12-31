@@ -23,8 +23,7 @@ export type RoleScope =
     | 'CLUSTER'
     | 'EXPLORER'
     | 'API_PRODUCT'
-    | 'AI_WORKSPACE'
-    | 'AI_HUB';
+    | 'AI_WORKSPACE';
 
 export const ROLE_SCOPES: readonly RoleScope[] = [
     'ORGANIZATION',
@@ -36,7 +35,6 @@ export const ROLE_SCOPES: readonly RoleScope[] = [
     'EXPLORER',
     'API_PRODUCT',
     'AI_WORKSPACE',
-    'AI_HUB',
 ];
 
 /** Scopes the `/configuration/rolescopes` permissions-by-scope endpoint covers. */
@@ -48,8 +46,7 @@ export type PermissionEligibleScope =
     | 'INTEGRATION'
     | 'CLUSTER'
     | 'API_PRODUCT'
-    | 'EXPLORER'
-    | 'AI_HUB';
+    | 'EXPLORER';
 
 export type RoleRight = 'C' | 'R' | 'U' | 'D';
 

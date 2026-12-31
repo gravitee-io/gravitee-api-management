@@ -26,5 +26,4 @@ export const ROLE_SCOPE_LABELS: Record<RoleScope, string> = {
     EXPLORER: 'Explorer',
     API_PRODUCT: 'API Product',
     AI_WORKSPACE: 'AI Workspace',
-    AI_HUB: 'AI Hub',
 };

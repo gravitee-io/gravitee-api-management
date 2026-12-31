@@ -20,7 +20,6 @@ import static java.util.Collections.emptyList;
 import static java.util.Collections.singleton;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
-import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -242,7 +241,7 @@ public class ApiStateServiceImplTest {
 
     @Test
     public void shouldThrowExceptionWhenNoPlanPublished() {
-        when(apiValidationService.canDeploy(eq(executionContext), any())).thenReturn(false);
+        when(apiValidationService.canDeploy(executionContext, API_ID)).thenReturn(false);
 
         assertThatExceptionOfType(ApiNotDeployableException.class).isThrownBy(() ->
             apiStateService.start(executionContext, API_ID, USER_NAME)
@@ -250,25 +249,9 @@ public class ApiStateServiceImplTest {
     }
 
     @Test
-    void should_judge_whether_the_stored_api_can_be_started() {
-        // Given
-        var stored = new Api();
-        stored.setId(API_ID);
-        when(apiSearchService.findRepositoryApiById(executionContext, API_ID)).thenReturn(stored);
-        when(apiValidationService.canDeploy(executionContext, stored)).thenReturn(false);
-
-        // When
-        var thrown = catchThrowable(() -> apiStateService.start(executionContext, API_ID, USER_NAME));
-
-        // Then
-        assertThat(thrown).isInstanceOf(ApiNotDeployableException.class);
-        verify(apiValidationService).canDeploy(executionContext, stored);
-    }
-
-    @Test
     public void shouldThrowWhenAValidatorRefusesTheDefinitionOnStart() throws TechnicalException {
         api = new Api();
-        when(apiValidationService.canDeploy(eq(executionContext), any())).thenReturn(true);
+        when(apiValidationService.canDeploy(executionContext, API_ID)).thenReturn(true);
         when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
         doThrow(new ApiNotDeployableException("Guardrail 'guardrail-1' is not deployed"))
             .when(deploymentValidator)
@@ -284,8 +267,10 @@ public class ApiStateServiceImplTest {
 
     @Test
     public void shouldStartApiForTheFirstTime() throws TechnicalException {
+        when(apiValidationService.canDeploy(executionContext, API_ID)).thenReturn(true);
+
         api.setApiLifecycleState(ApiLifecycleState.CREATED);
-        when(apiValidationService.canDeploy(eq(executionContext), any())).thenReturn(true);
+        when(apiValidationService.canDeploy(executionContext, API_ID)).thenReturn(true);
         when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
         when(apiSearchService.findRepositoryApiById(executionContext, API_ID)).thenReturn(api);
 
@@ -335,7 +320,7 @@ public class ApiStateServiceImplTest {
     @Test
     public void should_deploy_under_the_number_after_the_one_of_the_latest_event() throws TechnicalException {
         when(apiSearchService.findRepositoryApiById(executionContext, API_ID)).thenReturn(api);
-        when(apiValidationService.canDeploy(eq(executionContext), any())).thenReturn(true);
+        when(apiValidationService.canDeploy(executionContext, API_ID)).thenReturn(true);
         var criteria = givenTheLatestEvent(io.gravitee.repository.management.model.EventType.START_API, "8");
 
         apiStateService.deploy(executionContext, API_ID, USER_NAME, new ApiDeploymentEntity());
@@ -422,7 +407,7 @@ public class ApiStateServiceImplTest {
 
     @Test
     public void shouldReStartApi() throws TechnicalException {
-        when(apiValidationService.canDeploy(eq(executionContext), any())).thenReturn(true);
+        when(apiValidationService.canDeploy(executionContext, API_ID)).thenReturn(true);
 
         api.setApiLifecycleState(ApiLifecycleState.CREATED);
         when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
@@ -497,7 +482,7 @@ public class ApiStateServiceImplTest {
     }
 
     private void givenTheStoredDefinition(String definition) throws TechnicalException {
-        when(apiValidationService.canDeploy(eq(executionContext), any())).thenReturn(true);
+        when(apiValidationService.canDeploy(executionContext, API_ID)).thenReturn(true);
         api.setApiLifecycleState(ApiLifecycleState.CREATED);
         api.setDefinition(definition);
         when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
@@ -552,9 +537,11 @@ public class ApiStateServiceImplTest {
 
     @Test
     public void shouldStartApiWithKubernetesOrigin() throws TechnicalException {
+        when(apiValidationService.canDeploy(executionContext, API_ID)).thenReturn(true);
+
         api.setApiLifecycleState(ApiLifecycleState.CREATED);
         api.setOrigin(Api.ORIGIN_KUBERNETES);
-        when(apiValidationService.canDeploy(eq(executionContext), any())).thenReturn(true);
+        when(apiValidationService.canDeploy(executionContext, API_ID)).thenReturn(true);
         when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
         when(apiSearchService.findRepositoryApiById(executionContext, API_ID)).thenReturn(api);
 
@@ -694,7 +681,7 @@ public class ApiStateServiceImplTest {
 
     @Test
     public void should_start_an_api_synced_from_kubernetes_without_publishing_it_through_the_repository() throws TechnicalException {
-        when(apiValidationService.canDeploy(eq(executionContext), any())).thenReturn(true);
+        when(apiValidationService.canDeploy(executionContext, API_ID)).thenReturn(true);
         api.setApiLifecycleState(ApiLifecycleState.CREATED);
         api.setSyncFrom(Api.ORIGIN_KUBERNETES);
         when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));
@@ -744,7 +731,7 @@ public class ApiStateServiceImplTest {
 
     @Test
     public void should_not_mark_the_audit_when_starting_an_api_holding_an_encrypted_property() throws Exception {
-        when(apiValidationService.canDeploy(eq(executionContext), any())).thenReturn(true);
+        when(apiValidationService.canDeploy(executionContext, API_ID)).thenReturn(true);
         api.setApiLifecycleState(ApiLifecycleState.CREATED);
         givenDefinitionHoldingAnEncryptedProperty();
         when(apiRepository.findById(API_ID)).thenReturn(Optional.of(api));

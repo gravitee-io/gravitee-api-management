@@ -23,7 +23,6 @@ import static io.gravitee.rest.api.model.configuration.identity.IdentityProvider
 import static io.gravitee.rest.api.model.configuration.identity.IdentityProviderClientSecret.withoutClientSecret;
 import static java.util.Collections.singletonMap;
 
-import io.gravitee.apim.core.user.model.IdpSource;
 import io.gravitee.common.utils.IdGenerator;
 import io.gravitee.el.spel.SpelExpressionParser;
 import io.gravitee.repository.exceptions.TechnicalException;
@@ -71,12 +70,6 @@ import org.springframework.stereotype.Component;
 public class IdentityProviderServiceImpl extends AbstractService implements IdentityProviderService {
 
     private static final String CLIENT_ID = "clientId";
-    // A user's source is its identity provider's id: these would make an identity provider's users pass for built-in ones.
-    private static final Set<String> BUILT_IN_SOURCES = Set.of(
-        IdpSource.GRAVITEE.value(),
-        IdpSource.MEMORY.value(),
-        IdpSource.CLOUD_TOKEN.value()
-    );
 
     @Lazy
     @Autowired
@@ -96,8 +89,10 @@ public class IdentityProviderServiceImpl extends AbstractService implements Iden
         try {
             log.debug("Create identity provider {}", newIdentityProviderEntity);
 
-            String id = IdGenerator.generate(newIdentityProviderEntity.getName());
-            if (BUILT_IN_SOURCES.contains(id) || identityProviderRepository.findById(id).isPresent()) {
+            Optional<IdentityProvider> optIdentityProvider = identityProviderRepository.findById(
+                IdGenerator.generate(newIdentityProviderEntity.getName())
+            );
+            if (optIdentityProvider.isPresent()) {
                 throw new IdentityProviderAlreadyExistsException(newIdentityProviderEntity.getName());
             }
 

@@ -26,15 +26,11 @@ public class UserCriteria {
     private UserStatus[] statuses;
     private boolean noStatus;
     private String organizationId;
-    private String[] excludedSources;
-    private String excludedServiceAccountSource;
 
     UserCriteria(UserCriteria.Builder builder) {
         this.statuses = builder.statuses;
         this.noStatus = builder.noStatus;
         this.organizationId = builder.organizationId;
-        this.excludedSources = builder.excludedSources;
-        this.excludedServiceAccountSource = builder.excludedServiceAccountSource;
     }
 
     public UserStatus[] getStatuses() {
@@ -53,21 +49,11 @@ public class UserCriteria {
         this.organizationId = organizationId;
     }
 
-    public String[] getExcludedSources() {
-        return excludedSources;
-    }
-
-    public String getExcludedServiceAccountSource() {
-        return excludedServiceAccountSource;
-    }
-
     public static class Builder {
 
         private UserStatus[] statuses;
         private boolean noStatus;
         private String organizationId;
-        private String[] excludedSources;
-        private String excludedServiceAccountSource;
 
         public Builder statuses(UserStatus... statuses) {
             this.statuses = statuses;
@@ -81,16 +67,6 @@ public class UserCriteria {
 
         public Builder organizationId(String organizationId) {
             this.organizationId = organizationId;
-            return this;
-        }
-
-        public Builder excludedSources(String... excludedSources) {
-            this.excludedSources = excludedSources;
-            return this;
-        }
-
-        public Builder excludedServiceAccountSource(String source) {
-            this.excludedServiceAccountSource = source;
             return this;
         }
 

@@ -17,14 +17,10 @@ package io.gravitee.plugin.gamma.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.gravitee.node.api.license.License;
 import io.gravitee.plugin.core.api.Plugin;
 import io.gravitee.plugin.core.api.PluginManifest;
 import jakarta.ws.rs.core.Response;
@@ -42,7 +38,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -73,7 +68,7 @@ class GammaModuleServiceTest {
     void should_return_empty_list_when_no_modules() {
         when(gammaModuleManager.findAll()).thenReturn(List.of());
 
-        List<GammaModuleDefinition> result = service.list(aLicense());
+        List<GammaModuleDefinition> result = service.list();
 
         assertThat(result).isEmpty();
     }
@@ -84,7 +79,7 @@ class GammaModuleServiceTest {
         GammaModulePlugin mod2 = aModule("otel", "OpenTelemetry", "2.0.0");
         when(gammaModuleManager.findAll()).thenReturn(List.of(mod1, mod2));
 
-        List<GammaModuleDefinition> result = service.list(aLicense());
+        List<GammaModuleDefinition> result = service.list();
 
         assertThat(result).hasSize(2);
         assertThat(result).extracting(GammaModuleDefinition::getId).containsExactly("chat", "otel");
@@ -100,7 +95,7 @@ class GammaModuleServiceTest {
         Files.writeString(module.path().resolve("ui/mf-manifest.json"), manifestContent);
         when(gammaModuleManager.findAll()).thenReturn(List.of(module));
 
-        List<GammaModuleDefinition> result = service.list(aLicense());
+        List<GammaModuleDefinition> result = service.list();
 
         assertThat(result).hasSize(1);
         assertThat(result.get(0).getMfManifest()).isEqualTo(manifestContent);
@@ -111,46 +106,9 @@ class GammaModuleServiceTest {
         GammaModulePlugin module = aModule("chat", "Chat", "1.0.0");
         when(gammaModuleManager.findAll()).thenReturn(List.of(module));
 
-        List<GammaModuleDefinition> result = service.list(aLicense());
+        List<GammaModuleDefinition> result = service.list();
 
         assertThat(result.get(0).getMfManifest()).isNull();
-    }
-
-    @Test
-    void should_list_only_the_modules_the_license_enables() throws IOException {
-        GammaModulePlugin licensed = aModule("aihub", "AI Gateway", "1.0.0", Map.of("feature", "gamma-ai-gateway-module"));
-        GammaModulePlugin unlicensed = aModule("aim", "Agent Management", "1.0.0", Map.of("feature", "gamma-aim-module"));
-        when(gammaModuleManager.findAll()).thenReturn(List.of(licensed, unlicensed));
-
-        List<GammaModuleDefinition> result = service.list(aLicense("gamma-ai-gateway-module"));
-
-        assertThat(result).extracting(GammaModuleDefinition::getId).containsExactly("aihub");
-    }
-
-    @ParameterizedTest
-    @NullSource
-    @ValueSource(strings = { "oss", "universe", "gamma-universe" })
-    void should_list_a_module_declaring_no_feature(String tier) throws IOException {
-        GammaModulePlugin module = aModule("apim", "APIM Module", "1.0.0");
-        when(gammaModuleManager.findAll()).thenReturn(List.of(module));
-
-        List<GammaModuleDefinition> result = service.list(aLicenseOfTier(tier));
-
-        assertThat(result).extracting(GammaModuleDefinition::getId).containsExactly("apim");
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = { "ai-gateway-free", "ai-gateway-team" })
-    void should_list_only_the_ai_gateway_and_the_account_modules_on_an_ai_gateway_tier(String tier) throws IOException {
-        GammaModulePlugin aiGateway = aModule("aihub", "AI Gateway", "1.0.0", Map.of("feature", "gamma-ai-gateway-module"));
-        GammaModulePlugin aim = aModule("aim", "Agent Management", "1.0.0", Map.of("feature", "gamma-aim-module"));
-        GammaModulePlugin apim = aModule("apim", "APIM Module", "1.0.0");
-        GammaModulePlugin account = aModule("account", "Account Management", "1.0.0", Map.of("scope", "account"));
-        when(gammaModuleManager.findAll()).thenReturn(List.of(aiGateway, aim, apim, account));
-
-        List<GammaModuleDefinition> result = service.list(aLicenseOfTier(tier, "gamma-ai-gateway-module"));
-
-        assertThat(result).extracting(GammaModuleDefinition::getId).containsExactly("aihub", "account");
     }
 
     // -- getById() --
@@ -312,7 +270,7 @@ class GammaModuleServiceTest {
         GammaModulePlugin module = aModule("account", "Account Management", "1.0.0", Map.of("scope", "account"));
         when(gammaModuleManager.findAll()).thenReturn(List.of(module));
 
-        List<GammaModuleDefinition> result = service.list(aLicense());
+        List<GammaModuleDefinition> result = service.list();
 
         assertThat(result.get(0).getScope()).isEqualTo(GammaModuleScope.ACCOUNT);
     }
@@ -322,7 +280,7 @@ class GammaModuleServiceTest {
         GammaModulePlugin module = aModule("account", "Account Management", "1.0.0", Map.of("scope", " Account "));
         when(gammaModuleManager.findAll()).thenReturn(List.of(module));
 
-        List<GammaModuleDefinition> result = service.list(aLicense());
+        List<GammaModuleDefinition> result = service.list();
 
         assertThat(result.get(0).getScope()).isEqualTo(GammaModuleScope.ACCOUNT);
     }
@@ -332,7 +290,7 @@ class GammaModuleServiceTest {
         GammaModulePlugin module = aModule("account", "Account Management", "1.0.0", Map.of("scope", "account"));
         when(gammaModuleManager.findAll()).thenReturn(List.of(module));
 
-        String json = new ObjectMapper().writeValueAsString(service.list(aLicense()).get(0));
+        String json = new ObjectMapper().writeValueAsString(service.list().get(0));
 
         assertThat(json).contains("\"scope\":\"account\"");
     }
@@ -342,7 +300,7 @@ class GammaModuleServiceTest {
         GammaModulePlugin module = aModule("chat", "Chat", "1.0.0");
         when(gammaModuleManager.findAll()).thenReturn(List.of(module));
 
-        List<GammaModuleDefinition> result = service.list(aLicense());
+        List<GammaModuleDefinition> result = service.list();
 
         assertThat(result.get(0).getScope()).isEqualTo(GammaModuleScope.ENVIRONMENT);
     }
@@ -352,25 +310,12 @@ class GammaModuleServiceTest {
         GammaModulePlugin module = aModule("chat", "Chat", "1.0.0", Map.of("scope", "galaxy"));
         when(gammaModuleManager.findAll()).thenReturn(List.of(module));
 
-        List<GammaModuleDefinition> result = service.list(aLicense());
+        List<GammaModuleDefinition> result = service.list();
 
         assertThat(result.get(0).getScope()).isEqualTo(GammaModuleScope.ENVIRONMENT);
     }
 
     // -- helpers --
-
-    private static License aLicense(String... features) {
-        return aLicenseOfTier(null, features);
-    }
-
-    private static License aLicenseOfTier(String tier, String... features) {
-        License license = mock(License.class);
-        lenient().when(license.getTier()).thenReturn(tier);
-        lenient()
-            .when(license.isFeatureEnabled(any()))
-            .thenAnswer(call -> List.of(features).contains(call.<String>getArgument(0)));
-        return license;
-    }
 
     private GammaModulePlugin aModule(String id, String name, String version) throws IOException {
         return aModule(id, name, version, null);
@@ -426,7 +371,7 @@ class GammaModuleServiceTest {
 
             @Override
             public String feature() {
-                return properties == null ? null : properties.get("feature");
+                return null;
             }
         };
 

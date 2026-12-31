@@ -14,8 +14,7 @@ Key design decisions:
 
 Before any module can be loaded, the host app resolves its runtime configuration:
 
-1. **Fetch `constants.json`**, relative to `<base href>` so it follows a sub-path -- returns `{ gammaBaseURL }`, the Gamma API root (e.g. `http://localhost:8083/gamma`), and optionally `productLinksEnabled`.
-    - `productLinksEnabled` (`true` or `false`, default `true`): with `false`, the app switcher no longer lists the products the organization does not have under "More from Gravitee", nor links to their pages on gravitee.io, for installations that should not link out (air-gapped ones, for example). Any other value stops the console from starting. The Docker image sets it from the `GAMMA_PRODUCT_LINKS_ENABLED` environment variable, `true` by default.
+1. **Fetch `constants.json`**, relative to `<base href>` so it follows a sub-path -- returns `{ gammaBaseURL }`, the Gamma API root (e.g. `http://localhost:8083/gamma`).
 2. **Fetch `{gammaBaseURL}/ui/bootstrap`** -- returns `{ gammaBaseURL, managementBaseURL, organizationId }` with the resolved Gamma URL, management URL and the current organization.
 3. **Initialize authentication** -- the auth store is initialized so the user session is ready before rendering.
 
@@ -33,7 +32,7 @@ The `useGammaModules` hook fetches the module list and registers remotes. It dep
 GET {gammaBaseURL}/organizations/{organizationId}/modules
 ```
 
-Returns `GammaModuleResponse[]`, only the modules the organization's license covers: those whose `plugin.properties` `feature` it enables, and those declaring none (for now, the `ai-gateway-*` tiers only get the account ones).
+Returns `GammaModuleResponse[]`:
 
 ```ts
 interface GammaModuleResponse {

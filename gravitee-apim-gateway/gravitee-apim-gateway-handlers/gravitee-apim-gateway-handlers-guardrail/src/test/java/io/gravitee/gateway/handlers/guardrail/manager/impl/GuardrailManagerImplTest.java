@@ -82,15 +82,7 @@ class GuardrailManagerImplTest {
 
     @BeforeEach
     void setUp() {
-        // Restarts on secret changes run on the calling thread: GuardrailManagerImplSecretChangeTest covers their threading.
-        cut = new GuardrailManagerImpl(
-            eventManager,
-            licenseManager,
-            guardrailRegistry,
-            meterRegistry,
-            Runnable::run,
-            Duration.ofSeconds(30)
-        );
+        cut = new GuardrailManagerImpl(eventManager, licenseManager, guardrailRegistry, meterRegistry);
         FakeGuardrailReactorPlugin.install(eventManager, guardrailRegistry);
     }
 

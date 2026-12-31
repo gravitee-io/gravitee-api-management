@@ -31,12 +31,9 @@ import io.gravitee.gateway.reactive.api.context.http.HttpPlainExecutionContext;
 import io.gravitee.gateway.reactive.api.policy.http.HttpPolicy;
 import io.gravitee.gateway.reactive.core.context.interruption.InterruptionException;
 import io.gravitee.gateway.reactive.core.context.interruption.InterruptionFailureException;
-import io.gravitee.gateway.reactive.core.context.interruption.InterruptionHelper;
 import io.gravitee.gateway.reactor.ReactableApi;
-import io.gravitee.resource.ai_model.api.ModelRequestTooLargeException;
 import io.reactivex.rxjava3.core.Completable;
 import java.util.concurrent.atomic.AtomicBoolean;
-import lombok.CustomLog;
 
 /**
  * Internal policy placed in API flows to execute a deployed Guardrail. The chain comes from the Guardrail reactor
@@ -46,13 +43,8 @@ import lombok.CustomLog;
  * <p>An interruption gives the client a generic message only; its detail goes through the cause to the diagnostic
  * reported in the metrics, where the API publisher sees it in the Console.</p>
  *
- * <p>A Guardrail that fails without interrupting, its model down for instance, ends the call too: letting it through would
- * leave it unguarded. The decision is reported as one it could not take, then the client gets a
- * {@link GuardrailFailures failure} saying so.</p>
- *
  * @author GraviteeSource Team
  */
-@CustomLog
 public class GuardrailRunPolicy implements HttpPolicy {
 
     public static final String POLICY_ID = "guardrail-run";
@@ -195,26 +187,9 @@ public class GuardrailRunPolicy implements HttpPolicy {
                     }
                 })
             )
-            .doOnDispose(() -> once(reported, () -> reporter.cancelled(ctx, caller(), reactableGuardrail, phase, verdicts, elapsed(start))))
-            // Only once reported: an interruption would be reported as a refusal of the Guardrail.
-            .onErrorResumeNext(error -> {
-                if (InterruptionHelper.isInterruption(error) || InterruptionHelper.isInterruptionWithFailure(error)) {
-                    return Completable.error(error);
-                }
-                logFailure(ctx, guardrail.getId(), phase, error);
-                return ctx.interruptWith(GuardrailFailures.of(error, phase, apiType));
-            });
-    }
-
-    /** A content the model refuses for its size is an expected case, answered as such: no error, nor a stack trace. */
-    private static void logFailure(HttpPlainExecutionContext ctx, String guardrailId, Guardrail.Phase phase, Throwable error) {
-        if (error instanceof ModelRequestTooLargeException) {
-            ctx
-                .withLogger(log)
-                .warn("Guardrail '{}' cannot check the {} phase, the call is refused: {}", guardrailId, phase, error.getMessage());
-        } else {
-            ctx.withLogger(log).error("Guardrail '{}' failed on the {} phase, the call is refused", guardrailId, phase, error);
-        }
+            .doOnDispose(() ->
+                once(reported, () -> reporter.cancelled(ctx, caller(), reactableGuardrail, phase, verdicts, elapsed(start)))
+            );
     }
 
     private static void once(AtomicBoolean reported, Runnable report) {
