@@ -1615,7 +1615,7 @@ public class MembershipServiceImpl extends AbstractService implements Membership
             log.debug("Get role for {} {} and member {} {}", referenceType, referenceId, memberType, memberId);
 
             String cachedRoleKey = computeCachedRoleKey(referenceType.name(), referenceId, memberType.name(), memberId);
-            return cachedRoles.get(cachedRoleKey, () ->
+            Set<RoleEntity> cachedRoleSet = cachedRoles.get(cachedRoleKey, () ->
                 membershipRepository
                     .findByMemberIdAndMemberTypeAndReferenceTypeAndReferenceId(
                         memberId,
@@ -1628,6 +1628,9 @@ public class MembershipServiceImpl extends AbstractService implements Membership
                     .map(roleService::findById)
                     .collect(Collectors.toSet())
             );
+            // A copy: callers add to the result (AuthoritiesProvider, AccessControlServiceImpl), and the
+            // cached Set is shared by every request of this member until it expires.
+            return new HashSet<>(cachedRoleSet);
         } catch (Exception ex) {
             final String message =
                 "An error occurs while trying to get roles for " + referenceType + " " + referenceId + " " + memberType + " " + memberId;
