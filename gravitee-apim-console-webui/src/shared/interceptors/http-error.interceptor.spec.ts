@@ -85,6 +85,21 @@ describe('HttpErrorInterceptor', () => {
     req.flush({ message: 'Custom message' }, { status: 400, statusText: 'Bad request' });
   });
 
+  it.each([
+    ['leave an acknowledgement request to its dialog', 'subscription.acknowledgementRequired', 0],
+    ['show the message of any other coded 400 error', 'subscription.closeRefusedByProvider', 1],
+  ])('should %s', (_, technicalCode, toasts) => {
+    const onError = jest.fn();
+    httpClient.delete<unknown>(testUrl).subscribe({ error: onError });
+
+    httpTestingController
+      .expectOne(testUrl)
+      .flush({ message: 'Custom message', technicalCode }, { status: 400, statusText: 'Bad request' });
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(fakeSnackBarService.error).toHaveBeenCalledTimes(toasts);
+  });
+
   it('should intercept 401 error', done => {
     httpClient.get<unknown>(testUrl).subscribe({
       next: () => {

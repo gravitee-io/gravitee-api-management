@@ -566,12 +566,31 @@ describe('ApplicationService', () => {
     });
   });
 
+  describe('archive', () => {
+    it.each<any | jest.DoneCallback>([
+      [false, false, ''],
+      [true, false, '?acknowledged=true'],
+      [false, true, '?closeInGraviteeOnly=true'],
+      [true, true, '?acknowledged=true&closeInGraviteeOnly=true'],
+    ])('should call the API with acknowledged %s, in Gravitee only %s', (acknowledged, inGraviteeOnly, query, done: jest.DoneCallback) => {
+      applicationService.archive('my-app-id', acknowledged, inGraviteeOnly).subscribe(outcome => {
+        expect(outcome).toEqual({ accessRequestsToRemove: [{ subscriptionId: 'sub' }] });
+        done();
+      });
+
+      httpTestingController
+        .expectOne({ method: 'POST', url: `${CONSTANTS_TESTING.env.v2BaseURL}/applications/my-app-id/_archive${query}` })
+        .flush({ accessRequestsToRemove: [{ subscriptionId: 'sub' }] });
+    });
+  });
+
   describe('deleteCertificate', () => {
     it('should_call_the_API', done => {
       const appId = 'my-app-id';
       const certId = 'cert-id';
 
-      applicationService.deleteCertificate(appId, certId).subscribe(() => {
+      applicationService.deleteCertificate(appId, certId).subscribe(response => {
+        expect(response?.warning).toEqual('Still accepted');
         done();
       });
 
@@ -580,7 +599,7 @@ describe('ApplicationService', () => {
           method: 'DELETE',
           url: `${CONSTANTS_TESTING.env.baseURL}/applications/${appId}/certificates/${certId}`,
         })
-        .flush({});
+        .flush({ warning: 'Still accepted' });
     });
   });
 

@@ -13,9 +13,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, OnInit, inject } from '@angular/core';
 import { catchError, filter, map, switchMap, tap } from 'rxjs/operators';
-import { combineLatest, EMPTY } from 'rxjs';
+import { combineLatest, EMPTY, Observable, of } from 'rxjs';
 import { FormControl, UntypedFormControl, UntypedFormGroup, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
@@ -36,11 +37,18 @@ import {
 } from './add-certificate-dialog/add-certificate-dialog.component';
 import { CertificateDetailDialogComponent } from './certificate-detail-dialog/certificate-detail-dialog.component';
 
+import { GioPermissionService } from '../../../../shared/components/gio-permission/gio-permission.service';
 import { SnackBarService } from '../../../../services-ngx/snack-bar.service';
 import { ApplicationService } from '../../../../services-ngx/application.service';
 import { Application, ApplicationType } from '../../../../entities/application/Application';
 import { ClientCertificate, ClientCertificateStatus } from '../../../../entities/application/ClientCertificate';
 import { toDictionary, toGioFormHeader, uniqueKeysValidator } from '../../../../util/gio-form-header.util';
+import { withAcknowledgement } from '../../../api/subscriptions/components/federated-access/acknowledged-deletion';
+import {
+  bulkClientUsernameDeletionNotice,
+  deletionErrorMessage,
+  isAnswerLost,
+} from '../../../api/subscriptions/components/federated-access/federated-access';
 
 @Component({
   selector: 'application-general',
@@ -55,7 +63,8 @@ export class ApplicationGeneralComponent implements OnInit {
   public isLoadingData = true;
   public isReadOnly = false;
   public certificates: ClientCertificate[] = [];
-  public certificatesDisplayedColumns = ['name', 'createdAt', 'endsAt', 'status', 'actions'];
+  public certificatesDisplayedColumns = ['name', 'createdAt', 'graviteeDates', 'endsAt', 'status', 'actions'];
+  public certificateDeletionWarning?: string;
   public isLoadingCertificates = false;
   public initialApplicationGeneralFormsValue: unknown;
   private destroyRef = inject(DestroyRef);
@@ -66,6 +75,7 @@ export class ApplicationGeneralComponent implements OnInit {
     private readonly snackBarService: SnackBarService,
     private readonly matDialog: MatDialog,
     private readonly router: Router,
+    private readonly permissionService: GioPermissionService,
   ) {}
 
   public ngOnInit() {
@@ -296,7 +306,8 @@ export class ApplicationGeneralComponent implements OnInit {
       .pipe(
         filter(confirm => confirm === true),
         switchMap(() => this.applicationService.deleteCertificate(this.activatedRoute.snapshot.params.applicationId, cert.id)),
-        tap(() => {
+        tap(response => {
+          this.certificateDeletionWarning = response?.warning;
           this.snackBarService.success(`Certificate "${cert.name}" has been deleted.`);
           this.loadCertificates();
         }),
@@ -310,26 +321,24 @@ export class ApplicationGeneralComponent implements OnInit {
   }
 
   deleteApplication() {
-    this.matDialog
-      .open<GioConfirmAndValidateDialogComponent, GioConfirmAndValidateDialogData>(GioConfirmAndValidateDialogComponent, {
-        width: GIO_DIALOG_WIDTH.MEDIUM,
-        data: {
-          title: `Delete Application`,
-          content: `Are you sure you want to delete the Application?`,
-          confirmButton: `Yes, delete it`,
-          validationMessage: `Please, type in the name of the application <code>${this.initialApplication.name}</code> to confirm.`,
-          validationValue: this.initialApplication.name,
-          warning: `This operation is irreversible.`,
-        },
-        role: 'alertdialog',
-        id: 'applicationDeleteDialog',
-      })
-      .afterClosed()
+    this.mayCloseFederatedMtlsSubscriptions()
       .pipe(
+        switchMap(mayClose => this.confirmDeletion(mayClose)),
         filter(confirm => confirm === true),
-        switchMap(() => this.applicationService.delete(this.activatedRoute.snapshot.params.applicationId)),
-        catchError(({ error }) => {
-          this.snackBarService.error(error.message);
+        switchMap(() =>
+          withAcknowledgement(
+            this.matDialog,
+            acknowledged => this.applicationService.archive(this.activatedRoute.snapshot.params.applicationId, acknowledged),
+            this.permissionService.hasAnyMatching(['environment-federated_subscription-u'])
+              ? acknowledged => this.applicationService.archive(this.activatedRoute.snapshot.params.applicationId, acknowledged, true)
+              : undefined,
+          ),
+        ),
+        catchError((err: HttpErrorResponse) => {
+          this.snackBarService.error(deletionErrorMessage(err));
+          if (isAnswerLost(err)) {
+            this.applicationService.refreshLastApplicationFetch();
+          }
           return EMPTY;
         }),
         map(() => this.snackBarService.success(`The Application has been deleted.`)),
@@ -338,5 +347,41 @@ export class ApplicationGeneralComponent implements OnInit {
       .subscribe(() => {
         this.router.navigate(['../../'], { relativeTo: this.activatedRoute });
       });
+  }
+
+  /** True as well when it cannot be told: the read failed, or one page does not hold every subscription. */
+  private mayCloseFederatedMtlsSubscriptions(): Observable<boolean> {
+    return this.applicationService
+      .getSubscriptionsPage(
+        this.activatedRoute.snapshot.params.applicationId,
+        { status: ['ACCEPTED', 'PAUSED', 'PENDING'], security_types: ['MTLS'] },
+        1,
+        200,
+      )
+      .pipe(
+        map(
+          ({ data, metadata, page }) =>
+            page.total_elements > data.length || data.some(({ api }) => metadata[api]?.definitionVersion === 'FEDERATED'),
+        ),
+        catchError(() => of(true)),
+      );
+  }
+
+  private confirmDeletion(mayCloseFederatedMtlsSubscriptions: boolean): Observable<boolean> {
+    return this.matDialog
+      .open<GioConfirmAndValidateDialogComponent, GioConfirmAndValidateDialogData, boolean>(GioConfirmAndValidateDialogComponent, {
+        width: GIO_DIALOG_WIDTH.MEDIUM,
+        data: {
+          title: `Delete Application`,
+          content: `Are you sure you want to delete the Application?${mayCloseFederatedMtlsSubscriptions ? `<br /><br />${bulkClientUsernameDeletionNotice}` : ''}`,
+          confirmButton: `Yes, delete it`,
+          validationMessage: `Please, type in the name of the application <code>${this.initialApplication.name}</code> to confirm.`,
+          validationValue: this.initialApplication.name,
+          warning: `This operation is irreversible.`,
+        },
+        role: 'alertdialog',
+        id: 'applicationDeleteDialog',
+      })
+      .afterClosed();
   }
 }

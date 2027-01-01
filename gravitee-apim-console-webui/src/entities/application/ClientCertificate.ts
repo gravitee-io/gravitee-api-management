@@ -52,6 +52,11 @@ export interface UpdateClientCertificate {
   endsAt?: string;
 }
 
+/** Body of a deletion that has a warning; a deletion without one has no body. */
+export interface DeleteCertificateResponse {
+  warning: string;
+}
+
 export interface ValidateCertificateResponse {
   certificateExpiration: string | number;
   subject: string;

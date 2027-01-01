@@ -41,6 +41,7 @@ import {
   ApiPortalSubscriptionCreationDialogResult,
 } from '../components/dialogs/creation/api-portal-subscription-creation-dialog.component';
 import { ApplicationService } from '../../../../services-ngx/application.service';
+import { federatedAccessFlags, isSolaceApi, providerAccessLabel } from '../components/federated-access/federated-access';
 
 @Component({
   selector: 'api-subscription-list',
@@ -126,6 +127,9 @@ export class ApiSubscriptionListComponent implements OnInit, OnDestroy {
       .pipe(
         tap(api => {
           this.api = api;
+          if (isSolaceApi(api) && !this.displayedColumns.includes('providerAccess')) {
+            this.displayedColumns = [...this.displayedColumns.slice(0, -1), 'providerAccess', 'actions'];
+          }
           this.isKubernetesOrigin = api.definitionContext?.origin === 'KUBERNETES';
           this.canUpdate = this.permissionService.hasAnyMatching(['api-subscription-u']) && !this.isKubernetesOrigin;
         }),
@@ -198,6 +202,7 @@ export class ApiSubscriptionListComponent implements OnInit, OnDestroy {
         this.nbTotalSubscriptions = apiSubscriptionsResponse.pagination.totalCount;
         this.subscriptionsTableDS = (apiSubscriptionsResponse.data ?? []).map(subscription => {
           const status = this.statuses.find(status => status.id === subscription.status);
+          const providerAccess = providerAccessLabel(subscription);
           return {
             id: subscription.id,
             application: `${subscription.application?.name} (${subscription.application?.primaryOwner?.displayName})`,
@@ -210,6 +215,11 @@ export class ApiSubscriptionListComponent implements OnInit, OnDestroy {
             startingAt: subscription.startingAt,
             status: status?.name,
             statusBadge: status?.badge,
+            providerAccess,
+            providerAccessLastReadAt: subscription.providerAccess?.lastReadAt,
+            providerAccessFlags: federatedAccessFlags(subscription)
+              .map(flag => flag.label)
+              .filter(label => label !== providerAccess),
           };
         });
         this.isLoadingData = false;

@@ -20,12 +20,13 @@ import { HarnessLoader } from '@angular/cdk/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { MatIconTestingModule } from '@angular/material/icon/testing';
 import { InteractivityChecker } from '@angular/cdk/a11y';
-import { GioConfirmDialogHarness, GioSaveBarHarness } from '@gravitee/ui-particles-angular';
+import { GioConfirmAndValidateDialogHarness, GioConfirmDialogHarness, GioSaveBarHarness } from '@gravitee/ui-particles-angular';
 import { MatInputHarness } from '@angular/material/input/testing';
 import { MatButtonHarness } from '@angular/material/button/testing';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { MatDialog } from '@angular/material/dialog';
-import { EMPTY } from 'rxjs';
+import { MatDialogHarness } from '@angular/material/dialog/testing';
+import { EMPTY, of } from 'rxjs';
 
 import { ApplicationGeneralComponent } from './application-general.component';
 import { ApplicationGeneralModule } from './application-general.module';
@@ -35,8 +36,9 @@ import { CertificateDetailDialogComponent } from './certificate-detail-dialog/ce
 import { CONSTANTS_TESTING, GioTestingModule } from '../../../../shared/testing';
 import { fakeApplication, fakeApplicationType } from '../../../../entities/application/Application.fixture';
 import { Application, ApplicationType } from '../../../../entities/application/Application';
-import { GioTestingPermissionProvider } from '../../../../shared/components/gio-permission/gio-permission.service';
+import { GioPermissionService, GioTestingPermissionProvider } from '../../../../shared/components/gio-permission/gio-permission.service';
 import { ClientCertificate, ClientCertificateStatus } from '../../../../entities/application/ClientCertificate';
+import { SnackBarService } from '../../../../services-ngx/snack-bar.service';
 
 describe('ApplicationGeneralInfoComponent', () => {
   const APPLICATION_ID = 'id_test';
@@ -372,6 +374,99 @@ describe('ApplicationGeneralInfoComponent', () => {
     });
   });
 
+  describe('Certificates of a federated mTLS subscription', () => {
+    const certificate = (overrides: Partial<ClientCertificate> = {}): ClientCertificate => ({
+      id: 'cert-1',
+      name: 'My Certificate',
+      createdAt: '2026-01-15T10:00:00',
+      certificateExpiration: '2027-03-20T10:00:00',
+      status: ClientCertificateStatus.ACTIVE,
+      ...overrides,
+    });
+
+    const init = async (certificates: ClientCertificate[]) => {
+      expectListApplicationRequest(fakeApplication({ type: 'SIMPLE' }));
+      expectApplicationTypeRequest(fakeApplicationType());
+      expectListCertificatesRequest(certificates);
+      fixture.detectChanges();
+      await waitImageCheck();
+    };
+
+    const deleteFirstCertificate = async (response: { warning: string } | null) => {
+      const [deleteButton] = await loader.getAllHarnesses(MatButtonHarness.with({ selector: '[data-testid="delete-certificate-button"]' }));
+      await deleteButton.click();
+      await (await rootLoader.getHarness(GioConfirmDialogHarness)).confirm();
+      httpTestingController
+        .expectOne({ url: `${CONSTANTS_TESTING.env.baseURL}/applications/${APPLICATION_ID}/certificates/cert-1`, method: 'DELETE' })
+        .flush(response);
+      expectListCertificatesRequest([certificate({ id: 'cert-2' })]);
+      fixture.detectChanges();
+    };
+
+    const warningBanner = (): HTMLElement => fixture.nativeElement.querySelector('[data-testid="certificate-deletion-warning"]');
+
+    it.each([
+      [
+        'the format rule',
+        "Certificate refused by the federated mTLS rules: the CN 'a b' must only contain letters, digits, '.', '-' and '_'",
+      ],
+      ['the collision', "Certificate refused by the federated mTLS rules: the CN 'orders' is reserved"],
+      [
+        'the two ways out of a different CN',
+        'Certificate refused by the federated mTLS rules: different CN. Keep the CN, or close the subscription',
+      ],
+    ])('should show %s of a refused certificate as the API returns it', async (_, message) => {
+      await init([]);
+      jest.spyOn(TestBed.inject(MatDialog), 'open').mockReturnValue({ afterClosed: () => of({ name: 'New', certificate: 'PEM' }) } as any);
+
+      await (await loader.getHarness(MatButtonHarness.with({ selector: '[data-testid="add-certificate-button"]' }))).click();
+      httpTestingController
+        .expectOne({ url: `${CONSTANTS_TESTING.env.baseURL}/applications/${APPLICATION_ID}/certificates`, method: 'POST' })
+        .flush({ message }, { status: 400, statusText: 'Bad Request' });
+      fixture.detectChanges();
+
+      expect(document.body.textContent).toContain(message);
+    });
+
+    it('should show the X.509 expiry next to the Gravitee dates', async () => {
+      await init([
+        certificate({ startsAt: '2026-02-01T10:00:00', endsAt: '2026-11-30T10:00:00' }),
+        certificate({ id: 'cert-2', certificateExpiration: undefined }),
+      ]);
+
+      const cells = (column: string) =>
+        [...fixture.nativeElement.querySelectorAll(`.tls-card__table .mat-column-${column}`)].map(cell =>
+          (cell.children.length ? [...cell.children] : [cell]).map(node => node.textContent.replace(/\s+/g, ' ').trim()).join(' '),
+        );
+      expect(cells('endsAt')).toEqual(['Certificate expiry (X.509)', 'Mar 20, 2027, 10:00:00 AM', '—']);
+      expect(cells('graviteeDates')).toEqual([
+        'Active in Gravitee',
+        'From Feb 1, 2026, 10:00:00 AM Until Nov 30, 2026, 10:00:00 AM',
+        'No end date',
+      ]);
+    });
+
+    it('should keep the warning of a deletion on the page until it is dismissed', async () => {
+      await init([certificate(), certificate({ id: 'cert-2' })]);
+
+      await deleteFirstCertificate({ warning: 'The broker still accepts the deleted certificate' });
+
+      expect(warningBanner().textContent).toContain('The broker still accepts the deleted certificate');
+      expect(warningBanner().getAttribute('role')).toEqual('alert');
+
+      await (await loader.getHarness(MatButtonHarness.with({ text: 'Dismiss warning' }))).click();
+      expect(warningBanner()).toBeNull();
+    });
+
+    it('should not show a warning when the deletion returns none', async () => {
+      await init([certificate(), certificate({ id: 'cert-2' })]);
+
+      await deleteFirstCertificate(null);
+
+      expect(warningBanner()).toBeNull();
+    });
+  });
+
   describe('Add certificate dialog targeting', () => {
     it('should_target_active_cert_when_both_active_and_active_with_end_exist', async () => {
       const applicationDetails = fakeApplication({ type: 'SIMPLE' });
@@ -460,6 +555,153 @@ describe('ApplicationGeneralInfoComponent', () => {
           }),
         }),
       );
+    });
+  });
+
+  describe('Delete the application', () => {
+    const ARCHIVE_URL = `${CONSTANTS_TESTING.env.v2BaseURL}/applications/${APPLICATION_ID}/_archive`;
+    const NOTICE = 'Any mTLS subscription to a Solace API is closed too.';
+    let navigate: jest.SpyInstance;
+    let snackBarError: jest.SpyInstance;
+
+    beforeEach(async () => {
+      navigate = jest.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      snackBarError = jest.spyOn(TestBed.inject(SnackBarService), 'error');
+      expectListApplicationRequest(fakeApplication());
+      expectApplicationTypeRequest(fakeApplicationType());
+      expectListCertificatesRequest([]);
+      fixture.detectChanges();
+      await waitImageCheck();
+      await (await loader.getHarness(MatButtonHarness.with({ text: 'Delete' }))).click();
+    });
+
+    const expectSubscriptionsRequest = () =>
+      httpTestingController.expectOne(
+        `${CONSTANTS_TESTING.env.baseURL}/applications/${APPLICATION_ID}/subscriptions?page=1&size=200&status=ACCEPTED,PAUSED,PENDING&security_types=MTLS`,
+      );
+    const subscriptions = (definitionVersion: string, total_elements = 1) => ({
+      data: [{ id: 'sub', api: 'api' }],
+      metadata: { api: { name: 'API', definitionVersion } },
+      page: { current: 1, per_page: 200, size: 1, total_elements, total_pages: 1 },
+    });
+    const confirm = async () => (await rootLoader.getHarness(GioConfirmAndValidateDialogHarness)).confirm();
+
+    it.each([
+      ['an mTLS subscription to a federated API', subscriptions('FEDERATED'), true],
+      ['an mTLS subscription to another API', subscriptions('V4'), false],
+      ['more mTLS subscriptions than were read', subscriptions('V4', 201), true],
+    ])('should say what happens to the broker client usernames with %s', async (_, page, warned) => {
+      expectSubscriptionsRequest().flush(page);
+
+      const text = await (await rootLoader.getHarness(MatDialogHarness)).getContentText();
+      expect(text.includes(NOTICE)).toEqual(warned);
+      expect(text.includes('The broker client username may be deleted')).toEqual(warned);
+    });
+
+    it('should warn when the subscriptions cannot be read', async () => {
+      expectSubscriptionsRequest().flush({ message: 'No' }, { status: 403, statusText: 'Forbidden' });
+
+      expect(await (await rootLoader.getHarness(MatDialogHarness)).getContentText()).toContain(NOTICE);
+    });
+
+    it('should archive once confirmed, and leave the page', async () => {
+      expectSubscriptionsRequest().flush(subscriptions('V4'));
+      await confirm();
+
+      const req = httpTestingController.expectOne(ARCHIVE_URL);
+      expect(req.request.method).toEqual('POST');
+      req.flush(null);
+      expect(navigate).toHaveBeenCalledTimes(1);
+      expect(await rootLoader.getAllHarnesses(MatDialogHarness)).toHaveLength(0);
+    });
+
+    it('should not archive when the confirmation is closed', async () => {
+      expectSubscriptionsRequest().flush(subscriptions('V4'));
+      await (await rootLoader.getHarness(MatDialogHarness)).close();
+
+      httpTestingController.expectNone(ARCHIVE_URL);
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('should archive with the acknowledgement the API asks for', async () => {
+      expectSubscriptionsRequest().flush(subscriptions('FEDERATED'));
+      await confirm();
+      httpTestingController
+        .expectOne(ARCHIVE_URL)
+        .flush(
+          { message: 'Access may remain', technicalCode: 'subscription.acknowledgementRequired' },
+          { status: 400, statusText: 'Bad Request' },
+        );
+      expect(navigate).not.toHaveBeenCalled();
+
+      await (await rootLoader.getHarness(GioConfirmDialogHarness)).confirm();
+      httpTestingController.expectOne(`${ARCHIVE_URL}?acknowledged=true`).flush(null);
+      expect(navigate).toHaveBeenCalledTimes(1);
+      expect(snackBarError).not.toHaveBeenCalled();
+    });
+
+    describe('when Solace cannot confirm a close', () => {
+      const refuseClose = () =>
+        httpTestingController
+          .expectOne(ARCHIVE_URL)
+          .flush(
+            { message: 'Still active', technicalCode: 'subscription.closeRefusedByProvider' },
+            { status: 400, statusText: 'Bad Request' },
+          );
+
+      it('should offer to close in Gravitee only to a user with the permission', async () => {
+        TestBed.inject(GioPermissionService)._setPermissions(['application-definition-d', 'environment-federated_subscription-u']);
+        expectSubscriptionsRequest().flush(subscriptions('FEDERATED'));
+        await confirm();
+        refuseClose();
+
+        await (await rootLoader.getHarness(GioConfirmDialogHarness)).confirm();
+        httpTestingController
+          .expectOne(`${ARCHIVE_URL}?closeInGraviteeOnly=true`)
+          .flush(
+            { message: 'Access may remain', technicalCode: 'subscription.acknowledgementRequired' },
+            { status: 400, statusText: 'Bad Request' },
+          );
+        await (await rootLoader.getHarness(GioConfirmDialogHarness)).confirm();
+        httpTestingController.expectOne(`${ARCHIVE_URL}?acknowledged=true&closeInGraviteeOnly=true`).flush(null);
+        expect(navigate).toHaveBeenCalledTimes(1);
+        expect(snackBarError).not.toHaveBeenCalled();
+      });
+
+      it.each([['application-definition-d'], ['environment-federated_subscription-r']])(
+        'should only show the message to a user with %s',
+        async permission => {
+          TestBed.inject(GioPermissionService)._setPermissions([permission]);
+          expectSubscriptionsRequest().flush(subscriptions('FEDERATED'));
+          await confirm();
+          refuseClose();
+
+          expect(await rootLoader.getAllHarnesses(MatDialogHarness)).toHaveLength(0);
+          expect(snackBarError).toHaveBeenCalledWith('Still active');
+          expect(navigate).not.toHaveBeenCalled();
+        },
+      );
+    });
+
+    it('should show the message of a refusal', async () => {
+      expectSubscriptionsRequest().flush(subscriptions('V4'));
+      await confirm();
+      httpTestingController.expectOne(ARCHIVE_URL).flush({ message: 'Refused' }, { status: 400, statusText: 'Bad Request' });
+
+      expect(snackBarError).toHaveBeenCalledWith('Refused');
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('should read the application again when the answer is lost', async () => {
+      expectSubscriptionsRequest().flush(subscriptions('V4'));
+      await confirm();
+      httpTestingController.expectOne(ARCHIVE_URL).flush(null, { status: 504, statusText: 'Gateway Timeout' });
+
+      expect(snackBarError).toHaveBeenCalledWith(expect.stringContaining('The result is not known'));
+      expect(navigate).not.toHaveBeenCalled();
+      expectListApplicationRequest(fakeApplication({ status: 'ARCHIVED' }));
+      expectListCertificatesRequest([]);
+      expect(fixture.componentInstance.isReadOnly).toBe(true);
     });
   });
 

@@ -21,7 +21,7 @@ import { MatIconTestingModule } from '@angular/material/icon/testing';
 import { PlanListComponent, PlanDS, type PlanFilterState, type PlanListContext } from './plan-list.component';
 import { PlanListComponentHarness } from './plan-list.component.harness';
 
-import { PLAN_STATUS, PlanStatus, fakePlanV4 } from '../../../../../entities/management-api-v2';
+import { PLAN_STATUS, PlanStatus, fakePlanFederated, fakePlanV4 } from '../../../../../entities/management-api-v2';
 import { PlanMenuItemVM } from '../../../../../services-ngx/constants.service';
 
 const PLAN_MENU_ITEMS: PlanMenuItemVM[] = [
@@ -94,6 +94,29 @@ describe('PlanListComponent', () => {
       await create({ context: { isReadOnly: true } });
       const headers = await harness.getHeaderColumnNames();
       expect(headers['drag-icon']).toBeUndefined();
+    });
+  });
+
+  describe('federated plans', () => {
+    it('shows since when the plan is missing and what to know about certificate-only access', async () => {
+      const certificateOnlyAccess = 'Gravitee does not check certificate-only access on all brokers';
+      const plan = {
+        ...fakePlanFederated({ certificateOnlyAccess, notFoundInProviderSince: new Date('2026-12-01T10:00:00Z') }),
+        securityTypeLabel: 'mTLS',
+      } as PlanDS;
+      await create({ plans: [plan] });
+      const text = await harness.getTableText();
+      expect(text).toContain('mTLS');
+      expect(text).toContain('Plan not found in the latest product version');
+      expect(text).toContain(certificateOnlyAccess);
+    });
+
+    it('shows neither on a plan without them', async () => {
+      await create({ plans: [{ ...fakePlanFederated(), securityTypeLabel: 'OAuth2' } as PlanDS] });
+      const text = await harness.getTableText();
+      expect(text).toContain('OAuth2');
+      expect(text).not.toContain('Plan not found');
+      expect(text).not.toContain('certificate-only');
     });
   });
 
@@ -239,6 +262,21 @@ describe('PlanListComponent', () => {
       } as PlanDS;
       await create({ plans: [plan], context: { isReadOnly: false, isV2Api: false } });
       expect(await harness.isDesignPlanButtonVisible()).toBe(false);
+    });
+  });
+
+  describe('delete action', () => {
+    const plan = (notFoundInProviderSince?: Date) =>
+      ({ ...fakePlanFederated({ notFoundInProviderSince }), securityTypeLabel: 'mTLS' }) as PlanDS;
+
+    it.each([
+      ['offered on a plan no longer found in the provider', { canDeletePlans: true }, new Date('2026-12-01'), true],
+      ['hidden on a plan found in the provider', { canDeletePlans: true }, undefined, false],
+      ['hidden without the right to delete', { canDeletePlans: false }, new Date('2026-12-01'), false],
+      ['hidden when the page does not support it', {}, new Date('2026-12-01'), false],
+    ])('should be %s', async (_, context, since, visible) => {
+      await create({ plans: [plan(since)], context });
+      expect(await harness.isDeletePlanButtonVisible()).toBe(visible);
     });
   });
 });

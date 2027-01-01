@@ -118,6 +118,19 @@ describe('ApiV2Service', () => {
       });
       req.flush(null);
     });
+    it.each<any | jest.DoneCallback>([
+      [false, '?acknowledged=true'],
+      [true, '?closePlans=true&acknowledged=true'],
+    ])('should send the acknowledgement with closePlans %s', (closePlans, query, done: jest.DoneCallback) => {
+      apiV2Service.delete('apiId', closePlans, true).subscribe(outcome => {
+        expect(outcome).toEqual({ accessRequestsToRemove: [{ subscriptionId: 'sub' }] });
+        done();
+      });
+
+      httpTestingController
+        .expectOne({ url: `${CONSTANTS_TESTING.env.v2BaseURL}/apis/apiId${query}`, method: 'DELETE' })
+        .flush({ accessRequestsToRemove: [{ subscriptionId: 'sub' }] });
+    });
     it('should add a parameter to close plans', done => {
       const apiId = 'apiId';
       apiV2Service.delete(apiId, true).subscribe(() => {

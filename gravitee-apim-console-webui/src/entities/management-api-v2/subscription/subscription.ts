@@ -15,6 +15,15 @@
  */
 import { SubscriptionConsumerConfiguration } from './subscriptionConsumerConfiguration';
 import { SubscriptionConsumerStatus } from './subscriptionConsumerStatus';
+import {
+  BrokerBasicAuthenticationRead,
+  DeletionWarning,
+  SubscriptionApprovalHold,
+  SubscriptionCertificateFlag,
+  SubscriptionFederatedCertificate,
+  SubscriptionProviderAccess,
+  SubscriptionUnavailableFact,
+} from './subscriptionProviderAccess';
 import { SubscriptionStatus } from './subscriptionStatus';
 
 import { BaseApi } from '../api';
@@ -89,6 +98,30 @@ export interface Subscription {
    * The datetime when the subscription was paused by the api consumer.
    */
   consumerPausedAt?: Date;
+
+  /** Federated subscriptions only. */
+  providerAccess?: SubscriptionProviderAccess;
+  /** Federated mTLS subscriptions only, on single reads. */
+  certificateFlag?: SubscriptionCertificateFlag;
+  /** Federated mTLS subscriptions only. */
+  federatedCertificates?: SubscriptionFederatedCertificate[];
+  federatedMtlsCommonName?: string;
+  federatedMtlsCommonNameConfirmed?: boolean;
+  /** A paused federated mTLS subscription keeps its access on the broker. */
+  brokerAccessStillLive?: boolean;
+  /** Solace had already ended the access when it was first read after the upgrade, until the flag is dismissed. */
+  endedBeforeUpgrade?: boolean;
+  /** Federated mTLS subscriptions only, on single reads, while an approval or a recreation is on hold. */
+  approvalHold?: SubscriptionApprovalHold;
+  /**
+   * Federated mTLS subscriptions only, on single reads, when pending or not found in Solace: where the approval or the recreation
+   * creates the client username.
+   */
+  approvalBrokers?: BrokerBasicAuthenticationRead[];
+  /** On the answer of a close or a release of a federated mTLS subscription only. */
+  deletionWarning?: DeletionWarning;
+  /** The facts above that could not be loaded, as opposed to having no value. */
+  unavailableFacts?: SubscriptionUnavailableFact[];
 
   origin: 'KUBERNETES' | 'MANAGEMENT';
 }

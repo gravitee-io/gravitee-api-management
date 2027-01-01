@@ -42,6 +42,9 @@ export type SubscriptionsTableDS = {
   endAt: Date;
   status: string;
   statusBadge: string;
+  providerAccess?: string;
+  providerAccessLastReadAt?: Date;
+  providerAccessFlags?: string[];
 };
 
 export type SubscriptionOrigin = 'KUBERNETES' | 'MANAGEMENT';

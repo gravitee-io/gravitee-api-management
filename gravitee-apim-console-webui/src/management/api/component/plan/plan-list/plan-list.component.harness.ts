@@ -142,6 +142,15 @@ export class PlanListComponentHarness extends ComponentHarness {
     return btn.click();
   }
 
+  async isDeletePlanButtonVisible(): Promise<boolean> {
+    return !!(await this.locatorForOptional(MatButtonHarness.with({ selector: '[aria-label="Delete the plan"]' }))());
+  }
+
+  async clickDeletePlanButton(): Promise<void> {
+    const btn = await this.locatorFor(MatButtonHarness.with({ selector: '[aria-label="Delete the plan"]' }))();
+    return btn.click();
+  }
+
   /** Header and row cells in the shape used by parent specs (e.g. computePlansTableCells). */
   async getTableCells(): Promise<{ headerCells: Record<string, string>[]; rowCells: string[][] }> {
     const [headerNames, rowCells] = await Promise.all([this.getHeaderColumnNames(), this.getRowCells()]);

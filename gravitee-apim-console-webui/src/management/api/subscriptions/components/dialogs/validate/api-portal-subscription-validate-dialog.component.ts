@@ -17,6 +17,8 @@ import { Component, Inject, OnInit } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { UntypedFormControl, UntypedFormGroup } from '@angular/forms';
 
+import { Subscription } from '../../../../../../entities/management-api-v2';
+
 export interface ApiPortalSubscriptionAcceptDialogData {
   apiId?: string;
   apiProductId?: string;
@@ -24,6 +26,8 @@ export interface ApiPortalSubscriptionAcceptDialogData {
   canUseCustomApiKey: boolean;
   sharedApiKeyMode: boolean;
   isFederated: boolean;
+  /** Set for an mTLS subscription of a Solace API, to show what to check before approving. */
+  solaceMtlsSubscription?: Subscription;
 }
 export interface ApiPortalSubscriptionAcceptDialogResult {
   start: Date;

@@ -86,12 +86,12 @@ describe('AddCertificateDialogComponent', () => {
     req.flush(response);
   }
 
-  function failValidation(): void {
+  function failValidation(body: { message: string } | null): void {
     const req = httpTestingController.expectOne({
       url: `${CONSTANTS_TESTING.env.baseURL}/applications/${APPLICATION_ID}/certificates/_validate`,
       method: 'POST',
     });
-    req.flush({ message: 'Invalid certificate' }, { status: 400, statusText: 'Bad Request' });
+    req.flush(body, { status: 400, statusText: 'Bad Request' });
   }
 
   async function advanceToConfigureStep(name: string = 'my-cert', certificate: string = VALID_PEM): Promise<void> {
@@ -187,7 +187,7 @@ describe('AddCertificateDialogComponent', () => {
     it('should_show_validation_error_banner_when_validation_fails', async () => {
       await fillUploadForm();
       await clickValidate();
-      failValidation();
+      failValidation(null);
       fixture.detectChanges();
 
       expect(fixture.componentInstance.validationError).toBe('Invalid certificate format');
@@ -195,6 +195,16 @@ describe('AddCertificateDialogComponent', () => {
       expect(errorBanner).toBeTruthy();
       expect(errorBanner.textContent).toContain('Invalid certificate format');
       expect(fixture.componentInstance.stepper().selectedIndex).toBe(0);
+    });
+
+    it('should_show_the_message_of_the_API_when_validation_fails', async () => {
+      await fillUploadForm();
+      await clickValidate();
+      failValidation({ message: "The CN 'orders' is reserved" });
+      fixture.detectChanges();
+
+      const errorBanner = fixture.nativeElement.querySelector('[data-testid="validation-error-banner"]');
+      expect(errorBanner.textContent).toContain("The CN 'orders' is reserved");
     });
 
     it('should_advance_to_configure_step_on_successful_validation', async () => {

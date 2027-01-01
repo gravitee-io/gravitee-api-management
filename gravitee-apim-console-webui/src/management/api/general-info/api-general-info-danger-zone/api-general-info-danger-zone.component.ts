@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, EventEmitter, Inject, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import {
@@ -33,6 +34,13 @@ import { Api, ApiV4, UpdateApi } from '../../../../entities/management-api-v2';
 import { SnackBarService } from '../../../../services-ngx/snack-bar.service';
 import { ApiV2Service } from '../../../../services-ngx/api-v2.service';
 import { ApiReviewV2Service } from '../../../../services-ngx/api-review-v2.service';
+import { withAcknowledgement } from '../../subscriptions/components/federated-access/acknowledged-deletion';
+import {
+  bulkClientUsernameDeletionNotice,
+  deletionErrorMessage,
+  isAnswerLost,
+  isSolaceApi,
+} from '../../subscriptions/components/federated-access/federated-access';
 import { ApimFeature, UTMTags } from '../../../../shared/components/gio-license/gio-license-data';
 
 @Component({
@@ -288,7 +296,7 @@ export class ApiGeneralInfoDangerZoneComponent implements OnChanges, OnDestroy, 
         width: '500px',
         data: {
           title: `Delete API`,
-          content: `Are you sure you want to delete the API?`,
+          content: `Are you sure you want to delete the API?${isSolaceApi(this.api) ? `<br /><br />${bulkClientUsernameDeletionNotice}` : ''}`,
           confirmButton: `Yes, delete it`,
           validationMessage: `Please, type in the name of the api <code>${this.api.name}</code> to confirm.`,
           validationValue: this.api.name,
@@ -300,9 +308,14 @@ export class ApiGeneralInfoDangerZoneComponent implements OnChanges, OnDestroy, 
       .afterClosed()
       .pipe(
         filter(confirm => confirm === true),
-        switchMap(() => this.apiService.delete(this.api.id, shouldClosePlans)),
-        catchError(({ error }) => {
-          this.snackBarService.error(error.message);
+        switchMap(() =>
+          withAcknowledgement(this.matDialog, acknowledged => this.apiService.delete(this.api.id, shouldClosePlans, acknowledged)),
+        ),
+        catchError((err: HttpErrorResponse) => {
+          this.snackBarService.error(deletionErrorMessage(err));
+          if (isAnswerLost(err)) {
+            this.reloadDetails.emit();
+          }
           return EMPTY;
         }),
         map(() => this.snackBarService.success(`The API has been deleted.`)),

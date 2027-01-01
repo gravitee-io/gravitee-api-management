@@ -30,6 +30,7 @@ import {
   ApiPathMappings,
   ApiV4,
   CreateApi,
+  DeletionOutcome,
   ImportApiPathMappings,
   DuplicateApiOptions,
   ListenerType,
@@ -92,8 +93,9 @@ export class ApiV2Service {
     return this.http.put<string[]>(`${this.constants.env.v2BaseURL}/apis/${apiId}/groups`, groups);
   }
 
-  delete(apiId: string, closePlans = false): Observable<void> {
-    return this.http.delete<void>(`${this.constants.env.v2BaseURL}/apis/${apiId}${closePlans ? '?closePlans=true' : ''}`);
+  delete(apiId: string, closePlans = false, acknowledged = false): Observable<DeletionOutcome | null> {
+    const params = { ...(closePlans && { closePlans }), ...(acknowledged && { acknowledged }) };
+    return this.http.delete<DeletionOutcome | null>(`${this.constants.env.v2BaseURL}/apis/${apiId}`, { params });
   }
 
   detach(apiId: string): Observable<void> {

@@ -14,9 +14,10 @@
  * limitations under the License.
  */
 
-import { Pagination } from '../../entities/management-api-v2';
+import { DeletionOutcome, Pagination, PlanSecurityType, SubscriptionProviderAccessStatus } from '../../entities/management-api-v2';
 
 export const A2A_PROVIDER = 'A2A';
+export const SOLACE_PROVIDER = 'solace';
 
 export interface IntegrationNavigationItem {
   routerLink: string;
@@ -54,6 +55,118 @@ interface IntegrationBase {
 export interface ApiIntegration extends IntegrationBase {
   agentStatus: AgentStatus;
   pendingJob?: AsyncJob;
+  agentState?: IntegrationAgentState;
+  /** Absent when the user may list none of them. */
+  reservedPrefixClientIds?: { applicationId: string; applicationName?: string; clientId: string }[];
+  reservedPrefixClientIdCount?: number;
+  /** The facts that could not be read, absent when all were. */
+  unavailableFacts?: ('STATUS_SYNC_ERROR' | 'RESERVED_PREFIX_CLIENT_IDS')[];
+}
+
+export interface IntegrationAgentState {
+  mtlsSupported?: boolean;
+  held?: boolean;
+  holdReason?: 'ORGANIZATION_UNREADABLE' | 'ORGANIZATION_MISMATCH';
+  holdMessage?: string;
+  /** Until Solace accepts a call of the agent again. */
+  tokenRefused?: boolean;
+  agentUpgradeRequired?: boolean;
+  agentDowngraded?: boolean;
+  statusSyncError?: boolean;
+  statusSyncFailure?: string;
+  defaultPlanTypes?: PlanSecurityType[];
+  certificateOnlyAccess?: CertificateOnlyAccess[];
+  /** The dropped ones too. */
+  selfHostedDeclarations?: SelfHostedDeclaration[];
+  selfHostedProductCount?: number;
+  selfHostedDroppedCount?: number;
+}
+
+export interface SelfHostedDeclaration {
+  messagingServiceId: string;
+  declaredBy?: string;
+  /** Absent when the user could not be read. */
+  declaredByName?: string;
+  declaredAt?: string;
+  acceptance?: string;
+  /** Set once the broker resolves in Solace Cloud: the declaration no longer holds. */
+  droppedAt?: string;
+}
+
+export interface CertificateOnlyAccess {
+  productId: string;
+  confirmed?: boolean;
+  notCheckedOnAllBrokers?: string;
+  brokers?: {
+    messagingServiceId?: string;
+    msgVpnName?: string;
+    issue: 'BASIC_AUTH_ENABLED' | 'NOT_READ' | 'NOT_RESOLVED';
+    message: string;
+    since?: string;
+  }[];
+  brokerReads?: BrokerRead[];
+}
+
+export interface BrokerRead {
+  messagingServiceId: string;
+  msgVpnName?: string;
+  /** Absent when the read failed. */
+  basicAuthentication?: 'ENABLED' | 'DISABLED';
+  source?: 'BROKER' | 'MISSION_CONTROL';
+  message?: string;
+  readAt?: string;
+}
+
+export interface StuckCount {
+  count: number;
+  oldestSince?: string;
+}
+
+export type IntegrationHealthFact = 'PLANS_NOT_FOUND' | 'ACCESSES_LEFT_TO_REMOVE' | 'RESERVED_CNS' | 'UNREAD_ACCESS_REQUESTS';
+
+export interface IntegrationHealth {
+  federatedMtlsSubscriptions: number;
+  error: StuckCount;
+  unknown: StuckCount;
+  notFound: StuckCount;
+  approvalOverdue: StuckCount;
+  heldApprovals: StuckCount;
+  liveAccessOnClosed: StuckCount;
+  expiredStillLive: StuckCount;
+  unreadAccessRequests?: StuckCount;
+  oldestSuccessfulRead?: string;
+  heldSince?: string;
+  couldNotSyncSince?: string;
+  plansNotFound?: { apiId: string; planId: string; planName: string; since?: string; subscriptionIds: string[] }[];
+  accessesLeftToRemove?: {
+    subscriptionId: string;
+    kind: 'ACCESS_REQUEST' | 'REGISTRATION';
+    state: 'PENDING' | 'LISTED';
+    lastOutcome?: 'DELETED' | 'SKIPPED' | 'FAILED';
+    listedAt?: string;
+  }[];
+  /** Of subscriptions closed without Solace confirming it: only a person can remove them. */
+  accessesToRemoveByHand?: {
+    subscriptionId: string;
+    accessRequestId: string;
+    /** An access whose identity is not confirmed can be dismissed. */
+    identityConfirmed?: boolean;
+    /** Absent before any read. */
+    lastKnownStatus?: SubscriptionProviderAccessStatus;
+    lastReadAt?: string;
+  }[];
+  reservedCns?: { commonName: string; applicationId?: string; applicationName?: string }[];
+  reservedElsewhere?: number;
+  unavailableFacts: IntegrationHealthFact[];
+}
+
+export interface CnReservationRelease {
+  /** False for a call without the acknowledgement: nothing changed. */
+  released: boolean;
+  commonName: string;
+  holder?: { id?: string; name?: string };
+  latestCertificateExpiry?: string;
+  warning?: string;
 }
 
 export interface A2aIntegration extends IntegrationBase {
@@ -118,7 +231,7 @@ export interface FederatedAPIsResponse {
   pagination: Pagination;
 }
 
-export interface DeletedFederatedAPIsResponse {
+export interface DeletedFederatedAPIsResponse extends DeletionOutcome {
   deleted: number;
   skipped: number;
   errors: number;

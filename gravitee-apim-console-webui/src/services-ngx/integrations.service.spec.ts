@@ -53,6 +53,78 @@ describe('IntegrationsService', () => {
     });
   });
 
+  describe('get integration health', () => {
+    it('should call API', done => {
+      const health = { federatedMtlsSubscriptions: 2 };
+
+      service.getIntegrationHealth('int').subscribe(res => {
+        expect(res).toEqual(health);
+        done();
+      });
+
+      httpTestingController.expectOne({ method: 'GET', url: url + '/int/health' }).flush(health);
+    });
+  });
+
+  describe('delete federated APIs', () => {
+    it.each<any | jest.DoneCallback>([
+      [false, false, ''],
+      [true, false, '?acknowledged=true'],
+      [false, true, '?closeInGraviteeOnly=true'],
+      [true, true, '?acknowledged=true&closeInGraviteeOnly=true'],
+    ])('should call API with acknowledged %s, in Gravitee only %s', (acknowledged, inGraviteeOnly, query, done: jest.DoneCallback) => {
+      const response = { deleted: 1, skipped: 0, errors: 0 };
+      service.deleteFederatedAPIs('int', acknowledged, inGraviteeOnly).subscribe(res => {
+        expect(res).toEqual(response);
+        done();
+      });
+
+      httpTestingController.expectOne({ method: 'DELETE', url: `${url}/int/apis${query}` }).flush(response);
+    });
+  });
+
+  describe('release a reserved CN', () => {
+    it.each([true, false])('should call API with acknowledged %s', (acknowledged, done: jest.DoneCallback) => {
+      const response = { released: acknowledged, commonName: 'cn' };
+      service.releaseCnReservation('int', 'cn', acknowledged).subscribe(res => {
+        expect(res).toEqual(response);
+        done();
+      });
+
+      const req = httpTestingController.expectOne({ method: 'POST', url: url + '/int/cn-reservations/_release' });
+      expect(req.request.body).toEqual({ commonName: 'cn', acknowledged });
+      req.flush(response);
+    });
+  });
+
+  it('should dismiss a watched access', done => {
+    service.dismissWatchedAccess('int', 'sub').subscribe(() => done());
+
+    const req = httpTestingController.expectOne({ method: 'POST', url: url + '/int/watched-accesses/sub/_dismiss' });
+    expect(req.request.body).toBeNull();
+    req.flush(null);
+  });
+
+  describe('self-hosted brokers', () => {
+    it('should declare a broker', done => {
+      const response = { messagingServiceId: 'ms/1', acceptance: 'ok' };
+      service.declareSelfHostedBroker('int', 'ms/1', 'ok').subscribe(res => {
+        expect(res).toEqual(response);
+        done();
+      });
+
+      const req = httpTestingController.expectOne({ method: 'PUT', url: url + '/int/self-hosted-brokers/ms%2F1' });
+      expect(req.request.body).toEqual({ acceptance: 'ok' });
+      req.flush(response);
+    });
+
+    it('should withdraw a declaration', done => {
+      service.withdrawSelfHostedBroker('int', 'ms/1').subscribe(() => done());
+
+      httpTestingController.expectOne({ method: 'DELETE', url: url + '/int/self-hosted-brokers/ms%2F1' }).flush(null);
+    });
+  });
+
   describe('create', () => {
     it('should call API', done => {
       const fakeData: CreateIntegrationPayload = {

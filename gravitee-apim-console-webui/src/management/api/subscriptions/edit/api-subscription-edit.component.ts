@@ -17,18 +17,23 @@ import { ChangeDetectionStrategy, ChangeDetectorRef, Component, Inject, OnInit }
 import { EMPTY, Observable, Subject } from 'rxjs';
 import { catchError, switchMap, takeUntil, tap } from 'rxjs/operators';
 import { DatePipe } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { MatDialog } from '@angular/material/dialog';
 import { GIO_DIALOG_WIDTH, GioConfirmDialogComponent, GioConfirmDialogData } from '@gravitee/ui-particles-angular';
+import { escape } from 'lodash';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import {
+  DeletionWarning,
   PlanMode,
   PlanSecurityType,
+  Subscription,
   SubscriptionConsumerConfiguration,
   SubscriptionConsumerStatus,
   SubscriptionStatus,
 } from '../../../../entities/management-api-v2';
 import { ApiSubscriptionV2Service } from '../../../../services-ngx/api-subscription-v2.service';
+import { DismissUpgradeFlagDialogComponent } from '../components/dialogs/dismiss-upgrade-flag/dismiss-upgrade-flag-dialog.component';
 import {
   ApiPortalSubscriptionTransferDialogComponent,
   ApiPortalSubscriptionTransferDialogData,
@@ -56,6 +61,7 @@ import {
   ApiPortalSubscriptionRenewDialogResult,
 } from '../components/dialogs/renew/api-portal-subscription-renew-dialog.component';
 import { GioTableWrapperFilters } from '../../../../shared/components/gio-table-wrapper/gio-table-wrapper.component';
+import { describeAccessRequest, list } from '../components/federated-access/acknowledged-deletion';
 import { SubscriptionApiKeysResponse } from '../../../../entities/management-api-v2/api-key';
 import {
   ApiPortalSubscriptionExpireApiKeyDialogComponent,
@@ -63,6 +69,14 @@ import {
   ApiPortalSubscriptionExpireApiKeyDialogResult,
 } from '../components/dialogs/expire-api-key/api-portal-subscription-expire-api-key-dialog.component';
 import { ApiV2Service } from '../../../../services-ngx/api-v2.service';
+import {
+  canRecreateInSolace,
+  canReleaseInSolace,
+  clientUsernameDeletionNotice,
+  isSolaceApi,
+  isAnswerLost,
+  recreateConfirmation,
+} from '../components/federated-access/federated-access';
 
 interface SubscriptionDetailVM {
   id: string;
@@ -119,6 +133,14 @@ export class ApiSubscriptionEditComponent implements OnInit {
   displayedColumns: string[];
   hasSharedApiKeyMode: boolean;
   isFederatedApi: boolean;
+  isSolaceApi = false;
+  /** As the API returns it: the Solace access is shown from it. */
+  apiSubscription: Subscription;
+  /** From the sending of an action on a Solace API, or of a close in Gravitee only, until its answer is handled. */
+  solaceActionPending = false;
+  solaceResultUnknown = false;
+  deletionWarning?: DeletionWarning;
+  closedInGraviteeOnly?: { warning: string; accessRequests: string[] };
   private apiId: string;
   private canUseCustomApiKey: boolean;
 
@@ -146,6 +168,8 @@ export class ApiSubscriptionEditComponent implements OnInit {
       .pipe(takeUntil(this.unsubscribe$))
       .subscribe(api => {
         this.isFederatedApi = api.definitionVersion === 'FEDERATED';
+        this.isSolaceApi = isSolaceApi(api);
+        this.changeDetectorRef.markForCheck();
       });
 
     this.apiSubscriptionService
@@ -153,6 +177,8 @@ export class ApiSubscriptionEditComponent implements OnInit {
       .pipe(
         switchMap(subscription => {
           if (subscription) {
+            this.apiSubscription = subscription;
+            this.solaceActionPending = false;
             this.subscription = {
               id: subscription.id,
               origin: subscription.origin,
@@ -223,6 +249,7 @@ export class ApiSubscriptionEditComponent implements OnInit {
             canUseCustomApiKey: this.canUseCustomApiKey,
             sharedApiKeyMode: this.hasSharedApiKeyMode,
             isFederated: this.isFederatedApi,
+            solaceMtlsSubscription: this.isSolaceApi && this.subscription.plan.securityType === 'MTLS' ? this.apiSubscription : undefined,
           },
           role: 'alertdialog',
           id: 'validateSubscriptionDialog',
@@ -453,6 +480,9 @@ export class ApiSubscriptionEditComponent implements OnInit {
     if (this.subscription.plan.securityType === 'API_KEY' && !this.hasSharedApiKeyMode) {
       content += '<br/>All Api-keys associated to this subscription will be closed and unusable.';
     }
+    if (this.isSolaceApi && this.subscription.plan.securityType === 'MTLS') {
+      content += `<br/><br/>${clientUsernameDeletionNotice(this.apiSubscription.federatedMtlsCommonName)}`;
+    }
     this.matDialog
       .open<GioConfirmDialogComponent, GioConfirmDialogData>(GioConfirmDialogComponent, {
         data: {
@@ -465,16 +495,167 @@ export class ApiSubscriptionEditComponent implements OnInit {
       })
       .afterClosed()
       .pipe(
-        switchMap(confirm => (confirm ? this.apiSubscriptionService.close(this.subscription.id, this.apiId) : EMPTY)),
+        switchMap(confirm => (confirm ? this.send(this.apiSubscriptionService.close(this.subscription.id, this.apiId)) : EMPTY)),
         takeUntil(this.unsubscribe$),
       )
       .subscribe(
-        _ => {
+        ({ deletionWarning }) => {
+          this.deletionWarning = deletionWarning;
           this.snackBarService.success(`Subscription closed`);
           this.ngOnInit();
         },
-        err => this.snackBarService.error(err.message),
+        err => this.onSendError(err),
       );
+  }
+
+  /** The first call changes nothing: the API says whether this close is allowed, and what may remain in the provider. */
+  closeInGraviteeOnly() {
+    this.send(this.apiSubscriptionService.closeInGraviteeOnly(this.subscription.id, this.apiId, false), true)
+      .pipe(
+        switchMap(({ warning, accessRequests }) => {
+          this.solaceActionPending = false;
+          this.changeDetectorRef.markForCheck();
+          return this.matDialog
+            .open<GioConfirmDialogComponent, GioConfirmDialogData, boolean>(GioConfirmDialogComponent, {
+              width: GIO_DIALOG_WIDTH.MEDIUM,
+              data: {
+                title: 'Close in Gravitee only',
+                content: `<p>${escape(warning)}</p><p>Access requests to remove in the provider:</p>${list(accessRequests.map(describeAccessRequest))}<p>This list is as of now.</p>`,
+                confirmButton: 'Close in Gravitee only',
+              },
+              role: 'alertdialog',
+              id: 'confirmCloseInGraviteeOnlyDialog',
+            })
+            .afterClosed();
+        }),
+        takeUntil(this.unsubscribe$),
+      )
+      .subscribe(
+        confirm => confirm && this.acknowledgeCloseInGraviteeOnly(),
+        err => this.onSendError(err, false),
+      );
+  }
+
+  private acknowledgeCloseInGraviteeOnly() {
+    this.send(this.apiSubscriptionService.closeInGraviteeOnly(this.subscription.id, this.apiId, true), true)
+      .pipe(takeUntil(this.unsubscribe$))
+      .subscribe(
+        ({ warning, accessRequests }) => {
+          this.closedInGraviteeOnly = { warning, accessRequests: accessRequests.map(describeAccessRequest) };
+          this.snackBarService.success('Subscription closed in Gravitee only');
+          this.ngOnInit();
+        },
+        err => this.onSendError(err, true),
+      );
+  }
+
+  get canRecreate(): boolean {
+    return this.isSolaceApi && canRecreateInSolace(this.apiSubscription);
+  }
+
+  get canRelease(): boolean {
+    return this.isSolaceApi && canReleaseInSolace(this.apiSubscription);
+  }
+
+  get canDismissUpgradeFlag(): boolean {
+    return this.isSolaceApi && !!this.apiSubscription.endedBeforeUpgrade;
+  }
+
+  dismissUpgradeFlag() {
+    this.matDialog
+      .open<DismissUpgradeFlagDialogComponent, void, string>(DismissUpgradeFlagDialogComponent, {
+        id: 'dismissUpgradeFlagDialog',
+        width: GIO_DIALOG_WIDTH.MEDIUM,
+      })
+      .afterClosed()
+      .pipe(
+        switchMap(reason =>
+          reason ? this.send(this.apiSubscriptionService.dismissUpgradeFlag(this.subscription.id, this.apiId, reason)) : EMPTY,
+        ),
+        takeUntil(this.unsubscribe$),
+      )
+      .subscribe(
+        () => {
+          this.snackBarService.success('Flag dismissed');
+          this.ngOnInit();
+        },
+        err => this.onSendError(err),
+      );
+  }
+
+  recreateAccess() {
+    this.matDialog
+      .open<GioConfirmDialogComponent, GioConfirmDialogData>(GioConfirmDialogComponent, {
+        data: {
+          title: 'Recreate the access in Solace',
+          content: recreateConfirmation(this.apiSubscription),
+          confirmButton: 'Recreate',
+        },
+        role: 'alertdialog',
+        id: 'confirmRecreateSubscriptionDialog',
+      })
+      .afterClosed()
+      .pipe(
+        switchMap(confirm => (confirm ? this.send(this.apiSubscriptionService.recreate(this.subscription.id, this.apiId)) : EMPTY)),
+        takeUntil(this.unsubscribe$),
+      )
+      .subscribe(
+        ({ approvalHold }) => {
+          this.snackBarService.success(approvalHold ? 'Recreation on hold: the subscription stays accepted' : 'Access recreated in Solace');
+          this.ngOnInit();
+        },
+        err => this.onSendError(err),
+      );
+  }
+
+  releaseAccess() {
+    let content = 'Gravitee stops watching this access, and the agent deletes it from Solace at its next status sync.';
+    if (this.subscription.plan.securityType === 'MTLS') {
+      content += `<br/><br/>${clientUsernameDeletionNotice(this.apiSubscription.federatedMtlsCommonName)}`;
+    }
+    this.matDialog
+      .open<GioConfirmDialogComponent, GioConfirmDialogData>(GioConfirmDialogComponent, {
+        data: {
+          title: 'Release the access',
+          content,
+          confirmButton: 'Release',
+        },
+        role: 'alertdialog',
+        id: 'confirmReleaseSubscriptionDialog',
+      })
+      .afterClosed()
+      .pipe(
+        switchMap(confirm => (confirm ? this.send(this.apiSubscriptionService.release(this.subscription.id, this.apiId)) : EMPTY)),
+        takeUntil(this.unsubscribe$),
+      )
+      .subscribe(
+        ({ deletionWarning }) => {
+          this.deletionWarning = deletionWarning;
+          this.snackBarService.success('Access released');
+          this.ngOnInit();
+        },
+        err => this.onSendError(err),
+      );
+  }
+
+  /** When tracked, no other action is offered until this one is refused or the subscription is read again. */
+  private send<T>(action$: Observable<T>, tracked = this.isSolaceApi): Observable<T> {
+    this.solaceActionPending = tracked;
+    this.solaceResultUnknown = false;
+    this.changeDetectorRef.markForCheck();
+    return action$;
+  }
+
+  private onSendError(err: HttpErrorResponse, mayHaveChanged = this.isSolaceApi) {
+    if (mayHaveChanged && isAnswerLost(err)) {
+      this.solaceResultUnknown = true;
+      this.changeDetectorRef.markForCheck();
+      this.ngOnInit();
+      return;
+    }
+    this.solaceActionPending = false;
+    this.changeDetectorRef.markForCheck();
+    this.snackBarService.error(err.error?.message ?? err.message);
   }
 
   renewApiKey() {

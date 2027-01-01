@@ -164,6 +164,20 @@
         </td>
       </ng-container>
 
+      <!-- Display Solace access Column -->
+      <ng-container matColumnDef="providerAccess">
+        <th mat-header-cell *matHeaderCellDef id="providerAccess">Solace access</th>
+        <td mat-cell *matCellDef="let element" data-testid="subscription-provider-access">
+          {{ element.providerAccess }}
+          @if (element.providerAccessLastReadAt) {
+            <div class="mat-caption">Last read: {{ element.providerAccessLastReadAt | date: 'yyyy-MM-dd HH:mm:ss' }}</div>
+          }
+          @for (flag of element.providerAccessFlags; track flag) {
+            <div class="mat-caption">{{ flag }}</div>
+          }
+        </td>
+      </ng-container>
+
       <!-- TODO? add analytics preview Column -->
 
       <!-- Actions Column -->

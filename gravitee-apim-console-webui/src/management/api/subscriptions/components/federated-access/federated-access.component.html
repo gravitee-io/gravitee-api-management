@@ -1,0 +1,83 @@
+<!--
+
+    Copyright (C) 2015 The Gravitee team (http://gravitee.io)
+
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+            http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+
+-->
+@if (flags().length) {
+  <div data-testid="federated-access-flags">
+    @for (flag of flags(); track flag.label) {
+      <gio-banner-warning>
+        {{ flag.label }}
+        <span gioBannerBody>
+          {{ flag.explanation }}
+          @if (flag.until) {
+            Accepted until {{ flag.until | date: 'mediumDate' }}.
+          }
+        </span>
+      </gio-banner-warning>
+    }
+  </div>
+}
+
+<dl class="gio-description-list">
+  <dt>Solace access</dt>
+  <dd data-testid="federated-access-status">
+    {{ statusLabel() }}
+    @if (lastKnownLabel(); as lastKnown) {
+      <div>Last known: {{ lastKnown }}</div>
+    }
+    @if (subscription().providerAccess?.message; as message) {
+      <div>{{ message }}</div>
+    }
+  </dd>
+
+  <dt>Last read in Solace</dt>
+  <dd data-testid="federated-access-last-read">
+    @if (accessUnavailable()) {
+      {{ couldNotBeLoaded }}
+    } @else {
+      {{ (subscription().providerAccess?.lastReadAt | date: 'medium') ?? 'Never' }}
+    }
+  </dd>
+
+  @if (isMtls()) {
+    <dt>Client certificates</dt>
+    <dd data-testid="federated-access-certificates">
+      @if (certificatesUnavailable()) {
+        {{ couldNotBeLoaded }}
+      } @else {
+        @for (certificate of subscription().federatedCertificates; track $index) {
+          <div>Subject: {{ certificate.subject ?? 'Unreadable' }}</div>
+          <div>Issuer: {{ certificate.issuer ?? 'Unreadable' }}</div>
+          <div>
+            Valid from {{ (certificate.notBefore | date: 'medium') ?? 'an unreadable date' }} to
+            {{ (certificate.notAfter | date: 'medium') ?? 'an unreadable date' }}
+          </div>
+        } @empty {
+          No certificate
+        }
+      }
+    </dd>
+
+    <dt>Client username</dt>
+    <dd data-testid="federated-access-client-username">
+      @if (subscription().federatedMtlsCommonName; as commonName) {
+        {{ commonName }} {{ subscription().federatedMtlsCommonNameConfirmed ? '(confirmed by Solace)' : '(not confirmed by Solace yet)' }}
+      } @else {
+        Not confirmed by Solace yet
+      }
+    </dd>
+  }
+</dl>

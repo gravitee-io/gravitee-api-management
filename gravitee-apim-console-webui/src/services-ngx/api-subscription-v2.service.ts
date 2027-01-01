@@ -23,6 +23,7 @@ import {
   ApiSubscriptionsResponse,
   CreateSubscription,
   Subscription,
+  SubscriptionClosedInGraviteeOnly,
   UpdateSubscription,
   VerifySubscription,
   VerifySubscriptionResponse,
@@ -114,6 +115,28 @@ export class ApiSubscriptionV2Service {
 
   close(subscriptionId: string, apiId: string): Observable<Subscription> {
     return this.http.post<Subscription>(`${this.constants.env.v2BaseURL}/apis/${apiId}/subscriptions/${subscriptionId}/_close`, {});
+  }
+
+  closeInGraviteeOnly(subscriptionId: string, apiId: string, acknowledged: boolean): Observable<SubscriptionClosedInGraviteeOnly> {
+    return this.http.post<SubscriptionClosedInGraviteeOnly>(
+      `${this.constants.env.v2BaseURL}/apis/${apiId}/subscriptions/${subscriptionId}/_close-in-gravitee-only`,
+      { acknowledged },
+    );
+  }
+
+  recreate(subscriptionId: string, apiId: string): Observable<Subscription> {
+    return this.http.post<Subscription>(`${this.constants.env.v2BaseURL}/apis/${apiId}/subscriptions/${subscriptionId}/_recreate`, {});
+  }
+
+  release(subscriptionId: string, apiId: string): Observable<Subscription> {
+    return this.http.post<Subscription>(`${this.constants.env.v2BaseURL}/apis/${apiId}/subscriptions/${subscriptionId}/_release`, {});
+  }
+
+  dismissUpgradeFlag(subscriptionId: string, apiId: string, reason: string): Observable<Subscription> {
+    return this.http.post<Subscription>(
+      `${this.constants.env.v2BaseURL}/apis/${apiId}/subscriptions/${subscriptionId}/_dismiss-upgrade-flag`,
+      { reason },
+    );
   }
 
   verify(apiId: string, verifySubscription: VerifySubscription): Observable<VerifySubscriptionResponse> {

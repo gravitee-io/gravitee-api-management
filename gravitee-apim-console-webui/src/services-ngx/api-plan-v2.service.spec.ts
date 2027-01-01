@@ -317,6 +317,22 @@ describe('ApiPlanV2Service', () => {
     });
   });
 
+  describe('delete', () => {
+    it.each<any | jest.DoneCallback>([
+      [false, ''],
+      [true, '?acknowledged=true'],
+    ])('should call the API with acknowledged %s', (acknowledged, query, done: jest.DoneCallback) => {
+      apiPlanV2Service.delete(API_ID, PLAN_ID, acknowledged).subscribe(outcome => {
+        expect(outcome).toEqual({ accessRequestsToRemove: [{ subscriptionId: 'sub' }] });
+        done();
+      });
+
+      httpTestingController
+        .expectOne({ method: 'DELETE', url: `${CONSTANTS_TESTING.env.v2BaseURL}/apis/${API_ID}/plans/${PLAN_ID}${query}` })
+        .flush({ accessRequestsToRemove: [{ subscriptionId: 'sub' }] });
+    });
+  });
+
   describe('listSubscribablePlans', () => {
     it('should list subscribable plan for the api and application', done => {
       const fakeApiPlansResponse: ApiPlansResponse = { data: [fakePlanV4({ id: PLAN_ID, apiId: API_ID })] };

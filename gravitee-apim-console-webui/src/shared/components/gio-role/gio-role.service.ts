@@ -42,7 +42,7 @@ export class GioRoleService {
       return false;
     }
     const { scope, name } = role;
-    return this.currentUserRoles.some(role => role.scope === scope && role.name === name);
+    return !!this.currentUserRoles?.some(role => role.scope === scope && role.name === name);
   }
 
   hasAnyMatching(roles: { scope: string; name: string }[]) {
